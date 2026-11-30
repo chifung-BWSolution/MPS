@@ -152,7 +152,7 @@ export function AltSuggestionRow({
         </p>
       </TableCell>
 
-      <TableCell className="w-[300px]">
+      <TableCell className="w-[300px] align-top">
         {suggestion ? (
           approved ? (
             <div>
@@ -190,11 +190,6 @@ export function AltSuggestionRow({
                   {charCount}/125
                 </span>
               </div>
-              {suggestion.issues.length > 0 ? (
-                <div className="mt-1">
-                  <AltIssueHint issues={suggestion.issues} />
-                </div>
-              ) : null}
             </div>
           )
         ) : (
@@ -213,16 +208,14 @@ export function AltSuggestionRow({
             </Button>
           </div>
         )}
-        {failed ? (
-          <p className="mt-1 line-clamp-2 text-[10px] text-rose-600">
-            {suggestion?.issues[0]?.message || '生成失敗，可重試'}
-          </p>
+        {failed && suggestion?.issues.length === 0 ? (
+          <p className="mt-1 line-clamp-2 text-[10px] text-rose-600">生成失敗，可重試</p>
         ) : null}
       </TableCell>
 
-      <TableCell className="w-[110px]">
+      <TableCell className="w-[110px] align-top">
         {suggestion ? (
-          <div className="flex flex-col items-start gap-1">
+          <div className="flex min-h-[54px] flex-col items-start justify-center gap-1">
             <div className="flex items-center gap-1">
               <AltStatusPill status={generated ? suggestion.status : 'empty'} />
               {generated && suggestion.issues.length > 0 ? <AltIssueHint issues={suggestion.issues} /> : null}
