@@ -61,6 +61,7 @@ export interface UseSocialWorkspaceResult {
   missingSchema: boolean;
   lastUpdatedAt: number | null;
   acting: string | null;
+  mediaActing: ReadonlySet<string>;
   health: SocialHealth | null;
   healthError: string | null;
   refresh: () => Promise<void>;
@@ -93,6 +94,7 @@ export function useSocialWorkspace(): UseSocialWorkspaceResult {
   const [missingSchema, setMissingSchema] = useState(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [acting, setActing] = useState<string | null>(null);
+  const [mediaActing, setMediaActing] = useState<ReadonlySet<string>>(new Set());
   const [health, setHealth] = useState<SocialHealth | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
 
@@ -286,8 +288,10 @@ export function useSocialWorkspace(): UseSocialWorkspaceResult {
   );
 
   const generateMedia = useCallback(
-    async (postId: string, input: { slotId?: string; failedOnly?: boolean; prompt?: string }) =>
-      run(`media:${input.slotId ?? 'failed'}:${postId}`, async () => {
+    async (postId: string, input: { slotId?: string; failedOnly?: boolean; prompt?: string }) => {
+      const key = `media:${input.slotId ?? 'failed'}:${postId}`;
+      setMediaActing((current) => new Set(current).add(key));
+      try {
         await invokeContentFunction('content-social', {
           action: 'generate_media',
           post_id: postId,
@@ -296,8 +300,15 @@ export function useSocialWorkspace(): UseSocialWorkspaceResult {
           prompt: input.prompt,
         });
         await refresh();
-      }),
-    [refresh, run],
+      } finally {
+        setMediaActing((current) => {
+          const next = new Set(current);
+          next.delete(key);
+          return next;
+        });
+      }
+    },
+    [refresh],
   );
 
   const buildPackage = useCallback(
@@ -319,6 +330,7 @@ export function useSocialWorkspace(): UseSocialWorkspaceResult {
     missingSchema,
     lastUpdatedAt,
     acting,
+    mediaActing,
     health,
     healthError,
     refresh,

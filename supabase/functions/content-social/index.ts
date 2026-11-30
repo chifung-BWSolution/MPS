@@ -11,6 +11,8 @@ import {
   requireActor,
   requireServiceRole,
   serviceClient,
+  SUPABASE_SERVICE_ROLE_KEY,
+  SUPABASE_URL,
   type ContentActor,
 } from "../_shared/contentAuth.ts";
 import { renderMarkdownToHtml } from "../../../src/lib/contentGenerate.ts";
@@ -21,7 +23,7 @@ import {
   type MediaManifest,
   type MediaSlot,
 } from "../../../src/lib/contentDomains.ts";
-import { generateRunningHubImage } from "../_shared/contentRunningHubImage.ts";
+import { generateRunningHubImage, RunningHubBusyError } from "../_shared/contentRunningHubImage.ts";
 import {
   imagePromptCopiesSource,
   paragraphBeforeImage,
@@ -413,6 +415,7 @@ interface SocialPostRow {
   scheduled_at: string | null;
   approved_at: string | null;
   created_at: string;
+  updated_at?: string;
   generator?: string | null;
   cover_asset_id?: string | null;
   domains?: unknown;
@@ -637,7 +640,7 @@ function toPostView(
 
 const HOT_EVENT_COLUMNS = "id, title, summary, url, heat, source, status, created_at";
 const POST_COLUMNS =
-  "id, event_id, group_id, title, body_md, status, scheduled_at, approved_at, created_at, generator, cover_asset_id, domains, media_manifest, enrich_note";
+  "id, event_id, group_id, title, body_md, status, scheduled_at, approved_at, created_at, updated_at, generator, cover_asset_id, domains, media_manifest, enrich_note";
 const GROUP_COLUMNS = "id, name, archived";
 const ACCOUNT_COLUMNS =
   "id, platform, handle, display_name, login_status, archived, " +
@@ -2050,7 +2053,22 @@ async function generateOneSlot(
       if (stored && !imagePromptCopiesSource(stored, paragraph)) prompt = stored;
     }
     if (!prompt) prompt = await composeSocialImagePrompt({ paragraph, title, near: slot.id === "cover" ? "start" : "end" });
-    const image = await generateRunningHubImage(prompt);
+    let image;
+    try {
+      image = await generateRunningHubImage(prompt);
+    } catch (error) {
+      if (error instanceof RunningHubBusyError) {
+        return {
+          ...slot,
+          alt,
+          prompt,
+          status: "queued",
+          error: null,
+          queued_at: slot.queued_at || new Date().toISOString(),
+        };
+      }
+      throw error;
+    }
     const extension = image.mimeType.includes("jpeg") ? "jpg" : "png";
     const storagePath = `social/${post.id}/${slot.id}-${Date.now()}.${extension}`;
     const blob = new Blob([image.bytes], { type: image.mimeType });
@@ -2097,6 +2115,16 @@ async function handleGenerateMedia(
   db: Db,
   body: Record<string, unknown>,
 ): Promise<{ ok: true }> {
+  if (body.resume_queue === true) {
+    const work = resumeQueuedMedia(db);
+    const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (promise: Promise<unknown>) => void } }).EdgeRuntime;
+    if (runtime?.waitUntil) {
+      runtime.waitUntil(work);
+      return { ok: true };
+    }
+    await work;
+    return { ok: true };
+  }
   const postId = asTrimmedString(body.post_id);
   if (!postId) fail(400, "invalid_post", "缺少 post_id");
   const slotId = asTrimmedString(body.slot_id);
@@ -2133,19 +2161,78 @@ async function handleGenerateMedia(
   if (!slotId && !failedOnly) fail(400, "invalid_slot", "請指定要生成的圖片");
   if (chosen.length === 0) fail(400, "no_slot", failedOnly ? "沒有失敗的圖片" : "找不到這個圖片位置");
 
-  const nextSlots: MediaSlot[] = [];
-  for (const slot of manifest.slots) {
-    if (chosen.some((item) => item.id === slot.id)) {
-      nextSlots.push(await generateOneSlot(db, post, slot, slotId ? promptOverride : null));
-    }
-    else nextSlots.push(slot);
+  let finishedOne = false;
+  for (const slot of chosen) {
+    const result = await generateOneSlot(db, post, slot, slotId ? promptOverride : null);
+    await mergeMediaSlot(db, postId, result);
+    if (result.status === "ok" || result.status === "failed") finishedOne = true;
   }
-  const { error } = await db
-    .from("content_social_posts")
-    .update({ media_manifest: { slots: nextSlots } })
-    .eq("id", post.id);
-  throwDb(error, "更新配圖狀態失敗");
+  if (finishedOne) continueQueuedMedia();
   return { ok: true };
+}
+
+async function mergeMediaSlot(db: Db, postId: string, slot: MediaSlot): Promise<void> {
+  const stored: MediaSlot = { ...slot };
+  delete stored.signed_url;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const current = await fetchPostRow(db, postId);
+    if (!current) throw new Error("找不到這篇社媒稿");
+    const manifest = parseMediaManifest(current.media_manifest);
+    const next = manifest.slots.map((item) => item.id === stored.id ? { ...item, ...stored } : item);
+    let query = db.from("content_social_posts").update({ media_manifest: { slots: next } }).eq("id", postId);
+    if (current.updated_at) query = query.eq("updated_at", current.updated_at);
+    const { data, error } = await query.select("id");
+    if (error) throw new Error(error.message);
+    if (data && data.length > 0) return;
+  }
+  throw new Error("配圖狀態剛被另一張圖更新，請再試一次");
+}
+
+async function findNextQueued(db: Db): Promise<{ postId: string; slotId: string } | null> {
+  const { data, error } = await db
+    .from("content_social_posts")
+    .select("id, media_manifest")
+    .order("updated_at", { ascending: false })
+    .limit(40);
+  throwDb(error, "讀取排隊配圖失敗");
+  let best: { postId: string; slotId: string; at: string } | null = null;
+  for (const row of (data ?? []) as { id: string; media_manifest: unknown }[]) {
+    const manifest = parseMediaManifest(row.media_manifest);
+    for (const slot of manifest.slots) {
+      if (slot.status !== "queued") continue;
+      const at = slot.queued_at || "9999";
+      if (!best || at < best.at) best = { postId: row.id, slotId: slot.id, at };
+    }
+  }
+  return best ? { postId: best.postId, slotId: best.slotId } : null;
+}
+
+function continueQueuedMedia(): void {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return;
+  const pending = fetch(`${SUPABASE_URL}/functions/v1/content-social`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action: "generate_media", resume_queue: true }),
+  });
+  const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (promise: Promise<unknown>) => void } }).EdgeRuntime;
+  if (runtime?.waitUntil) runtime.waitUntil(pending);
+  else void pending;
+}
+
+async function resumeQueuedMedia(db: Db): Promise<void> {
+  const next = await findNextQueued(db);
+  if (!next) return;
+  const post = await fetchPostRow(db, next.postId);
+  if (!post) return;
+  const slot = parseMediaManifest(post.media_manifest).slots.find((item) => item.id === next.slotId);
+  if (!slot || slot.status !== "queued") return;
+  const result = await generateOneSlot(db, post, slot, slot.prompt);
+  await mergeMediaSlot(db, next.postId, result);
+  if (result.status === "ok" || result.status === "failed") continueQueuedMedia();
 }
 
 // ============================================================

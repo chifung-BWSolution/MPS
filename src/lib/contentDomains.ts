@@ -67,7 +67,7 @@ export function truncateCopyPreview(
   return `${head}…`;
 }
 
-export type MediaSlotStatus = 'empty' | 'ok' | 'failed';
+export type MediaSlotStatus = 'empty' | 'ok' | 'failed' | 'queued';
 export type MediaSlotRole = 'cover' | 'inline';
 
 export interface MediaSlot {
@@ -79,6 +79,8 @@ export interface MediaSlot {
   status: MediaSlotStatus;
   asset_id: string | null;
   error: string | null;
+  /** 進入 MPS 排隊的時間，用來決定下一張何時提交 */
+  queued_at?: string | null;
   /** 讀取時現簽，不寫進資料庫 */
   signed_url?: string | null;
 }
@@ -91,7 +93,7 @@ export interface MediaSlotView extends MediaSlot {
   signed_url: string | null;
 }
 
-const SLOT_STATUSES: readonly MediaSlotStatus[] = ['empty', 'ok', 'failed'];
+const SLOT_STATUSES: readonly MediaSlotStatus[] = ['empty', 'ok', 'failed', 'queued'];
 
 export function emptyMediaManifest(): MediaManifest {
   return {
@@ -119,6 +121,7 @@ function parseSlot(value: unknown, fallback: MediaSlot): MediaSlot {
     status: status === 'ok' && !assetId ? 'empty' : status,
     asset_id: status === 'failed' ? null : assetId,
     error: typeof row.error === 'string' && row.error.trim() ? row.error.trim() : null,
+    queued_at: status === 'queued' && typeof row.queued_at === 'string' ? row.queued_at : null,
   };
 }
 

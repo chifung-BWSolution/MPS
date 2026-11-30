@@ -63,7 +63,7 @@ function MediaFrame({
   disabled?: boolean;
   onGenerate: () => void;
 }) {
-  const ready = slot.status === 'ok' && slot.signed_url;
+  const ready = Boolean(slot.signed_url);
   return (
     <button
       type="button"
@@ -79,11 +79,16 @@ function MediaFrame({
       )}
     >
       {ready ? (
-        <img src={slot.signed_url ?? undefined} alt={slot.alt} className="aspect-video w-full object-cover" />
+        <span className="relative block">
+          <img src={slot.signed_url ?? undefined} alt={slot.alt} className="aspect-video w-full object-cover" />
+          {slot.status === 'queued' && (
+            <span className="absolute bottom-2 left-2 rounded bg-slate-900/80 px-2 py-0.5 text-[11px] text-white">排隊中</span>
+          )}
+        </span>
       ) : (
         <span className="flex aspect-video flex-col items-center justify-center gap-1 px-3 text-center">
-          {busy ? <Loader2 size={16} className="animate-spin text-teal-700" /> : <ImagePlus size={16} className="text-slate-500" />}
-          <span className="text-[12px] font-semibold text-slate-700">此處應為圖片</span>
+          {busy || slot.status === 'queued' ? <Loader2 size={16} className="animate-spin text-teal-700" /> : <ImagePlus size={16} className="text-slate-500" />}
+          <span className="text-[12px] font-semibold text-slate-700">{slot.status === 'queued' ? '排隊中，上一張完成後自動生成' : '此處應為圖片'}</span>
           <span className="text-[11px] text-slate-500">{slot.alt}</span>
           {slot.status === 'failed' && slot.error && (
             <span className="line-clamp-2 text-[10.5px] text-rose-700">{slot.error}</span>
@@ -140,7 +145,7 @@ interface StudioBodyProps {
 }
 
 function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
-  const { acting, refresh, updatePost, updateTarget, review, buildPackage, markPublished, generateMedia } = workspace;
+  const { acting, mediaActing, refresh, updatePost, updateTarget, review, buildPackage, markPublished, generateMedia } = workspace;
   const meta = socialPostStatusMeta(post.status);
   const groups = useMemo(() => groupTargetsByPlatform(post.targets), [post.targets]);
   const [editing, setEditing] = useState(false);
@@ -187,8 +192,8 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
   const packageBusy = acting === `package:${post.id}`;
   const manifest = parseMediaManifest(post.media_manifest);
   const mediaFailed = mediaHasFailure(manifest);
-  const retryingFailed = acting === `media:failed:${post.id}`;
-  const mediaLocked = typeof acting === 'string' && acting.startsWith('media:') && acting.endsWith(post.id);
+  const retryingFailed = mediaActing.has(`media:failed:${post.id}`);
+  const slotBusy = (slotId: string) => mediaActing.has(`media:${slotId}:${post.id}`);
   const mediaEditable = !['published', 'publishing', 'cancelled'].includes(post.status);
 
   const rewritePrompt = async (slotId: string, direction: string) => {
@@ -419,8 +424,8 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
             <div className="mx-auto max-w-[820px]">
               <MediaFrame
                 slot={manifest.slots[0]}
-                busy={acting === `media:${manifest.slots[0].id}:${post.id}` || (retryingFailed && manifest.slots[0].status === 'failed')}
-                disabled={mediaLocked || !mediaEditable}
+                busy={slotBusy(manifest.slots[0].id) || (retryingFailed && manifest.slots[0].status === 'failed')}
+                disabled={slotBusy(manifest.slots[0].id) || !mediaEditable}
                 onGenerate={() => openRegenerate(manifest.slots[0].id)}
               />
               <h1 className="mt-3 text-[24px] font-bold leading-snug text-[#0d1a2d]">{post.title}</h1>
@@ -438,8 +443,8 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
                   <MediaFrame
                     key={slot.id}
                     slot={slot}
-                    busy={acting === `media:${slot.id}:${post.id}` || (retryingFailed && slot.status === 'failed')}
-                    disabled={mediaLocked || !mediaEditable}
+                    busy={slotBusy(slot.id) || (retryingFailed && slot.status === 'failed')}
+                    disabled={slotBusy(slot.id) || !mediaEditable}
                     onGenerate={() => openRegenerate(slot.id)}
                   />
                 ))}
@@ -644,11 +649,11 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
             rewriting={rewritingPrompt}
             prompt={promptDraft}
             onPrompt={setPromptDraft}
-            imageBusy={mediaLocked}
+            imageBusy={pendingSlotId ? slotBusy(pendingSlotId) : false}
           />
           <DialogFooter>
             <Button variant="ghost" onClick={closePromptDialog}>關閉</Button>
-            <Button onClick={confirmRegenerate} disabled={mediaLocked || rewritingPrompt || !promptDraft.trim()}>重新生成</Button>
+            <Button onClick={confirmRegenerate} disabled={(pendingSlotId ? slotBusy(pendingSlotId) : false) || rewritingPrompt || !promptDraft.trim()}>重新生成</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

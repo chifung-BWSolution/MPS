@@ -44,6 +44,18 @@ function readJpegSize(bytes: Uint8Array): { width: number; height: number } | nu
   return null;
 }
 
+export class RunningHubBusyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RunningHubBusyError";
+  }
+}
+
+function runningHubMustQueue(code: number | undefined, message: string | undefined): boolean {
+  if (code === 421 || code === 804 || code === 814) return true;
+  return /排队|隊列|队列|繁忙|并发|並發|queue|TASK_IS_RUNNING/i.test(message || "");
+}
+
 export async function generateRunningHubImage(prompt: string, timeoutMs = 140_000): Promise<RunningHubImageBytes> {
   const apiKey = (Deno.env.get("RUNNINGHUB_API_KEY") || "").trim();
   const accessPassword = (Deno.env.get("RUNNINGHUB_ACCESS_PASSWORD") || "").trim();
@@ -70,6 +82,9 @@ export async function generateRunningHubImage(prompt: string, timeoutMs = 140_00
     data?: { taskId?: string };
   };
   const taskId = created.data?.taskId;
+  if (runningHubMustQueue(created.code, created.msg)) {
+    throw new RunningHubBusyError(created.msg || "RunningHub 需要排隊，無法立即生成");
+  }
   if (!runResponse.ok || created.code !== 0 || !taskId) {
     throw new Error(created.msg || "RunningHub 沒有接受生圖任務");
   }

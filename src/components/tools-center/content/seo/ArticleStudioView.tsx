@@ -267,6 +267,7 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
   const [promptDraft, setPromptDraft] = useState('');
   const [promptDirection, setPromptDirection] = useState('');
   const [rewritingPrompt, setRewritingPrompt] = useState(false);
+  const [generatingSlots, setGeneratingSlots] = useState<ReadonlySet<string>>(new Set());
   const promptRequestRef = useRef(0);
   const [slotPrompts, setSlotPrompts] = useState<Record<string, string>>({});
   const seoColumnRef = useRef<HTMLDivElement>(null);
@@ -662,7 +663,7 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
       toast.error('提示詞不能直接貼上正文，請先按「重新生成 Prompt」');
       return;
     }
-    setBusyAction('cover');
+    setGeneratingSlots((current) => new Set(current).add(slotId));
     const postId = socialPostId(article);
     const task = postId
       ? invokeContentFunction('content-social', {
@@ -680,7 +681,13 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
       .catch((error: unknown) => {
         toast.error(contentErrorMessage(error));
       })
-      .finally(() => setBusyAction(null));
+      .finally(() => {
+        setGeneratingSlots((current) => {
+          const next = new Set(current);
+          next.delete(slotId);
+          return next;
+        });
+      });
   };
 
   return (
@@ -1149,14 +1156,14 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
             rewriting={rewritingPrompt}
             prompt={promptDraft}
             onPrompt={setPromptDraft}
-            imageBusy={busyAction === 'cover'}
+            imageBusy={regenSlot ? generatingSlots.has(regenSlot) : false}
           />
           <DialogFooter className="gap-2">
             <Button type="button" variant="ghost" onClick={closePromptDialog}>
               關閉
             </Button>
-            <Button type="button" disabled={busyAction === 'cover' || rewritingPrompt || !promptDraft.trim()} onClick={confirmRegenerate}>
-              {busyAction === 'cover' ? <Loader2 size={13} className="animate-spin" /> : <ImageIcon size={13} />}
+            <Button type="button" disabled={(regenSlot ? generatingSlots.has(regenSlot) : false) || rewritingPrompt || !promptDraft.trim()} onClick={confirmRegenerate}>
+              {regenSlot && generatingSlots.has(regenSlot) ? <Loader2 size={13} className="animate-spin" /> : <ImageIcon size={13} />}
               重新生成
             </Button>
           </DialogFooter>
