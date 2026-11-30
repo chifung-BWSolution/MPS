@@ -1,4 +1,5 @@
-import { useApp, mainMenuItems } from '@/context/AppContext';
+import { Fragment, useEffect, useState } from 'react';
+import { useApp, mainMenuItems, type SubMenuItem } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings, isSuperAdmin } from '@/lib/permissions';
 import {
@@ -14,6 +15,7 @@ import {
   CreditCard,
   Settings,
   Globe,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Home,
@@ -44,6 +46,80 @@ const moduleIcons: Record<string, React.ElementType> = {
   'settings': Settings,
 };
 
+interface SidebarSection {
+  label: string;
+  items: SubMenuItem[];
+}
+
+/** Group visible submenus by their `section`, preserving first-seen order. */
+function groupBySection(items: SubMenuItem[]): SidebarSection[] {
+  const sections: SidebarSection[] = [];
+  const byLabel = new Map<string, SidebarSection>();
+
+  for (const item of items) {
+    const label = item.section?.trim() ?? '';
+    let section = byLabel.get(label);
+    if (!section) {
+      section = { label, items: [] };
+      byLabel.set(label, section);
+      sections.push(section);
+    }
+    section.items.push(item);
+  }
+
+  return sections;
+}
+
+function SidebarSubItem({
+  subItem,
+  currentModule,
+  currentSubModule,
+  sidebarCollapsed,
+  indented = false,
+}: {
+  subItem: SubMenuItem;
+  currentModule: string;
+  currentSubModule: string;
+  sidebarCollapsed: boolean;
+  indented?: boolean;
+}) {
+  const isSubActive = !subItem.linkTo && currentSubModule === subItem.id;
+
+  return (
+    <li>
+      <AppLink
+        module={subItem.linkTo?.module ?? currentModule}
+        subModule={subItem.linkTo?.subModule ?? subItem.id}
+        aria-current={isSubActive ? 'page' : undefined}
+        className={cn(
+          'w-full flex items-center gap-2.5 py-2 rounded-md text-[13px] font-medium transition-all duration-200 no-underline',
+          indented ? 'pl-6 pr-3' : 'px-3',
+          isSubActive
+            ? 'bg-teal-50 text-teal-700 border border-teal-100'
+            : 'text-[#0d1a2d]/70 hover:bg-[#f5f8fc] hover:text-[#0d1a2d]',
+          sidebarCollapsed && 'justify-center px-0'
+        )}
+        title={sidebarCollapsed || indented ? subItem.label : undefined}
+      >
+        {!sidebarCollapsed ? (
+          <>
+            <span className={cn(
+              'w-1.5 h-1.5 rounded-full shrink-0',
+              isSubActive ? 'bg-teal-500' : 'bg-[#0d1a2d]/20'
+            )} />
+            <span className={cn(indented && 'min-w-0 truncate')}>{subItem.label}</span>
+          </>
+        ) : (
+          <span className={cn(
+            'w-2 h-2 rounded-full',
+            isSubActive ? 'bg-teal-500' : 'bg-[#0d1a2d]/20'
+          )} />
+        )}
+      </AppLink>
+    </li>
+  );
+}
+
 function getRoleLabel(role: string) {
   switch (role) {
     case 'management': return '管理層';
@@ -64,11 +140,50 @@ export function Sidebar() {
   const { systemUser, userInfo } = useAuth();
   const canSeeAdmin = canAccessSettings(systemUser?.role);
   const canSeeSuperAdmin = isSuperAdmin(userInfo?.role_tag, systemUser?.position);
+  const [collapsedSections, setCollapsedSections] = useState<string[]>([]);
 
   // Get the current module's menu item
   const currentMenuData = mainMenuItems.find(m => m.id === currentModule);
   const ModuleIcon = moduleIcons[currentModule] || LayoutDashboard;
-  const hasSubMenus = currentMenuData && currentMenuData.subMenus.length > 0;
+
+  const visibleSubItems = (currentMenuData?.subMenus ?? []).filter((subItem) => {
+    if (subItem.hidden) return false;
+    if (subItem.adminOnly && !canSeeAdmin) return false;
+    if (subItem.superAdminOnly && !canSeeSuperAdmin) return false;
+    return true;
+  });
+  const hasSubMenus = visibleSubItems.length > 0;
+
+  // Only tools-center (and future modules that opt in) renders sections as
+  // collapsible first-level menus. Every other module keeps the flat list.
+  const useSectionMenus = Boolean(currentMenuData?.collapsibleSections) && !sidebarCollapsed;
+  const sections = useSectionMenus ? groupBySection(visibleSubItems) : [];
+
+  const sectionKey = (label: string) => `${currentModule}:${label}`;
+
+  // Opening a page must reveal its first-level menu, but a manual collapse of
+  // the current group should not be undone until the user navigates elsewhere.
+  useEffect(() => {
+    if (!currentMenuData?.collapsibleSections) return;
+    const activeItem = currentMenuData.subMenus.find(
+      (item) => !item.linkTo && item.id === currentSubModule,
+    );
+    const activeSection = activeItem?.section?.trim();
+    if (!activeSection) return;
+    const key = `${currentModule}:${activeSection}`;
+    setCollapsedSections((previous) =>
+      previous.includes(key) ? previous.filter((item) => item !== key) : previous,
+    );
+  }, [currentModule, currentSubModule, currentMenuData]);
+
+  const toggleSection = (label: string) => {
+    const key = sectionKey(label);
+    setCollapsedSections((previous) =>
+      previous.includes(key)
+        ? previous.filter((item) => item !== key)
+        : [...previous, key],
+    );
+  };
 
   return (
     <aside
@@ -111,58 +226,101 @@ export function Sidebar() {
       {/* Sub-menu Navigation */}
       <nav className="flex-1 overflow-y-auto py-3 px-2">
         {hasSubMenus ? (
-          <ul className="space-y-0.5">
-            {currentMenuData.subMenus.filter((subItem) => !subItem.hidden && (!subItem.adminOnly || canSeeAdmin) && (!subItem.superAdminOnly || canSeeSuperAdmin)).map((subItem, index, visibleItems) => {
-              const isSubActive = !subItem.linkTo && currentSubModule === subItem.id;
-              const prevSection = index > 0 ? visibleItems[index - 1]?.section : undefined;
-              const showSection =
-                !sidebarCollapsed &&
-                !!subItem.section &&
-                subItem.section !== prevSection;
+          useSectionMenus ? (
+            <ul className="space-y-0.5">
+              {sections.map((section, sectionIndex) => {
+                const key = sectionKey(section.label);
+                const isCollapsed = collapsedSections.includes(key);
+                const isSectionActive = section.items.some(
+                  (item) => !item.linkTo && item.id === currentSubModule,
+                );
 
-              return (
-                <li key={subItem.id}>
-                  {showSection && (
-                    <div
+                if (!section.label) {
+                  return section.items.map((item) => (
+                    <SidebarSubItem
+                      key={item.id}
+                      subItem={item}
+                      currentModule={currentModule}
+                      currentSubModule={currentSubModule}
+                      sidebarCollapsed={sidebarCollapsed}
+                    />
+                  ));
+                }
+
+                return (
+                  <li key={key} className="space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleSection(section.label)}
+                      aria-expanded={!isCollapsed}
+                      aria-controls={`sidebar-section-${currentModule}-${sectionIndex}`}
                       className={cn(
-                        'px-3 pt-3 pb-1 text-[11px] font-semibold text-muted-foreground',
-                        index === 0 && 'pt-1',
+                        'w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-[12px] font-semibold transition-colors duration-200 hover:bg-[#f5f8fc]',
+                        isSectionActive ? 'text-teal-700' : 'text-[#0d1a2d]/75',
                       )}
                     >
-                      {subItem.section}
-                    </div>
-                  )}
-                  <AppLink
-                    module={subItem.linkTo?.module ?? currentModule}
-                    subModule={subItem.linkTo?.subModule ?? subItem.id}
-                    className={cn(
-                      'w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-[13px] font-medium transition-all duration-200 no-underline',
-                      isSubActive
-                        ? 'bg-teal-50 text-teal-700 border border-teal-100'
-                        : 'text-[#0d1a2d]/70 hover:bg-[#f5f8fc] hover:text-[#0d1a2d]',
-                      sidebarCollapsed && 'justify-center px-0'
+                      <span className="min-w-0 truncate">{section.label}</span>
+                      {isCollapsed ? (
+                        <ChevronRight size={14} className="shrink-0" />
+                      ) : (
+                        <ChevronDown size={14} className="shrink-0" />
+                      )}
+                    </button>
+                    {!isCollapsed && (
+                      <ul
+                        id={`sidebar-section-${currentModule}-${sectionIndex}`}
+                        className="space-y-0.5"
+                      >
+                        {section.items.map((item) => (
+                          <SidebarSubItem
+                            key={item.id}
+                            subItem={item}
+                            currentModule={currentModule}
+                            currentSubModule={currentSubModule}
+                            sidebarCollapsed={sidebarCollapsed}
+                            indented
+                          />
+                        ))}
+                      </ul>
                     )}
-                    title={sidebarCollapsed ? subItem.label : undefined}
-                  >
-                    {!sidebarCollapsed ? (
-                      <>
-                        <span className={cn(
-                          'w-1.5 h-1.5 rounded-full shrink-0',
-                          isSubActive ? 'bg-teal-500' : 'bg-[#0d1a2d]/20'
-                        )} />
-                        <span>{subItem.label}</span>
-                      </>
-                    ) : (
-                      <span className={cn(
-                        'w-2 h-2 rounded-full',
-                        isSubActive ? 'bg-teal-500' : 'bg-[#0d1a2d]/20'
-                      )} />
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <ul className="space-y-0.5">
+              {visibleSubItems.map((subItem, index, visibleItems) => {
+                const prevSection = index > 0 ? visibleItems[index - 1]?.section : undefined;
+                const showSection =
+                  !sidebarCollapsed &&
+                  !!subItem.section &&
+                  subItem.section !== prevSection;
+
+                return (
+                  <Fragment key={subItem.id}>
+                    {showSection && (
+                      <li>
+                        <div
+                          className={cn(
+                            'px-3 pt-3 pb-1 text-[11px] font-semibold text-muted-foreground',
+                            index === 0 && 'pt-1',
+                          )}
+                        >
+                          {subItem.section}
+                        </div>
+                      </li>
                     )}
-                  </AppLink>
-                </li>
-              );
-            })}
-          </ul>
+                    <SidebarSubItem
+                      subItem={subItem}
+                      currentModule={currentModule}
+                      currentSubModule={currentSubModule}
+                      sidebarCollapsed={sidebarCollapsed}
+                    />
+                  </Fragment>
+                );
+              })}
+            </ul>
+          )
         ) : (
           !sidebarCollapsed && (
             <div className="px-3 py-4 text-[12px] text-muted-foreground text-center">

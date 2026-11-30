@@ -15,6 +15,18 @@
 | `/tools-center/training-modules` | 培訓模組 | 學習資源 |
 | `/tools-center/training-progress` | 培訓進度追蹤 | 個人進度 |
 
+### 側邊欄架構
+
+工具中心側邊欄為兩級：一級分組可折疊，二級為工具入口。
+
+| 一級菜單 | 二級工具 |
+|------|-------|
+| 網站營運 | Readdy → Framer 轉換、ALT Pilot |
+| 市場營銷 | 社媒自動化營運、熱點雷達、AI跨平台一稿多發、AI文案工坊、模板庫 |
+| 媒體設計 | AI 圖片說明生成、Prompt 資料庫 |
+| 廣告助手 | SEO 雷達、AI SEO標題生成器、AI 關鍵字生成器 |
+| 學習培訓 | 培訓模組、培訓進度追蹤 |
+
 ---
 
 ## SEO 雷達 (/seo-radar)

@@ -428,10 +428,14 @@ assert.ok(
 
 // 24. 靜態：導覽與 UI
 const appContext = read('../src/context/AppContext.tsx');
-assert.ok(appContext.includes("id: 'tone-rewrite', label: 'AI文案工坊'"), 'sidebar label must be AI文案工坊');
-const altPilotIndex = appContext.indexOf("id: 'alt-pilot'");
-const aiCopyStudioIndex = appContext.indexOf("id: 'tone-rewrite'");
-assert.ok(aiCopyStudioIndex > -1 && aiCopyStudioIndex < altPilotIndex, 'AI文案工坊 must sit before ALT Pilot');
+assert.ok(
+  appContext.includes("id: 'tone-rewrite', label: 'AI文案工坊', section: '市場營銷'"),
+  'AI文案工坊 must sit under 市場營銷',
+);
+assert.ok(
+  appContext.includes("id: 'alt-pilot', label: 'ALT Pilot', section: '網站營運'"),
+  'ALT Pilot must sit under 網站營運',
+);
 const toolsCenter = read('../src/components/tools-center/ToolsCenterModule.tsx');
 assert.ok(toolsCenter.includes('CopyStudioTool'), 'ToolsCenterModule must render CopyStudioTool');
 assert.ok(toolsCenter.includes('AI文案工坊'), 'ToolsCenterModule title must be AI文案工坊');

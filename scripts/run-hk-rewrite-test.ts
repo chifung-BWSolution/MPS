@@ -133,11 +133,18 @@ for (const list of [
 
 // 12. 靜態導覽
 const appContext = read('../src/context/AppContext.tsx');
-const toneIndex = appContext.indexOf("id: 'tone-rewrite'");
-const captionIndex = appContext.indexOf("id: 'ai-caption'");
-const promptIndex = appContext.indexOf("id: 'prompt-library'");
-assert.ok(toneIndex > -1, 'tone-rewrite submenu missing');
-assert.ok(toneIndex > captionIndex && toneIndex < promptIndex, 'tone-rewrite must sit after ai-caption');
+assert.ok(
+  appContext.includes("id: 'tone-rewrite', label: 'AI文案工坊', section: '市場營銷'"),
+  'tone-rewrite must sit under 市場營銷',
+);
+assert.ok(
+  appContext.includes("id: 'ai-caption', label: 'AI 圖片說明生成', section: '媒體設計'"),
+  'ai-caption must sit under 媒體設計',
+);
+assert.ok(
+  appContext.includes("id: 'prompt-library', label: 'Prompt 資料庫', section: '媒體設計'"),
+  'prompt-library must sit under 媒體設計',
+);
 const toolsCenter = read('../src/components/tools-center/ToolsCenterModule.tsx');
 assert.ok(toolsCenter.includes('CopyStudioTool'), 'ToolsCenterModule must render CopyStudioTool');
 

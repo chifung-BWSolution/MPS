@@ -808,14 +808,20 @@ if (!SKIP_WIRING) {
   console.log('\n7. 接線斷言');
 
   const appContext = read('src/context/AppContext.tsx');
-  const seoRadarIndex = appContext.indexOf("id: 'seo-radar'");
-  const hotspotIndex = appContext.indexOf("id: 'hotspot-radar'");
-  const crosspostIndex = appContext.indexOf("id: 'crosspost'");
 
-  check('菜單順序：seo-radar → hotspot-radar → crosspost', () => {
-    assert.ok(seoRadarIndex > 0, '找不到 seo-radar');
-    assert.ok(hotspotIndex > seoRadarIndex, 'hotspot-radar 必須在 seo-radar 之後');
-    assert.ok(crosspostIndex > hotspotIndex, 'hotspot-radar 必須在 crosspost 之前');
+  check('菜單分組：seo-radar 在廣告助手；hotspot-radar、crosspost 在市場營銷', () => {
+    assert.ok(
+      appContext.includes("id: 'seo-radar', label: 'SEO 雷達', section: '廣告助手'"),
+      'seo-radar 必須在廣告助手',
+    );
+    assert.ok(
+      appContext.includes("id: 'hotspot-radar', label: '熱點雷達', section: '市場營銷'"),
+      'hotspot-radar 必須在市場營銷',
+    );
+    assert.ok(
+      appContext.includes("id: 'crosspost', label: 'AI跨平台一稿多發', section: '市場營銷'"),
+      'crosspost 必須在市場營銷',
+    );
     assert.ok(appContext.includes("label: '熱點雷達'"));
   });
 

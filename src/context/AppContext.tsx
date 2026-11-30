@@ -22,7 +22,7 @@ export interface SubMenuItem {
 
 export function resolveSubModule(module: string, sub?: string): string {
   const menuItem = mainMenuItems.find(m => m.id === module);
-  const defaultSub = menuItem?.subMenus[0]?.id || 'overview';
+  const defaultSub = menuItem?.defaultSub || menuItem?.subMenus[0]?.id || 'overview';
   if (!sub) return isQuotationSectionModule(module) ? 'pitching' : defaultSub;
   // Legacy alias: 影片管理 → 影片統籌
   if (module === 'video' && sub === 'management') return 'coordination';
@@ -91,6 +91,10 @@ export interface MainMenuItem {
   id: string;
   label: string;
   subMenus: SubMenuItem[];
+  /** Render `section` values as collapsible first-level menus in the sidebar. */
+  collapsibleSections?: boolean;
+  /** Submenu used when navigating to the module without a submodule. */
+  defaultSub?: string;
 }
 
 const quotationSectionSubMenus: SubMenuItem[] = [
@@ -229,21 +233,23 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'tools-center',
     label: '工具中心',
+    collapsibleSections: true,
+    defaultSub: 'social-automation',
     subMenus: [
-      { id: 'social-automation', label: '社媒自動化營運', adminOnly: true },
-      { id: 'readdy-framer', label: 'Readdy → Framer 轉換' },
-      { id: 'seo-radar', label: 'SEO 雷達' },
-      { id: 'hotspot-radar', label: '熱點雷達' },
-      { id: 'crosspost', label: 'AI跨平台一稿多發' },
-      { id: 'ai-keyword', label: 'AI 關鍵字生成器' },
-      { id: 'ai-title', label: 'AI SEO標題生成器' },
-      { id: 'ai-caption', label: 'AI 圖片說明生成' },
-      { id: 'tone-rewrite', label: 'AI文案工坊' },
-      { id: 'alt-pilot', label: 'ALT Pilot' },
-      { id: 'prompt-library', label: 'Prompt 資料庫' },
-      { id: 'templates', label: '模板庫' },
-      { id: 'training-modules', label: '培訓模組' },
-      { id: 'training-progress', label: '培訓進度追蹤' },
+      { id: 'readdy-framer', label: 'Readdy → Framer 轉換', section: '網站營運' },
+      { id: 'alt-pilot', label: 'ALT Pilot', section: '網站營運' },
+      { id: 'social-automation', label: '社媒自動化營運', section: '市場營銷', adminOnly: true },
+      { id: 'hotspot-radar', label: '熱點雷達', section: '市場營銷' },
+      { id: 'crosspost', label: 'AI跨平台一稿多發', section: '市場營銷' },
+      { id: 'tone-rewrite', label: 'AI文案工坊', section: '市場營銷' },
+      { id: 'templates', label: '模板庫', section: '市場營銷' },
+      { id: 'ai-caption', label: 'AI 圖片說明生成', section: '媒體設計' },
+      { id: 'prompt-library', label: 'Prompt 資料庫', section: '媒體設計' },
+      { id: 'seo-radar', label: 'SEO 雷達', section: '廣告助手' },
+      { id: 'ai-title', label: 'AI SEO標題生成器', section: '廣告助手' },
+      { id: 'ai-keyword', label: 'AI 關鍵字生成器', section: '廣告助手' },
+      { id: 'training-modules', label: '培訓模組', section: '學習培訓' },
+      { id: 'training-progress', label: '培訓進度追蹤', section: '學習培訓' },
     ],
   },
   {
