@@ -3,7 +3,7 @@
  * 不生圖。同一 post + site 已有文章就跳過。
  */
 
-import { askTextLlmJson, generateArticleWithLlm } from "./contentLlm.ts";
+import { askSocialJson, generateSocialSiteArticle } from "./contentSocialLlm.ts";
 import { getContentAdapter } from "./contentAdapters/index.ts";
 import { ContentVaultError, unsealCredential } from "./contentVault.ts";
 import { serviceClient } from "./contentAuth.ts";
@@ -72,7 +72,7 @@ async function loadPost(db: Db, postId: string) {
 async function classifyDomains(sample: string): Promise<ContentDomainId[]> {
   const inferred = inferDomainsFromText(sample);
   if (inferred.length > 0) return inferred;
-  const payload = await askTextLlmJson(
+  const payload = await askSocialJson(
     [
       "你只能從 beauty、fashion 兩個 id 裡選領域。beauty＝美妝，fashion＝時尚。",
       "不要發明其他標籤。沒有把握就回傳空陣列。只輸出 JSON：{\"domains\":[\"beauty\"]}",
@@ -94,7 +94,7 @@ async function describeArticles(
   const lines = articles
     .map((article, index) => `${index + 1}. ${article.title}｜${article.excerpt}`)
     .join("\n");
-  const payload = await askTextLlmJson(
+  const payload = await askSocialJson(
     [
       `閱讀「${siteName}」最近文章，用繁體中文摘要這站的內容喜好。`,
       "只輸出 JSON：{\"summary\":\"80字內\",\"preferences\":\"語氣、常寫題材、避免的寫法，120字內\"}",
@@ -352,11 +352,7 @@ export async function enrichSocialPost(db: Db, postId: string, startedAt: number
     };
 
     try {
-      const generated = await generateArticleWithLlm({
-        brief,
-        parseOptions: { brief },
-        timeoutMs: 40_000,
-      });
+      const generated = await generateSocialSiteArticle(brief, 55_000);
       const slug = ensureUniqueSlug(
         generated.generated.slug || slugifyTitle(generated.generated.title),
         await existingSlugs(db, siteId),

@@ -1,6 +1,12 @@
 import { fetchWithAiUsage } from "./ai-usage.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import type { ComposedLongform } from "../../../src/lib/contentSocialGenerate.ts";
+import {
+  buildGenerationPrompt,
+  isValidGeneratedArticle,
+  parseGeneratedArticle,
+} from "../../../src/lib/contentGenerate.ts";
+import type { ContentBrief } from "../../../src/lib/contentTypes.ts";
 import { GEMINI_4_MODEL, resolveGeminiModel } from "../../../src/lib/llmProviderOrder.ts";
 
 /**
@@ -456,4 +462,78 @@ export async function composeWithGrok(input: SocialLlmInput): Promise<SocialLlmR
         tokens_out: response.tokensOut,
     },
   };
+}
+
+/** 領域、站點方向這類短 JSON。失敗回 null，不改走 Grok。 */
+export async function askSocialJson(
+  prompt: string,
+  timeoutMs = 18_000,
+): Promise<Record<string, unknown> | null> {
+  if (!apiKey()) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await postGemini({
+      model: grokModel(),
+      prompt,
+      temperature: 0.2,
+      maxOutputTokens: 1024,
+      signal: controller.signal,
+      operation: "social_enrich_json",
+    });
+    if (!response.ok || !response.text) return null;
+    const parsed = extractJson(response.text);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * 社媒命中站點後的站內文章。與社媒產稿同一條 Gemini 路徑：
+ * 關閉思考預算，避免 gemini-4-hydrogen 把長文請求耗在思考上。
+ */
+export async function generateSocialSiteArticle(
+  brief: ContentBrief,
+  timeoutMs = 55_000,
+): Promise<{ generated: ReturnType<typeof parseGeneratedArticle> }> {
+  if (!apiKey()) throw new SocialLlmError("not_configured", "缺少 GEMINI_API_KEY");
+  const model = grokModel();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await postGemini({
+      model,
+      prompt: `你只輸出合法 JSON，不要加任何解釋或 markdown 圍欄。\n\n${buildGenerationPrompt(brief)}`,
+      temperature: 0.65,
+      maxOutputTokens: 8_192,
+      signal: controller.signal,
+      operation: "social_site_article",
+    });
+    if (!response.ok) {
+      throw new SocialLlmError(
+        `http_${response.status}`,
+        `Gemini 回應 ${response.status}：${response.raw.slice(0, 300)}`,
+      );
+    }
+    const generated = parseGeneratedArticle(extractJson(response.text), { brief });
+    if (!isValidGeneratedArticle(generated)) {
+      throw new SocialLlmError("invalid_content", "Gemini 回傳的站內文章不完整");
+    }
+    return { generated };
+  } catch (error) {
+    if (error instanceof SocialLlmError) throw error;
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new SocialLlmError("timeout", `Gemini 逾時（${timeoutMs}ms）`);
+    }
+    throw new SocialLlmError(
+      "network",
+      error instanceof Error ? error.message : "Gemini 失敗",
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 }
