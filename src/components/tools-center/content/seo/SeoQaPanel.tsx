@@ -63,6 +63,8 @@ export interface SeoQaPanelProps {
   wordCountMax?: number;
   onFocusField?: (field: ArticleEditableField) => void;
   className?: string;
+  /** 放進頁籤同一張卡時，去掉自己的外框 */
+  embedded?: boolean;
 }
 
 function CheckRow({
@@ -195,6 +197,7 @@ export function SeoQaPanel({
   wordCountMax,
   onFocusField,
   className,
+  embedded = false,
 }: SeoQaPanelProps) {
   const passedHard = report.hard.filter((check) => check.passed).length;
   const passedSoft = report.soft.filter((check) => check.passed).length;
@@ -206,9 +209,9 @@ export function SeoQaPanel({
       : null;
 
   return (
-    <div className={cn('space-y-3', className)}>
+    <div className={cn(embedded ? 'divide-y divide-[rgba(13,26,45,0.06)]' : 'space-y-3', className)}>
       {/* 分數摘要 */}
-      <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card">
+      <div className={cn(embedded ? 'p-3' : 'rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card')}>
         <div className="flex items-start justify-between gap-2">
           <div>
             <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#0d1a2d]">
@@ -255,7 +258,7 @@ export function SeoQaPanel({
       </div>
 
       {/* 硬檢查 */}
-      <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-2 shadow-card">
+      <div className={cn(embedded ? 'p-2' : 'rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-2 shadow-card')}>
         <GroupHeader title="硬檢查（未過不可 Confirm）" passed={passedHard} total={report.hard.length} hard />
         <div className="mt-1 space-y-0.5">
           {report.hard.map((check) => (
@@ -279,7 +282,7 @@ export function SeoQaPanel({
       )}
 
       {/* 軟檢查 */}
-      <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-2 shadow-card">
+      <div className={cn(embedded ? 'p-2' : 'rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-2 shadow-card')}>
         <GroupHeader title="軟檢查（只影響分數）" passed={passedSoft} total={report.soft.length} hard={false} />
         <div className="mt-1 space-y-0.5">
           {report.soft.map((check) => (

@@ -127,15 +127,35 @@ function SiteLayoutPreview({
   siteName,
   domain,
   timezone,
+  minHeight,
+  onCoverClick,
 }: {
   article: ContentArticle;
   coverUrl: string | null;
   siteName: string | null;
   domain: string | null;
   timezone: string;
+  /** 與主標題／SEO 欄同高；文章本身更高時由內容把卡片撐開 */
+  minHeight?: number;
+  onCoverClick?: () => void;
 }) {
+  const cover = coverUrl ? (
+    <img src={coverUrl} alt={article.title} className="h-full w-full object-cover" />
+  ) : (
+    <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-teal-700 to-slate-900 text-white/80">
+      <ImageIcon size={22} strokeWidth={1.5} />
+      <span className="px-6 text-center text-[13px] font-semibold leading-snug">
+        {article.title || '尚未設定封面'}
+      </span>
+      {onCoverClick && <span className="text-[11px] text-white/70">點擊產生封面圖卡</span>}
+    </div>
+  );
+
   return (
-    <div className="overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
+    <div
+      className="flex flex-col overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card"
+      style={minHeight && minHeight > 0 ? { minHeight } : undefined}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(13,26,45,0.06)] bg-slate-50/70 px-3 py-2">
         <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#0d1a2d]">
           <span className="h-1.5 w-1.5 rounded-full bg-teal-500" />
@@ -147,7 +167,7 @@ function SiteLayoutPreview({
         </div>
       </div>
 
-      <div className="max-h-[calc(100vh-300px)] overflow-y-auto bg-[#fbfcfe] p-3">
+      <div className="flex-1 bg-[#fbfcfe] p-3">
         <div className="mx-auto max-w-[820px] rounded-md border border-[rgba(13,26,45,0.06)] bg-white px-5 py-6 shadow-sm sm:px-8">
           {/* 官網頁首 */}
           <div className="flex items-center justify-between border-b border-[rgba(13,26,45,0.06)] pb-3">
@@ -159,19 +179,17 @@ function SiteLayoutPreview({
             </div>
           </div>
 
-          {/* 16:9 封面 */}
-          <div className="relative mt-4 aspect-video w-full overflow-hidden rounded-md bg-slate-100">
-            {coverUrl ? (
-              <img src={coverUrl} alt={article.title} className="h-full w-full object-cover" />
-            ) : (
-              <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-teal-700 to-slate-900 text-white/80">
-                <ImageIcon size={22} strokeWidth={1.5} />
-                <span className="px-6 text-center text-[13px] font-semibold leading-snug">
-                  {article.title || '尚未設定封面'}
-                </span>
-              </div>
-            )}
-          </div>
+          {onCoverClick && !coverUrl ? (
+            <button
+              type="button"
+              onClick={onCoverClick}
+              className="relative mt-4 aspect-video w-full overflow-hidden rounded-md bg-slate-100 text-left"
+            >
+              {cover}
+            </button>
+          ) : (
+            <div className="relative mt-4 aspect-video w-full overflow-hidden rounded-md bg-slate-100">{cover}</div>
+          )}
 
           {/* H1 / 摘要 / 正文（H2、圖片由 Markdown 渲染） */}
           <article className="mt-5">
@@ -234,6 +252,9 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
   const [deleteReason, setDeleteReason] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [rightTab, setRightTab] = useState<'qa' | 'images'>('qa');
+  const [coverPromptOpen, setCoverPromptOpen] = useState(false);
+  const editorColumnRef = useRef<HTMLDivElement>(null);
+  const [editorColumnHeight, setEditorColumnHeight] = useState(0);
 
   const loadedVersionRef = useRef<string | null>(null);
 
@@ -245,6 +266,16 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
     loadedVersionRef.current = key;
     setDraftValues(articleDraftFromArticle(detail.article));
   }, [detail]);
+
+  useEffect(() => {
+    const node = editorColumnRef.current;
+    if (!node || typeof ResizeObserver === 'undefined') return;
+    const update = () => setEditorColumnHeight(Math.ceil(node.getBoundingClientRect().height));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [detail?.article.id, draftValues?.title, draftValues?.body_md, draftValues?.meta_description]);
 
   const article = detail?.article ?? null;
   const timezone = detail?.site?.timezone?.trim() || HONG_KONG_TIME_ZONE;
@@ -647,11 +678,13 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
             siteName={siteName}
             domain={domain}
             timezone={timezone}
+            minHeight={editorColumnHeight}
+            onCoverClick={canWrite && saveable && !coverUrl ? () => setCoverPromptOpen(true) : undefined}
           />
         </div>
 
         {/* 中：編輯器 */}
-        <div className="min-w-0">
+        <div ref={editorColumnRef} className="min-w-0">
           <ArticleEditor
             value={draftValues}
             onChange={handlePatch}
@@ -679,13 +712,13 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
         </div>
 
         {/* 右：檢查面板 */}
-        <div className="min-w-0">
+        <div className="min-w-0 overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
           <Tabs
             value={rightTab}
             onValueChange={(next) => setRightTab(next === 'images' ? 'images' : 'qa')}
           >
-            <TabsList className="grid w-full grid-cols-2 bg-slate-100">
-              <TabsTrigger value="qa" className="gap-1 text-[12px]">
+            <TabsList className="grid h-10 w-full grid-cols-2 rounded-none border-b border-[rgba(13,26,45,0.06)] bg-slate-50/80 p-0">
+              <TabsTrigger value="qa" className="h-full gap-1 rounded-none text-[12px] shadow-none data-[state=active]:bg-white data-[state=active]:shadow-none">
                 <ShieldCheck size={12} />
                 SEO 檢查
                 <span
@@ -697,15 +730,16 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
                   {qa.hard.filter((check) => check.passed).length}/{qa.hard.length}
                 </span>
               </TabsTrigger>
-              <TabsTrigger value="images" className="gap-1 text-[12px]">
+              <TabsTrigger value="images" className="h-full gap-1 rounded-none text-[12px] shadow-none data-[state=active]:bg-white data-[state=active]:shadow-none">
                 <ImageIcon size={12} />
                 圖片
                 {detail.coverAsset && <span className="ml-0.5 rounded bg-teal-100 px-1 text-[10px] font-bold text-teal-700">1</span>}
               </TabsTrigger>
             </TabsList>
 
-            <TabsContent value="qa" className="mt-2">
+            <TabsContent value="qa" className="mt-0">
               <SeoQaPanel
+                embedded
                 report={qa}
                 wordCountMin={seoDefaults.wordCountMin}
                 wordCountMax={seoDefaults.wordCountMax}
@@ -713,8 +747,9 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
               />
             </TabsContent>
 
-            <TabsContent value="images" className="mt-2">
+            <TabsContent value="images" className="mt-0">
               <ImagePickerPanel
+                embedded
                 siteId={article.site_id}
                 article={article}
                 coverAsset={detail.coverAsset}
@@ -974,6 +1009,41 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
             >
               <RefreshCw size={13} />
               重新載入最新版本
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={coverPromptOpen} onOpenChange={(next) => (busyAction === 'cover' ? undefined : setCoverPromptOpen(next))}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-[16px]">產生封面圖卡？</DialogTitle>
+            <DialogDescription className="text-[12.5px] leading-relaxed">
+              寫文章的文字模型不會生成照片。這張綠色區塊只是尚未設定封面的位置。確認後會產生一張 SVG 封面圖卡，並設成這篇文章的封面。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="ghost" disabled={busyAction === 'cover'} onClick={() => setCoverPromptOpen(false)}>
+              取消
+            </Button>
+            <Button
+              type="button"
+              disabled={busyAction === 'cover'}
+              onClick={() => {
+                setBusyAction('cover');
+                void generateCover()
+                  .then(() => {
+                    toast.success('已產生封面圖卡');
+                    setCoverPromptOpen(false);
+                  })
+                  .catch((error: unknown) => {
+                    toast.error(contentErrorMessage(error));
+                  })
+                  .finally(() => setBusyAction(null));
+              }}
+            >
+              {busyAction === 'cover' ? <Loader2 size={13} className="animate-spin" /> : <ImageIcon size={13} />}
+              產生封面
             </Button>
           </DialogFooter>
         </DialogContent>
