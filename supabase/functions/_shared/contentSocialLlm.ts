@@ -555,10 +555,11 @@ export async function composeSocialImagePrompt(input: {
   const direction = (input.direction || "").replace(/\s+/g, " ").trim().slice(0, 200);
   const title = (input.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
   const timeoutMs = input.timeoutMs ?? 40_000;
-  const model = grokModel();
+  const models = [grokModel(), "gemini-2.5-flash", "gemini-3.5-flash"];
   let lastError: SocialLlmError | null = null;
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; attempt < models.length; attempt += 1) {
+    const model = models[attempt];
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -594,7 +595,7 @@ export async function composeSocialImagePrompt(input: {
           `http_${response.status}`,
           `Gemini 沒有寫出配圖提示詞：${response.raw.slice(0, 180)}`,
         );
-        if (retryable && attempt < 1) {
+        if (retryable && attempt < models.length - 1) {
           lastError = error;
           continue;
         }
@@ -602,7 +603,7 @@ export async function composeSocialImagePrompt(input: {
       }
       if (!response.text) {
         const error = new SocialLlmError("empty", `Gemini 沒有回傳內容${geminiEmptyReason(response.raw)}`);
-        if (attempt < 1) {
+        if (attempt < models.length - 1) {
           lastError = error;
           continue;
         }
@@ -631,7 +632,7 @@ export async function composeSocialImagePrompt(input: {
       }
       if (error instanceof DOMException && error.name === "AbortError") {
         const error = new SocialLlmError("timeout", "Gemini 寫提示詞逾時");
-        if (attempt < 1) {
+        if (attempt < models.length - 1) {
           lastError = error;
           continue;
         }
