@@ -743,7 +743,8 @@ function paletteFromTokens(colors?: Record<string, string>): ColorPalette {
   };
 }
 
-const PAGE_EXEC_CHAR_LIMIT = 90_000;
+const PAGE_EXEC_CHAR_LIMIT = 180_000;
+const PAGE_EXEC_SMALL_BATCH_CHAR_LIMIT = 90_000;
 
 function isFlowLayout(node: SceneNode | undefined): boolean {
   return Boolean(
@@ -765,7 +766,8 @@ function canUseFlowRoots(
     const variants = scenesById.get(section.id);
     if (!variants) continue;
     for (const device of devices) {
-      if (isFlowLayout(variants[device])) {
+      const node = variants[device];
+      if (isSceneNode(node) && isFlowLayout(node)) {
         hasAnyFlowScene = true;
         break;
       }
@@ -1907,7 +1909,7 @@ if (!page || page.type !== "WebPageNode" || normPath(page.path) !== target) {
 let created = false;
 if (!page) {
   if (target === "/") throw new Error("專案沒有路徑為 / 的首頁");
-  page = tree.insert("WebPageNode", "readdy-page-" + spec.stamp, {
+  page = tree.insert("WebPageNode", "readdy-page-" + writeNonce, {
     name: spec.pageTitle || target,
     path: target,
   });
@@ -1915,7 +1917,7 @@ if (!page) {
 }
 let breakpoint = pickBreakpoint(page);
 if (!breakpoint) {
-  breakpoint = tree.insert("FrameNode", "readdy-desktop-" + spec.stamp, {
+  breakpoint = tree.insert("FrameNode", "readdy-desktop-" + writeNonce, {
     parent: page.id,
     name: "Desktop",
     layout: "stack",
@@ -1938,7 +1940,7 @@ const desktopPx = spec.rendered
 let tabletBp = findNamedFrame(page, "Tablet");
 let phoneBp = findNamedFrame(page, "Phone");
 if (!tabletBp) {
-  const tabletId = "readdy-tablet-" + spec.stamp;
+  const tabletId = "readdy-tablet-" + writeNonce;
   tabletBp = asCreatedNode(tree.createVariant(breakpoint.id, tabletId, {
     gesture: null,
     name: "Tablet",
@@ -1960,7 +1962,7 @@ const tabletLeft = spec.rendered
   ? Math.max(pxOf(tabletBp && tabletBp.left, desktopPx + 80), desktopPx + 80)
   : pxOf(tabletBp && tabletBp.left, desktopPx + 80);
 if (!phoneBp) {
-  const phoneId = "readdy-phone-" + spec.stamp;
+  const phoneId = "readdy-phone-" + writeNonce;
   phoneBp = asCreatedNode(tree.createVariant(breakpoint.id, phoneId, {
     gesture: null,
     name: "Phone",
@@ -1991,7 +1993,7 @@ if (spec.pageGeometry || breakpoint.$layoutTemplateId) {
   const existing = (breakpoint.children || []).find((child) => child.elementId === marker);
   if (existing) parent = existing;
   else {
-    parent = tree.insert("FrameNode", "readdy-content-" + spec.stamp, {
+    parent = tree.insert("FrameNode", "readdy-content-" + writeNonce, {
       parent: breakpoint.id,
       name: "Readdy Content",
       elementId: marker,
@@ -2025,7 +2027,7 @@ if (spec.primaryColor) {
   const tokens = tree.getNodesOfTypes("ColorStyleTokenNode");
   const token = tokens.find((item) => item.name === "Readdy/Primary");
   if (!token) {
-    tree.insert("ColorStyleTokenNode", "readdy-primary-" + spec.stamp, {
+    tree.insert("ColorStyleTokenNode", "readdy-primary-" + writeNonce, {
       name: "Readdy/Primary",
       light: spec.primaryColor,
     });
@@ -2548,6 +2550,8 @@ Deno.serve(async (req: Request) => {
       } | null;
       scene?: unknown;
       sync_page?: boolean;
+      prepare_page?: boolean;
+      reuse_page_setup?: boolean;
       publish?: boolean;
     };
 
@@ -2757,11 +2761,18 @@ Deno.serve(async (req: Request) => {
     if (!irPayload || !Array.isArray(irPayload.sections)) {
       return jsonResponse({ error: "此任務尚未完成 IR 解析。" }, 400);
     }
+    const preparePage = auth.userId === null && body.prepare_page === true;
+    const preparedPageId = auth.userId === null && body.reuse_page_setup === true
+      ? irPayload.pageMeta?.framerPageNodeId ?? null
+      : null;
+    if (body.sync_page && preparedPageId && job.status === "completed") {
+      return jsonResponse({ ok: true, framer_page_node_id: preparedPageId, job_status: "completed" });
+    }
     const scenePath = irPayload.renderedPage?.scenePath;
     const rendered = Boolean(scenePath);
     const scenesById = new Map<string, NonNullable<IrSection["renderedScenes"]>>();
     let pageGeometry: FramerExecSpec["pageGeometry"];
-    if (scenePath && (body.sync_page || stepIndex > 0)) {
+    if (scenePath && (preparePage || body.sync_page || stepIndex > 0)) {
       if (!/^assets\/rendered\/[0-9a-f-]+\/scenes\.json$/i.test(scenePath)) {
         return jsonResponse({ error: "來源圖層路徑無效，請重新擷取頁面。" }, 400);
       }
@@ -2860,11 +2871,18 @@ Deno.serve(async (req: Request) => {
       projectSession: string,
       spec: FramerExecSpec,
     ): Promise<Record<string, unknown>> => {
-      const result = await mcpClient.callTool("exec", {
-        session: projectSession,
-        program: buildFramerProgram(spec),
+      const program = buildFramerProgram(spec);
+      const programBytes = new TextEncoder().encode(program).byteLength;
+      const stage = spec.expectedMarkers ? "讀回" : spec.sections?.length
+        ? `寫入 ${spec.sections.length} 個區塊`
+        : spec.ops.length ? "逐區塊寫入" : "頁面準備";
+      const execStartedAt = performance.now();
+      const result = await mcpClient.callTool("exec", { session: projectSession, program }).then((result) => {
+        assertMcpOk(result);
+        return result;
+      }).finally(() => {
+        addLog("info", `Framer exec（${stage}）：${Math.round(performance.now() - execStartedAt)} ms，${programBytes} bytes`);
       });
-      assertMcpOk(result);
       const payload = extractExecPayload(result);
       const collectExecRejections = (src: unknown): string[] => {
         const out: string[] = [];
@@ -3050,33 +3068,42 @@ Deno.serve(async (req: Request) => {
       }
     };
 
-    if (body.sync_page) {
+    if (preparePage || body.sync_page) {
       const hasUnsynced = irPayload.sections.some((section) => section.syncStatus !== "synced");
-      const pending = irPayload.sections.flatMap((section, index) => (hasUnsynced && section.syncStatus === "synced") ? [] : [{
+      const pending = preparePage ? [] : irPayload.sections.flatMap((section, index) => (hasUnsynced && section.syncStatus === "synced") ? [] : [{
         section, index, bundle: bundleSection(section, irPayload, index, null, scenesById.get(section.id), absoluteRoots, Boolean(pageGeometry)),
-      }]);
+      }]).map((item) => ({ ...item, chars: JSON.stringify(item.bundle).length }));
       const batches: typeof pending[] = [];
       let current: typeof pending = [];
       let size = 0;
       for (const item of pending) {
-        const next = JSON.stringify(item.bundle).length;
-        if (current.length > 0 && size + next > PAGE_EXEC_CHAR_LIMIT) {
+        if (current.length > 0 && size + item.chars > PAGE_EXEC_CHAR_LIMIT) {
           batches.push(current);
           current = [];
           size = 0;
         }
         current.push(item);
-        size += next;
+        size += item.chars;
       }
       if (current.length > 0) batches.push(current);
       const batchResults: string[] = [];
-      addLog("info", `整頁寫入 ${pending.length} 個區塊，分成 ${Math.max(batches.length, 1)} 次 exec`);
-      try {
+      if (!preparePage) addLog("info", `整頁寫入 ${pending.length} 個區塊，分成 ${Math.max(batches.length, 1)} 次 exec`);
+      let pageNodeId = preparedPageId ?? irPayload.pageMeta?.framerPageNodeId ?? null;
+      let needsSetup = !preparedPageId;
+      const recordPreparedPage = (result: Record<string, unknown>) => {
+        if (typeof result.pageId !== "string" || !result.pageId) {
+          throw new Error("Framer 未回傳已準備的頁面 ID");
+        }
+        pageNodeId = result.pageId;
+        rememberPage(pageNodeId, typeof result.breakpointId === "string" ? result.breakpointId : null);
+        needsSetup = false;
+      };
+      const prepareTarget = async () => {
         const setup = await runFramerProgram({
           stamp: Date.now().toString(36),
           pagePath: normalizeComparablePath(pagePath),
           pageTitle,
-          pageNodeId: irPayload.pageMeta?.framerPageNodeId || null,
+          pageNodeId,
           desktopWidth,
           rendered,
           flowRoots,
@@ -3084,10 +3111,23 @@ Deno.serve(async (req: Request) => {
           primaryColor,
           ops: [],
         });
-        const pageNodeId = typeof setup.pageId === "string" ? setup.pageId : null;
         recordWarnings(setup);
-        rememberPage(pageNodeId, typeof setup.breakpointId === "string" ? setup.breakpointId : null);
-        for (const batch of batches) {
+        recordPreparedPage(setup);
+      };
+      try {
+        if (preparePage || (needsSetup && batches.length === 0)) await prepareTarget();
+        if (preparePage) {
+          const { error } = await supabase.from("framer_sync_jobs").update({
+            status: "syncing",
+            ir_payload: irPayload,
+            step_logs: existingLogs,
+            error_log: null,
+            updated_at: new Date().toISOString(),
+          }).eq("id", jobId);
+          if (error) throw new Error("無法保存 Framer 頁面準備狀態：" + error.message);
+          return jsonResponse({ ok: true, prepared: true, mcp_session: serializeSessionHint() });
+        }
+        for (const [batchIndex, batch] of batches.entries()) {
           try {
             const batchPayload = await runFramerProgram({
               stamp: Date.now().toString(36),
@@ -3098,18 +3138,27 @@ Deno.serve(async (req: Request) => {
               rendered,
               flowRoots,
               codeComponents: collectCodeComponents(batch.flatMap((item) => item.bundle.ops)),
-          controlTitles: WIDGET_CONTROL_TITLES,
+              controlTitles: WIDGET_CONTROL_TITLES,
               pageGeometry,
-              primaryColor: null,
+              primaryColor: needsSetup ? primaryColor : null,
               ops: [],
               sections: batch.map((item) => item.bundle),
             });
             recordWarnings(batchPayload);
+            if (needsSetup) recordPreparedPage(batchPayload);
             batchResults.push(`${batch.map((b) => b.section.id).join("+")}=>${String(batchPayload.sectionId || "null")}(ops:${batch.map((b) => b.bundle.ops.length).join("+")})`);
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             if (isFramerSessionLimitError(message)) throw error;
+            const batchChars = batch.reduce((total, item) => total + item.chars, 0);
+            if (batch.length > 1 && batchChars > PAGE_EXEC_SMALL_BATCH_CHAR_LIMIT) {
+              const middle = Math.ceil(batch.length / 2);
+              addLog("warn", `較大批次寫入失敗，拆成兩批重試：${message}`);
+              batches.splice(batchIndex + 1, 0, batch.slice(0, middle), batch.slice(middle));
+              continue;
+            }
             addLog("warn", `整批寫入失敗，改為逐區塊：${message}`);
+            if (needsSetup) await prepareTarget();
             for (const item of batch) {
               const singlePayload = await runFramerProgram({
                 stamp: Date.now().toString(36),
@@ -3120,7 +3169,7 @@ Deno.serve(async (req: Request) => {
                 rendered,
                 flowRoots,
                 codeComponents: collectCodeComponents(item.bundle.ops),
-          controlTitles: WIDGET_CONTROL_TITLES,
+                controlTitles: WIDGET_CONTROL_TITLES,
                 pageGeometry,
                 primaryColor: null,
                 marker: item.bundle.marker,
