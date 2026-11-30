@@ -13,7 +13,7 @@
  *   - 未保存變更：UI 標記「未保存」＋ beforeunload 提醒
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -131,7 +131,6 @@ function SiteLayoutPreview({
   siteName,
   domain,
   timezone,
-  height,
   onCoverClick,
   assetUrls,
   onImageClick,
@@ -141,8 +140,6 @@ function SiteLayoutPreview({
   siteName: string | null;
   domain: string | null;
   timezone: string;
-  /** 與 SEO 檢查卡同高；文章更長時在卡片內滾動 */
-  height?: number;
   onCoverClick?: () => void;
   assetUrls?: Record<string, string>;
   onImageClick?: (slotId: string) => void;
@@ -160,10 +157,7 @@ function SiteLayoutPreview({
   );
 
   return (
-    <div
-      className="flex flex-col overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card"
-      style={height && height > 0 ? { height } : undefined}
-    >
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[rgba(13,26,45,0.06)] bg-slate-50/70 px-3 py-2">
         <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#0d1a2d]">
           <span className="h-1.5 w-1.5 rounded-full bg-teal-500" />
@@ -315,15 +309,18 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
     setDraftValues(articleDraftFromArticle(detail.article));
   }, [detail]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = seoColumnRef.current;
     if (!node || typeof ResizeObserver === 'undefined') return;
-    const update = () => setSeoColumnHeight(Math.ceil(node.getBoundingClientRect().height));
+    const update = () => {
+      const next = Math.ceil(node.getBoundingClientRect().height);
+      setSeoColumnHeight((prev) => (prev === next ? prev : next));
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [detail?.article.id, rightTab]);
+  }, [detail?.article.id, draftValues, rightTab]);
 
   const article = detail?.article ?? null;
   const timezone = detail?.site?.timezone?.trim() || HONG_KONG_TIME_ZONE;
@@ -781,14 +778,20 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
 
       <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1.2fr)_360px]">
         {/* 左：站點版式預覽 */}
-        <div className="min-w-0">
+        <div
+          className="min-h-0 min-w-0 self-start overflow-hidden"
+          style={
+            seoColumnHeight > 0
+              ? { height: seoColumnHeight, maxHeight: seoColumnHeight }
+              : undefined
+          }
+        >
           <SiteLayoutPreview
             article={{ ...article, ...draftValues }}
             coverUrl={coverUrl}
             siteName={siteName}
             domain={domain}
             timezone={timezone}
-            height={seoColumnHeight}
             assetUrls={assetUrls}
             onImageClick={canWrite && saveable ? openRegenerate : undefined}
             onCoverClick={canWrite && saveable ? () => openRegenerate('cover') : undefined}
@@ -826,7 +829,7 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
         </div>
 
         {/* 右：檢查面板 */}
-        <div ref={seoColumnRef} className="min-w-0 overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
+        <div ref={seoColumnRef} className="min-w-0 self-start overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
           <Tabs
             value={rightTab}
             onValueChange={(next) => setRightTab(next === 'images' ? 'images' : 'qa')}
