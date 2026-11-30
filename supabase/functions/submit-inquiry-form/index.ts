@@ -377,8 +377,10 @@ Deno.serve(async (req: Request) => {
       body = await req.json();
     }
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new InputError("答案格式不正確");
-    const linkId = cleanText(body.linkId, 64);
-    if (!/^[0-9a-f-]{36}$/i.test(linkId)) return json(400, { error: "這條連結不正確" });
+    const linkKey = cleanText(body.linkId, 80);
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(linkKey);
+    const isSlug = /^[a-z0-9][a-z0-9_-]{4,79}$/.test(linkKey.toLowerCase());
+    if (!isUuid && !isSlug) return json(400, { error: "這條連結不正確" });
 
     // Honeypot bots get a harmless success so they do not retry.
     if (cleanText(body.website, 200)) return json(200, { success: true });
@@ -390,11 +392,12 @@ Deno.serve(async (req: Request) => {
       return json(400, { error: "答案格式不正確" });
     }
 
-    const { data: link, error: linkError } = await db
+    const linkQuery = db
       .from("inquiry_form_links")
-      .select("id, form_id, website_id, webandsystem_list(website_name)")
-      .eq("id", linkId)
-      .maybeSingle();
+      .select("id, form_id, website_id, webandsystem_list(website_name)");
+    const { data: link, error: linkError } = isUuid
+      ? await linkQuery.eq("id", linkKey).maybeSingle()
+      : await linkQuery.eq("slug", linkKey.toLowerCase()).maybeSingle();
     if (linkError) throw linkError;
     if (!link) return json(404, { error: "找不到這份表格" });
 

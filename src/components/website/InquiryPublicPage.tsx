@@ -49,7 +49,7 @@ export function InquiryPublicPage() {
 
   return (
     <div className="min-h-dvh bg-[#f5f8fc] px-4 py-10">
-      <div className="mx-auto max-w-xl rounded-md border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="mx-auto max-w-3xl rounded-md border border-slate-200 bg-white p-5 shadow-sm">
         {loading && <p className="text-[14px] text-slate-600">載入中…</p>}
         {!loading && error && <p className="text-[14px] text-rose-800">{error}</p>}
         {!loading && form && unavailable && (

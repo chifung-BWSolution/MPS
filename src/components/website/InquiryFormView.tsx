@@ -3,6 +3,12 @@ import { INQUIRY_FILE_TYPE_OPTIONS, type InquiryAnswerValue, type InquiryField }
 
 const controlClass = 'w-full min-h-11 rounded-md border border-slate-300 bg-white px-3 text-[14px] text-slate-900 outline-none focus:border-sky-600';
 
+function optionDisplayUnits(option: string): number {
+  let units = 0;
+  for (const char of option) units += char.charCodeAt(0) > 255 ? 2 : 1;
+  return units;
+}
+
 function emptyValue(field: InquiryField): InquiryAnswerValue {
   return field.fieldType === 'checkboxes' || field.fieldType === 'file' ? [] : '';
 }
@@ -179,20 +185,31 @@ export function InquiryFormView({
         }
         if (field.fieldType === 'radio' || field.fieldType === 'checkboxes') {
           const picked = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+          const multiple = field.fieldType === 'checkboxes';
           return (
             <fieldset key={field.id} className={rowClass}>
-              <legend className={labelClass}>{label}</legend>
-              <div className="space-y-1">
+              <legend className={labelClass}>
+                {label}
+                {multiple && <span className="ml-2 text-[13px] font-normal text-slate-600">可選多於一項</span>}
+              </legend>
+              <div
+                className="grid gap-x-4"
+                style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(max(11rem, calc((100% - 1rem) / 2)), 1fr))' }}
+              >
                 {field.options.map((option) => (
-                  <label key={option} className="flex min-h-11 items-center gap-2 text-[14px] text-slate-900">
+                  <label
+                    key={option}
+                    className="flex min-h-10 items-center gap-2 text-[14px] text-slate-900"
+                    style={optionDisplayUnits(option) > 28 ? { gridColumn: '1 / -1' } : undefined}
+                  >
                     <input
-                      type={field.fieldType === 'radio' ? 'radio' : 'checkbox'}
+                      type={multiple ? 'checkbox' : 'radio'}
                       name={field.id}
-                      className="h-4 w-4"
-                      required={field.fieldType === 'radio' && field.required}
-                      checked={field.fieldType === 'radio' ? value === option : picked.includes(option)}
+                      className="h-4 w-4 shrink-0"
+                      required={!multiple && field.required}
+                      checked={multiple ? picked.includes(option) : value === option}
                       onChange={() => {
-                        if (field.fieldType === 'radio') {
+                        if (!multiple) {
                           setValue(field.id, option);
                           return;
                         }

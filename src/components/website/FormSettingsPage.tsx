@@ -9,8 +9,11 @@ import { applyInquiryEmailTokens } from '@/lib/inquiryFormEmail';
 import {
   INQUIRY_FILE_TYPE_OPTIONS,
   INQUIRY_FIELD_TYPES,
+  createInquirySlugCode,
+  inquiryLinkSlug,
   inquiryPublicUrl,
   isInquiryChoiceField,
+  normalizeInquirySlugPrefix,
   splitFieldOptions,
   type InquiryField,
   type InquiryFieldType,
@@ -20,7 +23,9 @@ import type { WebsiteProfileFull } from '@/types/app';
 type LinkDraft = {
   id: string;
   websiteId: string;
-  saved: boolean;
+  slugPrefix: string;
+  slugCode: string;
+  savedSlug: string;
 };
 
 type FieldDraft = {
@@ -128,6 +133,9 @@ type LinkRow = {
   id: string;
   form_id: string;
   website_id: string | null;
+  slug_prefix: string | null;
+  slug_code: string | null;
+  slug: string | null;
   sort_order: number;
 };
 
@@ -346,10 +354,22 @@ function websiteLabel(site: WebsiteProfileFull): string {
 
 function prepareLinks(links: LinkDraft[]): { ok: true; links: LinkDraft[] } | { ok: false; message: string } {
   const kept: LinkDraft[] = [];
+  const seen = new Set<string>();
   for (const link of links) {
     const websiteId = link.websiteId.trim();
     if (!websiteId) return { ok: false, message: '每條連結都要揀它放在哪個網站。' };
-    kept.push({ ...link, websiteId });
+    const slugPrefix = normalizeInquirySlugPrefix(link.slugPrefix);
+    const slugCode = link.slugCode.trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9_-]{0,59}$/.test(slugPrefix)) {
+      return { ok: false, message: '請設定連結網址，例如 wine-b2b_event-' };
+    }
+    if (!/^[a-z0-9]{4}$/.test(slugCode)) {
+      return { ok: false, message: '連結編號要是 4 位英文字或數字。' };
+    }
+    const slug = `${slugPrefix}${slugCode}`;
+    if (seen.has(slug)) return { ok: false, message: '同一張表格的連結網址不可重複。' };
+    seen.add(slug);
+    kept.push({ ...link, websiteId, slugPrefix, slugCode });
   }
   return { ok: true, links: kept };
 }
@@ -402,14 +422,20 @@ function fieldPayload(formId: string, fields: InquiryField[], now: string) {
 }
 
 function linkPayload(formId: string, links: LinkDraft[], now: string) {
-  return links.map((link, index) => ({
-    id: link.id,
-    form_id: formId,
-    url: `/inquiry/${link.id}`,
-    website_id: link.websiteId,
-    sort_order: index,
-    updated_at: now,
-  }));
+  return links.map((link, index) => {
+    const slug = inquiryLinkSlug(link.slugPrefix, link.slugCode);
+    return {
+      id: link.id,
+      form_id: formId,
+      url: `/inquiry/${slug}`,
+      slug_prefix: link.slugPrefix,
+      slug_code: link.slugCode,
+      slug,
+      website_id: link.websiteId,
+      sort_order: index,
+      updated_at: now,
+    };
+  });
 }
 
 async function syncByForm(
@@ -535,7 +561,7 @@ export function FormSettingsPage() {
       setLoading(true);
       const [formRes, linkRes, fieldRes, replyRes] = await Promise.all([
         supabase.from('inquiry_forms').select('*').order('updated_at', { ascending: false }),
-        supabase.from('inquiry_form_links').select('id, form_id, website_id, sort_order').order('sort_order', { ascending: true }),
+        supabase.from('inquiry_form_links').select('id, form_id, website_id, slug_prefix, slug_code, slug, sort_order').order('sort_order', { ascending: true }),
         supabase.from('inquiry_form_fields').select('id, form_id, label, field_type, required, placeholder, options, file_max_count, file_max_size_mb, file_accept, sort_order').order('sort_order', { ascending: true }),
         supabase.from('inquiry_form_submissions').select('id, form_id, link_id, answers, created_at, referrer, notification_error, autoresponder_error, asana_task_gid, asana_error').order('created_at', { ascending: false }).limit(200),
       ]);
@@ -548,7 +574,15 @@ export function FormSettingsPage() {
       const linksByForm = new Map<string, LinkDraft[]>();
       for (const row of (linkRes.data || []) as LinkRow[]) {
         const list = linksByForm.get(row.form_id) || [];
-        list.push({ id: row.id, websiteId: row.website_id || '', saved: true });
+        const slugCode = (row.slug_code || '').trim().toLowerCase();
+        const slugPrefix = row.slug_prefix || '';
+        list.push({
+          id: row.id,
+          websiteId: row.website_id || '',
+          slugPrefix,
+          slugCode,
+          savedSlug: row.slug || `${slugPrefix}${slugCode}`,
+        });
         linksByForm.set(row.form_id, list);
       }
       const fieldsByForm = new Map<string, FieldDraft[]>();
@@ -759,6 +793,20 @@ export function FormSettingsPage() {
       toast.error('message' in prepared ? prepared.message : '連結設定不正確');
       return;
     }
+    if (prepared.links.length > 0) {
+      const slugs = prepared.links.map((link) => inquiryLinkSlug(link.slugPrefix, link.slugCode));
+      const existingSlugs = await supabase.from('inquiry_form_links').select('id, slug').in('slug', slugs);
+      if (existingSlugs.error) {
+        toast.error('未能核對連結網址', { description: existingSlugs.error.message });
+        return;
+      }
+      const taken = ((existingSlugs.data || []) as { id: string; slug: string }[])
+        .filter((row) => !prepared.links.some((link) => link.id === row.id));
+      if (taken.length > 0) {
+        toast.error('這條網址已有人用，請改前半段或換一組編號');
+        return;
+      }
+    }
     const opensAt = zonedInputToIso(form.opensAt, form.timezone);
     const closesAt = zonedInputToIso(form.closesAt, form.timezone);
     if (opensAt && closesAt && new Date(opensAt) >= new Date(closesAt)) {
@@ -912,7 +960,10 @@ export function FormSettingsPage() {
         fileMaxSizeMb: field.fileMaxSizeMb,
         fileAccept: field.fileAccept,
       })),
-      links: prepared.links.map((link) => ({ ...link, saved: true })),
+      links: prepared.links.map((link) => ({
+        ...link,
+        savedSlug: inquiryLinkSlug(link.slugPrefix, link.slugCode),
+      })),
       isNew: false,
       createdByName,
       updatedAt: now,
@@ -1537,7 +1588,9 @@ export function FormSettingsPage() {
             {panel === 'links' && (
             <div className="mt-4 space-y-3">
               {form.links.map((link, index) => {
-                const publicUrl = inquiryPublicUrl(link.id);
+                const slug = inquiryLinkSlug(link.slugPrefix, link.slugCode);
+                const publicUrl = slug ? inquiryPublicUrl(slug) : '';
+                const slugReady = Boolean(link.savedSlug) && link.savedSlug === slug;
                 const replies = submissions.filter((item) => item.link_id === link.id);
                 return (
                   <div key={link.id} className="rounded-md border border-slate-200 bg-slate-50 p-3">
@@ -1558,9 +1611,28 @@ export function FormSettingsPage() {
                       onPick={(site) => updateLink(form.id, link.id, { websiteId: site?.id || '' })}
                     />
                     {sitesLoading && <p className="mt-1 text-[12px] text-slate-500">網站列表載入中…</p>}
+                    <label className="mt-3 block text-[13px] text-slate-700" htmlFor={`link-slug-${link.id}`}>網址</label>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <input
+                        id={`link-slug-${link.id}`}
+                        className={`${inputClass} min-w-0 flex-1 font-mono`}
+                        value={link.slugPrefix}
+                        placeholder="wine-b2b_event-"
+                        spellCheck={false}
+                        onChange={(event) => updateLink(form.id, link.id, { slugPrefix: normalizeInquirySlugPrefix(event.target.value) })}
+                      />
+                      <span className="inline-flex min-h-11 items-center rounded-md border border-slate-300 bg-white px-3 font-mono text-[14px] text-slate-900">{link.slugCode}</span>
+                      <button
+                        type="button"
+                        className="inline-flex min-h-11 items-center rounded-md border border-slate-300 bg-white px-3 text-[13px] text-slate-900 hover:bg-slate-100"
+                        onClick={() => updateLink(form.id, link.id, { slugCode: createInquirySlugCode() })}
+                      >
+                        換編號
+                      </button>
+                    </div>
                     <div className="mt-3 flex flex-wrap items-center gap-2">
-                      <p className="min-w-0 flex-1 break-all text-[13px] text-slate-700">{link.saved ? publicUrl : '儲存後才可以複製這條連結'}</p>
-                      {link.saved && (
+                      <p className="min-w-0 flex-1 break-all text-[13px] text-slate-700">{publicUrl ? `${publicUrl}${slugReady ? '' : '（儲存後才可以複製）'}` : '先寫網址前半，例如 wine-b2b_event-'}</p>
+                      {slugReady && (
                         <>
                         <button
                           type="button"
@@ -1594,7 +1666,7 @@ export function FormSettingsPage() {
                 type="button"
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-[14px] text-slate-900 hover:bg-slate-100"
                 onClick={() => updateForm(form.id, {
-                  links: [...form.links, { id: crypto.randomUUID(), websiteId: '', saved: false }],
+                  links: [...form.links, { id: crypto.randomUUID(), websiteId: '', slugPrefix: '', slugCode: createInquirySlugCode(), savedSlug: '' }],
                 })}
               >
                 <Plus size={16} /> 加一條連結

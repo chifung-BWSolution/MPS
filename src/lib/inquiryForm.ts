@@ -79,8 +79,24 @@ export function isInquiryDisplayField(type: string): boolean {
   return type === 'section';
 }
 
-export function inquiryPublicUrl(linkId: string): string {
-  return `${getSiteOrigin()}/inquiry/${linkId}`;
+const INQUIRY_SLUG_CODE_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+export function createInquirySlugCode(): string {
+  const bytes = new Uint8Array(4);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => INQUIRY_SLUG_CODE_ALPHABET[byte % INQUIRY_SLUG_CODE_ALPHABET.length]).join('');
+}
+
+export function normalizeInquirySlugPrefix(value: string): string {
+  return value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 60);
+}
+
+export function inquiryLinkSlug(prefix: string, code: string): string {
+  return `${normalizeInquirySlugPrefix(prefix)}${code.trim().toLowerCase()}`;
+}
+
+export function inquiryPublicUrl(slug: string): string {
+  return `${getSiteOrigin()}/inquiry/${encodeURIComponent(slug)}`;
 }
 
 export function splitFieldOptions(value: string): string[] {
