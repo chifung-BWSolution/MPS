@@ -869,4 +869,12 @@ check('新分頁沒有 pipeline／自動生成 UI，也不直接碰 supabase', (
   assert.match(tabsSource, /role="tablist"/);
 });
 
+check('關鍵字庫分頁可直接換站點，換站會清空選取', () => {
+  assert.match(panelSource, /onChangeSite/);
+  assert.match(panelSource, /sites: \{ id: string; websiteName: string \}\[\]/);
+  assert.match(panelSource, /useEffect\(\(\) => \{[\s\S]{0,80}?setSelectedIds\(new Set\(\)\)[\s\S]{0,40}?\}, \[siteId\]\)/);
+  assert.match(toolSource, /sites=\{sites\}/);
+  assert.match(toolSource, /onChangeSite=\{changeSite\}/);
+});
+
 console.log(`\nSEO 雷達自測：${passed} 項全部通過\n`);

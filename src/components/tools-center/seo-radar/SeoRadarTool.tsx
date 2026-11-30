@@ -350,8 +350,26 @@ export function SeoRadarTool() {
     [route.tab],
   );
 
+  // 關鍵字庫面板（兩個 return 共用：radar 表缺失時仍要能看關鍵字庫）
+  const libraryPanel = (
+    <KeywordLibraryPanel
+      siteId={siteId}
+      siteName={selectedSite?.websiteName ?? null}
+      sites={sites}
+      onChangeSite={changeSite}
+      keywords={library.keywords}
+      loading={library.loading}
+      error={library.error}
+      missingSchema={library.missingSchema}
+      canWrite={canWrite}
+      onRefresh={library.refresh}
+      onImport={library.importRows}
+      onRemove={library.removeKeywords}
+    />
+  );
+
   // ------------------------------------------------------------
-  // 阻擋態：資料表未建立
+  // 阻擋態：資料表未建立（只擋候選詞；關鍵字庫用另一張表，照常可用）
   // ------------------------------------------------------------
   if (missingSchema) {
     return (
@@ -362,25 +380,39 @@ export function SeoRadarTool() {
             抓取真實熱門關鍵詞：GSC 28 天曝光＋Google 搜尋建議。
           </p>
         </div>
-        <div className="rounded-md border border-amber-200 bg-amber-50 p-6">
-          <div className="flex items-center gap-2 text-[15px] font-semibold text-amber-900">
-            <DatabaseZap size={18} />
-            功能尚未啟用
+        <SeoRadarTabs
+          active={route.tab}
+          onChange={switchTab}
+          candidateCount={ideas.length}
+          libraryCount={
+            route.tab === 'library' && !library.loading && !library.error
+              ? library.keywords.length
+              : null
+          }
+        />
+        {route.tab === 'library' ? (
+          libraryPanel
+        ) : (
+          <div className="rounded-md border border-amber-200 bg-amber-50 p-6">
+            <div className="flex items-center gap-2 text-[15px] font-semibold text-amber-900">
+              <DatabaseZap size={18} />
+              功能尚未啟用
+            </div>
+            <p className="mt-2 text-[13px] leading-relaxed text-amber-900/90">
+              SEO 雷達的資料表還沒建立（Postgres 42P01）。請先推送本次 migration，再重新載入；
+              在那之前這個入口不會影響工具中心的其他功能。
+            </p>
+            <ol className="mt-3 space-y-1 text-[12px] text-amber-900/80">
+              <li>1. 在專案根目錄執行 `npm run db:push`（兩支 seo_radar migration）。</li>
+              <li>2. 部署 `seo-radar` Edge Function。</li>
+              <li>3. 回到本頁按「重新檢查」。</li>
+            </ol>
+            <Button size="sm" variant="outline" className="mt-4" onClick={() => void refresh()}>
+              <RefreshCw size={13} />
+              重新檢查
+            </Button>
           </div>
-          <p className="mt-2 text-[13px] leading-relaxed text-amber-900/90">
-            SEO 雷達的資料表還沒建立（Postgres 42P01）。請先推送本次 migration，再重新載入；
-            在那之前這個入口不會影響工具中心的其他功能。
-          </p>
-          <ol className="mt-3 space-y-1 text-[12px] text-amber-900/80">
-            <li>1. 在專案根目錄執行 `npm run db:push`（兩支 seo_radar migration）。</li>
-            <li>2. 部署 `seo-radar` Edge Function。</li>
-            <li>3. 回到本頁按「重新檢查」。</li>
-          </ol>
-          <Button size="sm" variant="outline" className="mt-4" onClick={() => void refresh()}>
-            <RefreshCw size={13} />
-            重新檢查
-          </Button>
-        </div>
+        )}
       </div>
     );
   }
@@ -460,25 +492,21 @@ export function SeoRadarTool() {
         onChange={switchTab}
         candidateCount={ideas.length}
         libraryCount={
-          route.tab === 'library' && !library.loading ? library.keywords.length : null
+          route.tab === 'library' && !library.loading && !library.error
+            ? library.keywords.length
+            : null
         }
       />
 
       {route.tab === 'library' ? (
-        <KeywordLibraryPanel
-          siteId={siteId}
-          siteName={selectedSite?.websiteName ?? null}
-          keywords={library.keywords}
-          loading={library.loading}
-          error={library.error}
-          missingSchema={library.missingSchema}
-          canWrite={canWrite}
-          onRefresh={library.refresh}
-          onImport={library.importRows}
-          onRemove={library.removeKeywords}
-        />
+        libraryPanel
       ) : (
-        <>
+        <div
+          role="tabpanel"
+          id="seo-radar-panel-candidates"
+          aria-label="候選詞"
+          className="space-y-5"
+        >
       {/* 控制列 */}
       <div className="rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-4 shadow-card">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_auto]">
@@ -688,7 +716,7 @@ export function SeoRadarTool() {
           }
         />
       )}
-        </>
+        </div>
       )}
 
       <AdoptDialog

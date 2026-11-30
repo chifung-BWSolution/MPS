@@ -6,7 +6,7 @@
  * 匯入交給 `KeywordImportDialog`，只保留本頁真正需要的「複製／匯出／刪除」。
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Copy, Download, FolderOpen, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -55,6 +55,9 @@ function todayIso(): string {
 export interface KeywordLibraryPanelProps {
   siteId: string | null;
   siteName: string | null;
+  /** 站點清單（讓使用者在這個分頁就能換站，不必退回候選詞） */
+  sites: { id: string; websiteName: string }[];
+  onChangeSite: (siteId: string) => void;
   keywords: ContentKeyword[];
   loading: boolean;
   error: string | null;
@@ -68,6 +71,8 @@ export interface KeywordLibraryPanelProps {
 export function KeywordLibraryPanel({
   siteId,
   siteName,
+  sites,
+  onChangeSite,
   keywords,
   loading,
   error,
@@ -82,6 +87,11 @@ export function KeywordLibraryPanel({
   const [importOpen, setImportOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  // 換站點就清空選取，避免把 A 站的選取帶到 B 站（id 不存在會變成幽靈選取）
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [siteId]);
 
   const visible = useMemo(
     () => filterKeywordsBySource(keywords, sourceFilter),
@@ -276,6 +286,21 @@ export function KeywordLibraryPanel({
 
   const toolbar = (
     <div className="flex flex-wrap items-center gap-2">
+      {sites.length > 0 && (
+        <Select value={siteId ?? ''} onValueChange={onChangeSite}>
+          <SelectTrigger className="h-8 w-[190px] text-[12px]" aria-label="切換站點">
+            <SelectValue placeholder="選擇站點" />
+          </SelectTrigger>
+          <SelectContent>
+            {sites.map((site) => (
+              <SelectItem key={site.id} value={site.id} className="text-[12px]">
+                {site.websiteName}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+
       <Select
         value={sourceFilter}
         onValueChange={(value) => setSourceFilter(value as KeywordSourceFilter)}
