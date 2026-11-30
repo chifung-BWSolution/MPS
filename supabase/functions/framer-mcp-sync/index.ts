@@ -460,6 +460,7 @@ type FramerExecSpec = {
   desktopWidth: string;
   primaryColor: string | null;
   rendered?: boolean;
+  flowRoots?: boolean;
   pageGeometry?: Record<"desktop" | "tablet" | "phone", { height: number; background?: string }>;
   expectedMarkers?: string[];
   redundantPageTitle?: string;
@@ -470,6 +471,7 @@ type FramerExecSpec = {
 };
 
 type SceneLayout = {
+  mode?: "stack" | "grid" | "absolute";
   clip?: boolean;
   direction?: "horizontal" | "vertical";
   columns?: number;
@@ -479,9 +481,10 @@ type SceneLayout = {
   padding?: string;
   width?: string;
   height?: string;
+  measuredHeight?: string;
   maxWidth?: string;
   align?: "start" | "center" | "end";
-  justify?: "start" | "center" | "space-between";
+  justify?: "start" | "center" | "end" | "space-between";
   position?: "relative" | "absolute" | "fixed";
   wrap?: boolean;
   top?: string;
@@ -731,6 +734,64 @@ function paletteFromTokens(colors?: Record<string, string>): ColorPalette {
 
 const PAGE_EXEC_CHAR_LIMIT = 90_000;
 
+function isFlowLayout(node: SceneNode | undefined): boolean {
+  return Boolean(
+    node &&
+      node.type !== "text" &&
+      node.type !== "image" &&
+      (node.layout?.mode === "stack" || node.layout?.mode === "grid"),
+  );
+}
+
+function canUseFlowRoots(
+  sections: IrSection[],
+  scenesById: Map<string, IrSection["renderedScenes"]>,
+): boolean {
+  const devices = ["desktop", "tablet", "phone"] as const;
+  let hasAnyFlowScene = false;
+  for (const section of sections) {
+    const variants = scenesById.get(section.id);
+    if (!variants) continue;
+    for (const device of devices) {
+      if (isFlowLayout(variants[device])) {
+        hasAnyFlowScene = true;
+        break;
+      }
+    }
+    if (hasAnyFlowScene) break;
+  }
+  if (!hasAnyFlowScene) return false;
+
+  for (const device of devices) {
+    const roots: SceneNode[] = [];
+    for (const section of sections) {
+      const node = scenesById.get(section.id)?.[device];
+      if (!isSceneNode(node) || node.layout?.position === "fixed") continue;
+      roots.push(node);
+    }
+    if (roots.length === 0) continue;
+    let expectedTop: number | null = null;
+    for (let i = 0; i < roots.length; i++) {
+      const root = roots[i];
+      if (root.layout?.width !== "100%") return false;
+      const left = Number.parseFloat(root.layout?.left || "0");
+      if (!Number.isFinite(left) || Math.abs(left) > 2) return false;
+      const top = Number.parseFloat(root.layout?.top || "0");
+      if (!Number.isFinite(top)) return false;
+      if (i === 0) {
+        if (top > 4) return false;
+      } else if (expectedTop === null || Math.abs(top - expectedTop) > 4) {
+        return false;
+      }
+      const rawHeight = root.layout?.measuredHeight || root.layout?.height || "";
+      const height = Number.parseFloat(rawHeight);
+      if (!Number.isFinite(height) || height < 0) return false;
+      expectedTop = top + height;
+    }
+  }
+  return true;
+}
+
 function buildRenderedOps(
   section: IrSection,
   absoluteRoots = false,
@@ -740,6 +801,7 @@ function buildRenderedOps(
   if (!scenes) return [];
   const ops: FramerWriteOp[] = [];
   type Variants = Partial<Record<"desktop" | "tablet" | "phone", SceneNode>>;
+  type DeviceFlows = Partial<Record<"desktop" | "tablet" | "phone", boolean>>;
   const devices = ["desktop", "tablet", "phone"] as const;
   const readVariants = <T>(values: Partial<Record<typeof devices[number], T>>) => {
     const result: Variants = {};
@@ -750,21 +812,26 @@ function buildRenderedOps(
     Boolean(item && (item.type === "text" || (item.children || []).some(hasTextNode)));
   const isFullWidthNode = (item: SceneNode | undefined): boolean =>
     Boolean(item && item.layout?.width === "100%" && (!item.layout?.left || item.layout.left === "0px"));
-  const attributes = (node: SceneNode | undefined, root: boolean): Record<string, unknown> => {
+  const attributes = (node: SceneNode | undefined, root: boolean, parentIsFlow = false): Record<string, unknown> => {
     if (!node) return { visible: false, ...(root ? { height: "0px" } : {}) };
     const style = node.style;
     const layout = node.layout;
+    const isFlow = isFlowLayout(node);
+    const isGrid = isFlow && layout?.mode === "grid" && (layout?.columns || 0) >= 2;
+    const isStack = isFlow && !isGrid;
     const isFixed = layout?.position === "fixed";
-    const absolute = absoluteRoots || !root || isFixed;
+    const isAbsolute = isFixed || (root ? (absoluteRoots && !isFixed) : (!parentIsFlow || layout?.position === "absolute"));
     const geometry = {
       visible: true,
-      position: absoluteRoots && root && !isFixed ? "absolute" : layout?.position,
+      position: isFixed ? "fixed" : isAbsolute ? "absolute" : "relative",
       width: layout?.width,
       height: layout?.height,
+      maxWidth: !isAbsolute ? layout?.maxWidth : undefined,
+      minHeight: layout?.minHeight,
       zIndex: isFixed ? (layout?.zIndex ?? 50) : layout?.zIndex,
       opacity: style?.opacity,
-      left: absolute ? (isFixed ? layout?.left || "0px" : layout?.left) : undefined,
-      top: absolute ? (isFixed ? layout?.top || "0px" : layout?.top) : undefined,
+      left: isAbsolute ? (isFixed ? layout?.left || "0px" : layout?.left) : undefined,
+      top: isAbsolute ? (isFixed ? layout?.top || "0px" : layout?.top) : undefined,
       right: isFixed && layout?.width === "100%" ? "0px" : undefined,
     };
     if (node.type === "text") {
@@ -783,8 +850,28 @@ function buildRenderedOps(
     }
     const link = framerLink(node.href);
     const gradientColors = style?.gradient?.match(/rgba?\([^)]*\)/g);
+    const flowAttrs = isGrid
+      ? {
+          layout: "grid",
+          gridColumnCount: layout?.columns,
+          gridRowHeightType: "fit",
+          gridColumnMinWidth: "0px",
+          gap: layout?.gap,
+          padding: layout?.padding,
+        }
+      : isStack
+        ? {
+            layout: "stack",
+            stackDirection: layout?.direction || "vertical",
+            stackAlignment: layout?.align || "start",
+            stackDistribution: layout?.justify || "start",
+            gap: layout?.justify === "space-between" ? undefined : layout?.gap,
+            padding: layout?.padding,
+          }
+        : {};
     return compactAttrs({
       ...geometry,
+      ...flowAttrs,
       fill: style?.background || gradientColors?.[Math.floor(gradientColors.length / 2)],
       border: style?.border,
       shadow: style?.shadow,
@@ -794,7 +881,7 @@ function buildRenderedOps(
       htmlTag: link ? "a" : root && /^(nav|header|footer|main|article|section)$/.test(node.htmlTag || "") ? node.htmlTag : undefined,
     });
   };
-  const visit = (variants: Variants, parent: string, root: boolean) => {
+  const visit = (variants: Variants, parent: string, root: boolean, parentFlows: DeviceFlows = {}) => {
     const node = variants.desktop || variants.tablet || variants.phone;
     if (!node) return;
     const id = `render-${section.id}-${ops.length}`;
@@ -803,16 +890,19 @@ function buildRenderedOps(
       return /^https:\/\//i.test(value || "") ? value : undefined;
     };
     const backgroundUrl = asset(node);
-    const centerStage = Boolean(root && stageWidths && isFullWidthNode(variants.desktop));
+    const primaryNode = variants.desktop || node;
+    const rootIsFlow = Boolean(root && isFlowLayout(primaryNode));
+    const centerStage = Boolean(root && !rootIsFlow && stageWidths && isFullWidthNode(variants.desktop));
     const attrs: Record<string, unknown> = {
-      ...attributes(variants.desktop || node, root),
-      ...(!variants.desktop ? attributes(undefined, root) : {}),
+      ...attributes(primaryNode, root, Boolean(parentFlows.desktop)),
+      ...(!variants.desktop ? attributes(undefined, root, Boolean(parentFlows.desktop)) : {}),
       ...(centerStage ? { layout: "stack", stackDirection: "vertical", stackAlignment: "center" } : {}),
       name: (node.name || node.text || node.type).slice(0, 60),
       ...(root ? { elementId: `readdy-${section.id}` } : {}),
     };
-    const replica = (variant: SceneNode | undefined) => {
-      const overrides = attributes(variant, root);
+    const replica = (device: "tablet" | "phone") => {
+      const variant = variants[device];
+      const overrides = attributes(variant, root, Boolean(parentFlows[device] ?? parentFlows.desktop));
       if (!variant) return overrides;
       if ((attrs.fill || backgroundUrl) && !overrides.fill && !asset(variant)) overrides.fill = "rgba(0, 0, 0, 0)";
       if (attrs.radius && !overrides.radius) overrides.radius = "0px";
@@ -821,11 +911,15 @@ function buildRenderedOps(
       if (attrs.overflow === "clip" && !overrides.overflow) overrides.overflow = "visible";
       if (attrs.zIndex !== undefined && overrides.zIndex === undefined) overrides.zIndex = 0;
       if (attrs.opacity !== undefined && overrides.opacity === undefined) overrides.opacity = 1;
+      if (attrs.padding && !overrides.padding) overrides.padding = "0px";
+      if (attrs.gap && !overrides.gap && overrides.stackDistribution !== "space-between") overrides.gap = "0px";
+      if (attrs.maxWidth && !overrides.maxWidth) overrides.maxWidth = "100%";
+      if (attrs.minHeight && !overrides.minHeight) overrides.minHeight = "0px";
       return overrides;
     };
     const responsive = {
-      tablet: replica(variants.tablet),
-      phone: replica(variants.phone),
+      tablet: replica("tablet"),
+      phone: replica("phone"),
     };
     ops.push({
       op: node.type === "text" ? "text" : "frame",
@@ -915,7 +1009,12 @@ function buildRenderedOps(
       }
       return;
     }
-    for (const child of children.values()) visit(child, id, false);
+    const childFlows: DeviceFlows = {
+      desktop: isFlowLayout(variants.desktop),
+      tablet: variants.tablet ? isFlowLayout(variants.tablet) : isFlowLayout(variants.desktop),
+      phone: variants.phone ? isFlowLayout(variants.phone) : isFlowLayout(variants.desktop),
+    };
+    for (const child of children.values()) visit(child, id, false, childFlows);
   };
   visit(readVariants(scenes), "$bp", true);
   return ops;
@@ -928,10 +1027,11 @@ function bundleSection(
   legacyScene?: SceneNode | null,
   renderedScenes?: IrSection["renderedScenes"],
   absoluteRoots = false,
+  useStageWidths = absoluteRoots,
 ): { marker: string; ops: FramerWriteOp[]; backgroundImage: string | null } {
   const palette = paletteFromTokens(ir.designTokens?.colors);
   const font = usableFont(ir.designTokens?.typography?.fontFamily) || usableFont(ir.designTokens?.typography?.bodyFont);
-  const stageWidths = absoluteRoots
+  const stageWidths = useStageWidths
     ? { desktop: `${ir.gridConfig?.desktop_width || 1440}px`, tablet: "834px", phone: "390px" }
     : undefined;
   const built = renderedScenes
@@ -1862,7 +1962,7 @@ if (spec.pageGeometry) {
   const viewportAttrs = (device) => {
     const layout = spec.pageGeometry[device];
     const fill = /^(?:rgba?[(]|#)/.test(layout.background || "") ? layout.background : undefined;
-    return { height: layout.height + "px", ...(fill ? { fill } : {}) };
+    return { height: spec.flowRoots ? "auto" : layout.height + "px", ...(fill ? { fill } : {}) };
   };
   tree.patch(parent.id, viewportAttrs("desktop"));
   patchReplica(tabletBp, parent.id, viewportAttrs("tablet"));
@@ -2634,6 +2734,9 @@ Deno.serve(async (req: Request) => {
         for (const warning of result.warnings) addLog("warn", String(warning));
       }
     };
+    const flowRoots = Boolean(pageGeometry) && canUseFlowRoots(irPayload.sections, scenesById);
+    const absoluteRoots = Boolean(pageGeometry) && !flowRoots;
+
     const finalizeRenderedPage = async (pageNodeId: string | null, trace = "") => {
       const headings = irPayload.sections.flatMap((section) => {
         const heading = section.elements.heading?.trim();
@@ -2649,6 +2752,7 @@ Deno.serve(async (req: Request) => {
         desktopWidth,
         primaryColor: null,
         rendered,
+        flowRoots,
         pageGeometry,
         expectedMarkers: irPayload.sections.map((section) => `readdy-${section.id}`),
         redundantPageTitle: hasExpandedTitle && !headings.includes(pageTitle) ? pageTitle : undefined,
@@ -2669,7 +2773,7 @@ Deno.serve(async (req: Request) => {
     if (body.sync_page) {
       const hasUnsynced = irPayload.sections.some((section) => section.syncStatus !== "synced");
       const pending = irPayload.sections.flatMap((section, index) => (hasUnsynced && section.syncStatus === "synced") ? [] : [{
-        section, index, bundle: bundleSection(section, irPayload, index, null, scenesById.get(section.id), Boolean(pageGeometry)),
+        section, index, bundle: bundleSection(section, irPayload, index, null, scenesById.get(section.id), absoluteRoots, Boolean(pageGeometry)),
       }]);
       const batches: typeof pending[] = [];
       let current: typeof pending = [];
@@ -2695,6 +2799,7 @@ Deno.serve(async (req: Request) => {
           pageNodeId: irPayload.pageMeta?.framerPageNodeId || null,
           desktopWidth,
           rendered,
+          flowRoots,
           pageGeometry,
           primaryColor,
           ops: [],
@@ -2711,6 +2816,7 @@ Deno.serve(async (req: Request) => {
               pageNodeId,
               desktopWidth,
               rendered,
+              flowRoots,
               pageGeometry,
               primaryColor: null,
               ops: [],
@@ -2730,6 +2836,7 @@ Deno.serve(async (req: Request) => {
                 pageNodeId,
                 desktopWidth,
                 rendered,
+                flowRoots,
                 pageGeometry,
                 primaryColor: null,
                 marker: item.bundle.marker,
@@ -2901,7 +3008,7 @@ Deno.serve(async (req: Request) => {
     let targetNodeId: string | null = irPayload.pageMeta?.framerPageNodeId || null;
     const toolCalled = "exec";
 
-    const built = bundleSection(section, irPayload, sectionIdx, isSceneNode(body.scene) ? body.scene : null, scenesById.get(section.id), Boolean(pageGeometry));
+    const built = bundleSection(section, irPayload, sectionIdx, isSceneNode(body.scene) ? body.scene : null, scenesById.get(section.id), absoluteRoots, Boolean(pageGeometry));
     addLog("info", `區塊 [${section.name}] 由伺服器場景寫入（${built.ops.length} 個節點）`);
     try {
       const payload = await runFramerProgram({
@@ -2911,6 +3018,7 @@ Deno.serve(async (req: Request) => {
         pageNodeId: targetNodeId,
         desktopWidth,
         rendered,
+        flowRoots,
         pageGeometry,
         primaryColor: null,
         marker: `readdy-${section.id}`,

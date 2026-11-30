@@ -2,6 +2,7 @@
 
 import { CAPTURE_DEVICES, LAYOUT_MEASUREMENT_VERSION, type CaptureDevice, type LayoutRegion, type PageLayout } from "./readdy-layout-score.ts";
 import { fitCapturedImage, splitCssLayers } from "./readdy-image-layout.ts";
+import { inferContainerStackLayout, type ContainerStyleSnapshot, type FlowChildBox, type InferredContainerLayout } from "./readdy-stack-layout.ts";
 import { applyPaintedTextCase, mergePaintedText, readPaintedTextLines, type TextFragment } from "./readdy-text-layout.ts";
 
 // Keep the measurement independent of importer IDs and component names. Framer and
@@ -336,7 +337,45 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
     colorCache.set(value, output);
     return output;
   };
-  function visit(el: Element, id: string, parent: DOMRect | null, depth: number): unknown {
+  type ParentFlow = {
+    mode: "stack" | "grid";
+    direction?: "horizontal" | "vertical";
+    contentWidth: number;
+    equalRowSiblings: boolean;
+  };
+  const parseSidePx = (specific?: string, shorthand?: string, index = 0): number => {
+    const val = specific && specific.endsWith("px") ? Number.parseFloat(specific) : undefined;
+    if (val !== undefined && Number.isFinite(val)) return val;
+    const parts = String(shorthand || "").trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return 0;
+    const nums = parts.map((p) => (p.endsWith("px") ? Number.parseFloat(p) || 0 : 0));
+    if (nums.length === 1) return nums[0];
+    if (nums.length === 2) return nums[index % 2];
+    if (nums.length === 3) return nums[index === 0 ? 0 : index === 2 ? 2 : 1];
+    return nums[index] ?? 0;
+  };
+  const toStyleSnapshot = (css: CSSStyleDeclaration): ContainerStyleSnapshot => ({
+    display: css.display,
+    flexDirection: css.flexDirection,
+    flexWrap: css.flexWrap,
+    justifyContent: css.justifyContent,
+    alignItems: css.alignItems,
+    gridTemplateColumns: css.gridTemplateColumns,
+    rowGap: css.rowGap,
+    columnGap: css.columnGap,
+    gap: css.gap,
+    padding: css.padding,
+    paddingTop: css.paddingTop,
+    paddingRight: css.paddingRight,
+    paddingBottom: css.paddingBottom,
+    paddingLeft: css.paddingLeft,
+    borderWidth: css.borderWidth,
+    borderTopWidth: css.borderTopWidth,
+    borderRightWidth: css.borderRightWidth,
+    borderBottomWidth: css.borderBottomWidth,
+    borderLeftWidth: css.borderLeftWidth,
+  });
+  function visit(el: Element, id: string, parent: DOMRect | null, depth: number, parentFlow: ParentFlow | null = null): unknown {
     if (el.matches("script,style,link,meta,noscript,template")) return null;
     const css = getComputedStyle(el);
     if (css.display === "none" || css.visibility === "hidden" || css.opacity === "0") return null;
@@ -355,13 +394,56 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
       if (el.matches("svg,canvas,video,iframe")) return null;
     }
     const fixed = css.position === "fixed";
+    const inFlow = Boolean(parentFlow) && !fixed && css.position !== "absolute";
     const viewportWidth = document.documentElement.clientWidth;
     const fullViewport = Math.abs(box.left) < 1 && Math.abs(box.width - viewportWidth) < 2;
     const fullParent = !parent || (Math.abs(parent.left) < 1 && Math.abs(parent.width - viewportWidth) < 2);
-    const layout = {
-      width: fullViewport && fullParent ? "100%" : round(box.width),
+    const padTop = parseSidePx(css.paddingTop, css.padding, 0);
+    const padRight = parseSidePx(css.paddingRight, css.padding, 1);
+    const padBottom = parseSidePx(css.paddingBottom, css.padding, 2);
+    const padLeft = parseSidePx(css.paddingLeft, css.padding, 3);
+    const borderTop = parseSidePx(css.borderTopWidth, css.borderWidth, 0);
+    const borderRight = parseSidePx(css.borderRightWidth, css.borderWidth, 1);
+    const borderBottom = parseSidePx(css.borderBottomWidth, css.borderWidth, 2);
+    const borderLeft = parseSidePx(css.borderLeftWidth, css.borderWidth, 3);
+    const lineH = Number.parseFloat(css.lineHeight) || (Number.parseFloat(css.fontSize) || 16) * 1.4 || 24;
+    const isLeafTextOrButton = el.children.length === 0 && Boolean(el.textContent?.trim());
+    const isSingleLine = Math.max(0, box.height - padTop - padBottom - borderTop - borderBottom) <= lineH * 1.6;
+    let flowWidth: string = fullViewport && fullParent ? "100%" : round(box.width);
+    let inferredMaxWidth: string | undefined;
+    if (inFlow && parentFlow) {
+      if (parentFlow.mode === "grid") {
+        flowWidth = "1fr";
+      } else if (parentFlow.direction === "vertical") {
+        const maxW = css.maxWidth && css.maxWidth.endsWith("px") ? Number.parseFloat(css.maxWidth) : undefined;
+        if (maxW && Number.isFinite(maxW) && box.width >= maxW - 4) {
+          flowWidth = "100%";
+          inferredMaxWidth = round(maxW);
+        } else if (Math.abs(box.width - parentFlow.contentWidth) <= 6) {
+          flowWidth = "100%";
+        } else if (isLeafTextOrButton && isSingleLine) {
+          flowWidth = "auto";
+        } else {
+          flowWidth = round(box.width);
+        }
+      } else if (parentFlow.direction === "horizontal") {
+        const flexGrow = Number.parseFloat(css.flexGrow || "0") || 0;
+        if (flexGrow > 0) {
+          flowWidth = `${Math.max(1, Math.round(flexGrow))}fr`;
+        } else if (parentFlow.equalRowSiblings) {
+          flowWidth = "1fr";
+        } else if (isLeafTextOrButton && isSingleLine) {
+          flowWidth = "auto";
+        } else {
+          flowWidth = round(box.width);
+        }
+      }
+    }
+    const layout: Record<string, unknown> = {
+      width: flowWidth,
+      ...(inferredMaxWidth ? { maxWidth: inferredMaxWidth } : {}),
       height: round(box.height),
-      position: fixed ? "fixed" : parent ? "absolute" : "relative",
+      position: fixed ? "fixed" : inFlow ? "relative" : parent ? "absolute" : "relative",
       left: round(box.left - (fixed ? 0 : parent?.left ?? 0)),
       top: round(box.top - (fixed ? 0 : parent?.top ?? 0)),
       zIndex: Number.isFinite(Number.parseInt(css.zIndex)) ? Number.parseInt(css.zIndex) : undefined,
@@ -419,8 +501,16 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
       const contentHeight = box.height - inset[2] - inset[3];
       const placed = fitCapturedImage(contentWidth, contentHeight, el.naturalWidth, el.naturalHeight, css.objectFit, css.objectPosition);
       const src = el.currentSrc || el.src;
-      if (fullViewport && fullParent && css.objectFit === "cover" && inset.every((v) => v === 0)) {
-        return { id, type: "image", name: el.alt || "Image", src, layout: { ...layout, width: "100%" }, style };
+      if ((inFlow && css.objectFit === "cover" && inset.every((v) => v === 0)) ||
+        (fullViewport && fullParent && css.objectFit === "cover" && inset.every((v) => v === 0))) {
+        return {
+          id,
+          type: "image",
+          name: el.alt || "Image",
+          src,
+          layout: { ...layout, width: inFlow ? flowWidth : "100%", clip: true },
+          style,
+        };
       }
       if (placed && Math.abs(placed.width / placed.height - el.naturalWidth / el.naturalHeight) < 0.01) {
         return {
@@ -437,6 +527,92 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
       limitations.add("部分圖片裁切位置需要覆核");
       return { id, type: "image", name: el.alt || "Image", src, layout, style };
     }
+    const directNodes = Array.from(el.childNodes);
+    const flowEls = new Set<Element>();
+    const flowBoxes: FlowChildBox[] = [];
+    const overlayEls = new Set<Element>();
+    const directTexts: ChildNode[] = [];
+    let visibleDirectElCount = 0;
+    for (const child of directNodes) {
+      if (child instanceof Element) {
+        if (child.matches("script,style,link,meta,noscript,template")) continue;
+        const cCss = getComputedStyle(child);
+        if (cCss.display === "none" || cCss.visibility === "hidden" || cCss.opacity === "0") continue;
+        const cBox = child.getBoundingClientRect();
+        const cFloating = cCss.position === "fixed" &&
+          !child.matches("header,nav") &&
+          !child.closest("header,nav") &&
+          !child.querySelector("header,nav") &&
+          !(cBox.top <= 4 && Math.abs(cBox.width - viewportWidth) < 2);
+        if (cFloating || cBox.width <= 0 || cBox.height <= 0) continue;
+        visibleDirectElCount++;
+        if (cCss.position === "absolute" || cCss.position === "fixed") {
+          overlayEls.add(child);
+        } else {
+          flowEls.add(child);
+          flowBoxes.push({
+            left: cBox.left,
+            top: cBox.top,
+            right: cBox.right,
+            bottom: cBox.bottom,
+            width: cBox.width,
+            height: cBox.height,
+          });
+        }
+      } else if (child.nodeType === Node.TEXT_NODE && child.textContent?.trim()) {
+        directTexts.push(child);
+      }
+    }
+
+    const isLeafFlowText = inFlow && visibleDirectElCount === 0 && directTexts.length > 0 && !paintedBackground?.length;
+    const inferred: InferredContainerLayout | null = isLeafFlowText
+      ? null
+      : inferContainerStackLayout(
+          { left: box.left, top: box.top, right: box.right, bottom: box.bottom, width: box.width, height: box.height },
+          toStyleSnapshot(css),
+          flowBoxes,
+          visibleDirectElCount > 0 && directTexts.length > 0,
+        );
+
+    let childParentFlow: ParentFlow | null = null;
+    if (isLeafFlowText) {
+      const paddingStr = padTop <= 0.5 && padRight <= 0.5 && padBottom <= 0.5 && padLeft <= 0.5
+        ? undefined
+        : `${Math.round(padTop * 10) / 10}px ${Math.round(padRight * 10) / 10}px ${Math.round(padBottom * 10) / 10}px ${Math.round(padLeft * 10) / 10}px`;
+      layout.mode = "stack";
+      layout.direction = "vertical";
+      layout.align = style.textAlign === "center" ? "center" : style.textAlign === "right" ? "end" : "start";
+      if (paddingStr) layout.padding = paddingStr;
+      layout.measuredHeight = round(box.height);
+      layout.height = "auto";
+    } else if (inferred) {
+      layout.mode = inferred.mode;
+      if (inferred.direction) layout.direction = inferred.direction;
+      if (inferred.columns !== undefined) layout.columns = inferred.columns;
+      if (inferred.gap) layout.gap = inferred.gap;
+      if (inferred.padding) layout.padding = inferred.padding;
+      if (inferred.align) layout.align = inferred.align;
+      if (inferred.justify) layout.justify = inferred.justify;
+      layout.measuredHeight = round(box.height);
+      layout.height = "auto";
+      const minH = Number.parseFloat(css.minHeight || "0") || 0;
+      if (overlayEls.size > 0 || Boolean(paintedBackground?.length) || minH > 0) {
+        layout.minHeight = round(Math.max(box.height, minH));
+      }
+      const contentWidth = Math.max(0, box.width - padLeft - padRight - borderLeft - borderRight);
+      const equalRowSiblings = inferred.mode === "stack" &&
+        inferred.direction === "horizontal" &&
+        flowBoxes.length >= 2 &&
+        (Math.max(...flowBoxes.map((b) => b.width)) - Math.min(...flowBoxes.map((b) => b.width))) <= 6 &&
+        flowBoxes.reduce((sum, b) => sum + b.width, 0) >= contentWidth * 0.85;
+      childParentFlow = {
+        mode: inferred.mode,
+        direction: inferred.direction,
+        contentWidth,
+        equalRowSiblings,
+      };
+    }
+
     const children: unknown[] = [];
     if (paintedBackground?.length) {
       children.push({
@@ -455,34 +631,55 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
         })),
       });
     }
-    Array.from(el.childNodes).forEach((child, index) => {
-      const childId = id + "-" + index;
-      if (child instanceof Element) {
-        const node = visit(child, childId, box, depth + 1);
-        if (node) children.push(node);
-      } else if (child.nodeType === Node.TEXT_NODE && child.textContent?.trim()) {
-        const lines = readPaintedTextLines(child);
-        lines.forEach((line, index) => {
-          const width = line.right - line.left;
-          // Leave a few pixels for font-renderer rounding. Absolute text layers
-          // have no effect on the positioning of the next captured line.
-          children.push({
-            id: index === 0 ? childId : childId + "-line-" + index,
-            type: "text",
-            text: applyPaintedTextCase(line.text, css.textTransform).replace(/\s+/g, " ").trim(),
-            htmlTag: index === 0 && !children.some((item) => (item as { htmlTag?: string }).htmlTag === tag) && /^h[1-6]$/.test(tag) ? tag : "p",
-            layout: {
-              position: "absolute",
-              left: round(line.left - box.left),
-              top: round(line.top - box.top),
-              width: round(width + Math.max(3, width * 0.035)),
-              height: "auto",
-            },
-            style: { ...style, textAlign: "left", opacity: undefined },
-          });
+    if (isLeafFlowText) {
+      const combined = directTexts.map((node) => node.textContent || "").join(" ");
+      const normalized = applyPaintedTextCase(combined, css.textTransform).replace(/\s+/g, " ").trim();
+      if (normalized) {
+        const narrow = parentFlow ? box.width < parentFlow.contentWidth - 8 : false;
+        children.push({
+          id: id + "-0",
+          type: "text",
+          text: normalized,
+          htmlTag: /^h[1-6]$/.test(tag) ? tag : "p",
+          layout: {
+            position: "relative",
+            width: isSingleLine && narrow ? "auto" : "100%",
+            height: "auto",
+          },
+          style: { ...style, opacity: undefined },
         });
       }
-    });
+    } else {
+      directNodes.forEach((child, index) => {
+        const childId = id + "-" + index;
+        if (child instanceof Element) {
+          const nextFlow = flowEls.has(child) ? childParentFlow : null;
+          const node = visit(child, childId, box, depth + 1, nextFlow);
+          if (node) children.push(node);
+        } else if (child.nodeType === Node.TEXT_NODE && child.textContent?.trim()) {
+          const lines = readPaintedTextLines(child);
+          lines.forEach((line, index) => {
+            const width = line.right - line.left;
+            // Leave a few pixels for font-renderer rounding. Absolute text layers
+            // have no effect on the positioning of the next captured line.
+            children.push({
+              id: index === 0 ? childId : childId + "-line-" + index,
+              type: "text",
+              text: applyPaintedTextCase(line.text, css.textTransform).replace(/\s+/g, " ").trim(),
+              htmlTag: index === 0 && !children.some((item) => (item as { htmlTag?: string }).htmlTag === tag) && /^h[1-6]$/.test(tag) ? tag : "p",
+              layout: {
+                position: "absolute",
+                left: round(line.left - box.left),
+                top: round(line.top - box.top),
+                width: round(width + Math.max(3, width * 0.035)),
+                height: "auto",
+              },
+              style: { ...style, textAlign: "left", opacity: undefined },
+            });
+          });
+        }
+      });
+    }
     if (!children.length && !style.background && !imageUrl && !gradient && !style.border) return null;
     if (css.display === "contents") limitations.add("display: contents 版面需要人工覆核");
     return { id, type: parent ? "stack" : "section", name: el.getAttribute("aria-label") || tag, htmlTag: tag, href, layout, style, ...(appear ? { appear } : {}), children };
@@ -738,6 +935,7 @@ export async function captureRenderedPage(
         globalThis.mergePaintedText = ${mergePaintedText.toString()};
         globalThis.readPaintedTextLines = ${readPaintedTextLines.toString()};
         globalThis.applyPaintedTextCase = ${applyPaintedTextCase.toString()};
+        globalThis.inferContainerStackLayout = ${inferContainerStackLayout.toString()};
       });
       geometry[device] = await page.evaluate(measure, context.measurementVersion);
       images[device] = await page.screenshot({ type: "jpeg", encoding: "base64", quality: 65, fullPage: true });
