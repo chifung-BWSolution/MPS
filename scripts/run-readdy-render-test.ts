@@ -1025,7 +1025,11 @@ assert.equal(
       body: rootDiv,
       querySelector: (sel: string) => (sel.includes('#root') ? rootDiv : null),
       createElement: () => ({ width: 1, height: 1, getContext: () => null }),
-      createRange: () => ({ setStart: () => {}, setEnd: () => {}, getClientRects: () => [] }),
+      createRange: () => ({
+        setStart: () => {},
+        setEnd: () => {},
+        getClientRects: () => [{ left: 40, top: 200, right: 160, bottom: 224, width: 120, height: 24 }],
+      }),
     };
 
     const flowCapture = await captureVisiblePage(null);
@@ -1274,8 +1278,206 @@ assert.equal(
   await new Function('api', `return (async () => { ${flowProgram} })();`)({ tree: flowTree });
   const contentContainer = flowBpDesktop.children.find((c) => c.elementId === 'readdy-rendered-content');
   assert.ok(contentContainer, 'Readdy Content wrapper created');
-  assert.deepEqual(flowPatches.get(contentContainer!.id), { height: 'auto', fill: '#faf8f5' });
-  assert.deepEqual(flowPatches.get('fbp-p' + contentContainer!.id), { height: 'auto' });
+  assert.deepEqual(flowPatches.get(contentContainer!.id), { height: 'auto', stackAlignment: 'center', fill: '#faf8f5' });
+  assert.deepEqual(flowPatches.get('fbp-p' + contentContainer!.id), { height: 'auto', stackAlignment: 'center' });
+}
+
+// --- Scheme A wide-screen fixes: centered maxWidth roots, horizontal Stack minHeight, absolute fallback cap, centered flex-col ---
+{
+  const rect = (left: number, top: number, width: number, height: number, centered = false) => ({
+    left, top, right: left + width, bottom: top + height, width, height, centered,
+  });
+  assert.deepEqual(
+    inferContainerStackLayout(
+      rect(0, 0, 1440, 200),
+      { display: 'block' },
+      [rect(0, 0, 1440, 200, true)],
+      false,
+    ),
+    { mode: 'stack', direction: 'vertical', align: 'center', justify: 'start', gap: undefined, padding: undefined },
+  );
+  assert.deepEqual(
+    inferContainerStackLayout(
+      rect(0, 0, 1440, 200),
+      { display: 'flex', flexDirection: 'column', alignItems: 'stretch' },
+      [rect(0, 0, 1440, 200, true)],
+      false,
+    ),
+    { mode: 'stack', direction: 'vertical', align: 'center', justify: 'start', gap: undefined, padding: undefined },
+  );
+
+  type MockWideStyle = Record<string, string>;
+  interface MockWideEl {
+    tagName: string;
+    styleMap: MockWideStyle;
+    rect: { left: number; top: number; right: number; bottom: number; width: number; height: number };
+    children: MockWideEl[];
+    childNodes: Array<MockWideEl | { nodeType: number; textContent: string }>;
+    matches: (sel: string) => boolean;
+    closest: (sel: string) => MockWideEl | null;
+    querySelector: (sel: string) => MockWideEl | null;
+    querySelectorAll: () => MockWideEl[];
+    getAttribute: (attr: string) => string | null;
+    getBoundingClientRect: () => MockWideEl['rect'];
+  }
+  const makeWideEl = (
+    tag: string,
+    r: { left: number; top: number; width: number; height: number },
+    styleOverrides: MockWideStyle,
+    children: MockWideEl[] = [],
+    text?: string,
+  ): MockWideEl => ({
+    tagName: tag.toUpperCase(),
+    styleMap: {
+      display: 'block',
+      visibility: 'visible',
+      opacity: '1',
+      position: 'static',
+      backgroundColor: 'rgba(0, 0, 0, 0)',
+      backgroundImage: 'none',
+      borderRadius: '0px',
+      borderWidth: '0px',
+      borderTopWidth: '0px',
+      padding: '0px',
+      margin: '0px',
+      maxWidth: 'none',
+      minHeight: '0px',
+      overflow: 'visible',
+      color: 'rgb(24, 24, 24)',
+      fontFamily: 'Inter',
+      fontSize: '16px',
+      fontWeight: '400',
+      lineHeight: '24px',
+      letterSpacing: '0px',
+      textAlign: 'left',
+      textTransform: 'none',
+      flexGrow: '0',
+      ...styleOverrides,
+    },
+    rect: { ...r, right: r.left + r.width, bottom: r.top + r.height },
+    children,
+    childNodes: [...children, ...(text ? [{ nodeType: 3, textContent: text }] : [])],
+    matches: (sel: string) => sel.split(',').map((s) => s.trim().toLowerCase()).includes(tag.toLowerCase()),
+    closest: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getAttribute: () => null,
+    getBoundingClientRect() { return this.rect; },
+  });
+
+  // 1) Full-bleed header with horizontal flex bar (height 72px, child height 36px, transparent inner bar)
+  const navLogo = makeWideEl('div', { left: 40, top: 18, width: 140, height: 36 }, { display: 'inline-block' }, [], 'HK EVENT SHOW');
+  const navLinks = makeWideEl('div', { left: 900, top: 22, width: 500, height: 28 }, { display: 'inline-block' }, [], '主頁 關於我們');
+  const headerBar = makeWideEl(
+    'div',
+    { left: 0, top: 0, width: 1440, height: 72 },
+    { display: 'flex', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: '0px 40px' },
+    [navLogo, navLinks],
+  );
+  const headerSec = makeWideEl(
+    'header',
+    { left: 0, top: 0, width: 1440, height: 72 },
+    { display: 'block', backgroundColor: 'rgb(253, 249, 246)' },
+    [headerBar],
+  );
+
+  // 2) Full-bleed Hero with overlapping absolute-fallback inner container (width 1440)
+  const heroBg = makeWideEl('div', { left: 0, top: 72, width: 1440, height: 460 }, { position: 'absolute', backgroundColor: 'rgb(13, 10, 9)' });
+  const overlapA = makeWideEl('div', { left: 40, top: 200, width: 600, height: 80 }, {}, [], '舞台設計');
+  const overlapB = makeWideEl('div', { left: 100, top: 220, width: 500, height: 80 }, {}, [], '重疊標語');
+  const heroFallbackInner = makeWideEl(
+    'div',
+    { left: 0, top: 72, width: 1440, height: 460 },
+    { display: 'block' },
+    [overlapA, overlapB],
+  );
+  const heroWideSec = makeWideEl(
+    'section',
+    { left: 0, top: 72, width: 1440, height: 460 },
+    { display: 'block' },
+    [heroBg, heroFallbackInner],
+  );
+
+  // 3) Root <section class="max-w-7xl mx-auto"> (left: 80, width: 1280, maxWidth: '1280px')
+  const centeredRootChild = makeWideEl('div', { left: 80, top: 532, width: 1280, height: 120 }, {}, [], '置中主區塊');
+  const centeredRootSec = makeWideEl(
+    'section',
+    { left: 80, top: 532, width: 1280, height: 120 },
+    { display: 'block', maxWidth: '1280px', margin: '0px 80px' },
+    [centeredRootChild],
+  );
+
+  const wideRoot = makeWideEl('div', { left: 0, top: 0, width: 1440, height: 652 }, {}, [headerSec, heroWideSec, centeredRootSec]);
+  const prevWideGlobals = {
+    document: (globalThis as Record<string, unknown>).document,
+    getComputedStyle: (globalThis as Record<string, unknown>).getComputedStyle,
+    Node: (globalThis as Record<string, unknown>).Node,
+    Element: (globalThis as Record<string, unknown>).Element,
+    HTMLImageElement: (globalThis as Record<string, unknown>).HTMLImageElement,
+  };
+  class DummyWideElement {}
+  class DummyWideImageElement extends DummyWideElement {}
+  const attachWideProto = (el: MockWideEl) => {
+    Object.setPrototypeOf(el, DummyWideElement.prototype);
+    el.children.forEach(attachWideProto);
+  };
+  attachWideProto(wideRoot);
+  try {
+    (globalThis as Record<string, unknown>).Element = DummyWideElement;
+    (globalThis as Record<string, unknown>).HTMLImageElement = DummyWideImageElement;
+    (globalThis as Record<string, unknown>).Node = { TEXT_NODE: 3 };
+    (globalThis as Record<string, unknown>).getComputedStyle = (el: MockWideEl) => ({
+      ...el.styleMap,
+      getPropertyValue: (k: string) => el.styleMap[k] || '',
+    });
+    (globalThis as Record<string, unknown>).document = {
+      documentElement: { clientWidth: 1440, scrollHeight: 652 },
+      body: wideRoot,
+      querySelector: () => wideRoot,
+      createElement: () => ({ width: 1, height: 1, getContext: () => null }),
+      createRange: () => ({
+        setStart: () => {},
+        setEnd: () => {},
+        getClientRects: () => [{ left: 40, top: 200, right: 160, bottom: 224, width: 120, height: 24 }],
+      }),
+    };
+
+    const wideCaptured = await captureVisiblePage(null);
+    const [capHeader, capWideHero, capCenteredRoot] = wideCaptured.scenes as Array<Record<string, unknown>>;
+
+    const capHeaderLayout = capHeader.layout as Record<string, unknown>;
+    assert.equal(capHeaderLayout.align, 'center', 'Header centers full-width inner bar on wide screens');
+    const capHeaderBar = (capHeader.children as Array<Record<string, unknown>>)[0];
+    const capHeaderBarLayout = capHeaderBar.layout as Record<string, unknown>;
+    assert.equal(capHeaderBarLayout.maxWidth, '1440px', 'Transparent full-width horizontal bar gets 1440px maxWidth');
+    assert.equal(capHeaderBarLayout.minHeight, '72px', 'Horizontal bar keeps measured minHeight so height does not collapse');
+
+    const capWideHeroLayout = capWideHero.layout as Record<string, unknown>;
+    assert.equal(capWideHeroLayout.align, 'center', 'Hero centers full-width inner container');
+    assert.equal(capWideHeroLayout.maxWidth, undefined, 'Hero with full-bleed backdrop overlay stays 100% full-bleed');
+    const capFallbackInner = (capWideHero.children as Array<Record<string, unknown>>)[1];
+    assert.equal((capFallbackInner.layout as Record<string, unknown>).position, 'relative');
+    assert.equal((capFallbackInner.layout as Record<string, unknown>).maxWidth, '1440px', 'Absolute-fallback inner container capped at 1440px');
+
+    const capCenteredRootLayout = capCenteredRoot.layout as Record<string, unknown>;
+    assert.equal(capCenteredRootLayout.width, '100%');
+    assert.equal(capCenteredRootLayout.maxWidth, '1280px');
+    const wideFlowMap = new Map<string, Record<string, unknown>>([
+      ['dom-0', { desktop: capHeader, tablet: capHeader, phone: capHeader }],
+      ['dom-1', { desktop: capWideHero, tablet: capWideHero, phone: capWideHero }],
+      ['dom-2', { desktop: capCenteredRoot, tablet: capCenteredRoot, phone: capCenteredRoot }],
+    ]);
+    assert.equal(
+      canUseFlowRoots([{ id: 'dom-0' }, { id: 'dom-1' }, { id: 'dom-2' }], wideFlowMap),
+      true,
+      'Centered maxWidth root section with left=80px still qualifies for flowRoots',
+    );
+  } finally {
+    for (const [k, v] of Object.entries(prevWideGlobals)) {
+      if (v === undefined) delete (globalThis as Record<string, unknown>)[k];
+      else (globalThis as Record<string, unknown>)[k] = v;
+    }
+  }
 }
 
 console.log('Readdy rendered source and Framer breakpoint tests passed');

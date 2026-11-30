@@ -775,7 +775,7 @@ function canUseFlowRoots(
       const root = roots[i];
       if (root.layout?.width !== "100%") return false;
       const left = Number.parseFloat(root.layout?.left || "0");
-      if (!Number.isFinite(left) || Math.abs(left) > 2) return false;
+      if (!Number.isFinite(left) || (Math.abs(left) > 2 && !root.layout?.maxWidth)) return false;
       const top = Number.parseFloat(root.layout?.top || "0");
       if (!Number.isFinite(top)) return false;
       if (i === 0) {
@@ -1949,6 +1949,7 @@ if (spec.pageGeometry || breakpoint.$layoutTemplateId) {
       elementId: marker,
       layout: "stack",
       stackDirection: "vertical",
+      stackAlignment: "center",
       width: "100%",
       height: "auto",
       overflow: "clip",
@@ -1962,7 +1963,11 @@ if (spec.pageGeometry) {
   const viewportAttrs = (device) => {
     const layout = spec.pageGeometry[device];
     const fill = /^(?:rgba?[(]|#)/.test(layout.background || "") ? layout.background : undefined;
-    return { height: spec.flowRoots ? "auto" : layout.height + "px", ...(fill ? { fill } : {}) };
+    return {
+      height: spec.flowRoots ? "auto" : layout.height + "px",
+      ...(spec.flowRoots ? { stackAlignment: "center" } : {}),
+      ...(fill ? { fill } : {}),
+    };
   };
   tree.patch(parent.id, viewportAttrs("desktop"));
   patchReplica(tabletBp, parent.id, viewportAttrs("tablet"));

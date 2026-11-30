@@ -342,6 +342,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
     direction?: "horizontal" | "vertical";
     contentWidth: number;
     equalRowSiblings: boolean;
+    hasMaxWidth?: boolean;
   };
   const parseSidePx = (specific?: string, shorthand?: string, index = 0): number => {
     const val = specific && specific.endsWith("px") ? Number.parseFloat(specific) : undefined;
@@ -409,24 +410,55 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
     const lineH = Number.parseFloat(css.lineHeight) || (Number.parseFloat(css.fontSize) || 16) * 1.4 || 24;
     const isLeafTextOrButton = el.children.length === 0 && Boolean(el.textContent?.trim());
     const isSingleLine = Math.max(0, box.height - padTop - padBottom - borderTop - borderBottom) <= lineH * 1.6;
+    const paintedBackground = backgrounds.get(el);
+    const imageUrl = !paintedBackground ? css.backgroundImage.match(/url\(["']?([^"')]+)["']?\)/)?.[1] : undefined;
+    const gradient = !paintedBackground && css.backgroundImage.startsWith("linear-gradient(") && !imageUrl
+      ? css.backgroundImage : undefined;
+    const borderSide = css.borderTopWidth !== "0px"
+      ? css.borderTop
+      : css.borderBottomWidth !== "0px"
+        ? css.borderBottom
+        : css.borderLeftWidth !== "0px"
+          ? css.borderLeft
+          : css.borderRightWidth !== "0px"
+            ? css.borderRight
+            : undefined;
+    const hasBgColor = css.backgroundColor !== "rgba(0, 0, 0, 0)" && css.backgroundColor !== "transparent";
+    const hasFullBleedPaint = Boolean(hasBgColor || imageUrl || gradient || borderSide || paintedBackground?.length);
+    const rawMaxW = css.maxWidth && css.maxWidth.endsWith("px") ? Number.parseFloat(css.maxWidth) : undefined;
+    const hasExplicitMaxW = Boolean(rawMaxW && Number.isFinite(rawMaxW) && rawMaxW > 0);
     let flowWidth: string = fullViewport && fullParent ? "100%" : round(box.width);
     let inferredMaxWidth: string | undefined;
+    if (!parent && hasExplicitMaxW) {
+      const centeredInViewport = Math.abs(box.left - (viewportWidth - box.right)) <= 4;
+      if (centeredInViewport || fullViewport) {
+        flowWidth = "100%";
+        inferredMaxWidth = round(rawMaxW!);
+      }
+    }
     if (inFlow && parentFlow) {
       if (parentFlow.mode === "grid") {
         flowWidth = "1fr";
+        if (hasExplicitMaxW) inferredMaxWidth = round(rawMaxW!);
       } else if (parentFlow.direction === "vertical") {
-        const maxW = css.maxWidth && css.maxWidth.endsWith("px") ? Number.parseFloat(css.maxWidth) : undefined;
-        if (maxW && Number.isFinite(maxW) && box.width >= maxW - 4) {
+        if (hasExplicitMaxW && (box.width >= rawMaxW! - 4 || Math.abs(box.width - parentFlow.contentWidth) <= 6)) {
           flowWidth = "100%";
-          inferredMaxWidth = round(maxW);
+          inferredMaxWidth = round(rawMaxW!);
         } else if (Math.abs(box.width - parentFlow.contentWidth) <= 6) {
           flowWidth = "100%";
-        } else if (isLeafTextOrButton && isSingleLine) {
-          flowWidth = "auto";
+          if (viewportWidth >= 1024 && !hasFullBleedPaint && !parentFlow.hasMaxWidth && parentFlow.contentWidth >= viewportWidth - 160) {
+            inferredMaxWidth = round(box.width);
+          }
         } else {
-          flowWidth = round(box.width);
+          if (hasExplicitMaxW) inferredMaxWidth = round(rawMaxW!);
+          if (isLeafTextOrButton && isSingleLine) {
+            flowWidth = "auto";
+          } else {
+            flowWidth = round(box.width);
+          }
         }
       } else if (parentFlow.direction === "horizontal") {
+        if (hasExplicitMaxW) inferredMaxWidth = round(rawMaxW!);
         const flexGrow = Number.parseFloat(css.flexGrow || "0") || 0;
         if (flexGrow > 0) {
           flowWidth = `${Math.max(1, Math.round(flexGrow))}fr`;
@@ -449,19 +481,6 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
       zIndex: Number.isFinite(Number.parseInt(css.zIndex)) ? Number.parseInt(css.zIndex) : undefined,
       clip: css.overflow === "hidden" || css.overflow === "clip",
     };
-    const paintedBackground = backgrounds.get(el);
-    const imageUrl = !paintedBackground ? css.backgroundImage.match(/url\(["']?([^"')]+)["']?\)/)?.[1] : undefined;
-    const gradient = !paintedBackground && css.backgroundImage.startsWith("linear-gradient(") && !imageUrl
-      ? css.backgroundImage : undefined;
-    const borderSide = css.borderTopWidth !== "0px"
-      ? css.borderTop
-      : css.borderBottomWidth !== "0px"
-        ? css.borderBottom
-        : css.borderLeftWidth !== "0px"
-          ? css.borderLeft
-          : css.borderRightWidth !== "0px"
-            ? css.borderRight
-            : undefined;
     const style = {
       background: css.backgroundColor === "rgba(0, 0, 0, 0)" ? undefined : color(css.backgroundColor),
       backgroundImage: imageUrl,
@@ -533,6 +552,9 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
     const overlayEls = new Set<Element>();
     const directTexts: ChildNode[] = [];
     let visibleDirectElCount = 0;
+    const containerContentLeft = box.left + borderLeft + padLeft;
+    const containerContentRight = box.right - borderRight - padRight;
+    const containerContentWidth = Math.max(0, containerContentRight - containerContentLeft);
     for (const child of directNodes) {
       if (child instanceof Element) {
         if (child.matches("script,style,link,meta,noscript,template")) continue;
@@ -549,6 +571,16 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
         if (cCss.position === "absolute" || cCss.position === "fixed") {
           overlayEls.add(child);
         } else {
+          const cMarginL = parseSidePx(cCss.marginLeft, cCss.margin, 3);
+          const cMarginR = parseSidePx(cCss.marginRight, cCss.margin, 1);
+          const cMaxW = cCss.maxWidth && cCss.maxWidth.endsWith("px") ? Number.parseFloat(cCss.maxWidth) : undefined;
+          const cHasPaint = (cCss.backgroundColor !== "rgba(0, 0, 0, 0)" && cCss.backgroundColor !== "transparent") ||
+            cCss.backgroundImage !== "none" ||
+            Boolean(backgrounds.get(child)?.length);
+          const centered = (cMarginL > 2 && cMarginR > 2 && Math.abs(cMarginL - cMarginR) <= 4) ||
+            (Boolean(cMaxW && cMaxW > 0) && Math.abs((cBox.left - containerContentLeft) - (containerContentRight - cBox.right)) <= 4) ||
+            (viewportWidth >= 1024 && !hasExplicitMaxW && !inferredMaxWidth && Math.abs(cBox.width - containerContentWidth) <= 6 &&
+              containerContentWidth >= viewportWidth - 160 && !cHasPaint);
           flowEls.add(child);
           flowBoxes.push({
             left: cBox.left,
@@ -557,11 +589,16 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
             bottom: cBox.bottom,
             width: cBox.width,
             height: cBox.height,
+            centered,
           });
         }
       } else if (child.nodeType === Node.TEXT_NODE && child.textContent?.trim()) {
         directTexts.push(child);
       }
+    }
+
+    if (!parent && !hasExplicitMaxW && fullViewport && viewportWidth >= 1024 && !hasFullBleedPaint && !fixed && overlayEls.size === 0) {
+      layout.maxWidth = round(viewportWidth);
     }
 
     const isLeafFlowText = inFlow && visibleDirectElCount === 0 && directTexts.length > 0 && !paintedBackground?.length;
@@ -596,7 +633,15 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
       layout.measuredHeight = round(box.height);
       layout.height = "auto";
       const minH = Number.parseFloat(css.minHeight || "0") || 0;
-      if (overlayEls.size > 0 || Boolean(paintedBackground?.length) || minH > 0) {
+      let extraHeight = false;
+      if (inferred.mode === "stack" && inferred.direction === "horizontal" && flowBoxes.length > 0) {
+        const maxChildH = Math.max(...flowBoxes.map((b) => b.height));
+        extraHeight = box.height > maxChildH + padTop + padBottom + borderTop + borderBottom + 4;
+      } else if (inferred.mode === "stack" && inferred.direction === "vertical" && (inferred.justify === "center" || inferred.justify === "end") && flowBoxes.length > 0) {
+        const spanH = flowBoxes[flowBoxes.length - 1].bottom - flowBoxes[0].top;
+        extraHeight = box.height > spanH + padTop + padBottom + borderTop + borderBottom + 4;
+      }
+      if (overlayEls.size > 0 || Boolean(paintedBackground?.length) || minH > 0 || extraHeight) {
         layout.minHeight = round(Math.max(box.height, minH));
       }
       const contentWidth = Math.max(0, box.width - padLeft - padRight - borderLeft - borderRight);
@@ -610,7 +655,10 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
         direction: inferred.direction,
         contentWidth,
         equalRowSiblings,
+        hasMaxWidth: Boolean(layout.maxWidth) || Boolean(parentFlow?.hasMaxWidth),
       };
+    } else if (flowBoxes.length > 0 && inFlow && layout.width === "100%" && !layout.maxWidth && viewportWidth >= 1024) {
+      layout.maxWidth = round(box.width);
     }
 
     const children: unknown[] = [];

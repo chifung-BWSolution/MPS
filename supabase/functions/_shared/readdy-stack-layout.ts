@@ -7,7 +7,9 @@ export type BoxRect = {
   height: number;
 };
 
-export type FlowChildBox = BoxRect;
+export type FlowChildBox = BoxRect & {
+  centered?: boolean;
+};
 
 export type ContainerStyleSnapshot = {
   display: string;
@@ -246,11 +248,14 @@ export function inferContainerStackLayout(
     }
 
     const rawAlign = String(css.alignItems || "stretch").trim().toLowerCase();
-    const align: InferredContainerLayout["align"] = rawAlign === "center"
+    let align: InferredContainerLayout["align"] = rawAlign === "center"
       ? "center"
       : rawAlign === "flex-end" || rawAlign === "end"
         ? "end"
         : "start";
+    if (isCol && (rawAlign === "stretch" || rawAlign === "normal" || !rawAlign) && flowChildren.every((child) => child.centered)) {
+      align = "center";
+    }
 
     let gap: string | undefined;
     if (justify !== "space-between" && flowChildren.length > 1) {
@@ -306,7 +311,13 @@ export function inferContainerStackLayout(
     const contentWidth = contentRight - contentLeft;
     let agreedAlign: "start" | "center" | "end" | null = null;
     for (const child of flowChildren) {
-      if (child.width >= contentWidth - 8) continue;
+      if (child.width >= contentWidth - 8) {
+        if (child.centered) {
+          if (agreedAlign && agreedAlign !== "center") return null;
+          agreedAlign = "center";
+        }
+        continue;
+      }
       const leftDist = child.left - contentLeft;
       const rightDist = contentRight - child.right;
       let childAlign: "start" | "center" | "end";
