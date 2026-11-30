@@ -20,7 +20,6 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { blockingReasons } from '@/lib/contentSeoQa.ts';
-import { formatZoneDateTime } from '@/lib/contentFormat.ts';
 import type { ContentQaCheck, ContentQaReport } from '@/lib/contentTypes.ts';
 import type { ArticleEditableField } from './ArticleEditor';
 import { Progress } from '@/components/ui/progress';
@@ -290,11 +289,6 @@ export function SeoQaPanel({
           ))}
         </div>
       </div>
-
-      <p className="px-1 text-[10.5px] leading-relaxed text-muted-foreground">
-        檢查時間 {formatZoneDateTime(report.checkedAt)}；
-        規則與後端 <code className="rounded bg-slate-100 px-1">content-publish</code> 完全一致，前端只做預覽。
-      </p>
     </div>
   );
 }

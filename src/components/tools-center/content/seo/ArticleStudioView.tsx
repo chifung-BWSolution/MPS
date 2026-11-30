@@ -135,7 +135,7 @@ function SiteLayoutPreview({
   siteName: string | null;
   domain: string | null;
   timezone: string;
-  /** 與主標題／SEO 欄同高；文章本身更高時由內容把卡片撐開 */
+  /** 至少與 SEO 檢查卡同高；文章版面更高時由內容把卡片撐開 */
   minHeight?: number;
   onCoverClick?: () => void;
 }) {
@@ -253,8 +253,8 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [rightTab, setRightTab] = useState<'qa' | 'images'>('qa');
   const [coverPromptOpen, setCoverPromptOpen] = useState(false);
-  const editorColumnRef = useRef<HTMLDivElement>(null);
-  const [editorColumnHeight, setEditorColumnHeight] = useState(0);
+  const seoColumnRef = useRef<HTMLDivElement>(null);
+  const [seoColumnHeight, setSeoColumnHeight] = useState(0);
 
   const loadedVersionRef = useRef<string | null>(null);
 
@@ -268,14 +268,14 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
   }, [detail]);
 
   useEffect(() => {
-    const node = editorColumnRef.current;
+    const node = seoColumnRef.current;
     if (!node || typeof ResizeObserver === 'undefined') return;
-    const update = () => setEditorColumnHeight(Math.ceil(node.getBoundingClientRect().height));
+    const update = () => setSeoColumnHeight(Math.ceil(node.getBoundingClientRect().height));
     update();
     const observer = new ResizeObserver(update);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [detail?.article.id, draftValues?.title, draftValues?.body_md, draftValues?.meta_description]);
+  }, [detail?.article.id, rightTab]);
 
   const article = detail?.article ?? null;
   const timezone = detail?.site?.timezone?.trim() || HONG_KONG_TIME_ZONE;
@@ -669,7 +669,7 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
         </div>
       )}
 
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1.2fr)_360px]">
+      <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1.2fr)_360px]">
         {/* 左：站點版式預覽 */}
         <div className="min-w-0">
           <SiteLayoutPreview
@@ -678,13 +678,13 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
             siteName={siteName}
             domain={domain}
             timezone={timezone}
-            minHeight={editorColumnHeight}
+            minHeight={seoColumnHeight}
             onCoverClick={canWrite && saveable ? () => setCoverPromptOpen(true) : undefined}
           />
         </div>
 
         {/* 中：編輯器 */}
-        <div ref={editorColumnRef} className="min-w-0">
+        <div className="min-w-0">
           <ArticleEditor
             value={draftValues}
             onChange={handlePatch}
@@ -712,7 +712,7 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
         </div>
 
         {/* 右：檢查面板 */}
-        <div className="min-w-0 overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
+        <div ref={seoColumnRef} className="min-w-0 overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
           <Tabs
             value={rightTab}
             onValueChange={(next) => setRightTab(next === 'images' ? 'images' : 'qa')}
