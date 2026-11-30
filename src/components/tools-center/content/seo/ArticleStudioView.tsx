@@ -768,6 +768,8 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
             seoDefaults={seoDefaults}
             disabled={!canWrite || !saveable}
             focusRequest={focusRequest}
+            assetUrls={assetUrls}
+            onImageClick={canWrite && saveable ? openRegenerate : undefined}
           />
 
           {detail.publishLogs.length > 0 && (

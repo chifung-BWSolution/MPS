@@ -161,6 +161,15 @@ const markdownComponents: Components = {
   ),
 };
 
+/** react-markdown 會丟掉帶自訂協定的網址；mps-asset 要留著，後面才換得成簽名圖。 */
+function keepPreviewUrl(url: string): string {
+  const value = url.trim();
+  if (/^mps-asset:/i.test(value)) return value;
+  if (/^(https?:|mailto:|tel:)/i.test(value)) return value;
+  if (!value.includes(':')) return value;
+  return '';
+}
+
 export interface ArticleBodyPreviewProps {
   markdown: string | null | undefined;
   className?: string;
@@ -204,7 +213,11 @@ export function ArticleBodyPreview({ markdown, className, assetUrls, onImageClic
   };
   return (
     <div className={cn('max-w-none', className)}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        urlTransform={keepPreviewUrl}
+        components={components}
+      >
         {text}
       </ReactMarkdown>
     </div>
@@ -233,6 +246,8 @@ export interface ArticleEditorProps {
   focusRequest?: ArticleFocusRequest | null;
   defaultTab?: 'edit' | 'preview';
   className?: string;
+  assetUrls?: Record<string, string | null | undefined>;
+  onImageClick?: (slotId: string) => void;
 }
 
 export function ArticleEditor({
@@ -243,6 +258,8 @@ export function ArticleEditor({
   focusRequest = null,
   defaultTab = 'edit',
   className,
+  assetUrls,
+  onImageClick,
 }: ArticleEditorProps) {
   const [tab, setTab] = useState<'edit' | 'preview'>(defaultTab);
 
@@ -368,7 +385,7 @@ export function ArticleEditor({
 
           <TabsContent value="preview" className="m-0 max-h-[560px] overflow-y-auto p-4">
             <div className="mx-auto max-w-[760px]">
-              <ArticleBodyPreview markdown={value.body_md} />
+              <ArticleBodyPreview markdown={value.body_md} assetUrls={assetUrls} onImageClick={onImageClick} />
             </div>
           </TabsContent>
         </Tabs>
