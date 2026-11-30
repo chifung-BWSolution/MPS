@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Buffer } from 'node:buffer';
 import ts from 'typescript';
-import { captureRenderedPage, captureVisiblePage, formatBrowserlessError, publishCapturedImages, resolveRenderUrl } from '../supabase/functions/_shared/readdy-render.ts';
+import { captureRenderedPage, captureVisiblePage, discardProbeOverlays, formatBrowserlessError, publishCapturedImages, resolveRenderUrl } from '../supabase/functions/_shared/readdy-render.ts';
 import { fitCapturedImage, splitCssLayers } from '../supabase/functions/_shared/readdy-image-layout.ts';
 import { CAPTURE_DEVICES, comparePageLayouts, LAYOUT_MEASUREMENT_VERSION, type PageLayout } from '../supabase/functions/_shared/readdy-layout-score.ts';
 import { inferContainerStackLayout } from '../supabase/functions/_shared/readdy-stack-layout.ts';
@@ -36,7 +36,6 @@ const phone = {
   children: [{ ...text, layout: { width: '350px' } }, { ...image, src: origin + '/phone.jpg' }, menu],
 };
 const devices = { desktop: 1440, tablet: 834, phone: 390 };
-const navigationCaptures: number[] = [];
 const widgetCaptures: number[] = [];
 const provider: typeof fetch = async (input, init) => {
   assert.equal(new URL(String(input)).pathname, '/function');
@@ -59,11 +58,9 @@ const provider: typeof fetch = async (input, init) => {
       goto: async () => ({ ok: () => true }),
       url: () => url.href,
       evaluate: async (fn: () => unknown) => {
-        if (fn.name === 'prepareNavigationForImport') {
-          navigationCaptures.push(width);
-          return;
-        }
-        if (fn.name === 'extractInteractiveWidgets') {
+        if (fn.name === 'prepareImportWidgets') {
+          assert.match(fn.toString(), /discardProbeOverlays/);
+          assert.match(fn.toString(), /await prepareNavigation\(\);[\s\S]*await extractWidgets\(\);/);
           widgetCaptures.push(width);
           return;
         }
@@ -81,8 +78,72 @@ assert.equal(capture.images.phone, 'YQ==');
 assert.deepEqual(capture.scenes.phone, [phone]);
 const preview = await captureRenderedPage(url, 1440, 'fixture-token', provider, true);
 assert.deepEqual(preview.scenes, {});
-assert.deepEqual(navigationCaptures, Object.values(devices), 'Prepare navigation for every imported viewport only');
 assert.deepEqual(widgetCaptures, Object.values(devices), 'Extract interactive widgets for every imported viewport only');
+
+{
+  const makeStyle = () => {
+    const values = new Map<string, { value: string; priority: string }>();
+    return {
+      getPropertyValue: (key: string) => values.get(key)?.value ?? '',
+      getPropertyPriority: (key: string) => values.get(key)?.priority ?? '',
+      setProperty: (key: string, value: string, priority = '') => values.set(key, { value, priority }),
+    };
+  };
+  const makeElement = (position: string, width: number, height: number, dialog = false) => {
+    const attributes = new Map<string, string>();
+    return {
+      position,
+      style: makeStyle(),
+      matches: () => dialog,
+      setAttribute: (key: string, value: string) => attributes.set(key, value),
+      getAttribute: (key: string) => attributes.get(key),
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: width, bottom: height, width, height }),
+    };
+  };
+  const fixedHeader = makeElement('fixed', 1440, 68);
+  const originalDialog = makeElement('fixed', 320, 300, true);
+  const tabPanel = makeElement('static', 1440, 900);
+  const quoteBackdrop = makeElement('fixed', 1440, 900);
+  const quoteDialog = makeElement('absolute', 768, 202, true);
+  const bodyStyle = makeStyle();
+  const htmlStyle = makeStyle();
+  bodyStyle.setProperty('overflow', 'auto');
+  let elements = [fixedHeader, originalDialog, tabPanel];
+  const globals = globalThis as Record<string, unknown>;
+  const previous = { document: globals.document, window: globals.window, getComputedStyle: globals.getComputedStyle };
+  try {
+    globals.window = { innerHeight: 900 };
+    globals.document = {
+      body: { style: bodyStyle, querySelectorAll: () => elements },
+      documentElement: { clientWidth: 1440, style: htmlStyle },
+    };
+    globals.getComputedStyle = (element: typeof quoteBackdrop) => ({
+      position: element.position,
+      display: element.style.getPropertyValue('display') || 'block',
+      visibility: 'visible',
+      opacity: '1',
+    });
+    await discardProbeOverlays(async () => {
+      elements = [...elements, quoteBackdrop, quoteDialog];
+      bodyStyle.setProperty('overflow', 'hidden');
+      tabPanel.setAttribute('data-readdy-widget', 'tabs');
+    });
+    for (const overlay of [quoteBackdrop, quoteDialog]) {
+      assert.equal(overlay.getAttribute('data-readdy-skip'), '1');
+      assert.equal(overlay.style.getPropertyValue('display'), 'none');
+    }
+    for (const element of [fixedHeader, originalDialog, tabPanel]) {
+      assert.equal(element.getAttribute('data-readdy-skip'), undefined);
+    }
+    assert.equal(tabPanel.getAttribute('data-readdy-widget'), 'tabs');
+    assert.equal(bodyStyle.getPropertyValue('overflow'), 'auto');
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete globals[key];
+      else globals[key] = value;
+    }
+  }
+}
 const iconSource = 'data:image/png;base64,YQ==';
 const iconInHeader = { src: iconSource };
 const iconOnPhone = { src: iconSource };

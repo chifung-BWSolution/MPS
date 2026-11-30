@@ -806,6 +806,43 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
 
 export const VIEWPORTS = { tablet: 834, phone: 390 } as const;
 
+// Runs inside Chromium around the interaction probes, after the source screenshot.
+async function discardProbeOverlays(probe: () => Promise<void>): Promise<void> {
+  const dialogSelector = 'dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]';
+  const visibleOverlays = () => {
+    const width = document.documentElement.clientWidth;
+    const height = window.innerHeight;
+    return Array.from(document.body.querySelectorAll<HTMLElement>("*")).filter((element) => {
+      const css = getComputedStyle(element);
+      const dialog = element.matches(dialogSelector);
+      if (!dialog && css.position !== "fixed") return false;
+      if (css.display === "none" || css.visibility === "hidden" || Number(css.opacity) === 0) return false;
+      const bounds = element.getBoundingClientRect();
+      if (bounds.width < 1 || bounds.height < 1) return false;
+      return dialog || (bounds.left <= 4 && bounds.top <= 4 &&
+        bounds.right >= width - 4 && bounds.bottom >= height - 4);
+    });
+  };
+  const before = new Set(visibleOverlays());
+  const overflow = [document.documentElement, document.body].map(({ style }) => ({
+    style,
+    value: style.getPropertyValue("overflow"),
+    priority: style.getPropertyPriority("overflow"),
+  }));
+
+  await probe();
+
+  const opened = visibleOverlays().filter((element) => !before.has(element));
+  if (opened.length === 0) return;
+  for (const element of opened) {
+    element.setAttribute("data-readdy-skip", "1");
+    element.style.setProperty("display", "none", "important");
+  }
+  for (const { style, value, priority } of overflow) {
+    style.setProperty("overflow", value, priority);
+  }
+}
+
 // Freeze the readable state for fixed headers that change their palette on scroll.
 // This runs after the source screenshot so the comparison still uses the original page.
 async function prepareNavigationForImport() {
@@ -1689,6 +1726,12 @@ async function extractInteractiveWidgets() {
     const tag = htmlEl.tagName;
     if (tag !== "BUTTON" && htmlEl.getAttribute("role") !== "tab") return false;
     if ((htmlEl as HTMLButtonElement).type === "submit") return false;
+    const popup = htmlEl.getAttribute("aria-haspopup");
+    if (popup && popup !== "false") return false;
+    const controlled = htmlEl.getAttribute("aria-controls");
+    if (controlled && document.getElementById(controlled)?.matches('dialog,[role="dialog"],[role="alertdialog"],[aria-modal="true"]')) {
+      return false;
+    }
     if (!isVisibleEl(htmlEl)) return false;
     const r = htmlEl.getBoundingClientRect();
     if (r.width < 28 || r.height < 20 || r.height > 96) return false;
@@ -1716,7 +1759,7 @@ async function extractInteractiveWidgets() {
     }
     let cur: HTMLElement | null = bar;
     for (let step = 0; step < 3 && cur && cur.parentElement && cur.parentElement !== document.body; step++) {
-      const parent = cur.parentElement;
+      const parent: HTMLElement = cur.parentElement;
       if (parent.closest("header, nav, footer, form")) break;
       const siblings = Array.from(parent.children).filter(
         (c) => c !== cur && isVisibleEl(c as HTMLElement) && c.tagName !== "STYLE" && c.tagName !== "SCRIPT",
@@ -1988,7 +2031,7 @@ async function extractInteractiveWidgets() {
       const cardHref =
         card.tagName === "A"
           ? safeHref(card.getAttribute("href"))
-          : safeHref(card.querySelector("a[href]")?.getAttribute("href"));
+          : safeHref(card.querySelector("a[href]")?.getAttribute("href") ?? null);
 
       const coverImg = Array.from(card.querySelectorAll("img")).find((img) => {
         if (!isVisibleEl(img)) return false;
@@ -2286,8 +2329,6 @@ export async function captureRenderedPage(
   const code = `export default async ({ page, context }) => {
     const capture = ${captureVisiblePage.toString()};
     const measure = ${measurePageLayout.toString()};
-    const prepareNavigation = ${prepareNavigationForImport.toString()};
-    const extractWidgets = ${extractInteractiveWidgets.toString()};
     const images = {}, scenes = {}, geometry = {}, limitations = new Set();
     let unwrappedIds = null;
     await page.setRequestInterception(true);
@@ -2366,8 +2407,15 @@ export async function captureRenderedPage(
       geometry[device] = await page.evaluate(measure, context.measurementVersion);
       images[device] = await page.screenshot({ type: "jpeg", encoding: "base64", quality: 65, fullPage: true });
       if (!context.screenshotsOnly) {
-        await page.evaluate(prepareNavigation);
-        await page.evaluate(extractWidgets);
+        await page.evaluate(async function prepareImportWidgets() {
+          const discardOverlays = ${discardProbeOverlays.toString()};
+          const prepareNavigation = ${prepareNavigationForImport.toString()};
+          const extractWidgets = ${extractInteractiveWidgets.toString()};
+          await discardOverlays(async () => {
+            await prepareNavigation();
+            await extractWidgets();
+          });
+        });
         const result = await page.evaluate(capture, unwrappedIds);
         if (!result.scenes.length) throw new Error("No visible sections");
         if (unwrappedIds === null && Array.isArray(result.unwrapped)) unwrappedIds = result.unwrapped;
@@ -2432,4 +2480,4 @@ export async function captureRenderedPage(
   return { ...result, url: url.href };
 }
 
-export { captureVisiblePage, measurePageLayout };
+export { captureVisiblePage, discardProbeOverlays, measurePageLayout };
