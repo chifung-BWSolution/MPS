@@ -38,10 +38,12 @@ export interface ProviderResult {
 }
 
 const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
-const DEFAULT_GROK_MODEL = 'grok-4.7';
+const DEFAULT_GROK_MODEL = 'grok-4.5';
 const DEFAULT_DEEPSEEK_MODEL = 'deepseek-v4.1-flash';
 const DEFAULT_OPENCODE_GO_BASE_URL = 'https://opencode.ai/inference/go/v1';
 const MAX_OUTPUT_TOKENS = 700;
+// Gemini 4 的思考 token 也算進 maxOutputTokens。700 會在正文出來前用完，回傳空白且 finishReason=MAX_TOKENS。
+const GEMINI_MAX_OUTPUT_TOKENS = 8192;
 // DeepSeek 會先產生 reasoning_content；max_tokens 太小會讓 content 為空。
 const DEEPSEEK_MAX_OUTPUT_TOKENS = 2000;
 
@@ -81,9 +83,17 @@ function geminiModel(request: VisionRequest): string {
   );
 }
 
+function resolveAltGrokModel(model: string): string {
+  const value = model.trim();
+  if (!value || value.toLowerCase() === 'grok-4.7') return DEFAULT_GROK_MODEL;
+  return value;
+}
+
 function grokModel(request: VisionRequest): string {
   const envModel = (Deno.env.get('GROK_MODEL') || '').trim();
-  return envModel || pickProviderModel('grok', request.model, request.fallbackModel, DEFAULT_GROK_MODEL);
+  return resolveAltGrokModel(
+    envModel || pickProviderModel('grok', request.model, request.fallbackModel, DEFAULT_GROK_MODEL),
+  );
 }
 
 function deepseekModel(request: VisionRequest): string {
@@ -121,8 +131,9 @@ async function callGemini(request: VisionRequest): Promise<ProviderResult> {
         ],
         generationConfig: {
           temperature: 0.35,
-          maxOutputTokens: MAX_OUTPUT_TOKENS,
+          maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
           responseMimeType: 'application/json',
+          thinkingConfig: { thinkingBudget: 0 },
         },
       }),
     }, { feature: "alt-pilot", operation: "alt_generate", provider: "gemini", model });
