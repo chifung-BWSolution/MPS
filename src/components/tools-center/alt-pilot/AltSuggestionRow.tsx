@@ -58,7 +58,7 @@ function IconAction({
           variant="ghost"
           size="icon"
           className={cn(
-            'h-7 w-7 text-[#0d1a2d] hover:bg-[#ccfbf1] hover:text-[#0d1a2d]',
+            'h-7 w-7 text-muted-foreground hover:text-[#0d1a2d]',
             className,
           )}
           onClick={onClick}
@@ -259,7 +259,6 @@ export function AltSuggestionRow({
             label={generated ? '重新生成' : '生成'}
             onClick={onRegenerate}
             disabled={busy || !suggestion}
-            className="bg-[#f0fdfa] hover:bg-[#99f6e4]"
           >
             {busy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
           </IconAction>
