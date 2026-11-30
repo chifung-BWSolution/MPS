@@ -127,7 +127,7 @@ function SiteLayoutPreview({
   siteName,
   domain,
   timezone,
-  minHeight,
+  height,
   onCoverClick,
 }: {
   article: ContentArticle;
@@ -135,8 +135,8 @@ function SiteLayoutPreview({
   siteName: string | null;
   domain: string | null;
   timezone: string;
-  /** 至少與 SEO 檢查卡同高；文章版面更高時由內容把卡片撐開 */
-  minHeight?: number;
+  /** 與 SEO 檢查卡同高；文章更長時在卡片內滾動 */
+  height?: number;
   onCoverClick?: () => void;
 }) {
   const cover = coverUrl ? (
@@ -154,9 +154,9 @@ function SiteLayoutPreview({
   return (
     <div
       className="flex flex-col overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card"
-      style={minHeight && minHeight > 0 ? { minHeight } : undefined}
+      style={height && height > 0 ? { height } : undefined}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(13,26,45,0.06)] bg-slate-50/70 px-3 py-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[rgba(13,26,45,0.06)] bg-slate-50/70 px-3 py-2">
         <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#0d1a2d]">
           <span className="h-1.5 w-1.5 rounded-full bg-teal-500" />
           站點版式預覽
@@ -167,7 +167,7 @@ function SiteLayoutPreview({
         </div>
       </div>
 
-      <div className="flex-1 bg-[#fbfcfe] p-3">
+      <div className="min-h-0 flex-1 overflow-y-auto bg-[#fbfcfe] p-3">
         <div className="mx-auto max-w-[820px] rounded-md border border-[rgba(13,26,45,0.06)] bg-white px-5 py-6 shadow-sm sm:px-8">
           {/* 官網頁首 */}
           <div className="flex items-center justify-between border-b border-[rgba(13,26,45,0.06)] pb-3">
@@ -678,7 +678,7 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
             siteName={siteName}
             domain={domain}
             timezone={timezone}
-            minHeight={seoColumnHeight}
+            height={seoColumnHeight}
             onCoverClick={canWrite && saveable ? () => setCoverPromptOpen(true) : undefined}
           />
         </div>
