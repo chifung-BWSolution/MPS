@@ -638,6 +638,7 @@ async function listHotEvents(db: Db, limit = EVENT_LIST_LIMIT): Promise<HotEvent
   const { data, error } = await db
     .from("content_hot_events")
     .select(HOT_EVENT_COLUMNS)
+    .neq("status", "ignored")
     .order("created_at", { ascending: false })
     .limit(limit);
   throwDb(error, "讀取熱點失敗");

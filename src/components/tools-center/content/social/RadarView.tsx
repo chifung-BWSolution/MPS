@@ -31,24 +31,16 @@ import { ContentStatusPill } from '../shell/ContentStatusPill';
 import { RadarCsvImportDialog } from './RadarCsvImportDialog';
 import { relativeFromNow } from './socialStatus';
 
-type StatusFilter = 'all' | 'open' | 'used' | 'ignored';
+type StatusFilter = 'all' | 'open' | 'used';
 
 const STATUS_FILTERS: { id: StatusFilter; label: string }[] = [
   { id: 'all', label: '全部' },
   { id: 'open', label: '待生成' },
   { id: 'used', label: '已生成' },
-  { id: 'ignored', label: '已忽略' },
 ];
-
-const EVENT_STATUS_META: Record<string, { label: string; tone: 'slate' | 'teal' | 'muted' }> = {
-  open: { label: '待生成', tone: 'amber' as never },
-  used: { label: '已生成', tone: 'teal' },
-  ignored: { label: '已忽略', tone: 'muted' },
-};
 
 function eventStatus(event: SocialDeskEvent): { label: string; tone: 'slate' | 'teal' | 'amber' | 'muted' } {
   if (event.status === 'used') return { label: '已生成', tone: 'teal' };
-  if (event.status === 'ignored') return { label: '已忽略', tone: 'muted' };
   return { label: '待生成', tone: 'amber' };
 }
 
@@ -74,7 +66,10 @@ export function RadarView({ navigate }: ContentViewProps) {
   const [summary, setSummary] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const events = data?.events ?? [];
+  const events = useMemo(
+    () => (data?.events ?? []).filter((event) => event.status !== 'ignored'),
+    [data?.events],
+  );
   const filtered = useMemo(() => {
     const keyword = search.trim().toLowerCase();
     return events.filter((event) => {

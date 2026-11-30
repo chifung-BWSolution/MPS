@@ -186,6 +186,14 @@ interface PlatformGroup {
   copyText: string;
 }
 
+const META_PLATFORMS = new Set(['instagram', 'threads', 'facebook']);
+
+function deliveryRole(platform: string): string | null {
+  if (META_PLATFORMS.has(platform)) return '引流';
+  if (platform === 'xiaohongshu') return '手動發';
+  return null;
+}
+
 function groupTargetsByPlatform(targets: SocialDeskTarget[]): PlatformGroup[] {
   const buckets = new Map<string, SocialDeskTarget[]>();
   for (const target of targets) {
@@ -293,8 +301,7 @@ function EventRow({
 }) {
   const busy = acting === `generate_now:${event.id}`;
   const title = event.title || '（未命名熱點）';
-  const statusNote =
-    event.status === 'used' ? '已使用' : event.status === 'ignored' ? '已略過' : null;
+  const statusNote = event.status === 'used' ? '已生成' : null;
 
   return (
     <li className="rounded-md border border-[rgba(13,26,45,0.08)] bg-white px-2.5 py-2 transition-colors hover:border-[rgba(13,26,45,0.16)]">
@@ -437,8 +444,68 @@ function PostCard({
 
       {/* 平台分組：平台名 + 帳號 chips + 複製文案；領域命中的站點文章同一列 */}
       {showPlatformGrid ? (
-        <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">
+          {siteArticles.map((article) => {
+            const copyKey = `${post.id}:site:${article.article_id}`;
+            const copied = copiedKey === copyKey;
+            const preview = truncateCopyPreview(article.excerpt || article.title);
+            const statusLabel =
+              ARTICLE_STATUS_LABEL[article.status as ContentArticleStatus] ?? article.status;
+            return (
+              <div
+                key={article.article_id}
+                role="link"
+                tabIndex={0}
+                title="網站發佈：這篇就是文章佇列裡的同一篇，點擊進入編輯"
+                onClick={() => onOpenArticle(article.article_id)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    onOpenArticle(article.article_id);
+                  }
+                }}
+                className="flex min-h-[168px] cursor-pointer flex-col rounded-md border border-teal-200 bg-[#fbfdff] px-2.5 py-2 text-left transition-colors hover:bg-white"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="block text-[11.5px] font-bold text-[#0d1a2d]">網站發佈</span>
+                  <button
+                    type="button"
+                    disabled={!preview.trim()}
+                    title="複製網站文章預覽"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onCopy(post.id, `site:${article.article_id}`, article.excerpt || article.title);
+                    }}
+                    className={cn(
+                      'inline-flex h-6 shrink-0 items-center gap-1 rounded border px-1.5 text-[10.5px] font-semibold transition-colors',
+                      copied
+                        ? 'border-teal-200 bg-teal-50 text-teal-700'
+                        : 'border-[rgba(13,26,45,0.08)] bg-white text-slate-600 hover:border-teal-200 hover:bg-teal-50 hover:text-teal-700',
+                      'disabled:cursor-not-allowed disabled:opacity-50',
+                    )}
+                  >
+                    {copied ? <Check size={10} strokeWidth={2.4} /> : <Copy size={10} strokeWidth={2.2} />}
+                    {copied ? '已複製' : '複製'}
+                  </button>
+                </div>
+                <p className="mt-2 flex-1 text-[12px] leading-relaxed text-slate-700">{preview || article.title || '文章尚未有摘要'}</p>
+                <div className="mt-2 flex items-center justify-between gap-2 border-t border-[rgba(13,26,45,0.06)] pt-1.5 text-[10.5px]">
+                  <span className="truncate font-semibold text-[#0d1a2d]">{article.site_name}</span>
+                  <span className="shrink-0 font-semibold text-teal-700">{statusLabel}</span>
+                </div>
+              </div>
+            );
+          })}
+          {waitingForSiteArticle && (
+            <div className="flex min-h-[168px] flex-col rounded-md border border-dashed border-teal-200 bg-teal-50/40 px-2.5 py-2">
+              <span className="text-[11.5px] font-bold text-[#0d1a2d]">網站發佈</span>
+              <p className="mt-2 flex-1 text-[12px] leading-relaxed text-teal-800">
+                已對上{post.domains?.map((id) => contentDomainLabel(id) || id).join('、')}，文章生成中。完成後會出現在這一行的第一張。
+              </p>
+            </div>
+          )}
           {groups.map((group) => {
+            const role = deliveryRole(group.platform);
             const copyKey = `${post.id}:${group.platform}`;
             const copied = copiedKey === copyKey;
             const preview = truncateCopyPreview(group.copyText);
@@ -457,8 +524,11 @@ function PostCard({
                 className="flex min-h-[168px] cursor-pointer flex-col rounded-md border border-[rgba(13,26,45,0.08)] bg-[#fbfdff] px-2.5 py-2 text-left transition-colors hover:border-teal-200 hover:bg-white"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className="text-[11.5px] font-bold text-[#0d1a2d]">
-                    {socialPlatformLabel(group.platform)}
+                  <span className="min-w-0">
+                    <span className="block text-[11.5px] font-bold text-[#0d1a2d]">
+                      {socialPlatformLabel(group.platform)}
+                    </span>
+                    {role && <span className="text-[10px] font-semibold text-teal-700">{role}</span>}
                   </span>
                   <button
                     type="button"
@@ -528,65 +598,6 @@ function PostCard({
               </div>
             );
           })}
-          {siteArticles.map((article) => {
-            const copyKey = `${post.id}:site:${article.article_id}`;
-            const copied = copiedKey === copyKey;
-            const preview = truncateCopyPreview(article.excerpt || article.title);
-            const statusLabel =
-              ARTICLE_STATUS_LABEL[article.status as ContentArticleStatus] ?? article.status;
-            return (
-              <div
-                key={article.article_id}
-                role="link"
-                tabIndex={0}
-                title="這篇就是網站內容自動化文章佇列裡的同一篇，點擊進入編輯"
-                onClick={() => onOpenArticle(article.article_id)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    onOpenArticle(article.article_id);
-                  }
-                }}
-                className="flex min-h-[168px] cursor-pointer flex-col rounded-md border border-teal-200 bg-[#fbfdff] px-2.5 py-2 text-left transition-colors hover:bg-white"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-[11.5px] font-bold text-[#0d1a2d]">{article.site_name}</span>
-                  <button
-                    type="button"
-                    disabled={!preview.trim()}
-                    title="複製站點文章預覽"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onCopy(post.id, `site:${article.article_id}`, article.excerpt || article.title);
-                    }}
-                    className={cn(
-                      'inline-flex h-6 shrink-0 items-center gap-1 rounded border px-1.5 text-[10.5px] font-semibold transition-colors',
-                      copied
-                        ? 'border-teal-200 bg-teal-50 text-teal-700'
-                        : 'border-[rgba(13,26,45,0.08)] bg-white text-slate-600 hover:border-teal-200 hover:bg-teal-50 hover:text-teal-700',
-                      'disabled:cursor-not-allowed disabled:opacity-50',
-                    )}
-                  >
-                    {copied ? <Check size={10} strokeWidth={2.4} /> : <Copy size={10} strokeWidth={2.2} />}
-                    {copied ? '已複製' : '複製'}
-                  </button>
-                </div>
-                <p className="mt-1 text-[12px] font-semibold leading-snug text-[#0d1a2d]">
-                  {article.title || '（未命名文章）'}
-                </p>
-                <p className="mt-1 flex-1 text-[12px] leading-relaxed text-slate-700">{preview || '文章尚未有摘要'}</p>
-                <div className="mt-2 flex items-center justify-between gap-2 border-t border-[rgba(13,26,45,0.06)] pt-1.5 text-[10.5px]">
-                  <span className="font-semibold text-teal-700">{statusLabel}</span>
-                  <span className="text-muted-foreground">文章佇列同一篇</span>
-                </div>
-              </div>
-            );
-          })}
-          {waitingForSiteArticle && (
-            <div className="flex min-h-[168px] flex-col justify-center rounded-md border border-dashed border-teal-200 bg-teal-50/40 px-2.5 py-2 text-[12px] leading-relaxed text-teal-800">
-              已對上{post.domains?.map((id) => contentDomainLabel(id) || id).join('、')}，站點文章生成中。完成後會出現在這一列，並進入該站文章佇列。
-            </div>
-          )}
         </div>
       ) : (
         <p className="mt-2 rounded-md border border-dashed border-[rgba(13,26,45,0.12)] bg-slate-50/60 px-2.5 py-2 text-[11px] text-muted-foreground">
@@ -746,7 +757,7 @@ export function SocialDeskView({ route, navigate }: ContentViewProps) {
 
   // ---- 資料排序（待處理的永遠最前，讓「今天要做什麼」一眼看到） ----
   const events = useMemo(() => {
-    const list = [...(data?.events ?? [])];
+    const list = (data?.events ?? []).filter((event) => event.status !== 'ignored');
     list.sort((a, b) => {
       const aHandled = a.post_count > 0 ? 1 : 0;
       const bHandled = b.post_count > 0 ? 1 : 0;
