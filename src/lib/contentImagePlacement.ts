@@ -1,5 +1,5 @@
 /**
- * 依文章結構決定配圖位置與提示詞。
+ * 依文章結構決定配圖位置。提示詞由 Gemini 另寫，這裡不把正文放進 prompt。
  * 封面留在頁首，不寫進正文；兩張內文圖插在不同、內容較完整的小節後面。
  * 圖片位址用 mps-asset:<slot>:<assetId>，預覽再換成簽名網址，發佈時換成站點網址。
  */
@@ -19,7 +19,6 @@ interface SectionChunk {
   text: string;
 }
 
-const PROMPT_RULE = 'Photorealistic editorial photo, no text, no watermark, no logo.';
 
 export function assetMarker(slotId: string, assetId: string): string {
   return `mps-asset:${slotId}:${assetId}`;
@@ -44,35 +43,42 @@ export function planArticleImages(title: string, markdown: string | null | undef
   const later = chosen[1] ?? null;
   const sameSection = !later || later.heading === early?.heading;
 
-  const coverParagraph = proseAt(intro.text, 0) || firstProse(markdown || '');
-  const earlyParagraph = proseAt(early?.text || intro.text, 0);
-  const laterParagraph = sameSection
-    ? proseAt(early?.text || intro.text, 1)
-    : proseAt(later?.text || '', 0);
-
   return [
     {
       slotId: 'cover',
       alt: clip(title || '封面', 80),
-      prompt: buildImagePromptFromParagraph(title, coverParagraph),
+      prompt: '',
       anchorHeading: null,
       paragraphIndex: 0,
     },
     {
       slotId: 'inline-1',
       alt: clip(early?.heading || '文內配圖 1', 80),
-      prompt: buildImagePromptFromParagraph(title, earlyParagraph),
+      prompt: '',
       anchorHeading: early?.heading ?? null,
       paragraphIndex: 0,
     },
     {
       slotId: 'inline-2',
       alt: clip((sameSection ? null : later?.heading) || '文內配圖 2', 80),
-      prompt: buildImagePromptFromParagraph(title, laterParagraph),
+      prompt: '',
       anchorHeading: sameSection ? early?.heading ?? null : later?.heading ?? null,
       paragraphIndex: sameSection ? 1 : 0,
     },
   ];
+}
+
+/** 提示詞若整段沿用正文，就不能拿去生圖。短名稱不算。 */
+export function imagePromptCopiesSource(prompt: string, source: string): boolean {
+  if (/depict only this passage/i.test(prompt)) return true;
+  const haystack = prompt.replace(/\s+/g, '').toLowerCase();
+  const needle = plain(source).replace(/\s+/g, '').toLowerCase();
+  if (!haystack || needle.length < 8) return false;
+  const window = needle.length < 12 ? needle.length : 12;
+  for (let index = 0; index + window <= needle.length; index += 4) {
+    if (haystack.includes(needle.slice(index, index + window))) return true;
+  }
+  return false;
 }
 
 /** 圖片標記正前方最近的一段正文。沒有標記時，用計劃插入點前面的那一段。 */
@@ -89,14 +95,6 @@ export function paragraphBeforeImage(
   if (!plan) return firstProse(source);
   const section = sectionText(source, plan.anchorHeading);
   return clip(proseAt(section, plan.paragraphIndex), 400) || firstProse(source);
-}
-
-/** 只用一段正文組提示詞，不帶文章其餘部分。 */
-export function buildImagePromptFromParagraph(title: string, paragraph: string, direction = ''): string {
-  const scene = clip(plain(paragraph), 360);
-  const subject = clip(title || '文章', 80);
-  const steer = direction.trim() ? ` Direction: ${clip(direction.trim(), 160)}.` : '';
-  return `${PROMPT_RULE} Article: ${subject}.${steer} Depict only this passage: ${scene}`.replace(/\s+/g, ' ').trim();
 }
 
 export function upsertSlotImage(

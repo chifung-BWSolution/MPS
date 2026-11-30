@@ -7,6 +7,7 @@ import {
   parseGeneratedArticle,
 } from "../../../src/lib/contentGenerate.ts";
 import type { ContentBrief } from "../../../src/lib/contentTypes.ts";
+import { imagePromptCopiesSource } from "../../../src/lib/contentImagePlacement.ts";
 import { GEMINI_4_MODEL, resolveGeminiModel } from "../../../src/lib/llmProviderOrder.ts";
 
 /**
@@ -536,4 +537,92 @@ export async function generateSocialSiteArticle(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * 社媒配圖提示詞。Gemini 只看圖片前面那一段，寫成畫面描述。
+ * 不把正文原句放進提示詞；抄回原文就再問一次，仍抄就失敗。
+ */
+export async function composeSocialImagePrompt(input: {
+  paragraph: string;
+  title?: string;
+  direction?: string;
+  timeoutMs?: number;
+}): Promise<string> {
+  if (!apiKey()) throw new SocialLlmError("not_configured", "缺少 GEMINI_API_KEY");
+  const paragraph = input.paragraph.replace(/\s+/g, " ").trim().slice(0, 500);
+  if (paragraph.length < 8) throw new SocialLlmError("no_paragraph", "圖片前面沒有可分析的段落");
+  const direction = (input.direction || "").replace(/\s+/g, " ").trim().slice(0, 200);
+  const title = (input.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const timeoutMs = input.timeoutMs ?? 20_000;
+  const model = grokModel();
+  let lastError: SocialLlmError | null = null;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await postGemini({
+        model,
+        prompt: [
+          "你是時尚雜誌的攝影指導。只根據「圖片正前方最近的一段正文」寫一條英文生圖提示詞。",
+          "提示詞只描述畫面：主體、物件、動作、場景、光線、構圖、鏡頭。",
+          "禁止把正文原句、摘錄或逐句翻譯寫進提示詞。不要用引號包住原文。",
+          "畫面是寫實編輯照片，不要文字、浮水印、標誌。",
+          "不要使用這一段以外的文章內容。",
+          "若有改寫方向，畫面必須遵守。",
+          attempt === 0
+            ? ""
+            : "上一次你把正文抄進提示詞了。這次只寫攝影畫面，不要保留任何原文。",
+          '只輸出 JSON：{"prompt":"..."}',
+          "",
+          `主題（只用於辨認，不要把標題句子畫進畫面）：${title || "文章"}`,
+          "",
+          "最近一段（只供理解畫面，禁止抄進 prompt）：",
+          paragraph,
+          "",
+          `改寫方向：${direction || "依這一段的具體物件和動作，寫一個畫面"}`,
+        ].filter((line) => line !== "").join("\n"),
+        temperature: attempt === 0 ? 0.4 : 0.2,
+        maxOutputTokens: 512,
+        signal: controller.signal,
+        operation: "social_image_prompt",
+      });
+      if (!response.ok) {
+        throw new SocialLlmError(
+          `http_${response.status}`,
+          `Gemini 沒有寫出配圖提示詞：${response.raw.slice(0, 180)}`,
+        );
+      }
+      const parsed = extractJson(response.text);
+      const record = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed as Record<string, unknown>
+        : null;
+      const prompt = typeof record?.prompt === "string" ? record.prompt.replace(/\s+/g, " ").trim() : "";
+      if (prompt.length < 20) {
+        throw new SocialLlmError("invalid_content", "Gemini 回傳的配圖提示詞不可用");
+      }
+      if (imagePromptCopiesSource(prompt, paragraph)) {
+        lastError = new SocialLlmError("copied_source", "Gemini 把正文寫進了提示詞，請再試一次");
+        continue;
+      }
+      return prompt.slice(0, 800);
+    } catch (error) {
+      if (error instanceof SocialLlmError) {
+        if (error.code === "copied_source") {
+          lastError = error;
+          continue;
+        }
+        throw error;
+      }
+      if (error instanceof DOMException && error.name === "AbortError") {
+        throw new SocialLlmError("timeout", "Gemini 寫提示詞逾時");
+      }
+      throw new SocialLlmError("network", error instanceof Error ? error.message : "Gemini 失敗");
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  throw lastError ?? new SocialLlmError("copied_source", "Gemini 把正文寫進了提示詞，請再試一次");
 }

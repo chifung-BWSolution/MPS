@@ -58,6 +58,7 @@ export function ImagePromptRewriteFields({
       <Textarea
         value={prompt}
         onChange={(event) => onPrompt(event.target.value)}
+        placeholder={rewriting ? 'Gemini 正在依這一段寫畫面提示詞…' : '畫面提示詞'}
         className="min-h-[140px] bg-white text-[13px] leading-relaxed"
         disabled={locked}
       />

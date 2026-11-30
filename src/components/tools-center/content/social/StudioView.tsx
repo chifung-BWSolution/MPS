@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -47,7 +47,7 @@ import {
   parseMediaManifest,
   type MediaSlot,
 } from '@/lib/contentDomains.ts';
-import { planArticleImages } from '@/lib/contentImagePlacement';
+import { imagePromptCopiesSource, paragraphBeforeImage } from '@/lib/contentImagePlacement';
 import { ImagePromptRewriteFields, requestImagePromptRewrite } from '../ImagePromptRewrite';
 
 type PlatformGroup = ReturnType<typeof groupTargetsByPlatform>[number];
@@ -159,6 +159,7 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
   const [promptDraft, setPromptDraft] = useState('');
   const [promptDirection, setPromptDirection] = useState('');
   const [rewritingPrompt, setRewritingPrompt] = useState(false);
+  const promptRequestRef = useRef(0);
 
   useEffect(() => {
     setTitle(post.title);
@@ -190,37 +191,48 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
   const mediaLocked = typeof acting === 'string' && acting.startsWith('media:') && acting.endsWith(post.id);
   const mediaEditable = !['published', 'publishing', 'cancelled'].includes(post.status);
 
-  const openRegenerate = (slotId: string) => {
-    const slot = manifest.slots.find((item) => item.id === slotId);
-    const planned = planArticleImages(post.title, editing ? bodyMd : post.body_md)
-      .find((item) => item.slotId === slotId);
-    setPromptDraft(slot?.prompt || planned?.prompt || '');
-    setPromptDirection('');
-    setPendingSlotId(slotId);
-  };
-
-  const rewritePrompt = async () => {
-    if (!pendingSlotId || rewritingPrompt) return;
+  const rewritePrompt = async (slotId: string, direction: string) => {
+    const requestId = promptRequestRef.current + 1;
+    promptRequestRef.current = requestId;
     setRewritingPrompt(true);
     try {
       const prompt = await requestImagePromptRewrite({
         markdown: editing ? bodyMd : post.body_md,
-        slotId: pendingSlotId,
+        slotId,
         title: post.title,
-        direction: promptDirection,
+        direction,
       });
+      if (promptRequestRef.current !== requestId) return;
       setPromptDraft(prompt);
     } catch (error) {
+      if (promptRequestRef.current !== requestId) return;
       toast.error(contentErrorMessage(error));
     } finally {
-      setRewritingPrompt(false);
+      if (promptRequestRef.current === requestId) setRewritingPrompt(false);
     }
+  };
+
+  const openRegenerate = (slotId: string) => {
+    const markdown = editing ? bodyMd : post.body_md;
+    const slot = manifest.slots.find((item) => item.id === slotId);
+    const paragraph = paragraphBeforeImage(markdown, slotId, post.title);
+    const stored = slot?.prompt?.trim() || '';
+    const usable = stored && !imagePromptCopiesSource(stored, paragraph) ? stored : '';
+    setPromptDraft(usable);
+    setPromptDirection('');
+    setPendingSlotId(slotId);
+    if (!usable) void rewritePrompt(slotId, '');
   };
 
   const confirmRegenerate = () => {
     if (!pendingSlotId) return;
     const slotId = pendingSlotId;
     const prompt = promptDraft.trim();
+    const paragraph = paragraphBeforeImage(editing ? bodyMd : post.body_md, slotId, post.title);
+    if (imagePromptCopiesSource(prompt, paragraph)) {
+      toast.error('提示詞不能直接貼上正文，請先按「重新生成 Prompt」');
+      return;
+    }
     setPendingSlotId(null);
     void generateMedia(post.id, { slotId, prompt }).catch((thrown) => {
       toast.error(thrown instanceof Error ? thrown.message : '生成圖片失敗');
@@ -622,12 +634,12 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>重新生成圖片？</DialogTitle>
-            <DialogDescription>會用下面的提示詞生成新圖，並替換現在這張。可先輸入改寫方向，重新生成 Prompt。</DialogDescription>
+            <DialogDescription>Gemini 會依圖片前面那段寫成畫面提示詞，不會把正文原文拿去生圖。可先輸入改寫方向再重寫。</DialogDescription>
           </DialogHeader>
           <ImagePromptRewriteFields
             direction={promptDirection}
             onDirection={setPromptDirection}
-            onRewrite={() => void rewritePrompt()}
+            onRewrite={() => { if (pendingSlotId) void rewritePrompt(pendingSlotId, promptDirection); }}
             rewriting={rewritingPrompt}
             prompt={promptDraft}
             onPrompt={setPromptDraft}

@@ -23,7 +23,7 @@ import {
 } from "../../../src/lib/contentDomains.ts";
 import { generateRunningHubImage } from "../_shared/contentRunningHubImage.ts";
 import {
-  buildImagePromptFromParagraph,
+  imagePromptCopiesSource,
   paragraphBeforeImage,
   planArticleImages,
   upsertSlotImage,
@@ -51,8 +51,9 @@ import {
   type ComposedLongform,
 } from "../../../src/lib/contentSocialGenerate.ts";
 import {
-  askSocialJson,
+  composeSocialImagePrompt,
   composeWithGrok,
+  SocialLlmError,
   grokConfigured,
   grokModel,
   judgeEventRelation,
@@ -2036,9 +2037,19 @@ async function generateOneSlot(
   const title = post.title || "文章";
   const source = await articleSourceForPost(db, post);
   const plan = planArticleImages(title, source).find((item) => item.slotId === slot.id);
-  const prompt = (promptOverride || slot.prompt || plan?.prompt || "").trim();
   const alt = plan?.alt || slot.alt;
   try {
+    const paragraph = paragraphBeforeImage(source, slot.id, title);
+    const submitted = (promptOverride || "").trim();
+    if (submitted && imagePromptCopiesSource(submitted, paragraph)) {
+      throw new Error("提示詞不能直接貼上正文，請先按「重新生成 Prompt」");
+    }
+    let prompt = submitted;
+    if (!prompt) {
+      const stored = (slot.prompt || "").trim();
+      if (stored && !imagePromptCopiesSource(stored, paragraph)) prompt = stored;
+    }
+    if (!prompt) prompt = await composeSocialImagePrompt({ paragraph, title });
     const image = await generateRunningHubImage(prompt);
     const extension = image.mimeType.includes("jpeg") ? "jpg" : "png";
     const storagePath = `social/${post.id}/${slot.id}-${Date.now()}.${extension}`;
@@ -3265,27 +3276,13 @@ async function handleRewriteImagePrompt(body: Record<string, unknown>): Promise<
   const paragraph = paragraphBeforeImage(markdown, slotId, title);
   if (!paragraph) fail(400, "no_paragraph", "圖片前面沒有可分析的段落");
 
-  const asked = await askSocialJson(
-    [
-      "你是雜誌配圖的提示詞編輯。只根據「圖片正前方最近的一段正文」決定畫面。",
-      "不要使用、不要推測這一段以外的文章內容。",
-      "寫一條英文生圖提示詞：寫實編輯照片，畫面裡不要文字、浮水印、標誌。",
-      "畫面要對應該段裡的具體物件、動作或場景。",
-      "若有改寫方向，必須遵守。",
-      '只輸出 JSON：{"prompt":"..."}',
-      "",
-      `主題（只用於辨認，不要把整篇標題畫進畫面）：${title || "文章"}`,
-      "",
-      "最近一段：",
-      paragraph,
-      "",
-      `改寫方向：${direction || "依這一段的具體畫面來配圖"}`,
-    ].join("\n"),
-    20_000,
-  );
-  const fromModel = typeof asked?.prompt === "string" ? asked.prompt.replace(/\s+/g, " ").trim() : "";
-  const prompt = (fromModel || buildImagePromptFromParagraph(title, paragraph, direction)).slice(0, 800);
-  return { prompt };
+  try {
+    const prompt = await composeSocialImagePrompt({ paragraph, title, direction });
+    return { prompt };
+  } catch (error) {
+    if (error instanceof SocialLlmError) fail(502, error.code, error.message);
+    throw error;
+  }
 }
 
 // ============================================================

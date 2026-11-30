@@ -44,7 +44,7 @@ import { ARTICLE_STATUS_LABEL, publishStage } from '@/lib/contentState.ts';
 import { can } from '@/lib/contentPermissions.ts';
 import { contentErrorMessage, invokeContentFunction } from '@/lib/contentApi.ts';
 import { parseMediaManifest } from '@/lib/contentDomains.ts';
-import { planArticleImages } from '@/lib/contentImagePlacement';
+import { imagePromptCopiesSource, paragraphBeforeImage } from '@/lib/contentImagePlacement';
 import { ImagePromptRewriteFields, requestImagePromptRewrite } from '../ImagePromptRewrite';
 import { supabase } from '@/lib/supabase';
 import { isVersionConflictError, useContentArticle } from '@/hooks/useContentArticles';
@@ -273,6 +273,7 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
   const [promptDraft, setPromptDraft] = useState('');
   const [promptDirection, setPromptDirection] = useState('');
   const [rewritingPrompt, setRewritingPrompt] = useState(false);
+  const promptRequestRef = useRef(0);
   const [slotPrompts, setSlotPrompts] = useState<Record<string, string>>({});
   const seoColumnRef = useRef<HTMLDivElement>(null);
   const [seoColumnHeight, setSeoColumnHeight] = useState(0);
@@ -621,35 +622,47 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
     (tag): tag is string => Boolean(tag && tag.trim()),
   );
 
-  const openRegenerate = (slotId: string) => {
-    const planned = planArticleImages(article.title, draftValues.body_md).find((item) => item.slotId === slotId);
-    setPromptDraft(slotPrompts[slotId] || planned?.prompt || '');
-    setPromptDirection('');
-    setRegenSlot(slotId);
-  };
-
-  const rewritePrompt = async () => {
-    if (!regenSlot || rewritingPrompt || !draftValues) return;
+  const rewritePrompt = async (slotId: string, direction: string) => {
+    if (!draftValues) return;
+    const requestId = promptRequestRef.current + 1;
+    promptRequestRef.current = requestId;
     setRewritingPrompt(true);
     try {
       const prompt = await requestImagePromptRewrite({
         markdown: draftValues.body_md,
-        slotId: regenSlot,
+        slotId,
         title: article.title,
-        direction: promptDirection,
+        direction,
       });
+      if (promptRequestRef.current !== requestId) return;
       setPromptDraft(prompt);
     } catch (error: unknown) {
+      if (promptRequestRef.current !== requestId) return;
       toast.error(contentErrorMessage(error));
     } finally {
-      setRewritingPrompt(false);
+      if (promptRequestRef.current === requestId) setRewritingPrompt(false);
     }
+  };
+
+  const openRegenerate = (slotId: string) => {
+    const paragraph = paragraphBeforeImage(draftValues.body_md, slotId, article.title);
+    const stored = slotPrompts[slotId]?.trim() || '';
+    const usable = stored && !imagePromptCopiesSource(stored, paragraph) ? stored : '';
+    setPromptDraft(usable);
+    setPromptDirection('');
+    setRegenSlot(slotId);
+    if (!usable) void rewritePrompt(slotId, '');
   };
 
   const confirmRegenerate = () => {
     const slotId = regenSlot;
     const prompt = promptDraft.trim();
-    if (!slotId || !prompt) return;
+    if (!slotId || !prompt || !draftValues) return;
+    const paragraph = paragraphBeforeImage(draftValues.body_md, slotId, article.title);
+    if (imagePromptCopiesSource(prompt, paragraph)) {
+      toast.error('提示詞不能直接貼上正文，請先按「重新生成 Prompt」');
+      return;
+    }
     setBusyAction('cover');
     const postId = socialPostId(article);
     const task = postId
@@ -1121,13 +1134,13 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
           <DialogHeader>
             <DialogTitle className="text-[16px]">重新生成圖片？</DialogTitle>
             <DialogDescription className="text-[12.5px] leading-relaxed">
-              會用下面的提示詞生成新圖，並替換現在這張。可先輸入改寫方向，重新生成 Prompt。
+              Gemini 會依圖片前面那段寫成畫面提示詞，不會把正文原文拿去生圖。可先輸入改寫方向再重寫。
             </DialogDescription>
           </DialogHeader>
           <ImagePromptRewriteFields
             direction={promptDirection}
             onDirection={setPromptDirection}
-            onRewrite={() => void rewritePrompt()}
+            onRewrite={() => { if (regenSlot) void rewritePrompt(regenSlot, promptDirection); }}
             rewriting={rewritingPrompt}
             prompt={promptDraft}
             onPrompt={setPromptDraft}
