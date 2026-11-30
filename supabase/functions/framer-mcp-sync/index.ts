@@ -750,12 +750,7 @@ function buildRenderedOps(
     Boolean(item && (item.type === "text" || (item.children || []).some(hasTextNode)));
   const isFullWidthNode = (item: SceneNode | undefined): boolean =>
     Boolean(item && item.layout?.width === "100%" && (!item.layout?.left || item.layout.left === "0px"));
-  const px = (value?: string) => value?.endsWith("px") ? Number.parseFloat(value) : undefined;
-  const relative = (value: string | undefined, width?: number) => {
-    const number = px(value);
-    return width && number !== undefined ? `${Number((number / width * 100).toFixed(4))}%` : value;
-  };
-  const attributes = (node: SceneNode | undefined, root: boolean, parentWidth?: number): Record<string, unknown> => {
+  const attributes = (node: SceneNode | undefined, root: boolean): Record<string, unknown> => {
     if (!node) return { visible: false, ...(root ? { height: "0px" } : {}) };
     const style = node.style;
     const layout = node.layout;
@@ -764,11 +759,11 @@ function buildRenderedOps(
     const geometry = {
       visible: true,
       position: absoluteRoots && root && !isFixed ? "absolute" : layout?.position,
-      width: node.type === "text" ? layout?.width : relative(layout?.width, parentWidth),
+      width: layout?.width,
       height: layout?.height,
       zIndex: isFixed ? (layout?.zIndex ?? 50) : layout?.zIndex,
       opacity: style?.opacity,
-      left: absolute ? (isFixed ? layout?.left || "0px" : relative(layout?.left, parentWidth)) : undefined,
+      left: absolute ? (isFixed ? layout?.left || "0px" : layout?.left) : undefined,
       top: absolute ? (isFixed ? layout?.top || "0px" : layout?.top) : undefined,
       right: isFixed && layout?.width === "100%" ? "0px" : undefined,
     };
@@ -799,10 +794,8 @@ function buildRenderedOps(
       htmlTag: link ? "a" : root && /^(nav|header|footer|main|article|section)$/.test(node.htmlTag || "") ? node.htmlTag : undefined,
     });
   };
-  type Widths = Partial<Record<typeof devices[number], number>>;
-  const visit = (variants: Variants, parent: string, root: boolean, parentWidths: Widths = {}) => {
-    const primary = devices.find((device) => variants[device]);
-    const node = primary && variants[primary];
+  const visit = (variants: Variants, parent: string, root: boolean) => {
+    const node = variants.desktop || variants.tablet || variants.phone;
     if (!node) return;
     const id = `render-${section.id}-${ops.length}`;
     const asset = (item?: SceneNode) => {
@@ -812,15 +805,14 @@ function buildRenderedOps(
     const backgroundUrl = asset(node);
     const centerStage = Boolean(root && stageWidths && isFullWidthNode(variants.desktop));
     const attrs: Record<string, unknown> = {
-      ...attributes(node, root, parentWidths[primary]),
+      ...attributes(variants.desktop || node, root),
       ...(!variants.desktop ? attributes(undefined, root) : {}),
       ...(centerStage ? { layout: "stack", stackDirection: "vertical", stackAlignment: "center" } : {}),
       name: (node.name || node.text || node.type).slice(0, 60),
       ...(root ? { elementId: `readdy-${section.id}` } : {}),
     };
-    const replica = (device: "tablet" | "phone") => {
-      const variant = variants[device];
-      const overrides = attributes(variant, root, parentWidths[device]);
+    const replica = (variant: SceneNode | undefined) => {
+      const overrides = attributes(variant, root);
       if (!variant) return overrides;
       if ((attrs.fill || backgroundUrl) && !overrides.fill && !asset(variant)) overrides.fill = "rgba(0, 0, 0, 0)";
       if (attrs.radius && !overrides.radius) overrides.radius = "0px";
@@ -832,8 +824,8 @@ function buildRenderedOps(
       return overrides;
     };
     const responsive = {
-      tablet: replica("tablet"),
-      phone: replica("phone"),
+      tablet: replica(variants.tablet),
+      phone: replica(variants.phone),
     };
     ops.push({
       op: node.type === "text" ? "text" : "frame",
@@ -904,8 +896,7 @@ function buildRenderedOps(
           return compactAttrs({
             visible: true,
             position: "relative",
-            width: "100%",
-            maxWidth: width,
+            width,
             height: variant.layout?.height,
             zIndex: 1,
           });
@@ -920,17 +911,11 @@ function buildRenderedOps(
             phone: stageDevice(variants.phone, stageWidths.phone),
           },
         });
-        const widths = Object.fromEntries(devices.map((device) => [device, px(stageWidths[device])]));
-        for (const child of contentItems) visit(child, stageId, false, widths);
+        for (const child of contentItems) visit(child, stageId, false);
       }
       return;
     }
-    const widths: Widths = {};
-    for (const device of devices) {
-      const width = variants[device]?.layout?.width;
-      if (parentWidths[device]) widths[device] = width === "100%" ? parentWidths[device] : px(width);
-    }
-    for (const child of children.values()) visit(child, id, false, widths);
+    for (const child of children.values()) visit(child, id, false);
   };
   visit(readVariants(scenes), "$bp", true);
   return ops;

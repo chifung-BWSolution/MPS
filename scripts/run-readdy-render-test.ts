@@ -193,16 +193,21 @@ assert.equal(backdropOp.attrs.fill, '#000000');
 const stageOp = centered.find((op: { attrs: { name?: string } }) => op.attrs.name === 'Content Stage');
 assert.ok(stageOp, 'Full-width section creates a centered Content Stage');
 assert.equal(stageOp.parent, centered[0].id);
-assert.equal(stageOp.attrs.width, '100%');
-assert.equal(stageOp.attrs.maxWidth, '1600px');
-assert.equal(stageOp.responsive.phone.width, '100%');
-assert.equal(stageOp.responsive.phone.maxWidth, '390px');
+assert.equal(stageOp.attrs.width, '1600px');
+assert.equal(stageOp.attrs.maxWidth, undefined);
+assert.equal(stageOp.responsive.phone.width, '390px');
+assert.equal(stageOp.responsive.phone.maxWidth, undefined);
 const linkOp = centered.find((op: { attrs: { link?: string } }) => Boolean(op.attrs.link));
 assert.ok(linkOp, 'Rendered anchor keeps its link');
 assert.equal(linkOp.attrs.link, '/office-design');
 assert.equal(linkOp.attrs.htmlTag, 'a');
-assert.equal(linkOp.attrs.width, '5%');
-assert.equal(linkOp.attrs.left, '7.5%');
+assert.equal(linkOp.attrs.width, '80px');
+assert.equal(linkOp.attrs.left, '120px');
+for (const op of centered) {
+  for (const left of [op.attrs?.left, op.responsive?.tablet?.left, op.responsive?.phone?.left]) {
+    assert.ok(typeof left !== 'string' || !left.endsWith('%'), `Framer left pin must not use %: ${String(left)}`);
+  }
+}
 const breakpointReset = buildRenderedOps({
   id: 'dom-reset',
   renderedScenes: {
