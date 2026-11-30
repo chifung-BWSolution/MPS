@@ -513,9 +513,12 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
     const widgetRaw = el.getAttribute("data-readdy-widget");
     if (widgetRaw) {
       try {
-        const widget = JSON.parse(widgetRaw) as { kind?: string };
+        const widget = JSON.parse(widgetRaw) as { kind?: string; title?: string };
         if (widget && typeof widget.kind === "string") {
           const widgetLayout: Record<string, unknown> = { ...layout };
+          const flowWidgetWidth = inFlow
+            ? (parentFlow?.mode === "grid" || parentFlow?.direction === "horizontal" ? "1fr" : "100%")
+            : flowWidth;
           if (widget.kind === "accordion" || widget.kind === "tabs" || widget.kind === "state-switch" || widget.kind === "form") {
             widgetLayout.height = "auto";
             widgetLayout.measuredHeight = round(box.height);
@@ -526,18 +529,22 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
                   ? Math.max(box.height, 140)
                   : Math.max(box.height, 120),
             );
-            widgetLayout.width = inFlow ? (parentFlow?.mode === "grid" ? "1fr" : "100%") : flowWidth;
+            widgetLayout.width = flowWidgetWidth;
           } else if (widget.kind === "marquee") {
-            widgetLayout.width = fullViewport && fullParent ? "100%" : (inFlow ? (parentFlow?.mode === "grid" ? "1fr" : "100%") : flowWidth);
+            widgetLayout.width = fullViewport && fullParent ? "100%" : flowWidgetWidth;
             widgetLayout.height = round(Math.max(box.height, 56));
           } else if (widget.kind === "mobile-menu") {
             widgetLayout.width = round(Math.max(box.width, 36));
             widgetLayout.height = round(Math.max(box.height, 36));
           } else if (widget.kind === "card-slider") {
-            widgetLayout.width = inFlow ? (parentFlow?.mode === "grid" ? "1fr" : "100%") : flowWidth;
+            widgetLayout.width = flowWidgetWidth;
             widgetLayout.height = "auto";
             widgetLayout.measuredHeight = round(box.height + 56);
             widgetLayout.minHeight = round(Math.max(box.height + 48, 280));
+          } else if (widget.kind === "embed") {
+            widgetLayout.width = flowWidgetWidth;
+            widgetLayout.height = round(Math.max(box.height, 240));
+            widgetLayout.minHeight = round(Math.max(box.height, 240));
           } else if (widget.kind === "carousel") {
             widgetLayout.width = fullViewport && fullParent ? "100%" : flowWidth;
             widgetLayout.height = round(box.height);
@@ -551,11 +558,15 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
             "state-switch": "Interactive Switcher",
             form: "Interactive Form",
             "card-slider": "Card Slider",
+            embed: "Interactive Embed",
           };
+          const widgetName = widget.kind === "embed" && typeof widget.title === "string" && widget.title.trim()
+            ? widget.title.trim()
+            : (widgetNames[widget.kind] || "Interactive Widget");
           return {
             id,
             type: "widget",
-            name: widgetNames[widget.kind] || "Interactive Widget",
+            name: widgetName,
             widget,
             layout: widgetLayout,
             style,
@@ -1499,6 +1510,61 @@ async function extractInteractiveWidgets() {
       fontFamily: cssForm.fontFamily || cssInput.fontFamily,
     }));
     markWidgetSkip(formEl);
+  }
+
+  // --- Iframe / Google Maps Embed Detector ---
+  const trackerIframeRe = /doubleclick|googletagmanager|recaptcha|hcaptcha|turnstile|stripe\.com|intercom|crisp|tawk|facebook\.com\/tr/i;
+  for (const frameEl of Array.from(document.querySelectorAll("iframe"))) {
+    const iframe = frameEl as HTMLElement;
+    if (isAlreadyWidget(iframe) || iframe.closest("header, nav") || !isVisibleEl(iframe)) continue;
+    const ir = iframe.getBoundingClientRect();
+    if (ir.width < 120 || ir.height < 100) continue;
+    const rawSrc = iframe.getAttribute("src") || iframe.getAttribute("data-src") || "";
+    const src = toHttpsSlideUrl(rawSrc);
+    if (!src || trackerIframeRe.test(src)) continue;
+    const title =
+      normText(iframe.getAttribute("title")) ||
+      (/google\.com\/maps|maps\.google/i.test(src)
+        ? "Google Maps"
+        : /youtube|youtu\.be|vimeo/i.test(src)
+          ? "Embedded Video"
+          : "Interactive Embed");
+
+    const cssFrame = getComputedStyle(iframe);
+    const parentEl = iframe.parentElement;
+    const singleWrap =
+      parentEl &&
+      parentEl.children.length === 1 &&
+      Math.abs(parentEl.getBoundingClientRect().width - ir.width) <= 16 &&
+      Math.abs(parentEl.getBoundingClientRect().height - ir.height) <= 16
+        ? parentEl
+        : null;
+    const cssWrap = singleWrap ? getComputedStyle(singleWrap) : cssFrame;
+    const rFrame = parseFloat(cssFrame.borderRadius || "0");
+    const rWrap = parseFloat(cssWrap.borderRadius || "0");
+    const borderRadius = Number.isFinite(Math.max(rFrame, rWrap))
+      ? Math.min(48, Math.max(0, Math.round(Math.max(rFrame, rWrap))))
+      : 16;
+    const borderColor =
+      parseFloat(cssWrap.borderTopWidth || "0") > 0 && !isTransparent(cssWrap.borderTopColor)
+        ? cssWrap.borderTopColor
+        : parseFloat(cssFrame.borderTopWidth || "0") > 0 && !isTransparent(cssFrame.borderTopColor)
+          ? cssFrame.borderTopColor
+          : "rgba(45, 39, 37, 0.12)";
+    const bgColor = !isTransparent(cssWrap.backgroundColor)
+      ? cssWrap.backgroundColor
+      : !isTransparent(cssFrame.backgroundColor)
+        ? cssFrame.backgroundColor
+        : "#f5f0eb";
+
+    iframe.setAttribute("data-readdy-widget", JSON.stringify({
+      kind: "embed",
+      src,
+      title,
+      borderRadius,
+      borderColor,
+      bgColor,
+    }));
   }
 
   const snapshotSafeTree = (

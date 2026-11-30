@@ -1492,9 +1492,9 @@ assert.equal(
   }
 }
 
-// --- Interactive Code Components (Accordion, Carousel, Mobile Menu, Tabs, Marquee, State-Switch, Form, Card Slider) ---
+// --- Interactive Code Components (Accordion, Carousel, Mobile Menu, Tabs, Marquee, State-Switch, Form, Card Slider, Embed) ---
 {
-  for (const kind of ['accordion', 'carousel', 'mobile-menu', 'tabs', 'marquee', 'state-switch', 'form', 'card-slider'] as const) {
+  for (const kind of ['accordion', 'carousel', 'mobile-menu', 'tabs', 'marquee', 'state-switch', 'form', 'card-slider', 'embed'] as const) {
     const bundle = CODE_COMPONENTS[kind];
     assert.ok(bundle, `CODE_COMPONENTS has ${kind}`);
     assert.ok(bundle.filePath.endsWith('.tsx'), `${kind} filePath ends with .tsx`);
@@ -1644,6 +1644,11 @@ assert.equal(
     ],
     showArrows: true,
   });
+  const embedWidgetJson = JSON.stringify({
+    kind: 'embed',
+    src: 'https://www.google.com/maps/embed?pb=demo',
+    title: 'Google Maps',
+  });
 
   const wHeader = makeWEl(
     'header',
@@ -1696,7 +1701,16 @@ assert.equal(
     { display: 'block', padding: '24px 16px', backgroundColor: 'rgb(13, 10, 9)' },
     [makeWEl('div', { left: 16, top: 2214, width: 358, height: 432 }, {}, [], { 'data-readdy-widget': cardSliderWidgetJson })],
   );
-  const wRoot = makeWEl('div', { left: 0, top: 0, width: 390, height: 2670 }, {}, [wHeader, wHero, wFaq, wTabs, wMarquee, wSwitch, wForm, wCardSlider]);
+  const wContactMap = makeWEl(
+    'section',
+    { left: 0, top: 2670, width: 390, height: 360 },
+    { display: 'flex', flexDirection: 'row', gap: '24px', padding: '24px 16px' },
+    [
+      makeWEl('div', { left: 16, top: 2694, width: 160, height: 312 }, { backgroundColor: 'rgb(245, 240, 235)' }, []),
+      makeWEl('iframe', { left: 200, top: 2694, width: 174, height: 312 }, {}, [], { 'data-readdy-widget': embedWidgetJson }),
+    ],
+  );
+  const wRoot = makeWEl('div', { left: 0, top: 0, width: 390, height: 3030 }, {}, [wHeader, wHero, wFaq, wTabs, wMarquee, wSwitch, wForm, wCardSlider, wContactMap]);
 
   const prevWGlobals = {
     document: (globalThis as Record<string, unknown>).document,
@@ -1731,7 +1745,7 @@ assert.equal(
     const wCap = await captureVisiblePage(null);
     capturedWidgets = wCap.scenes as Array<Record<string, unknown>>;
     assert.equal(wCap.limitations.length, 0, 'Converted widget buttons do not emit static-control limitations');
-    const [capWHeader, capWHero, capWFaq, capWTabs, capWMarquee, capWSwitch, capWForm, capWCardSlider] = capturedWidgets;
+    const [capWHeader, capWHero, capWFaq, capWTabs, capWMarquee, capWSwitch, capWForm, capWCardSlider, capWContactMap] = capturedWidgets;
     assert.equal(((capWHeader.children as Array<Record<string, unknown>>)[0]).type, 'widget');
     assert.equal(((capWHero.children as Array<Record<string, unknown>>).length), 1, 'data-readdy-skip static dots are omitted');
     assert.equal(((capWHero.children as Array<Record<string, unknown>>)[0]).type, 'widget');
@@ -1757,6 +1771,10 @@ assert.equal(
     assert.equal(capSliderNode.type, 'widget');
     assert.equal((capSliderNode.layout as Record<string, unknown>).height, 'auto');
     assert.equal(capSliderNode.name, 'Card Slider');
+    const capEmbedNode = (capWContactMap.children as Array<Record<string, unknown>>)[1];
+    assert.equal(capEmbedNode.type, 'widget');
+    assert.equal(capEmbedNode.name, 'Google Maps');
+    assert.equal((capEmbedNode.layout as Record<string, unknown>).width, '1fr', 'Horizontal stack widget uses 1fr width instead of overflowing 100%');
   } finally {
     for (const [k, v] of Object.entries(prevWGlobals)) {
       if (v === undefined) delete (globalThis as Record<string, unknown>)[k];
@@ -1765,7 +1783,7 @@ assert.equal(
   }
 
   // Test buildRenderedOps + collectCodeComponents + buildFramerProgram with ComponentInstanceNode
-  const [capWHeader, capWHero, capWFaq, capWTabs, capWMarquee, capWSwitch, capWForm, capWCardSlider] = capturedWidgets;
+  const [capWHeader, capWHero, capWFaq, capWTabs, capWMarquee, capWSwitch, capWForm, capWCardSlider, capWContactMap] = capturedWidgets;
   const desktopNoMenuHeader = {
     id: 'dom-0',
     type: 'section',
@@ -1789,11 +1807,12 @@ assert.equal(
   const switchWidgetOps = buildRenderedOps({ id: 'dom-5', renderedScenes: { desktop: capWSwitch, phone: capWSwitch } });
   const formWidgetOps = buildRenderedOps({ id: 'dom-6', renderedScenes: { desktop: capWForm, phone: capWForm } });
   const sliderWidgetOps = buildRenderedOps({ id: 'dom-7', renderedScenes: { desktop: capWCardSlider, phone: capWCardSlider } });
-  const allWidgetOps = [...headerWidgetOps, ...heroWidgetOps, ...faqWidgetOps, ...tabsWidgetOps, ...marqueeWidgetOps, ...switchWidgetOps, ...formWidgetOps, ...sliderWidgetOps];
+  const embedWidgetOps = buildRenderedOps({ id: 'dom-8', renderedScenes: { desktop: capWContactMap, phone: capWContactMap } });
+  const allWidgetOps = [...headerWidgetOps, ...heroWidgetOps, ...faqWidgetOps, ...tabsWidgetOps, ...marqueeWidgetOps, ...switchWidgetOps, ...formWidgetOps, ...sliderWidgetOps, ...embedWidgetOps];
   const codeBundle = collectCodeComponents(allWidgetOps);
   assert.deepEqual(
     Object.keys(codeBundle || {}).sort(),
-    ['accordion', 'card-slider', 'carousel', 'form', 'marquee', 'mobile-menu', 'state-switch', 'tabs'],
+    ['accordion', 'card-slider', 'carousel', 'embed', 'form', 'marquee', 'mobile-menu', 'state-switch', 'tabs'],
   );
 
   const createdFiles: string[] = [];
@@ -1840,6 +1859,9 @@ assert.equal(
         if (id.includes('ReaddyCardSlider')) {
           return [id, { controls: { ctrl_cards: { id: 'ctrl_cards', title: 'Cards JSON' }, ctrl_arrows: { id: 'ctrl_arrows', title: 'Show Arrows' } } }];
         }
+        if (id.includes('ReaddyEmbed')) {
+          return [id, { controls: { ctrl_src: { id: 'ctrl_src', title: 'Embed URL' }, ctrl_title: { id: 'ctrl_title', title: 'Title' } } }];
+        }
         return [id, { controls: { ctrl_links: { id: 'ctrl_links', title: 'Links JSON' }, ctrl_cta: { id: 'ctrl_cta', title: 'CTA Label' } } }];
       })),
     },
@@ -1874,7 +1896,7 @@ assert.equal(
     flowRoots: true,
     codeComponents: codeBundle,
     controlTitles: WIDGET_CONTROL_TITLES,
-    pageGeometry: { desktop: { height: 2670 }, tablet: { height: 2670 }, phone: { height: 2670 } },
+    pageGeometry: { desktop: { height: 3030 }, tablet: { height: 3030 }, phone: { height: 3030 } },
     sections: [
       { marker: 'readdy-dom-0', ops: headerWidgetOps },
       { marker: 'readdy-dom-1', ops: heroWidgetOps },
@@ -1884,18 +1906,19 @@ assert.equal(
       { marker: 'readdy-dom-5', ops: switchWidgetOps },
       { marker: 'readdy-dom-6', ops: formWidgetOps },
       { marker: 'readdy-dom-7', ops: sliderWidgetOps },
+      { marker: 'readdy-dom-8', ops: embedWidgetOps },
     ],
-    expectedMarkers: ['readdy-dom-0', 'readdy-dom-1', 'readdy-dom-2', 'readdy-dom-3', 'readdy-dom-4', 'readdy-dom-5', 'readdy-dom-6', 'readdy-dom-7'],
+    expectedMarkers: ['readdy-dom-0', 'readdy-dom-1', 'readdy-dom-2', 'readdy-dom-3', 'readdy-dom-4', 'readdy-dom-5', 'readdy-dom-6', 'readdy-dom-7', 'readdy-dom-8'],
   });
   assert.match(widgetProgram, /const titleMap = spec\.controlTitles \|\| \{\};/, 'Generated program resolves control titles dynamically');
   const widgetRes = await new Function('api', `return (async () => { ${widgetProgram} })();`)(makeMockWidgetApi(true));
   assert.deepEqual(widgetRes.missingMarkers, []);
   assert.deepEqual(
     createdFiles.sort(),
-    ['ReaddyAccordion.tsx', 'ReaddyCardSlider.tsx', 'ReaddyCarousel.tsx', 'ReaddyForm.tsx', 'ReaddyMarquee.tsx', 'ReaddyMobileMenu.tsx', 'ReaddyStateSwitch.tsx', 'ReaddyTabs.tsx'],
+    ['ReaddyAccordion.tsx', 'ReaddyCardSlider.tsx', 'ReaddyCarousel.tsx', 'ReaddyEmbed.tsx', 'ReaddyForm.tsx', 'ReaddyMarquee.tsx', 'ReaddyMobileMenu.tsx', 'ReaddyStateSwitch.tsx', 'ReaddyTabs.tsx'],
   );
   const instances = insertedNodes.filter((n) => n.type === 'ComponentInstanceNode');
-  assert.equal(instances.length, 8, 'All 8 interactive widgets insert as ComponentInstanceNode');
+  assert.equal(instances.length, 9, 'All 9 interactive widgets insert as ComponentInstanceNode');
   const faqInstance = instances.find((n) => String(n.attrs.component).includes('ReaddyAccordion'));
   assert.ok(faqInstance, 'Accordion ComponentInstanceNode inserted');
   assert.ok(typeof faqInstance!.attrs.$control__ctrl_items === 'string' && String(faqInstance!.attrs.$control__ctrl_items).includes('最少要幾耐前預約？'));
@@ -1923,6 +1946,9 @@ assert.equal(
   const sliderInstance = instances.find((n) => String(n.attrs.component).includes('ReaddyCardSlider'));
   assert.ok(sliderInstance && String(sliderInstance.attrs.$control__ctrl_cards).includes('想看看你的活動可以怎樣呈現？'));
   assert.equal(sliderInstance!.attrs.$control__ctrl_arrows, true);
+  const embedInstance = instances.find((n) => String(n.attrs.component).includes('ReaddyEmbed'));
+  assert.equal(embedInstance?.attrs.$control__ctrl_src, 'https://www.google.com/maps/embed?pb=demo');
+  assert.equal(embedInstance?.attrs.$control__ctrl_title, 'Google Maps');
 
   // Verify existing unchanged Code Components (api.files.write throws "matches the current source; nothing changed") still insert as ComponentInstanceNode
   insertedNodes.length = 0;
@@ -1955,7 +1981,7 @@ assert.equal(
   const unchangedRes = await new Function('api', `return (async () => { ${widgetProgram} })();`)(existingCatalogApi);
   assert.deepEqual(unchangedRes.missingMarkers, []);
   const unchangedInstances = insertedNodes.filter((n) => n.type === 'ComponentInstanceNode');
-  assert.equal(unchangedInstances.length, 8, 'Existing unchanged Code Components still insert as ComponentInstanceNode');
+  assert.equal(unchangedInstances.length, 9, 'Existing unchanged Code Components still insert as ComponentInstanceNode');
   assert.equal(
     (unchangedRes.warnings as string[]).some((w) => w.includes('Code Component 寫入失敗') || w.includes('預留框')),
     false,

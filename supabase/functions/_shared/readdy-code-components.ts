@@ -193,6 +193,15 @@ export type CardSliderWidgetSpec = {
   fontFamily?: string;
 };
 
+export type EmbedWidgetSpec = {
+  kind: "embed";
+  src: string;
+  title?: string;
+  borderRadius?: number;
+  borderColor?: string;
+  bgColor?: string;
+};
+
 export type WidgetSpec =
   | AccordionWidgetSpec
   | CarouselWidgetSpec
@@ -201,7 +210,8 @@ export type WidgetSpec =
   | MarqueeWidgetSpec
   | StateSwitchWidgetSpec
   | FormWidgetSpec
-  | CardSliderWidgetSpec;
+  | CardSliderWidgetSpec
+  | EmbedWidgetSpec;
 
 export type CodeComponentBundle = {
   filePath: string;
@@ -1947,6 +1957,92 @@ addPropertyControls(ReaddyCardSlider, {
 });
 `;
 
+const READDY_EMBED_SOURCE = `import * as React from "react";
+import { addPropertyControls, ControlType } from "framer";
+
+function safeEmbedUrl(raw: any): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const s = raw.trim();
+  return /^https:\\/\\//i.test(s) ? s : undefined;
+}
+
+/**
+ * @framerSupportedLayoutWidth any-prefer-fixed
+ * @framerSupportedLayoutHeight any-prefer-fixed
+ * @framerIntrinsicWidth 600
+ * @framerIntrinsicHeight 420
+ */
+export default function ReaddyEmbed(props: any) {
+  const {
+    src = "",
+    title = "Google Maps",
+    borderRadius = 16,
+    borderColor = "rgba(45, 39, 37, 0.12)",
+    bgColor = "#f5f0eb",
+    style = {},
+  } = props;
+
+  const safeSrc = safeEmbedUrl(src);
+  const radius = Math.max(0, Number(borderRadius) || 0);
+
+  return (
+    <div
+      style={{
+        width: "100%",
+        height: "100%",
+        minHeight: 240,
+        borderRadius: radius,
+        border: borderColor && borderColor !== "transparent" ? "1px solid " + borderColor : undefined,
+        backgroundColor: bgColor,
+        overflow: "hidden",
+        boxSizing: "border-box",
+        ...style,
+      }}
+    >
+      {safeSrc ? (
+        <iframe
+          src={safeSrc}
+          title={title || "Embedded Media"}
+          loading="lazy"
+          allowFullScreen
+          referrerPolicy="no-referrer-when-downgrade"
+          style={{
+            width: "100%",
+            height: "100%",
+            minHeight: 240,
+            border: 0,
+            display: "block",
+          }}
+        />
+      ) : (
+        <div
+          style={{
+            width: "100%",
+            height: "100%",
+            minHeight: 240,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 13,
+            color: "#7a706b",
+          }}
+        >
+          {title || "Interactive Embed"}
+        </div>
+      )}
+    </div>
+  );
+}
+
+addPropertyControls(ReaddyEmbed, {
+  src: { type: ControlType.String, title: "Embed URL", defaultValue: "" },
+  title: { type: ControlType.String, title: "Title", defaultValue: "Google Maps" },
+  borderRadius: { type: ControlType.Number, title: "Border Radius", defaultValue: 16, min: 0, max: 48 },
+  borderColor: { type: ControlType.Color, title: "Border Color", defaultValue: "rgba(45, 39, 37, 0.12)" },
+  bgColor: { type: ControlType.Color, title: "Background", defaultValue: "#f5f0eb" },
+});
+`;
+
 export const WIDGET_DISPLAY_NAMES: Record<WidgetSpec["kind"], string> = {
   accordion: "FAQ Accordion",
   carousel: "Hero Carousel",
@@ -1956,6 +2052,7 @@ export const WIDGET_DISPLAY_NAMES: Record<WidgetSpec["kind"], string> = {
   "state-switch": "Interactive Switcher",
   form: "Interactive Form",
   "card-slider": "Card Slider",
+  embed: "Interactive Embed",
 };
 
 export const WIDGET_CONTROL_TITLES: Record<string, string | string[]> = {
@@ -2025,6 +2122,9 @@ export const WIDGET_CONTROL_TITLES: Record<string, string | string[]> = {
   arrowBg: "Arrow Background",
   arrowColor: "Arrow Color",
   arrowBorderColor: "Arrow Border",
+  // Embed
+  src: "Embed URL",
+  title: "Title",
 };
 
 export const CODE_COMPONENTS: Record<WidgetSpec["kind"], CodeComponentBundle> = {
@@ -2036,6 +2136,7 @@ export const CODE_COMPONENTS: Record<WidgetSpec["kind"], CodeComponentBundle> = 
   "state-switch": { filePath: "ReaddyStateSwitch.tsx", source: READDY_STATE_SWITCH_SOURCE },
   form: { filePath: "ReaddyForm.tsx", source: READDY_FORM_SOURCE },
   "card-slider": { filePath: "ReaddyCardSlider.tsx", source: READDY_CARD_SLIDER_SOURCE },
+  embed: { filePath: "ReaddyEmbed.tsx", source: READDY_EMBED_SOURCE },
 };
 
 export function widgetControlProps(widget: WidgetSpec): Record<string, string | number | boolean> {
@@ -2137,6 +2238,15 @@ export function widgetControlProps(widget: WidgetSpec): Record<string, string | 
       arrowBorderColor: widget.arrowBorderColor || "rgba(255, 255, 255, 0.16)",
       accentColor: widget.accentColor || "#c83846",
       fontFamily: widget.fontFamily || "inherit",
+    };
+  }
+  if (widget.kind === "embed") {
+    return {
+      src: widget.src,
+      title: widget.title || "Google Maps",
+      borderRadius: widget.borderRadius ?? 16,
+      borderColor: widget.borderColor || "rgba(45, 39, 37, 0.12)",
+      bgColor: widget.bgColor || "#f5f0eb",
     };
   }
   return {

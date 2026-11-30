@@ -2261,7 +2261,7 @@ async function writeSection(sectionSpec) {
             try { tree.patch(node.id, missingPatch); } catch { /* Best-effort control patch */ }
             instSnap = tree.get(node.id);
           }
-          const primaryKey = ["slidesJson", "cardsJson", "itemsJson", "linksJson", "tabsJson", "statesJson", "fieldsJson"]
+          const primaryKey = ["slidesJson", "cardsJson", "itemsJson", "linksJson", "tabsJson", "statesJson", "fieldsJson", "src"]
             .find((k) => op.widgetProps && op.widgetProps[k] !== undefined);
           const hasPrimaryValue = (snap, expected) => Boolean(
             snap && Object.keys(snap).some((k) => (k.startsWith("$control__") || k === primaryKey) && snap[k] === expected),
