@@ -181,14 +181,6 @@ export function AltSuggestionRow({
                 {charCount}/125
               </span>
             </div>
-            {generated ? (
-              <div className="mt-1 flex items-start gap-2">
-                <span className="shrink-0 pt-0.5 text-[10px] text-muted-foreground">已生成</span>
-                <p className="text-[12px] leading-relaxed text-[#0d1a2d]">
-                  {draft.trim() || (suggestion.decorative ? '（裝飾圖，alt=""）' : '（空白）')}
-                </p>
-              </div>
-            ) : null}
           </div>
         ) : (
           <div className="flex items-center gap-2">
