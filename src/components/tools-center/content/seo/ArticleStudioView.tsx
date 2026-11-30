@@ -642,13 +642,15 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
   };
 
   const openRegenerate = (slotId: string) => {
-    const paragraph = paragraphBeforeImage(draftValues.body_md, slotId, article.title);
-    const stored = slotPrompts[slotId]?.trim() || '';
-    const usable = stored && !imagePromptCopiesSource(stored, paragraph) ? stored : '';
-    setPromptDraft(usable);
+    setPromptDraft(slotPrompts[slotId]?.trim() || '');
     setPromptDirection('');
     setRegenSlot(slotId);
-    if (!usable) void rewritePrompt(slotId, '');
+  };
+
+  const closePromptDialog = () => {
+    promptRequestRef.current += 1;
+    setRewritingPrompt(false);
+    setRegenSlot(null);
   };
 
   const confirmRegenerate = () => {
@@ -1132,12 +1134,12 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={regenSlot !== null} onOpenChange={(next) => { if (!next && busyAction !== 'cover' && !rewritingPrompt) setRegenSlot(null); }}>
+      <Dialog open={regenSlot !== null} onOpenChange={(next) => { if (!next) closePromptDialog(); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="text-[16px]">重新生成圖片？</DialogTitle>
             <DialogDescription className="text-[12.5px] leading-relaxed">
-              Gemini 會依圖片前面那段寫成畫面提示詞，不會把正文原文拿去生圖。可先輸入改寫方向再重寫。
+              這裡是上次用來生圖的提示詞。新提示詞用中文寫畫面。送出後關掉視窗，生圖仍會繼續，完成後自動換上新圖。
             </DialogDescription>
           </DialogHeader>
           <ImagePromptRewriteFields
@@ -1150,8 +1152,8 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
             imageBusy={busyAction === 'cover'}
           />
           <DialogFooter className="gap-2">
-            <Button type="button" variant="ghost" disabled={busyAction === 'cover' || rewritingPrompt} onClick={() => setRegenSlot(null)}>
-              取消
+            <Button type="button" variant="ghost" onClick={closePromptDialog}>
+              關閉
             </Button>
             <Button type="button" disabled={busyAction === 'cover' || rewritingPrompt || !promptDraft.trim()} onClick={confirmRegenerate}>
               {busyAction === 'cover' ? <Loader2 size={13} className="animate-spin" /> : <ImageIcon size={13} />}

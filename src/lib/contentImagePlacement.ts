@@ -74,7 +74,7 @@ export function imagePromptCopiesSource(prompt: string, source: string): boolean
   const haystack = prompt.replace(/\s+/g, '').toLowerCase();
   const needle = plain(source).replace(/\s+/g, '').toLowerCase();
   if (!haystack || needle.length < 8) return false;
-  const window = needle.length < 12 ? needle.length : 12;
+  const window = needle.length < 20 ? needle.length : 20;
   for (let index = 0; index + window <= needle.length; index += 4) {
     if (haystack.includes(needle.slice(index, index + window))) return true;
   }

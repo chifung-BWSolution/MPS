@@ -213,15 +213,16 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
   };
 
   const openRegenerate = (slotId: string) => {
-    const markdown = editing ? bodyMd : post.body_md;
     const slot = manifest.slots.find((item) => item.id === slotId);
-    const paragraph = paragraphBeforeImage(markdown, slotId, post.title);
-    const stored = slot?.prompt?.trim() || '';
-    const usable = stored && !imagePromptCopiesSource(stored, paragraph) ? stored : '';
-    setPromptDraft(usable);
+    setPromptDraft(slot?.prompt?.trim() || '');
     setPromptDirection('');
     setPendingSlotId(slotId);
-    if (!usable) void rewritePrompt(slotId, '');
+  };
+
+  const closePromptDialog = () => {
+    promptRequestRef.current += 1;
+    setRewritingPrompt(false);
+    setPendingSlotId(null);
   };
 
   const confirmRegenerate = () => {
@@ -630,11 +631,11 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={pendingSlotId !== null} onOpenChange={(open) => { if (!open && !mediaLocked && !rewritingPrompt) setPendingSlotId(null); }}>
+      <Dialog open={pendingSlotId !== null} onOpenChange={(open) => { if (!open) closePromptDialog(); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>重新生成圖片？</DialogTitle>
-            <DialogDescription>Gemini 會依圖片前面那段寫成畫面提示詞，不會把正文原文拿去生圖。可先輸入改寫方向再重寫。</DialogDescription>
+            <DialogDescription>這裡是上次用來生圖的提示詞。新提示詞用中文寫畫面。送出後關掉視窗，生圖仍會繼續，完成後自動換上新圖。</DialogDescription>
           </DialogHeader>
           <ImagePromptRewriteFields
             direction={promptDirection}
@@ -646,7 +647,7 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
             imageBusy={mediaLocked}
           />
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setPendingSlotId(null)} disabled={mediaLocked || rewritingPrompt}>取消</Button>
+            <Button variant="ghost" onClick={closePromptDialog}>關閉</Button>
             <Button onClick={confirmRegenerate} disabled={mediaLocked || rewritingPrompt || !promptDraft.trim()}>重新生成</Button>
           </DialogFooter>
         </DialogContent>
