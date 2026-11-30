@@ -37,6 +37,8 @@ export interface AdapterImage {
   contentType: string;
   bytes: Uint8Array;
   alt?: string;
+  /** 正文裡要被這張圖的公開網址替換的 mps-asset 位址 */
+  marker?: string;
 }
 
 /** 發佈時文章所屬的站內欄目（給 adapter 決定分類／collection） */
@@ -59,6 +61,8 @@ export interface AdapterArticleInput {
   metaDescription: string;
   metaTitle?: string | null;
   coverImage?: AdapterImage | null;
+  /** 已插入正文的配圖。Beauty100 會上傳並把 marker 換成公開網址 */
+  inlineImages?: AdapterImage[];
   /** 以下為選填：不知道的 adapter 可忽略 */
   author?: string | null;
   tags?: string[];

@@ -22,6 +22,7 @@ import type {
   ContentSiteSection,
 } from './contentTypes.ts';
 import { domainFromUrl, escapeHtml, formatZoneDateTime, normalizeSlug } from './contentFormat.ts';
+import { substituteAssetMarkers } from './contentImagePlacement.ts';
 
 export interface BuildPackageInput {
   article: Pick<
@@ -35,7 +36,7 @@ export interface BuildPackageInput {
   bodyHtml: string;
   jsonLd: Record<string, unknown>;
   coverPath?: string | null;
-  figurePaths?: { path: string; alt: string }[];
+  figurePaths?: { path: string; alt: string; assetId?: string }[];
   robots?: string;
   mode?: ContentPublishMode;
   generatedAt?: string;
@@ -58,7 +59,14 @@ export function buildArticleHtmlDocument(input: BuildPackageInput): string {
   const published = meta.publishAt || input.generatedAt || new Date().toISOString();
   const ogImage = cover || seoDefaults.ogImage || '';
 
+  const bodyHtml = substituteAssetMarkers(
+    input.bodyHtml,
+    (input.figurePaths || []).flatMap((figure) =>
+      figure.assetId ? [{ assetId: figure.assetId, url: figure.path }] : [],
+    ),
+  );
   const figureBlock = (input.figurePaths || [])
+    .filter((figure) => !figure.assetId || !input.bodyHtml.includes(figure.assetId))
     .map(
       (figure) =>
         `<figure><img src="${escapeHtml(figure.path)}" alt="${escapeHtml(figure.alt)}" loading="lazy" width="1200" height="675" /><figcaption>${escapeHtml(figure.alt)}</figcaption></figure>`,
@@ -118,7 +126,7 @@ ${JSON.stringify(input.jsonLd, null, 2)}
     ${article.excerpt ? `<p class="lede">${escapeHtml(article.excerpt)}</p>` : ''}
     ${cover ? `<img class="cover" src="${escapeHtml(cover)}" alt="${escapeHtml(article.title)}" width="1200" height="675" />` : ''}
     <article>
-        ${input.bodyHtml}
+        ${bodyHtml}
         ${figureBlock}
     </article>
     ${seoDefaults.author ? `<footer>作者：${escapeHtml(seoDefaults.author)}${published ? ` · 發佈時間：${escapeHtml(formatZoneDateTime(published, 'Asia/Hong_Kong'))}` : ''}</footer>` : ''}
@@ -206,7 +214,7 @@ export function buildReadmeFile(params: {
 }
 
 export interface PackagePlanInput extends BuildPackageInput {
-  figureAssets?: { path: string; alt: string; content: string | Uint8Array; contentType: string }[];
+  figureAssets?: { path: string; alt: string; content: string | Uint8Array; contentType: string; assetId?: string }[];
   coverAssetContent?: { path: string; content: string | Uint8Array; contentType: string } | null;
 }
 

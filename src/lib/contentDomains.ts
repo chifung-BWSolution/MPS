@@ -74,6 +74,8 @@ export interface MediaSlot {
   id: string;
   role: MediaSlotRole;
   alt: string;
+  /** 這張圖上次使用、或下一次要提交的生圖提示詞 */
+  prompt?: string | null;
   status: MediaSlotStatus;
   asset_id: string | null;
   error: string | null;
@@ -113,6 +115,7 @@ function parseSlot(value: unknown, fallback: MediaSlot): MediaSlot {
     id: typeof row.id === 'string' && row.id.trim() ? row.id.trim() : fallback.id,
     role: row.role === 'inline' ? 'inline' : role,
     alt: typeof row.alt === 'string' && row.alt.trim() ? row.alt.trim() : fallback.alt,
+    prompt: typeof row.prompt === 'string' && row.prompt.trim() ? row.prompt.trim() : null,
     status: status === 'ok' && !assetId ? 'empty' : status,
     asset_id: status === 'failed' ? null : assetId,
     error: typeof row.error === 'string' && row.error.trim() ? row.error.trim() : null,

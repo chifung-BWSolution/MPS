@@ -22,6 +22,7 @@ import {
   type MediaSlot,
 } from "../../../src/lib/contentDomains.ts";
 import { generateRunningHubImage } from "../_shared/contentRunningHubImage.ts";
+import { planArticleImages, upsertSlotImage, type PlannedSlotImage } from "../../../src/lib/contentImagePlacement.ts";
 // 匯入熱點的去重鍵與熱度：與 content-sources／看板共用同一套純函式（PRD §10）
 import {
   contentFingerprint,
@@ -1938,11 +1939,98 @@ async function attachSignedMedia(db: Db, views: SocialPostView[]): Promise<Socia
   }));
 }
 
-async function generateOneSlot(db: Db, post: SocialPostRow, slot: MediaSlot): Promise<MediaSlot> {
+async function articleSourceForPost(db: Db, post: SocialPostRow): Promise<string> {
+  const { data } = await db
+    .from("content_social_site_articles")
+    .select("article_id")
+    .eq("post_id", post.id)
+    .limit(1);
+  const articleId = (data?.[0] as { article_id?: string } | undefined)?.article_id;
+  if (!articleId) return post.body_md || "";
+  const { data: article } = await db
+    .from("content_articles")
+    .select("body_md")
+    .eq("id", articleId)
+    .maybeSingle();
+  const body = (article as { body_md?: string | null } | null)?.body_md;
+  return body && body.trim() ? body : (post.body_md || "");
+}
+
+async function placeSlotInDocuments(
+  db: Db,
+  post: SocialPostRow,
+  plan: PlannedSlotImage,
+  assetId: string,
+): Promise<void> {
+  if (plan.slotId !== "cover") {
+    const socialPlan = planArticleImages(post.title || "文章", post.body_md)
+      .find((item) => item.slotId === plan.slotId) ?? plan;
+    const nextBody = upsertSlotImage(post.body_md, { ...socialPlan, alt: plan.alt, prompt: plan.prompt }, assetId);
+    if (nextBody.trim() && nextBody !== (post.body_md || "")) {
+      await db.from("content_social_posts").update({
+        body_md: nextBody,
+        body_html: renderMarkdownToHtml(nextBody),
+        content_fingerprint: contentFingerprint(post.title, nextBody),
+      }).eq("id", post.id);
+      post.body_md = nextBody;
+    }
+  }
+
+  const { data: links } = await db
+    .from("content_social_site_articles")
+    .select("article_id")
+    .eq("post_id", post.id);
+  for (const link of (links ?? []) as { article_id: string }[]) {
+    const { data } = await db
+      .from("content_articles")
+      .select("id, title, body_md, version, cover_asset_id, image_asset_ids")
+      .eq("id", link.article_id)
+      .maybeSingle();
+    const article = data as {
+      id: string;
+      title: string | null;
+      body_md: string | null;
+      version: number | null;
+      cover_asset_id: string | null;
+      image_asset_ids: unknown;
+    } | null;
+    if (!article) continue;
+    const articlePlan = planArticleImages(article.title || post.title || "文章", article.body_md)
+      .find((item) => item.slotId === plan.slotId) ?? plan;
+    const nextBody = plan.slotId === "cover"
+      ? (article.body_md || "")
+      : upsertSlotImage(article.body_md, articlePlan, assetId);
+    const ids = Array.isArray(article.image_asset_ids)
+      ? article.image_asset_ids.filter((id): id is string => typeof id === "string")
+      : [];
+    const figures: Array<string | null> = [ids[0] ?? null, ids[1] ?? null];
+    if (plan.slotId === "inline-1") figures[0] = assetId;
+    if (plan.slotId === "inline-2") figures[1] = assetId;
+    const update: Record<string, unknown> = {
+      image_asset_ids: figures.filter((id): id is string => Boolean(id)),
+    };
+    if (plan.slotId === "cover") update.cover_asset_id = assetId;
+    if (nextBody !== (article.body_md || "")) {
+      update.body_md = nextBody;
+      update.body_html = renderMarkdownToHtml(nextBody);
+    }
+    if (typeof article.version === "number") update.version = article.version + 1;
+    const { error } = await db.from("content_articles").update(update).eq("id", article.id);
+    if (error) throw new Error(error.message);
+  }
+}
+
+async function generateOneSlot(
+  db: Db,
+  post: SocialPostRow,
+  slot: MediaSlot,
+  promptOverride?: string | null,
+): Promise<MediaSlot> {
   const title = post.title || "文章";
-  const prompt = slot.role === "cover"
-    ? `Photorealistic editorial cover, no text, no watermark, no logo. Subject: ${title}. ${slot.alt}`
-    : `Photorealistic editorial photo, no text, no watermark, no logo. Article: ${title}. Scene: ${slot.alt}`;
+  const source = await articleSourceForPost(db, post);
+  const plan = planArticleImages(title, source).find((item) => item.slotId === slot.id);
+  const prompt = (promptOverride || slot.prompt || plan?.prompt || "").trim();
+  const alt = plan?.alt || slot.alt;
   try {
     const image = await generateRunningHubImage(prompt);
     const extension = image.mimeType.includes("jpeg") ? "jpg" : "png";
@@ -1963,7 +2051,7 @@ async function generateOneSlot(db: Db, post: SocialPostRow, slot: MediaSlot): Pr
         mime_type: image.mimeType,
         bytes: image.bytes.byteLength,
         source: "ai_generated",
-        alt: slot.alt,
+        alt,
         width: image.width,
         height: image.height,
         license_info: "RunningHub FLUX.2",
@@ -1975,7 +2063,8 @@ async function generateOneSlot(db: Db, post: SocialPostRow, slot: MediaSlot): Pr
     if (slot.role === "cover") {
       await db.from("content_social_posts").update({ cover_asset_id: assetId }).eq("id", post.id);
     }
-    return { ...slot, status: "ok", asset_id: assetId, error: null };
+    if (plan) await placeSlotInDocuments(db, post, { ...plan, alt, prompt }, assetId);
+    return { ...slot, alt, prompt, status: "ok", asset_id: assetId, error: null };
   } catch (error) {
     return {
       ...slot,
@@ -1997,6 +2086,28 @@ async function handleGenerateMedia(
   const post = await fetchPostRow(db, postId);
   if (!post) fail(404, "post_not_found", "找不到這篇社媒稿");
   const manifest = parseMediaManifest(post.media_manifest);
+  const promptOverride = asTrimmedString(body.prompt);
+  if (body.place_only === true) {
+    const source = await articleSourceForPost(db, post);
+    const plans = planArticleImages(post.title || "文章", source);
+    for (const slot of manifest.slots) {
+      if (slot.status !== "ok" || !slot.asset_id) continue;
+      const plan = plans.find((item) => item.slotId === slot.id);
+      if (!plan) continue;
+      const prompt = slot.prompt || plan.prompt;
+      slot.prompt = prompt;
+      slot.alt = slot.alt && slot.alt !== "文內配圖 1" && slot.alt !== "文內配圖 2" && slot.alt !== "封面"
+        ? slot.alt
+        : plan.alt;
+      await placeSlotInDocuments(db, post, { ...plan, alt: slot.alt, prompt }, slot.asset_id);
+    }
+    const { error } = await db
+      .from("content_social_posts")
+      .update({ media_manifest: { slots: manifest.slots } })
+      .eq("id", post.id);
+    throwDb(error, "更新配圖狀態失敗");
+    return { ok: true };
+  }
   const chosen = manifest.slots.filter((slot) => {
     if (slotId) return slot.id === slotId;
     return failedOnly && slot.status === "failed";
@@ -2006,7 +2117,9 @@ async function handleGenerateMedia(
 
   const nextSlots: MediaSlot[] = [];
   for (const slot of manifest.slots) {
-    if (chosen.some((item) => item.id === slot.id)) nextSlots.push(await generateOneSlot(db, post, slot));
+    if (chosen.some((item) => item.id === slot.id)) {
+      nextSlots.push(await generateOneSlot(db, post, slot, slotId ? promptOverride : null));
+    }
     else nextSlots.push(slot);
   }
   const { error } = await db

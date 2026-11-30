@@ -12,6 +12,7 @@ import {
 } from "../_shared/contentAuth.ts";
 import { generateArticleWithLlm, llmConfigured } from "../_shared/contentLlm.ts";
 import { enrichSocialPost } from "../_shared/contentSocialEnrich.ts";
+import { listAssetMarkers } from "../../../src/lib/contentImagePlacement.ts";
 import {
   AdapterError,
   getContentAdapter,
@@ -1724,6 +1725,7 @@ async function buildArticlePackage(
       alt: figure.alt || article.title,
       content: bytes,
       contentType: figure.mime_type || "image/svg+xml",
+      assetId: figure.id,
     });
   }
 
@@ -1751,7 +1753,7 @@ async function buildArticlePackage(
     bodyHtml,
     jsonLd,
     coverPath: coverAssetContent?.path ?? null,
-    figurePaths: figureAssets.map((figure) => ({ path: figure.path, alt: figure.alt })),
+    figurePaths: figureAssets.map((figure) => ({ path: figure.path, alt: figure.alt, assetId: figure.assetId })),
     mode: site.publish_mode,
     generatedAt: nowIso(),
     coverAssetContent,
@@ -1953,6 +1955,38 @@ async function loadCoverImage(
   };
 }
 
+async function loadInlineImages(supabase: Db, article: ContentArticle): Promise<AdapterImage[]> {
+  const markers = listAssetMarkers(`${article.body_md || ""}\n${article.body_html || ""}`);
+  const images: AdapterImage[] = [];
+  for (const marker of markers) {
+    const { data } = await supabase
+      .from("content_assets")
+      .select("bucket, storage_path, mime_type, filename, alt")
+      .eq("id", marker.assetId)
+      .maybeSingle();
+    const asset = data as {
+      bucket: string | null;
+      storage_path: string;
+      mime_type: string | null;
+      filename: string | null;
+      alt: string | null;
+    } | null;
+    if (!asset?.storage_path) continue;
+    const { data: blob, error } = await supabase.storage
+      .from(asset.bucket || STORAGE_BUCKET)
+      .download(asset.storage_path);
+    if (error || !blob) continue;
+    images.push({
+      filename: asset.filename || `${marker.slotId}.png`,
+      contentType: asset.mime_type || "image/png",
+      bytes: new Uint8Array(await blob.arrayBuffer()),
+      alt: asset.alt || article.title,
+      marker: `mps-asset:${marker.slotId}:${marker.assetId}`,
+    });
+  }
+  return images;
+}
+
 async function loadSlotByArticle(
   supabase: Db,
   articleId: string,
@@ -2080,6 +2114,7 @@ async function runAutoPublishJob(
         truncateText(article.body_md ?? "", 155),
       metaTitle: article.meta_title,
       coverImage: cover,
+      inlineImages: await loadInlineImages(supabase, article),
       author: site.seo_defaults?.author || null,
       tags,
       keyword: keyword?.keyword ?? null,

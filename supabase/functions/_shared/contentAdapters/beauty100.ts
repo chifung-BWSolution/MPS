@@ -379,6 +379,42 @@ async function uploadCover(
   return { bucket, path, url: publicUrl };
 }
 
+async function uploadInlineImage(
+  config: Beauty100CredentialConfig,
+  token: string,
+  article: AdapterArticleInput,
+  image: AdapterImage,
+  fetchImpl: typeof fetch,
+): Promise<string> {
+  const extension = extensionForImage(image);
+  const now = new Date();
+  const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  const path = `mps/${month}/${safePathSegment(article.slug)}-inline-${randomToken(8)}.${extension}`;
+  const bucket = config.bucket || BEAUTY100_DEFAULT_BUCKET;
+  const response = await request(
+    fetchImpl,
+    `${config.supabaseUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${objectPath(path)}`,
+    {
+      method: 'POST',
+      headers: {
+        ...storageHeaders(config, token),
+        'Content-Type': image.contentType || 'application/octet-stream',
+      },
+      body: image.bytes,
+    },
+    30_000,
+  );
+  if (!response.ok) {
+    const body = await responseText(response);
+    throw new AdapterError(
+      'inline_upload_failed',
+      `內文圖上傳失敗：${readableError(response.status, body)}`,
+      response.status,
+    );
+  }
+  return `${config.supabaseUrl}/storage/v1/object/public/${encodeURIComponent(bucket)}/${objectPath(path)}`;
+}
+
 async function deleteStorageObject(
   config: Beauty100CredentialConfig,
   token: string,
@@ -662,6 +698,12 @@ export const beauty100Adapter: ContentAdapter = {
     }
 
     const cover = await uploadCover(config, token, article, fetchImpl);
+    let intro = bodyHtml;
+    for (const image of article.inlineImages ?? []) {
+      if (!image.marker || !intro.includes(image.marker)) continue;
+      const url = await uploadInlineImage(config, token, article, image, fetchImpl);
+      intro = intro.split(image.marker).join(url);
+    }
 
     const payload = {
       handle: slug,
@@ -678,7 +720,7 @@ export const beauty100Adapter: ContentAdapter = {
       published_at: new Date().toISOString(),
       cover_image_url: cover.url,
       cover_image_alt: title,
-      intro: bodyHtml,
+      intro,
       status: 'active',
       category,
       is_celebrity: false,

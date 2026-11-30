@@ -605,6 +605,7 @@ async function buildPackageForArticle(
       alt: figure.alt || article.title,
       content: bytes,
       contentType: figure.mime_type || "image/svg+xml",
+      assetId: figure.id,
     });
   }
 
@@ -632,7 +633,7 @@ async function buildPackageForArticle(
     bodyHtml,
     jsonLd,
     coverPath: coverAssetContent?.path ?? null,
-    figurePaths: figureAssets.map((figure) => ({ path: figure.path, alt: figure.alt })),
+    figurePaths: figureAssets.map((figure) => ({ path: figure.path, alt: figure.alt, assetId: figure.assetId })),
     mode: site.publish_mode,
     generatedAt: nowIso(),
     coverAssetContent,

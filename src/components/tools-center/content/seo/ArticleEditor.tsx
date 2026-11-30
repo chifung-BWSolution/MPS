@@ -16,6 +16,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
+import { parseAssetMarker } from '@/lib/contentImagePlacement';
 import remarkGfm from 'remark-gfm';
 import { Hash, Link2, ListTree, RotateCcw, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -163,10 +164,14 @@ const markdownComponents: Components = {
 export interface ArticleBodyPreviewProps {
   markdown: string | null | undefined;
   className?: string;
+  /** asset id → 簽名網址，用來顯示正文裡的 mps-asset 圖片 */
+  assetUrls?: Record<string, string | null | undefined>;
+  /** 點擊正文裡的配圖。slotId 為 cover / inline-1 / inline-2 */
+  onImageClick?: (slotId: string) => void;
 }
 
 /** 文章正文渲染（工作室左側站點版式預覽與編輯器預覽共用） */
-export function ArticleBodyPreview({ markdown, className }: ArticleBodyPreviewProps) {
+export function ArticleBodyPreview({ markdown, className, assetUrls, onImageClick }: ArticleBodyPreviewProps) {
   const text = (markdown ?? '').trim();
   if (!text) {
     return (
@@ -175,9 +180,31 @@ export function ArticleBodyPreview({ markdown, className }: ArticleBodyPreviewPr
       </div>
     );
   }
+  const components: Components = {
+    ...markdownComponents,
+    img: ({ src, alt }) => {
+      const raw = typeof src === 'string' ? src : '';
+      const marker = parseAssetMarker(raw);
+      const resolved = marker ? assetUrls?.[marker.assetId] || undefined : raw || undefined;
+      const image = (
+        <img
+          src={resolved}
+          alt={alt ?? ''}
+          loading="lazy"
+          className="my-3 w-full rounded-md border border-[rgba(13,26,45,0.08)]"
+        />
+      );
+      if (!onImageClick || !marker) return image;
+      return (
+        <button type="button" onClick={() => onImageClick(marker.slotId)} className="block w-full text-left">
+          {image}
+        </button>
+      );
+    },
+  };
   return (
     <div className={cn('max-w-none', className)}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {text}
       </ReactMarkdown>
     </div>

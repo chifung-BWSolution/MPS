@@ -42,7 +42,10 @@ import {
 import { buildQaInput, evaluateSeoQa } from '@/lib/contentSeoQa.ts';
 import { ARTICLE_STATUS_LABEL, publishStage } from '@/lib/contentState.ts';
 import { can } from '@/lib/contentPermissions.ts';
-import { contentErrorMessage } from '@/lib/contentApi.ts';
+import { contentErrorMessage, invokeContentFunction } from '@/lib/contentApi.ts';
+import { parseMediaManifest } from '@/lib/contentDomains.ts';
+import { planArticleImages } from '@/lib/contentImagePlacement';
+import { supabase } from '@/lib/supabase';
 import { isVersionConflictError, useContentArticle } from '@/hooks/useContentArticles';
 import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -129,6 +132,8 @@ function SiteLayoutPreview({
   timezone,
   height,
   onCoverClick,
+  assetUrls,
+  onImageClick,
 }: {
   article: ContentArticle;
   coverUrl: string | null;
@@ -138,6 +143,8 @@ function SiteLayoutPreview({
   /** 與 SEO 檢查卡同高；文章更長時在卡片內滾動 */
   height?: number;
   onCoverClick?: () => void;
+  assetUrls?: Record<string, string>;
+  onImageClick?: (slotId: string) => void;
 }) {
   const cover = coverUrl ? (
     <img src={coverUrl} alt={article.title} className="h-full w-full object-cover" />
@@ -207,13 +214,22 @@ function SiteLayoutPreview({
               </p>
             )}
             <div className="mt-5">
-              <ArticleBodyPreview markdown={article.body_md} />
+              <ArticleBodyPreview
+                markdown={article.body_md}
+                assetUrls={assetUrls}
+                onImageClick={onImageClick}
+              />
             </div>
           </article>
         </div>
       </div>
     </div>
   );
+}
+
+function socialPostId(article: ContentArticle | null | undefined): string {
+  const checks = article?.checks as { post_id?: unknown } | null | undefined;
+  return checks && typeof checks.post_id === 'string' ? checks.post_id : '';
 }
 
 export function ArticleStudioView({ route, navigate }: ContentViewProps) {
@@ -252,11 +268,39 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
   const [deleteReason, setDeleteReason] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [rightTab, setRightTab] = useState<'qa' | 'images'>('qa');
-  const [coverPromptOpen, setCoverPromptOpen] = useState(false);
+  const [regenSlot, setRegenSlot] = useState<string | null>(null);
+  const [promptDraft, setPromptDraft] = useState('');
+  const [slotPrompts, setSlotPrompts] = useState<Record<string, string>>({});
   const seoColumnRef = useRef<HTMLDivElement>(null);
   const [seoColumnHeight, setSeoColumnHeight] = useState(0);
 
   const loadedVersionRef = useRef<string | null>(null);
+  const linkedPostId = socialPostId(detail?.article);
+
+  useEffect(() => {
+    if (!linkedPostId) {
+      setSlotPrompts({});
+      return;
+    }
+    let cancelled = false;
+    void supabase
+      .from('content_social_posts')
+      .select('media_manifest')
+      .eq('id', linkedPostId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (cancelled) return;
+        const manifest = parseMediaManifest(data?.media_manifest);
+        const next: Record<string, string> = {};
+        for (const slot of manifest.slots) {
+          if (slot.prompt) next[slot.id] = slot.prompt;
+        }
+        setSlotPrompts(next);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [linkedPostId, detail?.article?.version]);
 
   // 文章版本變更（初次載入、存檔後、重新載入）→ 以資料庫內容重設編輯器
   useEffect(() => {
@@ -574,6 +618,37 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
     (tag): tag is string => Boolean(tag && tag.trim()),
   );
 
+  const openRegenerate = (slotId: string) => {
+    const planned = planArticleImages(article.title, draftValues.body_md).find((item) => item.slotId === slotId);
+    setPromptDraft(slotPrompts[slotId] || planned?.prompt || '');
+    setRegenSlot(slotId);
+  };
+
+  const confirmRegenerate = () => {
+    const slotId = regenSlot;
+    const prompt = promptDraft.trim();
+    if (!slotId || !prompt) return;
+    setBusyAction('cover');
+    const postId = socialPostId(article);
+    const task = postId
+      ? invokeContentFunction('content-social', {
+          action: 'generate_media',
+          post_id: postId,
+          slot_id: slotId,
+          prompt,
+        }).then(() => refresh())
+      : generateCover();
+    void task
+      .then(() => {
+        toast.success('已重新生成圖片');
+        setRegenSlot(null);
+      })
+      .catch((error: unknown) => {
+        toast.error(contentErrorMessage(error));
+      })
+      .finally(() => setBusyAction(null));
+  };
+
   return (
     <div className="space-y-4 pb-24">
       <ContentPageHeader
@@ -679,7 +754,9 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
             domain={domain}
             timezone={timezone}
             height={seoColumnHeight}
-            onCoverClick={canWrite && saveable ? () => setCoverPromptOpen(true) : undefined}
+            assetUrls={assetUrls}
+            onImageClick={canWrite && saveable ? openRegenerate : undefined}
+            onCoverClick={canWrite && saveable ? () => openRegenerate('cover') : undefined}
           />
         </div>
 
@@ -750,7 +827,7 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
             <TabsContent value="images" className="mt-0">
               <ImagePickerPanel
                 embedded
-                onAskRegenerate={canWrite && saveable ? () => setCoverPromptOpen(true) : undefined}
+                onAskRegenerate={canWrite && saveable ? openRegenerate : undefined}
                 siteId={article.site_id}
                 article={article}
                 coverAsset={detail.coverAsset}
@@ -1015,34 +1092,24 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={coverPromptOpen} onOpenChange={(next) => (busyAction === 'cover' ? undefined : setCoverPromptOpen(next))}>
+      <Dialog open={regenSlot !== null} onOpenChange={(next) => { if (!next && busyAction !== 'cover') setRegenSlot(null); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="text-[16px]">重新生成圖片？</DialogTitle>
             <DialogDescription className="text-[12.5px] leading-relaxed">
-              會用新的圖片替換現在這張。
+              會用下面的提示詞生成新圖，並替換現在這張。提交前可以改。
             </DialogDescription>
           </DialogHeader>
+          <Textarea
+            value={promptDraft}
+            onChange={(event) => setPromptDraft(event.target.value)}
+            className="min-h-[140px] bg-white text-[13px] leading-relaxed"
+          />
           <DialogFooter className="gap-2">
-            <Button type="button" variant="ghost" disabled={busyAction === 'cover'} onClick={() => setCoverPromptOpen(false)}>
+            <Button type="button" variant="ghost" disabled={busyAction === 'cover'} onClick={() => setRegenSlot(null)}>
               取消
             </Button>
-            <Button
-              type="button"
-              disabled={busyAction === 'cover'}
-              onClick={() => {
-                setBusyAction('cover');
-                void generateCover()
-                  .then(() => {
-                    toast.success('已重新生成圖片');
-                    setCoverPromptOpen(false);
-                  })
-                  .catch((error: unknown) => {
-                    toast.error(contentErrorMessage(error));
-                  })
-                  .finally(() => setBusyAction(null));
-              }}
-            >
+            <Button type="button" disabled={busyAction === 'cover' || !promptDraft.trim()} onClick={confirmRegenerate}>
               {busyAction === 'cover' ? <Loader2 size={13} className="animate-spin" /> : <ImageIcon size={13} />}
               重新生成
             </Button>

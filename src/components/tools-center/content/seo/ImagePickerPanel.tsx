@@ -60,7 +60,7 @@ export interface ImagePickerPanelProps {
   onSelectCover: (assetId: string | null) => Promise<void> | void;
   onGenerateCover: () => Promise<void> | void;
   /** 點圖或按鈕時先問要不要替換，由外層開提示 */
-  onAskRegenerate?: () => void;
+  onAskRegenerate?: (slotId: string) => void;
   className?: string;
   /** 放進頁籤同一張卡時，去掉自己的外框 */
   embedded?: boolean;
@@ -262,7 +262,7 @@ export function ImagePickerPanel({
         <button
           type="button"
           disabled={!canEdit || coverBusy}
-          onClick={() => (onAskRegenerate ? onAskRegenerate() : void handleGenerateCover())}
+          onClick={() => (onAskRegenerate ? onAskRegenerate('cover') : void handleGenerateCover())}
           className="relative block aspect-video w-full overflow-hidden rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50 text-left disabled:cursor-default"
         >
           {coverUrl ? (
@@ -303,7 +303,7 @@ export function ImagePickerPanel({
             size="sm"
             variant="outline"
             disabled={!canEdit || coverBusy}
-            onClick={() => (onAskRegenerate ? onAskRegenerate() : void handleGenerateCover())}
+            onClick={() => (onAskRegenerate ? onAskRegenerate('cover') : void handleGenerateCover())}
             className="h-7 gap-1 px-2 text-[11px]"
           >
             {coverBusy ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />}
@@ -366,14 +366,21 @@ export function ImagePickerPanel({
           </p>
         ) : (
           <div className="space-y-2">
-            {imageAssets.map((asset) => (
+            {imageAssets.map((asset, index) => (
               <div key={asset.id} className="rounded-md border border-[rgba(13,26,45,0.06)] p-2">
                 <div className="flex items-start gap-2">
-                  <AssetThumb
-                    url={assetUrls[asset.id]}
-                    alt={effectiveAlt(asset)}
-                    className="h-14 w-24 shrink-0"
-                  />
+                  <button
+                    type="button"
+                    disabled={!canEdit || !onAskRegenerate}
+                    onClick={() => onAskRegenerate?.(index === 0 ? 'inline-1' : 'inline-2')}
+                    className="shrink-0 disabled:cursor-default"
+                  >
+                    <AssetThumb
+                      url={assetUrls[asset.id]}
+                      alt={effectiveAlt(asset)}
+                      className="h-14 w-24"
+                    />
+                  </button>
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex items-center gap-1.5">
                       <ContentStatusPill
