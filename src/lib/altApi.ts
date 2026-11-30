@@ -46,7 +46,7 @@ export class AltSchemaMissingError extends AltApiError {
 }
 
 const SCHEMA_MISSING_PATTERN =
-  /42P01|PGRST205|PGRST204|does not exist|could not find the table|schema cache|relation .* does not exist/i;
+  /42P01|PGRST205|PGRST204|could not find the table|could not find the ['"][^'"]+['"] column|schema cache|relation ["'][^"']+["'] does not exist/i;
 
 export function isAltSchemaMissing(error: unknown): boolean {
   if (!error) return false;
