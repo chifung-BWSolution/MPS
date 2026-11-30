@@ -152,6 +152,7 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
   const [rejectReason, setRejectReason] = useState('');
   const [markOpen, setMarkOpen] = useState(false);
   const [markUrl, setMarkUrl] = useState('');
+  const [pendingSlotId, setPendingSlotId] = useState<string | null>(null);
 
   useEffect(() => {
     setTitle(post.title);
@@ -181,8 +182,12 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
   const mediaFailed = mediaHasFailure(manifest);
   const retryingFailed = acting === `media:failed:${post.id}`;
   const mediaLocked = typeof acting === 'string' && acting.startsWith('media:') && acting.endsWith(post.id);
+  const mediaEditable = !['published', 'publishing', 'cancelled'].includes(post.status);
 
-  const generateSlot = (slotId: string) => {
+  const confirmRegenerate = () => {
+    if (!pendingSlotId) return;
+    const slotId = pendingSlotId;
+    setPendingSlotId(null);
     void generateMedia(post.id, { slotId }).catch((thrown) => {
       toast.error(thrown instanceof Error ? thrown.message : '生成圖片失敗');
     });
@@ -368,8 +373,8 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
               <MediaFrame
                 slot={manifest.slots[0]}
                 busy={acting === `media:${manifest.slots[0].id}:${post.id}` || (retryingFailed && manifest.slots[0].status === 'failed')}
-                disabled={mediaLocked}
-                onGenerate={() => generateSlot(manifest.slots[0].id)}
+                disabled={mediaLocked || !mediaEditable}
+                onGenerate={() => setPendingSlotId(manifest.slots[0].id)}
               />
               <h1 className="mt-3 text-[24px] font-bold leading-snug text-[#0d1a2d]">{post.title}</h1>
               <div className="mt-3 text-[14px] leading-7 text-[#1f2937]">
@@ -381,8 +386,8 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
                     key={slot.id}
                     slot={slot}
                     busy={acting === `media:${slot.id}:${post.id}` || (retryingFailed && slot.status === 'failed')}
-                    disabled={mediaLocked}
-                    onGenerate={() => generateSlot(slot.id)}
+                    disabled={mediaLocked || !mediaEditable}
+                    onGenerate={() => setPendingSlotId(slot.id)}
                   />
                 ))}
               </div>
@@ -569,6 +574,19 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
           <DialogFooter>
             <Button variant="ghost" onClick={() => setMarkOpen(false)}>取消</Button>
             <Button onClick={() => void submitMarkAll()} disabled={!!acting}>確認標記</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={pendingSlotId !== null} onOpenChange={(open) => { if (!open && !mediaLocked) setPendingSlotId(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>重新生成圖片？</DialogTitle>
+            <DialogDescription>會用新的圖片替換現在這張。</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setPendingSlotId(null)} disabled={mediaLocked}>取消</Button>
+            <Button onClick={confirmRegenerate} disabled={mediaLocked}>重新生成</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

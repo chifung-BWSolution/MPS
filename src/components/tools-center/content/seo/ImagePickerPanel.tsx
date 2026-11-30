@@ -59,6 +59,8 @@ export interface ImagePickerPanelProps {
   suggestedTags?: string[];
   onSelectCover: (assetId: string | null) => Promise<void> | void;
   onGenerateCover: () => Promise<void> | void;
+  /** 點圖或按鈕時先問要不要替換，由外層開提示 */
+  onAskRegenerate?: () => void;
   className?: string;
   /** 放進頁籤同一張卡時，去掉自己的外框 */
   embedded?: boolean;
@@ -150,6 +152,7 @@ export function ImagePickerPanel({
   suggestedTags = [],
   onSelectCover,
   onGenerateCover,
+  onAskRegenerate,
   className,
   embedded = false,
 }: ImagePickerPanelProps) {
@@ -188,7 +191,7 @@ export function ImagePickerPanel({
   const handleGenerateCover = async () => {
     try {
       await onGenerateCover();
-      toast.success('已重生 SVG 圖卡並設為封面');
+      toast.success('已重新生成圖片');
     } catch (error) {
       toast.error(contentErrorMessage(error));
     }
@@ -256,7 +259,12 @@ export function ImagePickerPanel({
           )}
         </div>
 
-        <div className="relative aspect-video w-full overflow-hidden rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50">
+        <button
+          type="button"
+          disabled={!canEdit || coverBusy}
+          onClick={() => (onAskRegenerate ? onAskRegenerate() : void handleGenerateCover())}
+          className="relative block aspect-video w-full overflow-hidden rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50 text-left disabled:cursor-default"
+        >
           {coverUrl ? (
             <img src={coverUrl} alt={coverAsset ? effectiveAlt(coverAsset) ?? '' : ''} className="h-full w-full object-cover" />
           ) : (
@@ -270,7 +278,7 @@ export function ImagePickerPanel({
               <Loader2 size={18} className="animate-spin text-teal-600" />
             </div>
           )}
-        </div>
+        </button>
 
         {coverAsset && (
           <div className="mt-2 space-y-1.5">
@@ -295,11 +303,11 @@ export function ImagePickerPanel({
             size="sm"
             variant="outline"
             disabled={!canEdit || coverBusy}
-            onClick={() => void handleGenerateCover()}
+            onClick={() => (onAskRegenerate ? onAskRegenerate() : void handleGenerateCover())}
             className="h-7 gap-1 px-2 text-[11px]"
           >
             {coverBusy ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />}
-            重生 SVG 圖卡
+            重新生成圖片
           </Button>
           <Button
             type="button"

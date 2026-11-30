@@ -147,7 +147,7 @@ function SiteLayoutPreview({
       <span className="px-6 text-center text-[13px] font-semibold leading-snug">
         {article.title || '尚未設定封面'}
       </span>
-      {onCoverClick && <span className="text-[11px] text-white/70">點擊產生封面圖卡</span>}
+      {onCoverClick && <span className="text-[11px] text-white/70">點擊重新生成圖片</span>}
     </div>
   );
 
@@ -179,7 +179,7 @@ function SiteLayoutPreview({
             </div>
           </div>
 
-          {onCoverClick && !coverUrl ? (
+          {onCoverClick ? (
             <button
               type="button"
               onClick={onCoverClick}
@@ -679,7 +679,7 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
             domain={domain}
             timezone={timezone}
             minHeight={editorColumnHeight}
-            onCoverClick={canWrite && saveable && !coverUrl ? () => setCoverPromptOpen(true) : undefined}
+            onCoverClick={canWrite && saveable ? () => setCoverPromptOpen(true) : undefined}
           />
         </div>
 
@@ -750,6 +750,7 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
             <TabsContent value="images" className="mt-0">
               <ImagePickerPanel
                 embedded
+                onAskRegenerate={canWrite && saveable ? () => setCoverPromptOpen(true) : undefined}
                 siteId={article.site_id}
                 article={article}
                 coverAsset={detail.coverAsset}
@@ -1017,9 +1018,9 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
       <Dialog open={coverPromptOpen} onOpenChange={(next) => (busyAction === 'cover' ? undefined : setCoverPromptOpen(next))}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-[16px]">產生封面圖卡？</DialogTitle>
+            <DialogTitle className="text-[16px]">重新生成圖片？</DialogTitle>
             <DialogDescription className="text-[12.5px] leading-relaxed">
-              寫文章的文字模型不會生成照片。這張綠色區塊只是尚未設定封面的位置。確認後會產生一張 SVG 封面圖卡，並設成這篇文章的封面。
+              會用新的圖片替換現在這張。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
@@ -1033,7 +1034,7 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
                 setBusyAction('cover');
                 void generateCover()
                   .then(() => {
-                    toast.success('已產生封面圖卡');
+                    toast.success('已重新生成圖片');
                     setCoverPromptOpen(false);
                   })
                   .catch((error: unknown) => {
@@ -1043,7 +1044,7 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
               }}
             >
               {busyAction === 'cover' ? <Loader2 size={13} className="animate-spin" /> : <ImageIcon size={13} />}
-              產生封面
+              重新生成
             </Button>
           </DialogFooter>
         </DialogContent>
