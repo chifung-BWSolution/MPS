@@ -58,7 +58,6 @@ import {
   normalizeFramerProjectKey,
   savePageProgress,
   isTemplateRoutePath,
-  selectPagesForOneClickConversion,
 } from '@/lib/readdyFramerProgress';
 import { useReaddyConversionJob } from '@/context/ReaddyConversionJobContext';
 import type {
@@ -80,6 +79,7 @@ import type {
 } from '@/types/readdyFramer';
 import { PageAnalysisHistoryMenu } from './PageAnalysisHistoryMenu';
 import { SourceConfigPanel } from './SourceConfigPanel';
+import { ConvertPagesDialog } from './ConvertPagesDialog';
 import { PageInventoryPanel } from './PageInventoryPanel';
 import { GridAnchorPanel } from './GridAnchorPanel';
 import { LayersPanel } from './LayersPanel';
@@ -164,6 +164,7 @@ export function ReaddyFramerWorkbench() {
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [irPayload, setIrPayload] = useState<FramerIrPayload | null>(null);
   const [parsing, setParsing] = useState(false);
+  const [convertPickerOpen, setConvertPickerOpen] = useState(false);
   const [pageRailNarrow, setPageRailNarrow] = useState(false);
   const [step1CollapseNonce, setStep1CollapseNonce] = useState(0);
   const [railWidePx, setRailWidePx] = useState<number | null>(null);
@@ -960,6 +961,7 @@ export function ReaddyFramerWorkbench() {
 
   const handleSelectPage = (page: ReaddyDiscoveredPage) => {
     if (!analysis) return;
+    narrowPageRail();
     void selectAndAssemblePage(page, analysis, projectFileMap, githubAllPaths);
   };
 
@@ -1491,7 +1493,20 @@ export function ReaddyFramerWorkbench() {
     historyReady,
   ]);
 
-  const handleStartBackgroundConversion = () => {
+  const openConvertPicker = () => {
+    if (conversionJob.phase === 'running') {
+      toast.message('已有轉換在後台進行');
+      return;
+    }
+    if (!analysis || analysis.pages.length === 0) {
+      toast.error('請先分析 Readdy 專案，再選擇頁面。');
+      return;
+    }
+    narrowPageRail();
+    setConvertPickerOpen(true);
+  };
+
+  const handleStartBackgroundConversion = (pageIds: string[]) => {
     if (conversionJob.phase === 'running') {
       toast.message('已有轉換在後台進行');
       return;
@@ -1512,14 +1527,18 @@ export function ReaddyFramerWorkbench() {
       return;
     }
     if (!analysis || analysis.pages.length === 0) {
-      toast.error('請先分析 Readdy 專案，再一鍵轉換。');
+      toast.error('請先分析 Readdy 專案，再選擇頁面轉換。');
       return;
     }
-    const pages = selectPagesForOneClickConversion(analysis.pages);
+    const chosen = new Set(pageIds);
+    const pages = analysis.pages.filter(
+      (page) => chosen.has(page.id) && !isTemplateRoutePath(page.path),
+    );
     if (pages.length === 0) {
-      toast.message('沒有可轉換的頁面。全部頁面目前都已略過。');
+      toast.message('請至少勾選一個可轉換的頁面。');
       return;
     }
+    setConvertPickerOpen(false);
     conversionJob.start({
       projectKey: analysis.projectKey,
       siteName: analysis.projectName,
@@ -1647,13 +1666,13 @@ export function ReaddyFramerWorkbench() {
                   ) : (
                     <Sparkles size={13} className="shrink-0 text-[#0BB59B]" />
                   )}
-                  <span className="truncate">{parsing ? '解析中…' : '解析此頁區塊'}</span>
+                  <span className="truncate">{parsing ? '解析中…' : '解析此頁'}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={handleStartBackgroundConversion}
+                  onClick={openConvertPicker}
                   disabled={conversionJob.phase === 'running'}
-                  title="將全部未略過頁面重新解析並同步到 Framer，完成後寄出結果郵件"
+                  title="打開頁面清單，勾選要轉換的頁面"
                   className="inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#0BB59B] px-3 py-2 text-[12px] font-semibold text-white transition-colors hover:bg-[#09a78e] disabled:opacity-70"
                 >
                   {conversionJob.phase === 'running' ? (
@@ -1662,7 +1681,7 @@ export function ReaddyFramerWorkbench() {
                     <Sparkles size={13} className="shrink-0" />
                   )}
                   <span className="truncate">
-                    {conversionJob.phase === 'running' ? '後台轉換中' : '一鍵轉換'}
+                    {conversionJob.phase === 'running' ? '轉換中' : '選擇頁面'}
                   </span>
                 </button>
                 {pageRailNarrow && (
@@ -1885,7 +1904,7 @@ export function ReaddyFramerWorkbench() {
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="font-semibold text-rose-900">本頁上次轉換失敗</div>
                   <div className="text-[11.5px] leading-5 text-rose-700 break-words select-text">
-                    {activeDisplayPage.lastError || '未知錯誤（可點擊「解析此頁區塊」重新嘗試）'}
+                    {activeDisplayPage.lastError || '未知錯誤（可點擊「解析此頁」重新嘗試）'}
                   </div>
                   {sections.length > 0 && (
                     <div className="text-[10.5px] text-rose-600/85">
@@ -1997,6 +2016,18 @@ export function ReaddyFramerWorkbench() {
           </section>
         </div>
       </div>
+
+      <ConvertPagesDialog
+        open={convertPickerOpen}
+        pages={inventoryAnalysis?.pages ?? []}
+        activePageId={activePageId}
+        parsing={parsing}
+        running={conversionJob.phase === 'running'}
+        onOpenChange={setConvertPickerOpen}
+        onSelectPage={handleSelectPage}
+        onParse={() => void handleParseCurrentPage()}
+        onConfirm={handleStartBackgroundConversion}
+      />
 
       <ExecutionProgressModal
         open={progressModalOpen}
