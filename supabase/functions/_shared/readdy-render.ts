@@ -497,7 +497,9 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
       lineHeight: css.lineHeight,
       letterSpacing: css.letterSpacing,
       opacity: css.opacity === "1" ? undefined : Number(css.opacity),
-      textAlign: ["center", "right"].includes(css.textAlign) ? css.textAlign : "left",
+      textAlign: css.textAlign === "center" || css.textAlign === "right" || css.textAlign === "justify"
+        ? css.textAlign
+        : css.textAlign === "end" ? "right" : "left",
     };
     const appearRaw = el.getAttribute("data-readdy-appear");
     let appear: { opacity: number; y: string; delay: number } | undefined;
@@ -587,8 +589,9 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
       const contentHeight = box.height - inset[2] - inset[3];
       const placed = fitCapturedImage(contentWidth, contentHeight, el.naturalWidth, el.naturalHeight, css.objectFit, css.objectPosition);
       const src = el.currentSrc || el.src;
-      if ((inFlow && css.objectFit === "cover" && inset.every((v) => v === 0)) ||
-        (fullViewport && fullParent && css.objectFit === "cover" && inset.every((v) => v === 0))) {
+      const uncropped = Boolean(placed) && Math.abs(placed!.x) < 1 && Math.abs(placed!.y) < 1 &&
+        Math.abs(placed!.width - contentWidth) < 1 && Math.abs(placed!.height - contentHeight) < 1;
+      if (uncropped && ((inFlow && inset.every((v) => v === 0)) || (fullViewport && fullParent && inset.every((v) => v === 0)))) {
         return {
           id,
           type: "image",
@@ -598,7 +601,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
           style,
         };
       }
-      if (placed && Math.abs(placed.width / placed.height - el.naturalWidth / el.naturalHeight) < 0.01) {
+      if (placed) {
         return {
           id, type: parent ? "stack" : "section", name: el.alt || "Image", layout: { ...layout, clip: true }, style,
           children: [{
@@ -786,7 +789,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
                 position: "absolute",
                 left: round(line.left - box.left),
                 top: round(line.top - box.top),
-                width: round(width + Math.max(3, width * 0.035)),
+                width: round(width + 2),
                 height: "auto",
               },
               style: { ...style, textAlign: "left", opacity: undefined },

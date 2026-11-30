@@ -372,10 +372,52 @@ function normalizeFramerPadding(raw: string | undefined, fallback: string): stri
   return `${parts[0]} ${parts[1]} ${parts[2]} ${parts[3]}`;
 }
 
+function fontCandidates(name: string | undefined): string[] {
+  const raw = String(name || "").trim();
+  if (!raw) return [];
+  const families: string[] = [];
+  let quote = "";
+  let current = "";
+  for (const char of raw) {
+    if (quote) {
+      if (char === quote) quote = "";
+      else current += char;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    if (char === ",") {
+      const family = current.trim();
+      if (family) families.push(family);
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+  const last = current.trim();
+  if (last) families.push(last);
+  const generic = /^(sans-serif|serif|monospace|system-ui|ui-sans-serif|ui-serif|ui-monospace|ui-rounded|emoji|cursive|fantasy|math|fangsong)$/i;
+  const seen = new Set<string>();
+  const concrete: string[] = [];
+  for (const family of families) {
+    const key = family.toLowerCase();
+    if (generic.test(family) || seen.has(key)) continue;
+    seen.add(key);
+    concrete.push(family);
+  }
+  return concrete;
+}
+
 function usableFont(name: string | undefined): string | undefined {
-  const font = String(name || "").split(",")[0]?.replace(/['"]/g, "").trim() || "";
-  if (!font || /^(sans-serif|serif|monospace|system-ui)$/i.test(font)) return undefined;
-  return font;
+  return fontCandidates(name)[0];
+}
+
+function cssTextLength(value: string | undefined): string | undefined {
+  const length = String(value || "").trim();
+  if (!length || length === "normal") return undefined;
+  return length;
 }
 
 function isLightHex(color: string | undefined): boolean {
@@ -455,7 +497,7 @@ type AppearSpec = { opacity: number; y: string; delay: number };
 
 type FramerWriteOp = (
   | { op: "frame"; id: string; parent: string; attrs: Record<string, unknown>; responsive?: ResponsiveOverrides; appear?: AppearSpec }
-  | { op: "text"; id: string; parent: string; attrs: Record<string, unknown>; responsive?: ResponsiveOverrides; appear?: AppearSpec }
+  | { op: "text"; id: string; parent: string; attrs: Record<string, unknown>; responsive?: ResponsiveOverrides; appear?: AppearSpec; fontNames?: string[]; responsiveFonts?: Partial<Record<"tablet" | "phone", string[]>> }
   | { op: "image"; id: string; parent: string; url: string; attrs: Record<string, unknown>; responsive?: ResponsiveOverrides; appear?: AppearSpec }
   | { op: "widget"; id: string; parent: string; widget: WidgetSpec; widgetProps: Record<string, string | number | boolean>; attrs: Record<string, unknown>; responsive?: ResponsiveOverrides; appear?: AppearSpec }
 ) & { backgroundUrl?: string; replicaImages?: Partial<Record<"tablet" | "phone", string>> };
@@ -520,7 +562,7 @@ type SceneStyle = {
   fontSize?: string;
   fontWeight?: number;
   fontFamily?: string;
-  textAlign?: "left" | "center" | "right";
+  textAlign?: "left" | "center" | "right" | "justify";
 };
 
 type SceneNode = {
@@ -590,12 +632,14 @@ function buildNodeOps(
           textColor: node.style?.color,
           fontSize: node.style?.fontSize,
           fontWeight: node.style?.fontWeight,
-          fontName: usableFont(node.style?.fontFamily),
+          lineHeight: cssTextLength(node.style?.lineHeight),
+          letterSpacing: cssTextLength(node.style?.letterSpacing),
           textAlignment: node.style?.textAlign,
           textWrap: node.htmlTag === "h1" ? "balance" : undefined,
           tag: node.href ? "a" : node.htmlTag,
           link: framerLink(node.href),
         }),
+        fontNames: fontCandidates(node.style?.fontFamily),
         responsive: phoneFill ? { phone: { width: "100%" } } : undefined,
       });
       return;
@@ -862,9 +906,10 @@ function buildRenderedOps(
         ...geometry,
         text: node.text,
         textColor: style?.color,
-        fontName: usableFont(style?.fontFamily),
         fontSize: style?.fontSize,
         fontWeight: style?.fontWeight,
+        lineHeight: cssTextLength(style?.lineHeight),
+        letterSpacing: cssTextLength(style?.letterSpacing),
         textAlignment: style?.textAlign,
         tag: textLink ? "a" : node.htmlTag,
         link: textLink,
@@ -959,6 +1004,13 @@ function buildRenderedOps(
     ops.push({
       op: node.type === "text" ? "text" : "frame",
       id, parent, attrs, responsive, backgroundUrl,
+      ...(node.type === "text" ? {
+        fontNames: fontCandidates(primaryNode.style?.fontFamily),
+        responsiveFonts: {
+          tablet: fontCandidates(variants.tablet?.style?.fontFamily),
+          phone: fontCandidates(variants.phone?.style?.fontFamily),
+        },
+      } : {}),
       ...(node.appear ? { appear: node.appear } : {}),
       replicaImages: { tablet: asset(variants.tablet), phone: asset(variants.phone) },
     });
@@ -2293,6 +2345,27 @@ async function writeSection(sectionSpec) {
         node = tree.insert("FrameNode", wireId, { ...insertAttrs, parent: parentId, fill });
       } else if (op.op === "text") {
         node = tree.insert("RichTextNode", wireId, { ...insertAttrs, parent: parentId });
+        const useFont = (nodeId, names) => {
+          if (!nodeId || !names || !names.length) return;
+          let applied = false;
+          let lastError = null;
+          for (const name of names) {
+            try {
+              tree.patch(nodeId, { fontName: name });
+              const snap = tree.get(nodeId);
+              if (snap && snap.fontName === name) {
+                applied = true;
+                break;
+              }
+            } catch (error) {
+              lastError = error;
+            }
+          }
+          if (!applied) warnings.push("字體清單都未能套用，改用 Framer 預設：" + names.join("、") + (lastError ? " (" + lastError + ")" : ""));
+        };
+        useFont(node.id, op.fontNames);
+        if (tabletBp) useFont(String(tabletBp.id) + node.id, (op.responsiveFonts && op.responsiveFonts.tablet) || op.fontNames);
+        if (phoneBp) useFont(String(phoneBp.id) + node.id, (op.responsiveFonts && op.responsiveFonts.phone) || op.fontNames);
       } else {
         const fill = assetFills[op.backgroundUrl];
         node = tree.insert("FrameNode", wireId, { ...insertAttrs, parent: parentId, ...(fill ? { fill } : {}) });

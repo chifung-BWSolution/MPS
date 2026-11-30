@@ -216,6 +216,48 @@ assert.equal(ops[0].attrs.elementId, 'readdy-dom-0');
 assert.equal(ops[0].responsive.phone.height, '600px');
 assert.equal(ops[1].attrs.text, title);
 assert.equal(ops[1].responsive.phone.width, '350px');
+const styledText = buildRenderedOps({
+  id: 'dom-type',
+  renderedScenes: {
+    desktop: {
+      id: 'dom-type', type: 'section',
+      layout: { width: '100%', height: '80px' },
+      children: [{
+        id: 't', type: 'text', text: '標題',
+        style: {
+          color: 'rgb(16, 27, 45)',
+          fontSize: '32px',
+          fontWeight: 700,
+          lineHeight: '40px',
+          letterSpacing: '0.5px',
+          textAlign: 'justify',
+          fontFamily: 'Inter, "Noto Sans TC", sans-serif',
+        },
+        layout: { position: 'absolute', left: '0px', top: '0px', width: '200px', height: 'auto' },
+      }],
+    },
+    phone: {
+      id: 'dom-type', type: 'section',
+      layout: { width: '100%', height: '80px' },
+      children: [{
+        id: 't', type: 'text', text: '標題',
+        style: { fontSize: '20px', lineHeight: '28px', fontFamily: '"Noto Sans TC", sans-serif' },
+        layout: { position: 'absolute', left: '0px', top: '0px', width: '180px', height: 'auto' },
+      }],
+    },
+  },
+});
+const styledOp = styledText.find((op: { op?: string }) => op.op === 'text');
+assert.equal(styledOp.attrs.fontSize, '32px');
+assert.equal(styledOp.attrs.lineHeight, '40px');
+assert.equal(styledOp.attrs.letterSpacing, '0.5px');
+assert.equal(styledOp.attrs.textAlignment, 'justify');
+assert.equal(styledOp.attrs.textColor, 'rgb(16, 27, 45)');
+assert.equal(styledOp.attrs.fontName, undefined);
+assert.deepEqual(styledOp.fontNames, ['Inter', 'Noto Sans TC']);
+assert.equal(styledOp.responsive.phone.fontSize, '20px');
+assert.equal(styledOp.responsive.phone.lineHeight, '28px');
+assert.deepEqual(styledOp.responsiveFonts.phone, ['Noto Sans TC']);
 assert.equal(ops[2].replicaImages.phone, origin + '/phone.jpg');
 assert.equal(ops[3].attrs.visible, false);
 assert.equal(ops[3].responsive.phone.visible, true);
