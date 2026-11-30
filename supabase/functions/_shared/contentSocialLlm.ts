@@ -1,28 +1,18 @@
 import { fetchWithAiUsage } from "./ai-usage.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import type { ComposedLongform } from "../../../src/lib/contentSocialGenerate.ts";
+import { GEMINI_4_MODEL, resolveGeminiModel } from "../../../src/lib/llmProviderOrder.ts";
 
 /**
- * 社媒文案 · Grok（xAI）生成封裝
+ * 社媒文案 · Gemini 生成封裝
  *
- * 為什麼用 Grok：MPS 專案已有 XAI_API_KEY（廣告顧問在用），不必再申請新 key；
- * 端點與廣告顧問一致（https://api.x.ai/v1/chat/completions）。
- *
- * 設計原則：
- *   - 一次呼叫同時產「長文 + 各平台導流」，避免 N 次費用
- *   - 嚴格要求 JSON，解析失敗視為失敗（呼叫端會退回模板）
- *   - 任何錯誤都不拋給使用者：由 content-social 決定 fallback
+ * 社媒自動化營運只用 Gemini，不走 Grok。
+ * 一次呼叫同時產「長文 + 各平台導流」；解析失敗由呼叫端退回模板。
  */
 
-const ENDPOINT = "https://api.x.ai/v1/chat/completions";
-/**
- * 預設用 grok-4.3：
- *   - grok-4.5 是推理型，實測 30–60 秒仍可能超時
- *   - grok-4.20-non-reasoning 回傳格式不穩（不是合法 JSON）
- *   - grok-4.3 在 60 秒內穩定回傳可用 JSON
- * 可用 CONTENT_SOCIAL_MODEL 覆寫，不影響廣告顧問使用的 GROK_MODEL。
- */
-const DEFAULT_MODEL = "grok-4.3";
+const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
+/** 可用 CONTENT_SOCIAL_MODEL 或 GEMINI_MODEL 覆寫。寫成 grok 的舊值會被忽略。 */
+const DEFAULT_MODEL = GEMINI_4_MODEL;
 const DEFAULT_TIMEOUT_MS = 60_000;
 
 export class SocialLlmError extends Error {
@@ -35,18 +25,75 @@ export class SocialLlmError extends Error {
 }
 
 export function grokConfigured(): boolean {
-  return Boolean((Deno.env.get("XAI_API_KEY") || Deno.env.get("GROK_API_KEY") || "").trim());
+  return Boolean((Deno.env.get("GEMINI_API_KEY") || "").trim());
 }
 
 export function grokModel(): string {
-  return (
-    (Deno.env.get("CONTENT_SOCIAL_MODEL") || Deno.env.get("GROK_MODEL") || "").trim() ||
-    DEFAULT_MODEL
-  );
+  const raw = (Deno.env.get("CONTENT_SOCIAL_MODEL") || Deno.env.get("GEMINI_MODEL") || "").trim();
+  if (!raw || raw.toLowerCase().startsWith("grok")) return DEFAULT_MODEL;
+  return resolveGeminiModel(raw);
 }
 
 function apiKey(): string {
-  return (Deno.env.get("XAI_API_KEY") || Deno.env.get("GROK_API_KEY") || "").trim();
+  return (Deno.env.get("GEMINI_API_KEY") || "").trim();
+}
+
+function resolveSocialModel(override?: string | null): string {
+  const raw = (override || "").trim();
+  if (!raw || raw.toLowerCase().startsWith("grok")) return grokModel();
+  return resolveGeminiModel(raw);
+}
+
+async function postGemini(params: {
+  model: string;
+  prompt: string;
+  temperature: number;
+  maxOutputTokens: number;
+  signal: AbortSignal;
+  operation: string;
+}): Promise<{ ok: boolean; status: number; text: string; raw: string; tokensIn: number; tokensOut: number }> {
+  const response = await fetchWithAiUsage(
+    `${ENDPOINT}/${encodeURIComponent(params.model)}:generateContent`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey(),
+      },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: params.prompt }] }],
+        generationConfig: {
+          temperature: params.temperature,
+          maxOutputTokens: params.maxOutputTokens,
+          responseMimeType: "application/json",
+          thinkingConfig: { thinkingBudget: 0 },
+        },
+      }),
+      signal: params.signal,
+    },
+    {
+      feature: "content-automation",
+      operation: params.operation,
+      provider: "gemini",
+      model: params.model,
+    },
+  );
+  const raw = await response.text();
+  let text = "";
+  let tokensIn = 0;
+  let tokensOut = 0;
+  try {
+    const payload = JSON.parse(raw) as {
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+    };
+    text = (payload.candidates?.[0]?.content?.parts ?? []).map((part) => part.text || "").join("").trim();
+    tokensIn = Number(payload.usageMetadata?.promptTokenCount) || 0;
+    tokensOut = Number(payload.usageMetadata?.candidatesTokenCount) || 0;
+  } catch {
+    text = "";
+  }
+  return { ok: response.ok, status: response.status, text, raw, tokensIn, tokensOut };
 }
 
 export interface SocialLlmInput {
@@ -56,7 +103,7 @@ export interface SocialLlmInput {
   groupName?: string | null;
   platforms: string[];
   timeoutMs?: number;
-  /** 覆寫模型。文案預設 grok-4.3，不跟其他接口的 grok-4.7。 */
+  /** 覆寫模型。預設 Gemini 4 Hydrogen；grok 型號會被忽略。 */
   model?: string;
   /** 覆寫輸出上限（推理型模型太大會很慢） */
   maxTokens?: number;
@@ -79,7 +126,7 @@ const PLATFORM_RULES: Record<string, string> = {
 };
 
 /**
- * 診斷用：列出 xAI 可用模型（順便驗證 key 與網路）。
+ * 診斷用：列出 Gemini 可用模型（順便驗證 key 與網路）。
  * 只回傳 id 與耗時，不洩漏任何憑證。
  */
 export async function listGrokModels(
@@ -88,21 +135,21 @@ export async function listGrokModels(
   const key = apiKey();
   const startedAt = Date.now();
   if (!key) {
-    return { status: 0, elapsed_ms: 0, models: [], error: "缺少 XAI_API_KEY" };
+    return { status: 0, elapsed_ms: 0, models: [], error: "缺少 GEMINI_API_KEY" };
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch("https://api.x.ai/v1/models", {
-      headers: { Authorization: `Bearer ${key}` },
+    const response = await fetch(`${ENDPOINT}?pageSize=100`, {
+      headers: { "x-goog-api-key": key },
       signal: controller.signal,
     });
     const text = await response.text();
     let models: string[] = [];
     try {
-      const payload = JSON.parse(text) as { data?: { id?: string }[] };
-      models = (payload.data ?? [])
-        .map((item) => String(item.id ?? ""))
+      const payload = JSON.parse(text) as { models?: { name?: string }[] };
+      models = (payload.models ?? [])
+        .map((item) => String(item.name ?? "").replace(/^models\//, ""))
         .filter(Boolean)
         .sort();
     } catch {
@@ -171,7 +218,7 @@ function buildPrompt(input: SocialLlmInput): string {
 
 function extractJson(raw: string): unknown {
   const trimmed = (raw || "").trim();
-  if (!trimmed) throw new SocialLlmError("empty", "Grok 沒有回傳內容");
+  if (!trimmed) throw new SocialLlmError("empty", "Gemini 沒有回傳內容");
   const fenced = /^```(?:json)?\s*([\s\S]*?)```$/i.exec(trimmed);
   const candidate = (fenced ? fenced[1] : trimmed).trim();
   try {
@@ -186,7 +233,7 @@ function extractJson(raw: string): unknown {
         // fall through
       }
     }
-    throw new SocialLlmError("bad_json", "Grok 輸出不是合法 JSON");
+    throw new SocialLlmError("bad_json", "Gemini 輸出不是合法 JSON");
   }
 }
 
@@ -248,7 +295,7 @@ export async function judgeEventRelation(input: {
   const key = apiKey();
   if (!key) return null;
 
-  const model = input.model || grokModel();
+  const model = resolveSocialModel(input.model);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 20_000);
   const review = input.pass === 'review';
@@ -275,28 +322,16 @@ export async function judgeEventRelation(input: {
     .join('\n');
 
   try {
-    const response = await fetchWithAiUsage(ENDPOINT, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        temperature: 0,
-        max_tokens: 300,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: '你只輸出合法 JSON，不要加任何解釋或 markdown 圍欄。' },
-          { role: 'user', content: prompt },
-        ],
-      }),
+    const response = await postGemini({
+      model,
+      prompt: `你只輸出合法 JSON，不要加任何解釋或 markdown 圍欄。\n\n${prompt}`,
+      temperature: 0,
+      maxOutputTokens: 1024,
       signal: controller.signal,
-    }, { feature: "content-automation", operation: review ? "social_dedupe_review" : "social_dedupe", provider: "grok", model });
-    const text = await response.text();
+      operation: review ? "social_dedupe_review" : "social_dedupe",
+    });
     if (!response.ok) return null;
-    const payload = JSON.parse(text) as {
-      choices?: { message?: { content?: string | null } }[];
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
-    };
-    const parsed = extractJson(payload.choices?.[0]?.message?.content ?? '') as {
+    const parsed = extractJson(response.text) as {
       relation?: unknown;
       confidence?: unknown;
       reason?: unknown;
@@ -310,8 +345,8 @@ export async function judgeEventRelation(input: {
       reason: String(parsed.reason ?? '').slice(0, 120),
       usage: {
         model,
-        tokens_in: Number(payload.usage?.prompt_tokens) || 0,
-        tokens_out: Number(payload.usage?.completion_tokens) || 0,
+        tokens_in: response.tokensIn,
+        tokens_out: response.tokensOut,
       },
     };
   } catch {
@@ -346,68 +381,46 @@ export async function judgeSameEvent(input: {
 }
 
 /**
- * 用 Grok 產生一批內容。失敗一律拋 SocialLlmError，由呼叫端 fallback 模板。
+ * 用 Gemini 產生一批內容。失敗一律拋 SocialLlmError，由呼叫端 fallback 模板。
  */
 export async function composeWithGrok(input: SocialLlmInput): Promise<SocialLlmResult> {
   const key = apiKey();
-  if (!key) throw new SocialLlmError("not_configured", "缺少 XAI_API_KEY");
+  if (!key) throw new SocialLlmError("not_configured", "缺少 GEMINI_API_KEY");
 
-  const model = input.model || grokModel();
+  const model = resolveSocialModel(input.model);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 
-  let response: Response;
+  let response: Awaited<ReturnType<typeof postGemini>>;
   try {
-    response = await fetchWithAiUsage(ENDPOINT, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.7,
-        max_tokens: input.maxTokens ?? 2_400,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: "你只輸出合法 JSON，不要加任何解釋或 markdown 圍欄。" },
-          { role: "user", content: buildPrompt(input) },
-        ],
-      }),
+    response = await postGemini({
+      model,
+      prompt: `你只輸出合法 JSON，不要加任何解釋或 markdown 圍欄。\n\n${buildPrompt(input)}`,
+      temperature: 0.7,
+      maxOutputTokens: Math.max(input.maxTokens ?? 2_400, 8_192),
       signal: controller.signal,
-    }, { feature: "content-automation", operation: "social", provider: "grok", model });
+      operation: "social",
+    });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
-      throw new SocialLlmError("timeout", `Grok 逾時（${input.timeoutMs ?? DEFAULT_TIMEOUT_MS}ms）`);
+      throw new SocialLlmError("timeout", `Gemini 逾時（${input.timeoutMs ?? DEFAULT_TIMEOUT_MS}ms）`);
     }
     throw new SocialLlmError(
       "network",
-      `Grok 連線失敗：${error instanceof Error ? error.message : String(error)}`,
+      `Gemini 連線失敗：${error instanceof Error ? error.message : String(error)}`,
     );
   } finally {
     clearTimeout(timer);
   }
 
-  const textBody = await response.text();
   if (!response.ok) {
     throw new SocialLlmError(
       `http_${response.status}`,
-      `Grok 回應 ${response.status}：${textBody.slice(0, 300)}`,
+      `Gemini 回應 ${response.status}：${response.raw.slice(0, 300)}`,
     );
   }
 
-  let payload: {
-    choices?: { message?: { content?: string | null } }[];
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
-  };
-  try {
-    payload = JSON.parse(textBody);
-  } catch {
-    throw new SocialLlmError("bad_response", "Grok 回應無法解析");
-  }
-
-  const content = payload.choices?.[0]?.message?.content ?? "";
-  const parsed = extractJson(content) as Record<string, unknown>;
+  const parsed = extractJson(response.text) as Record<string, unknown>;
 
   const title = String(parsed.title ?? "").trim();
   const excerpt = String(parsed.excerpt ?? "").trim();
@@ -423,10 +436,10 @@ export async function composeWithGrok(input: SocialLlmInput): Promise<SocialLlmR
   }
 
   if (!title || !body || (body.match(/^## /gm) || []).length < 3) {
-    throw new SocialLlmError("invalid_content", "Grok 回傳的內容不完整（缺標題或小節不足）");
+    throw new SocialLlmError("invalid_content", "Gemini 回傳的內容不完整（缺標題或小節不足）");
   }
   if (Object.keys(copies).length === 0) {
-    throw new SocialLlmError("invalid_copies", "Grok 沒有回傳任何平台文案");
+    throw new SocialLlmError("invalid_copies", "Gemini 沒有回傳任何平台文案");
   }
 
   return {
@@ -438,9 +451,9 @@ export async function composeWithGrok(input: SocialLlmInput): Promise<SocialLlmR
     },
     copies,
     usage: {
-      model,
-      tokens_in: Number(payload.usage?.prompt_tokens) || 0,
-      tokens_out: Number(payload.usage?.completion_tokens) || 0,
+        model,
+        tokens_in: response.tokensIn,
+        tokens_out: response.tokensOut,
     },
   };
 }

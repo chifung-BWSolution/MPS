@@ -301,7 +301,9 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
             <ContentStatusPill label={meta.label} tone={meta.tone} />
             <span>{post.scheduled_at ? `排定 ${formatZoneDateTime(post.scheduled_at, HONG_KONG_TIME_ZONE)}` : '未排期'}</span>
             <span>· {post.targets.length} 個帳號</span>
-            <span>· {post.generator === 'grok' ? 'AI 生成' : '模板草稿'}</span>
+            <span>
+              · {post.generator === 'gemini' || post.generator === 'grok' ? 'AI 生成' : '模板草稿'}
+            </span>
           </div>
         }
         actions={
