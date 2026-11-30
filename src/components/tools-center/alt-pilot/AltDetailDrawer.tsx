@@ -11,7 +11,7 @@ import {
 import type { AltImageCandidate, AltRow } from '@/lib/altTypes.ts';
 import { cn } from '@/lib/utils';
 import { AltIssueHint, AltLocationBadge, AltRiskBadge, AltStatusPill } from './AltBadges';
-import { displayAlt, formatDateTime, formatPercent } from './AltPilotUtils';
+import { displayAlt, formatDateTime, formatPercent, hasGeneratedAlt } from './AltPilotUtils';
 
 export interface AltDetailDrawerProps {
   row: AltRow | null;
@@ -48,6 +48,7 @@ export function AltDetailDrawer({
   }, [row?.image.url]);
 
   const approved = suggestion?.status === 'approved';
+  const generated = hasGeneratedAlt(suggestion);
   const savedAlt = displayAlt(suggestion);
   const draftAlt = suggestion?.suggested_alt || '';
 
@@ -85,10 +86,10 @@ export function AltDetailDrawer({
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <AltStatusPill status={suggestion?.status || 'empty'} />
-                {suggestion ? <AltRiskBadge risk={suggestion.risk} /> : null}
+                <AltStatusPill status={generated ? suggestion?.status || 'empty' : 'empty'} />
+                {generated && suggestion ? <AltRiskBadge risk={suggestion.risk} /> : null}
                 <AltLocationBadge location={row.image.location} />
-                {suggestion ? (
+                {generated && suggestion ? (
                   <span className="rounded-full border border-border bg-white px-2 py-0.5 text-[10px] text-muted-foreground">
                     置信度 {formatPercent(suggestion.confidence)} · {suggestion.provider || '—'}
                   </span>
@@ -121,7 +122,12 @@ export function AltDetailDrawer({
                 <p className="rounded-md border border-teal-200 bg-[#f0fdfa] p-3 text-[13px] leading-relaxed text-[#0d1a2d]">
                   {approved
                     ? savedAlt || '（裝飾圖，alt=""）'
-                    : draftAlt || (suggestion?.decorative ? '（裝飾圖，建議 alt=""）' : '尚未生成；可按下方「生成這張」。')}
+                    : draftAlt ||
+                      (suggestion?.decorative
+                        ? '（裝飾圖，建議 alt=""）'
+                        : generated
+                          ? '可在此修改 ALT'
+                          : '尚未生成；可按下方「生成這張」。')}
                 </p>
                 <p className={cn('text-[10px]', Array.from(draftAlt).length > 125 ? 'text-rose-600' : 'text-muted-foreground')}>
                   {Array.from(draftAlt).length}/125 字元 · 目標 20–60 字（中文）
@@ -213,7 +219,7 @@ export function AltDetailDrawer({
 
             <div className="shrink-0 border-t border-border bg-white px-6 py-3">
               <div className="flex flex-wrap items-center justify-end gap-2">
-                {suggestion ? (
+                {suggestion && generated ? (
                   <Button
                     type="button"
                     variant="outline"

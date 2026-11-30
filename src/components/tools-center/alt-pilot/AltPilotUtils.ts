@@ -96,6 +96,14 @@ export function displayAlt(suggestion: AltSuggestionRow | null): string {
   return (suggestion.final_alt || suggestion.suggested_alt || '').trim();
 }
 
+/** 分析快照只有圖片、還沒寫出 ALT。pending 且沒有模型結果時不算已生成。 */
+export function hasGeneratedAlt(suggestion: AltSuggestionRow | null | undefined): boolean {
+  if (!suggestion) return false;
+  if (suggestion.status !== 'pending') return true;
+  if ((suggestion.provider || '').trim()) return true;
+  return displayAlt(suggestion).length > 0;
+}
+
 /** 營運流程不需要「批准」：已生成且有名稱／裝飾圖空 alt 就可以直接匯出。 */
 export function isExportableSuggestion(suggestion: AltSuggestionRow | null): boolean {
   if (!suggestion) return false;

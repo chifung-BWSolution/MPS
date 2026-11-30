@@ -20,7 +20,7 @@ import { countChars, truncateText } from '@/lib/altText.ts';
 import type { AltRow } from '@/lib/altTypes.ts';
 import { cn } from '@/lib/utils';
 import { AltIssueHint, AltLocationBadge, AltRiskBadge, AltStatusPill } from './AltBadges';
-import { displayAlt, formatPercent, isSelectableRow } from './AltPilotUtils';
+import { displayAlt, formatPercent, hasGeneratedAlt, isSelectableRow } from './AltPilotUtils';
 
 export interface AltSuggestionRowProps {
   row: AltRow;
@@ -96,6 +96,7 @@ export function AltSuggestionRow({
   }, [suggestion?.id, suggestion?.suggested_alt]);
 
   const savedAlt = displayAlt(suggestion);
+  const generated = hasGeneratedAlt(suggestion);
   const charCount = countChars(draft);
   const overLimit = charCount > 125;
 
@@ -164,28 +165,37 @@ export function AltSuggestionRow({
             </div>
           ) : (
             <div>
-              <Textarea
-                value={draft}
-                onChange={(event) => {
-                  setDraft(event.target.value);
-                  onDraftChange(event.target.value);
-                }}
-                onBlur={() => {
-                  const next = draft.trim();
-                  if (next !== (suggestion.suggested_alt || '').trim()) onSaveAlt(next);
-                }}
-                rows={2}
-                disabled={busy}
-                placeholder="尚未生成，或按「生成這張」"
-                className="min-h-[54px] resize-y bg-white text-[12px] leading-relaxed"
-                aria-label={`${row.image.filename || '圖片'} 的建議 ALT`}
-              />
-              <div className="mt-1 flex items-center justify-between gap-2">
-                <span className={cn('text-[10px]', overLimit ? 'text-rose-600' : 'text-muted-foreground')}>
+              <div className="relative">
+                <Textarea
+                  value={draft}
+                  onChange={(event) => {
+                    setDraft(event.target.value);
+                    onDraftChange(event.target.value);
+                  }}
+                  onBlur={() => {
+                    const next = draft.trim();
+                    if (next !== (suggestion.suggested_alt || '').trim()) onSaveAlt(next);
+                  }}
+                  rows={2}
+                  disabled={busy}
+                  placeholder={generated ? '可在此修改 ALT' : '尚未生成，或按「生成這張」'}
+                  className="min-h-[54px] resize-y bg-white pb-5 pr-12 text-[12px] leading-relaxed"
+                  aria-label={`${row.image.filename || '圖片'} 的建議 ALT`}
+                />
+                <span
+                  className={cn(
+                    'pointer-events-none absolute bottom-1.5 right-2 text-[10px]',
+                    overLimit ? 'text-rose-600' : 'text-muted-foreground',
+                  )}
+                >
                   {charCount}/125
                 </span>
-                {suggestion.issues.length > 0 ? <AltIssueHint issues={suggestion.issues} /> : null}
               </div>
+              {suggestion.issues.length > 0 ? (
+                <div className="mt-1">
+                  <AltIssueHint issues={suggestion.issues} />
+                </div>
+              ) : null}
             </div>
           )
         ) : (
@@ -215,10 +225,10 @@ export function AltSuggestionRow({
         {suggestion ? (
           <div className="flex flex-col items-start gap-1">
             <div className="flex items-center gap-1">
-              <AltStatusPill status={suggestion.status} />
-              {suggestion.issues.length > 0 ? <AltIssueHint issues={suggestion.issues} /> : null}
+              <AltStatusPill status={generated ? suggestion.status : 'empty'} />
+              {generated && suggestion.issues.length > 0 ? <AltIssueHint issues={suggestion.issues} /> : null}
             </div>
-            <AltRiskBadge risk={suggestion.risk} />
+            {generated ? <AltRiskBadge risk={suggestion.risk} /> : null}
           </div>
         ) : (
           <AltStatusPill status="empty" />
@@ -226,7 +236,7 @@ export function AltSuggestionRow({
       </TableCell>
 
       <TableCell className="w-[70px] text-[11px] text-muted-foreground">
-        {suggestion ? formatPercent(suggestion.confidence) : '—'}
+        {generated && suggestion ? formatPercent(suggestion.confidence) : '—'}
       </TableCell>
 
       <TableCell className="w-[150px] pr-3">
@@ -242,7 +252,7 @@ export function AltSuggestionRow({
             <Copy size={13} />
           </IconAction>
           <IconAction
-            label="重新生成"
+            label={generated ? '重新生成' : '生成這張'}
             onClick={onRegenerate}
             disabled={busy || !suggestion}
           >
