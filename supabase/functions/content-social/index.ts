@@ -15,6 +15,13 @@ import {
 } from "../_shared/contentAuth.ts";
 import { renderMarkdownToHtml } from "../../../src/lib/contentGenerate.ts";
 import { estimateLlmCostUsd } from "../../../src/lib/contentFormat.ts";
+import {
+  emptyMediaManifest,
+  parseMediaManifest,
+  type MediaManifest,
+  type MediaSlot,
+} from "../../../src/lib/contentDomains.ts";
+import { generateGeminiImage } from "../_shared/contentGeminiImage.ts";
 // 匯入熱點的去重鍵與熱度：與 content-sources／看板共用同一套純函式（PRD §10）
 import {
   contentFingerprint,
@@ -399,6 +406,9 @@ interface SocialPostRow {
   created_at: string;
   generator?: string | null;
   cover_asset_id?: string | null;
+  domains?: unknown;
+  media_manifest?: unknown;
+  enrich_note?: string | null;
   /** 輸出層去重指紋（migration 20261127140000 新增；未推時為 undefined） */
   content_fingerprint?: string | null;
 }
@@ -464,7 +474,21 @@ interface SocialPostView {
   created_at: string;
   /** template｜grok：讓 UI 誠實標示這篇是 AI 還是模板 */
   generator: string;
+  domains: string[];
+  media_manifest: MediaManifest;
+  enrich_note: string | null;
   targets: SocialTargetView[];
+  /** 領域命中後寫進文章佇列的同一篇 */
+  site_articles: SocialSiteArticleView[];
+}
+
+interface SocialSiteArticleView {
+  site_id: string;
+  site_name: string;
+  article_id: string;
+  title: string;
+  excerpt: string;
+  status: string;
 }
 
 interface SocialGroupView {
@@ -588,9 +612,13 @@ function toPostView(
     approved_at: post.approved_at ?? null,
     created_at: post.created_at,
     generator: post.generator ?? "template",
+    domains: Array.isArray(post.domains) ? post.domains.filter((item) => typeof item === "string") : [],
+    media_manifest: parseMediaManifest(post.media_manifest),
+    enrich_note: post.enrich_note ?? null,
     targets: sortTargetViews(
       targetRows.map((row) => toTargetView(row, accountsById)),
     ),
+    site_articles: [],
   };
 }
 
@@ -600,7 +628,7 @@ function toPostView(
 
 const HOT_EVENT_COLUMNS = "id, title, summary, url, heat, source, status, created_at";
 const POST_COLUMNS =
-  "id, event_id, group_id, title, body_md, status, scheduled_at, approved_at, created_at, generator, cover_asset_id";
+  "id, event_id, group_id, title, body_md, status, scheduled_at, approved_at, created_at, generator, cover_asset_id, domains, media_manifest, enrich_note";
 const GROUP_COLUMNS = "id, name, archived";
 const ACCOUNT_COLUMNS =
   "id, platform, handle, display_name, login_status, archived, " +
@@ -723,9 +751,88 @@ async function hydratePosts(db: Db, posts: SocialPostRow[]): Promise<SocialPostV
       posts.map((post) => post.id),
     ),
   ]);
-  return posts.map((post) =>
+  const views = posts.map((post) =>
     toPostView(post, groupsById, eventsById, accountsById, targetsByPost.get(post.id) ?? []),
   );
+  return attachSiteArticles(db, views);
+}
+
+/** 把站點文章掛回批次。表還沒建或查詢失敗時保持空陣列，不讓今日工作整頁失敗。 */
+async function attachSiteArticles(db: Db, views: SocialPostView[]): Promise<SocialPostView[]> {
+  if (views.length === 0) return views;
+  const links: { post_id: string; site_id: string; article_id: string }[] = [];
+  for (const batch of chunk(views.map((view) => view.id), CHUNK_SIZE)) {
+    const { data, error } = await db
+      .from("content_social_site_articles")
+      .select("post_id, site_id, article_id")
+      .in("post_id", batch);
+    if (error) return views;
+    for (const row of (data ?? []) as { post_id: string; site_id: string; article_id: string }[]) {
+      if (row.post_id && row.site_id && row.article_id) links.push(row);
+    }
+  }
+  if (links.length === 0) return views;
+
+  const articleIds = [...new Set(links.map((link) => link.article_id))];
+  const siteIds = [...new Set(links.map((link) => link.site_id))];
+  const articles = new Map<string, { title: string; excerpt: string; status: string }>();
+  const names = new Map<string, string>();
+
+  const articleRows: {
+    id: string;
+    title: string | null;
+    excerpt: string | null;
+    body_md: string | null;
+    status: string | null;
+  }[] = [];
+  for (const batch of chunk(articleIds, CHUNK_SIZE)) {
+    const { data, error: articleError } = await db
+      .from("content_articles")
+      .select("id, title, excerpt, body_md, status")
+      .in("id", batch);
+    if (articleError) return views;
+    articleRows.push(...((data ?? []) as typeof articleRows));
+  }
+  for (const row of articleRows) {
+    const excerpt = (row.excerpt || row.body_md || "").replace(/\s+/g, " ").trim().slice(0, 180);
+    articles.set(row.id, {
+      title: row.title || "",
+      excerpt,
+      status: row.status || "draft",
+    });
+  }
+
+  for (const batch of chunk(siteIds, CHUNK_SIZE)) {
+    const { data: siteRows, error: siteError } = await db
+      .from("webandsystem_list")
+      .select("id, website_name")
+      .in("id", batch);
+    if (siteError) break;
+    for (const row of (siteRows ?? []) as { id: string; website_name: string | null }[]) {
+      if (row.website_name) names.set(row.id, row.website_name);
+    }
+  }
+
+  const byPost = new Map<string, SocialSiteArticleView[]>();
+  for (const link of links) {
+    const article = articles.get(link.article_id);
+    if (!article) continue;
+    const list = byPost.get(link.post_id) ?? [];
+    list.push({
+      site_id: link.site_id,
+      site_name: names.get(link.site_id) || "站點",
+      article_id: link.article_id,
+      title: article.title,
+      excerpt: article.excerpt,
+      status: article.status,
+    });
+    byPost.set(link.post_id, list);
+  }
+
+  return views.map((view) => ({
+    ...view,
+    site_articles: byPost.get(view.id) ?? [],
+  }));
 }
 
 // ============================================================
@@ -915,6 +1022,9 @@ async function generateForEvent(
       status: "pending_review",
       // template｜grok：UI 會標示來源，模板 fallback 不會被誤認成 AI
       generator: llm ? "grok" : "template",
+      domains: [],
+      media_manifest: emptyMediaManifest(),
+      enrich_note: null,
       // 輸出層指紋：日後稽核「同一內容有沒有被生成兩次」用
       content_fingerprint: contentFingerprint(longform.title, longform.body_md),
     })
@@ -956,6 +1066,7 @@ async function generateForEvent(
   if (!event.summary) await fillEventSummary(db, event, longform.excerpt);
 
   await markEventUsed(db, event);
+  await enqueueEnrichPost(db, post.id);
 
   const groupsById = new Map(
     groupsWithAccounts.map((entry): [string, SocialGroupRow] => [entry.group.id, entry.group]),
@@ -991,6 +1102,9 @@ async function insertPostWithoutFingerprint(
       body_html: renderMarkdownToHtml(longform.body_md),
       status: "pending_review",
       generator: llm ? "grok" : "template",
+      domains: [],
+      media_manifest: emptyMediaManifest(),
+      enrich_note: null,
     })
     .select("*")
     .single();
@@ -1012,6 +1126,7 @@ async function insertPostWithoutFingerprint(
   if (llm) await recordSocialUsage(db, post.id, llm.usage);
   if (!event.summary) await fillEventSummary(db, event, longform.excerpt);
   await markEventUsed(db, event);
+  await enqueueEnrichPost(db, post.id);
   const groupsById = new Map(
     eligible.map((entry): [string, SocialGroupRow] => [entry.group.id, entry.group]),
   );
@@ -1019,6 +1134,19 @@ async function insertPostWithoutFingerprint(
     accounts.map((account): [string, SocialAccountRow] => [account.id, account]),
   );
   return [toPostView(post, groupsById, new Map([[event.id, event]]), accountsById, targets)];
+}
+
+/** 產稿成功後交給 content-worker 打領域並寫命中站文章。排隊失敗不推翻已寫好的社媒稿。 */
+async function enqueueEnrichPost(db: Db, postId: string): Promise<void> {
+  const { error } = await db.from("content_jobs").insert({
+    type: "enrich_social_post",
+    payload: { post_id: postId, dedupe_key: `enrich:${postId}` },
+    status: "queued",
+    run_at: new Date().toISOString(),
+  });
+  if (error && !isUniqueViolation(error)) {
+    console.warn(`[content-social] 排程站點文章失敗（post ${postId}）：${dbError(error)}`);
+  }
 }
 
 /** 所有可用帳號去重（同一帳號同時在多組只留一份 → 只收一次文案） */
@@ -1740,6 +1868,21 @@ async function handleList(db: Db, body: Record<string, unknown> = {}): Promise<S
     ]);
 
   const [openEvents, pendingReview, readyToPublish, publishedToday] = counts;
+  const postViews = await attachSiteArticles(
+    db,
+    await attachSignedMedia(
+      db,
+      posts.map((post) =>
+        toPostView(
+          post,
+          groupsById,
+          eventsByIdOfPosts,
+          accountsById,
+          targetsByPost.get(post.id) ?? [],
+        ),
+      ),
+    ),
+  );
 
   return {
     stats: {
@@ -1752,15 +1895,7 @@ async function handleList(db: Db, body: Record<string, unknown> = {}): Promise<S
       groups: activeGroups.length,
     },
     events: events.map((event) => toEventView(event, postCountsByEvent.get(event.id) ?? 0)),
-    posts: posts.map((post) =>
-      toPostView(
-        post,
-        groupsById,
-        eventsByIdOfPosts,
-        accountsById,
-        targetsByPost.get(post.id) ?? [],
-      ),
-    ),
+    posts: postViews,
     groups: activeGroups.map((group) => ({
       id: group.id,
       name: group.name,
@@ -1768,6 +1903,117 @@ async function handleList(db: Db, body: Record<string, unknown> = {}): Promise<S
     })),
     accounts: sortAccounts(accounts).map(toAccountView),
   };
+}
+
+async function attachSignedMedia(db: Db, views: SocialPostView[]): Promise<SocialPostView[]> {
+  const assetIds = [...new Set(
+    views.flatMap((view) => view.media_manifest.slots.map((slot) => slot.asset_id).filter((id): id is string => Boolean(id))),
+  )];
+  const assets = new Map<string, { bucket: string; path: string }>();
+  if (assetIds.length > 0) {
+    const { data, error } = await db
+      .from("content_assets")
+      .select("id, bucket, storage_path")
+      .in("id", assetIds);
+    if (!error) {
+      for (const row of (data ?? []) as { id: string; bucket: string | null; storage_path: string }[]) {
+        assets.set(row.id, { bucket: row.bucket || STORAGE_BUCKET, path: row.storage_path });
+      }
+    }
+  }
+  const signed = new Map<string, string>();
+  await Promise.all([...assets.entries()].map(async ([id, asset]) => {
+    const { data } = await db.storage.from(asset.bucket).createSignedUrl(asset.path, SIGNED_URL_TTL_SECONDS);
+    if (data?.signedUrl) signed.set(id, data.signedUrl);
+  }));
+  return views.map((view) => ({
+    ...view,
+    media_manifest: {
+      slots: view.media_manifest.slots.map((slot) => ({
+        ...slot,
+        signed_url: slot.asset_id ? signed.get(slot.asset_id) ?? null : null,
+      })),
+    },
+  }));
+}
+
+async function generateOneSlot(db: Db, post: SocialPostRow, slot: MediaSlot): Promise<MediaSlot> {
+  const title = post.title || "文章";
+  const prompt = slot.role === "cover"
+    ? `Photorealistic editorial cover, 16:9, no text, no watermark, no logo. Subject: ${title}. ${slot.alt}`
+    : `Photorealistic editorial photo, no text, no watermark, no logo. Article: ${title}. Scene: ${slot.alt}`;
+  try {
+    const image = await generateGeminiImage(prompt);
+    const extension = image.mimeType.includes("jpeg") ? "jpg" : "png";
+    const storagePath = `social/${post.id}/${slot.id}-${Date.now()}.${extension}`;
+    const blob = new Blob([image.bytes], { type: image.mimeType });
+    const { error: uploadError } = await db.storage.from(STORAGE_BUCKET).upload(storagePath, blob, {
+      contentType: image.mimeType,
+      upsert: false,
+    });
+    if (uploadError) throw new Error(uploadError.message);
+    const { data: asset, error: assetError } = await db
+      .from("content_assets")
+      .insert({
+        site_id: null,
+        bucket: STORAGE_BUCKET,
+        storage_path: storagePath,
+        filename: `${slot.id}.${extension}`,
+        mime_type: image.mimeType,
+        bytes: image.bytes.byteLength,
+        source: "ai_generated",
+        alt: slot.alt,
+        width: 1200,
+        height: slot.role === "cover" ? 675 : 800,
+        license_info: "Gemini 手動生成",
+      })
+      .select("id")
+      .single();
+    if (assetError || !asset) throw new Error(assetError?.message || "寫入素材失敗");
+    const assetId = String((asset as { id: string }).id);
+    if (slot.role === "cover") {
+      await db.from("content_social_posts").update({ cover_asset_id: assetId }).eq("id", post.id);
+    }
+    return { ...slot, status: "ok", asset_id: assetId, error: null };
+  } catch (error) {
+    return {
+      ...slot,
+      status: "failed",
+      asset_id: null,
+      error: (error instanceof Error ? error.message : "生圖失敗").slice(0, 300),
+    };
+  }
+}
+
+async function handleGenerateMedia(
+  db: Db,
+  body: Record<string, unknown>,
+): Promise<{ ok: true }> {
+  const postId = asTrimmedString(body.post_id);
+  if (!postId) fail(400, "invalid_post", "缺少 post_id");
+  const slotId = asTrimmedString(body.slot_id);
+  const failedOnly = body.failed_only === true;
+  const post = await fetchPostRow(db, postId);
+  if (!post) fail(404, "post_not_found", "找不到這篇社媒稿");
+  const manifest = parseMediaManifest(post.media_manifest);
+  const chosen = manifest.slots.filter((slot) => {
+    if (slotId) return slot.id === slotId;
+    return failedOnly && slot.status === "failed";
+  });
+  if (!slotId && !failedOnly) fail(400, "invalid_slot", "請指定要生成的圖片");
+  if (chosen.length === 0) fail(400, "no_slot", failedOnly ? "沒有失敗的圖片" : "找不到這個圖片位置");
+
+  const nextSlots: MediaSlot[] = [];
+  for (const slot of manifest.slots) {
+    if (chosen.some((item) => item.id === slot.id)) nextSlots.push(await generateOneSlot(db, post, slot));
+    else nextSlots.push(slot);
+  }
+  const { error } = await db
+    .from("content_social_posts")
+    .update({ media_manifest: { slots: nextSlots } })
+    .eq("id", post.id);
+  throwDb(error, "更新配圖狀態失敗");
+  return { ok: true };
 }
 
 // ============================================================
@@ -3787,6 +4033,7 @@ const ACTION_PERMISSIONS: Record<string, ContentAction> = {
   update_post: "approve",
   // M4-07：單一帳號的導流文案屬一般編輯
   update_target: "write",
+  generate_media: "write",
   // M4-08：排期會決定「什麼時候發出去」，視同批准
   schedule_post: "approve",
   // M4-09：發佈包是對外交付物，視同批准
@@ -3812,6 +4059,7 @@ const ACTION_HANDLERS: Record<string, ActionHandler> = {
   import_events: (db, _actor, body) => handleImportEvents(db, body),
   update_post: (db, _actor, body) => handleUpdatePost(db, body),
   update_target: (db, _actor, body) => handleUpdateTarget(db, body),
+  generate_media: (db, _actor, body) => handleGenerateMedia(db, body),
   schedule_post: (db, _actor, body) => handleSchedulePost(db, body),
   social_package: (db, actor, body) => handleSocialPackage(db, actor, body),
   autopilot_status: (db) => handleAutopilotStatus(db),

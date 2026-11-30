@@ -21,6 +21,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertOctagon,
   AlertTriangle,
+  ArrowLeft,
   CalendarDays,
   Clock,
   DatabaseZap,
@@ -59,6 +60,8 @@ import {
 } from '@/lib/contentPlanner.ts';
 import { canTransition, SITE_HEALTH_LABEL, statusLabel, statusTone } from '@/lib/contentState.ts';
 import { useContentSlots, isSlotApproved, slotDateKeys } from '@/hooks/useContentSlots';
+import { supabase } from '@/lib/supabase';
+import { contentErrorMessage } from '@/lib/contentApi.ts';
 import type { ContentSlotWithArticle } from '@/hooks/useContentSlots';
 import { useContentSites } from '@/hooks/useContentSites';
 import { useAuth } from '@/context/AuthContext';
@@ -161,6 +164,9 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
   const [selectedSiteId, setSelectedSiteId] = useState<string | null>(route.id ?? null);
   const [dayRange, setDayRange] = useState<DayRange>(14);
   const [openedCell, setOpenedCell] = useState<OpenedCell | null>(null);
+  const [missingSlots, setMissingSlots] = useState<ContentSlot[]>([]);
+  const [missingError, setMissingError] = useState<string | null>(null);
+  const [openedMissing, setOpenedMissing] = useState<ContentSlot | null>(null);
 
   const {
     sites,
@@ -187,6 +193,34 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
   useEffect(() => {
     setSelectedSiteId(route.id ?? null);
   }, [route.id]);
+
+  const loadMissing = useCallback(async () => {
+    if (route.focus !== 'missing') {
+      setMissingSlots([]);
+      setMissingError(null);
+      return;
+    }
+    let query = supabase
+      .from('content_slots')
+      .select('*')
+      .is('keyword_id', null)
+      .in('status', ['planned', 'generating'])
+      .order('publish_at', { ascending: true })
+      .limit(200);
+    if (selectedSiteId) query = query.eq('site_id', selectedSiteId);
+    const { data, error } = await query;
+    if (error) {
+      setMissingError(contentErrorMessage(error));
+      setMissingSlots([]);
+      return;
+    }
+    setMissingError(null);
+    setMissingSlots((data ?? []) as ContentSlot[]);
+  }, [route.focus, selectedSiteId]);
+
+  useEffect(() => {
+    void loadMissing();
+  }, [loadMissing]);
 
   const siteById = useMemo(() => {
     const map = new Map<string, ContentSiteWithProfile>();
@@ -570,6 +604,10 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
         subtitle={meta.description}
         actions={
           <>
+            <Button size="sm" variant="outline" className="gap-1" onClick={() => navigate('seo', 'sites')}>
+              <ArrowLeft size={13} />
+              返回上頁
+            </Button>
             <SiteSelect
               value={selectedSiteId}
               onChange={setSelectedSiteId}
@@ -725,6 +763,52 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
         )}
       </div>
 
+      {route.focus === 'missing' && (
+        <section className="rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[14px] font-bold text-[#0d1a2d]">缺關鍵字</h2>
+              <p className="mt-0.5 text-[12px] leading-relaxed text-amber-900">
+                這些排程格還沒有關鍵字。點一列即可補上，補完後才會進入生成。
+              </p>
+            </div>
+            <Button size="sm" variant="outline" className="h-7 bg-white text-[12px]" onClick={() => navigate('seo', 'plan', selectedSiteId)}>
+              查看完整排程
+            </Button>
+          </div>
+          {missingError ? (
+            <p className="mt-2 text-[12px] text-rose-700">{missingError}</p>
+          ) : missingSlots.length === 0 ? (
+            <p className="mt-2 text-[12px] text-slate-600">目前沒有缺關鍵字的排程格。</p>
+          ) : (
+            <ul className="mt-2 divide-y divide-amber-100 overflow-hidden rounded-md border border-amber-100 bg-white">
+              {missingSlots.map((slot) => {
+                const site = siteById.get(slot.site_id);
+                return (
+                  <li key={slot.id}>
+                    <button
+                      type="button"
+                      onClick={() => setOpenedMissing(slot)}
+                      className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-amber-50"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-[13px] font-semibold text-[#0d1a2d]">
+                          {site ? siteNameOf(site) : slot.site_id}
+                        </span>
+                        <span className="text-[11.5px] text-muted-foreground">
+                          {formatZoneDateTime(slot.publish_at, siteTimezoneOf(site))} · {statusLabel('slot', slot.status)}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-[12px] font-semibold text-teal-700">補關鍵字</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+
       {renderBody()}
 
       <Sheet
@@ -757,6 +841,42 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
               />
             ))}
           </div>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={Boolean(openedMissing)}
+        onOpenChange={(open) => {
+          if (!open) setOpenedMissing(null);
+        }}
+      >
+        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
+          {openedMissing && (
+            <>
+              <SheetHeader>
+                <SheetTitle>補關鍵字</SheetTitle>
+                <SheetDescription>
+                  {siteNameOf(siteById.get(openedMissing.site_id))} ·{' '}
+                  {formatZoneDateTime(openedMissing.publish_at, siteTimezoneOf(siteById.get(openedMissing.site_id)))}
+                </SheetDescription>
+              </SheetHeader>
+              <div className="mt-4">
+                <SlotDetailCard
+                  slot={{ ...openedMissing, article: null, keyword: null }}
+                  site={siteById.get(openedMissing.site_id)}
+                  canEdit={canEdit}
+                  onUpdate={async (id, patch) => {
+                    await handleUpdateSlot(id, patch);
+                    await loadMissing();
+                    if (patch.keyword_id) setOpenedMissing(null);
+                  }}
+                  onOpenStudio={() => {
+                    if (openedMissing.article_id) navigate('seo', 'studio', openedMissing.article_id);
+                  }}
+                />
+              </div>
+            </>
+          )}
         </SheetContent>
       </Sheet>
     </div>

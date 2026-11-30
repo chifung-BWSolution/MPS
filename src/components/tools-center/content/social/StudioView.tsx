@@ -7,6 +7,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  ImagePlus,
   Loader2,
   Pencil,
   Send,
@@ -40,8 +41,55 @@ import { ContentEmptyState } from '../shell/ContentEmptyState';
 import { ContentStatusPill } from '../shell/ContentStatusPill';
 import { ArticleBodyPreview } from '../seo/ArticleEditor';
 import { socialPostStatusMeta } from './socialStatus';
+import {
+  mediaHasFailure,
+  parseMediaManifest,
+  type MediaSlot,
+} from '@/lib/contentDomains.ts';
 
 type PlatformGroup = ReturnType<typeof groupTargetsByPlatform>[number];
+
+function MediaFrame({
+  slot,
+  busy,
+  disabled,
+  onGenerate,
+}: {
+  slot: MediaSlot;
+  busy: boolean;
+  disabled?: boolean;
+  onGenerate: () => void;
+}) {
+  const ready = slot.status === 'ok' && slot.signed_url;
+  return (
+    <button
+      type="button"
+      onClick={onGenerate}
+      disabled={busy || disabled}
+      title={ready ? '點擊重新生成這張圖' : '點擊生成圖片'}
+      className={cn(
+        'block w-full overflow-hidden rounded-md border text-left transition-colors',
+        ready
+          ? 'border-[rgba(13,26,45,0.08)] bg-slate-50'
+          : 'border-dashed border-slate-300 bg-[repeating-linear-gradient(135deg,#f8fafc,#f8fafc_8px,#e2e8f0_8px,#e2e8f0_16px)] hover:border-teal-400',
+        'disabled:cursor-wait',
+      )}
+    >
+      {ready ? (
+        <img src={slot.signed_url ?? undefined} alt={slot.alt} className="aspect-video w-full object-cover" />
+      ) : (
+        <span className="flex aspect-video flex-col items-center justify-center gap-1 px-3 text-center">
+          {busy ? <Loader2 size={16} className="animate-spin text-teal-700" /> : <ImagePlus size={16} className="text-slate-500" />}
+          <span className="text-[12px] font-semibold text-slate-700">此處應為圖片</span>
+          <span className="text-[11px] text-slate-500">{slot.alt}</span>
+          {slot.status === 'failed' && slot.error && (
+            <span className="line-clamp-2 text-[10.5px] text-rose-700">{slot.error}</span>
+          )}
+        </span>
+      )}
+    </button>
+  );
+}
 
 export function StudioView({ route, navigate }: ContentViewProps) {
   const workspace = useSocialWorkspace();
@@ -89,7 +137,7 @@ interface StudioBodyProps {
 }
 
 function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
-  const { acting, refresh, updatePost, updateTarget, review, buildPackage, markPublished } = workspace;
+  const { acting, refresh, updatePost, updateTarget, review, buildPackage, markPublished, generateMedia } = workspace;
   const meta = socialPostStatusMeta(post.status);
   const groups = useMemo(() => groupTargetsByPlatform(post.targets), [post.targets]);
   const [editing, setEditing] = useState(false);
@@ -129,6 +177,16 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
   const deployable = ['approved', 'scheduled', 'publishing'].includes(post.status);
   const reviewBusy = acting === `review:${post.id}`;
   const packageBusy = acting === `package:${post.id}`;
+  const manifest = parseMediaManifest(post.media_manifest);
+  const mediaFailed = mediaHasFailure(manifest);
+  const retryingFailed = acting === `media:failed:${post.id}`;
+  const mediaLocked = typeof acting === 'string' && acting.startsWith('media:') && acting.endsWith(post.id);
+
+  const generateSlot = (slotId: string) => {
+    void generateMedia(post.id, { slotId }).catch((thrown) => {
+      toast.error(thrown instanceof Error ? thrown.message : '生成圖片失敗');
+    });
+  };
 
   const saveArticle = async () => {
     if (!title.trim() || !bodyMd.trim()) {
@@ -253,6 +311,27 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
         }
       />
 
+      {mediaFailed && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[12.5px] text-rose-800">
+          <span className="font-semibold">該文章有媒體生成失敗，請檢查模型。</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 border-rose-200 bg-white text-[11.5px] text-rose-700 hover:bg-rose-100"
+            disabled={!!acting}
+            onClick={() => {
+              void generateMedia(post.id, { failedOnly: true }).catch((thrown) => {
+                toast.error(thrown instanceof Error ? thrown.message : '重新生成失敗');
+              });
+            }}
+          >
+            {retryingFailed ? <Loader2 size={12} className="animate-spin" /> : <ImagePlus size={12} />}
+            重新生成媒體
+          </Button>
+        </div>
+      )}
+
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)]">
         <section className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-4 shadow-card">
           <div className="mb-3 flex items-center justify-between gap-2">
@@ -284,9 +363,26 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
             </div>
           ) : (
             <div className="mx-auto max-w-[820px]">
-              <h1 className="text-[24px] font-bold leading-snug text-[#0d1a2d]">{post.title}</h1>
+              <MediaFrame
+                slot={manifest.slots[0]}
+                busy={acting === `media:${manifest.slots[0].id}:${post.id}` || (retryingFailed && manifest.slots[0].status === 'failed')}
+                disabled={mediaLocked}
+                onGenerate={() => generateSlot(manifest.slots[0].id)}
+              />
+              <h1 className="mt-3 text-[24px] font-bold leading-snug text-[#0d1a2d]">{post.title}</h1>
               <div className="mt-3 text-[14px] leading-7 text-[#1f2937]">
                 <ArticleBodyPreview markdown={post.body_md} />
+              </div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                {manifest.slots.filter((slot) => slot.role === 'inline').map((slot) => (
+                  <MediaFrame
+                    key={slot.id}
+                    slot={slot}
+                    busy={acting === `media:${slot.id}:${post.id}` || (retryingFailed && slot.status === 'failed')}
+                    disabled={mediaLocked}
+                    onGenerate={() => generateSlot(slot.id)}
+                  />
+                ))}
               </div>
             </div>
           )}

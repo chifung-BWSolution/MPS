@@ -403,9 +403,13 @@ export function useContentSlots(range?: ContentSlotRange): UseContentSlotsResult
 
   const updateSlot = useCallback(
     async (id: string, patch: Partial<ContentSlot>): Promise<void> => {
-      const current = slots.find((slot) => slot.id === id);
+      let current: ContentSlot | undefined = slots.find((slot) => slot.id === id);
       if (!current) {
-        throw new Error('找不到這個排程格，請重新整理後再試。');
+        const { data, error } = await supabase.from('content_slots').select('*').eq('id', id).maybeSingle();
+        if (error || !data) {
+          throw new Error('找不到這個排程格，請重新整理後再試。');
+        }
+        current = data as ContentSlot;
       }
 
       const payload = buildUpdatePayload(patch);

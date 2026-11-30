@@ -43,7 +43,7 @@ type SchemaState = 'checking' | 'ready' | 'missing';
 
 function readRoute(): ContentRoute {
   if (typeof window === 'undefined') {
-    return { zone: 'social', page: 'overview', id: null };
+    return { zone: 'social', page: 'overview', id: null, focus: null };
   }
   return parseContentRoute(window.location.hash);
 }
@@ -62,12 +62,12 @@ export function ContentAutomationCenter() {
   const [schema, setSchema] = useState<SchemaState>('checking');
   const [schemaChecking, setSchemaChecking] = useState(false);
 
-  const navigate = useCallback<ContentNavigate>((zone, page, id) => {
-    const hash = buildContentHash(zone, page, id);
+  const navigate = useCallback<ContentNavigate>((zone, page, id, focus) => {
+    const hash = buildContentHash(zone, page, id, focus);
     if (window.location.hash !== hash) {
       window.location.hash = hash;
     }
-    setRoute({ zone, page, id: id ?? null });
+    setRoute({ zone, page, id: id ?? null, focus: focus ?? null });
     rememberZone(zone);
   }, []);
 
@@ -126,8 +126,8 @@ export function ContentAutomationCenter() {
         label: '待審',
         value: inbox.counts.pendingReview,
         tone: inbox.counts.pendingReview > 0 ? 'warn' : 'default',
-        onClick: () => navigate('seo', 'articles'),
-        hint: '前往文章佇列',
+        onClick: () => navigate('seo', 'articles', null, 'pending'),
+        hint: '打開待審與需修改的文章，可進入工作室編輯',
       },
       {
         label: '待回填',
@@ -140,8 +140,8 @@ export function ContentAutomationCenter() {
         label: '失敗',
         value: inbox.counts.failed,
         tone: inbox.counts.failed > 0 ? 'danger' : 'default',
-        onClick: () => navigate('seo', 'publish'),
-        hint: '發布或驗證失敗的文章',
+        onClick: () => navigate('seo', 'articles', null, 'failed'),
+        hint: '打開發佈失敗與驗證失敗的文章，可進入工作室處理',
       },
       {
         label: '保留',
@@ -154,8 +154,8 @@ export function ContentAutomationCenter() {
         label: '缺關鍵字',
         value: inbox.counts.missingKeywords,
         tone: inbox.counts.missingKeywords > 0 ? 'warn' : 'default',
-        onClick: () => navigate('seo', 'plan'),
-        hint: '排程格尚未指派關鍵字',
+        onClick: () => navigate('seo', 'plan', null, 'missing'),
+        hint: '打開缺關鍵字的排程格，可直接補上',
       },
     ],
     [inbox.counts, navigate],
@@ -248,7 +248,7 @@ export function ContentAutomationCenter() {
             description="這個頁面可能已改名，或連結不完整。"
             action={
               <Button size="sm" onClick={() => navigate('seo', 'sites')}>
-                回到站點清單
+                返回上頁
               </Button>
             }
           />

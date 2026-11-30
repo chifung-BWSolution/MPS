@@ -11,6 +11,7 @@ import {
   serviceClient,
 } from "../_shared/contentAuth.ts";
 import { generateArticleWithLlm, llmConfigured } from "../_shared/contentLlm.ts";
+import { enrichSocialPost } from "../_shared/contentSocialEnrich.ts";
 import {
   AdapterError,
   getContentAdapter,
@@ -733,6 +734,19 @@ async function holdOverdueReviews(supabase: Db): Promise<number> {
 // 主迴圈
 // ============================================================
 
+async function runEnrichSocialPostJob(ctx: JobContext): Promise<HandlerResult> {
+  const postId = text((ctx.job.payload as { post_id?: unknown }).post_id);
+  if (!postId) throw new JobFailure("invalid_payload", "enrich_social_post 缺少 post_id", false);
+  try {
+    const result = await enrichSocialPost(ctx.supabase, postId, ctx.startedAt);
+    return done(result);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const retryable = message.includes("時間不足") || !(error instanceof JobFailure);
+    throw new JobFailure("enrich_failed", message, retryable);
+  }
+}
+
 async function runJob(ctx: JobContext): Promise<HandlerResult> {
   switch (ctx.job.type) {
     case "plan_slots":
@@ -751,6 +765,8 @@ async function runJob(ctx: JobContext): Promise<HandlerResult> {
       return runSendDigestJob(ctx);
     case "delete_article":
       return runDeleteArticleJob(ctx);
+    case "enrich_social_post":
+      return runEnrichSocialPostJob(ctx);
     default:
       throw new JobFailure("unknown_job_type", `未知的 job 類型：${ctx.job.type}`, false);
   }

@@ -81,6 +81,8 @@ import {
   type ContentSectionType,
   type ContentTier,
 } from '@/lib/contentTypes';
+import type { ContentDomainId } from '@/lib/contentDomains.ts';
+import { DomainPicker } from './DomainPicker';
 import type { ContentViewProps } from '@/lib/contentNavigation';
 import {
   ADAPTER_OPTIONS,
@@ -93,6 +95,7 @@ import {
   inferTierFromLevel,
   listSiteCandidates,
   parseListInput,
+  analyzeSite,
   runConnectionTest,
   saveSite,
   upsertSection,
@@ -331,6 +334,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
   const [factBoundaries, setFactBoundaries] = useState('');
   const [bannedWordsInput, setBannedWordsInput] = useState('');
   const [allowAiImages, setAllowAiImages] = useState(DEFAULT_BRAND_VOICE.allowAiImages);
+  const [domains, setDomains] = useState<ContentDomainId[]>([]);
 
   // ---- 步驟 4：cadence 與發布模式 ----
   const [cadence, setCadence] = useState<ContentCadence>(DEFAULT_CADENCE);
@@ -616,7 +620,12 @@ export function SiteWizard({ navigate }: ContentViewProps) {
         cadence,
         seo_defaults: seoDefaults,
         brand_voice: brandVoice,
+        domains,
       });
+      const analysis = await analyzeSite(siteId, { preserveDomains: domains.length > 0 });
+      if (analysis.warning) {
+        toast.message('站點已儲存，領域分析未完成', { description: analysis.warning });
+      }
 
       for (let index = 0; index < sectionDrafts.length; index += 1) {
         const draft = sectionDrafts[index];
@@ -699,7 +708,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
       actions={
         <Button variant="outline" size="sm" onClick={() => navigate('seo', 'sites')}>
           <ArrowLeft size={13} />
-          回到站點清單
+          返回上頁
         </Button>
       }
     />
@@ -736,7 +745,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
           description="接入站點、寫入憑證與連線測試屬於 manage_sites：只有管理層（management／system_dev）可以執行。可請管理員代為接入，或請對方把角色調整後再試。"
           action={
             <Button size="sm" onClick={() => navigate('seo', 'sites')}>
-              回到站點清單
+              返回上頁
             </Button>
           }
         />
@@ -1076,6 +1085,12 @@ export function SiteWizard({ navigate }: ContentViewProps) {
 
   const renderVoiceStep = () => (
     <section className="space-y-3">
+      <Field
+        label="內容領域"
+        hint="可多選美妝、時尚。留空則在儲存後由模型依站名與最近文章判斷。"
+      >
+        <DomainPicker value={domains} onChange={setDomains} />
+      </Field>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="網站語言">
           <Select value={locale} onValueChange={setLocale}>

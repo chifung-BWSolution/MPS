@@ -26,6 +26,7 @@ import {
   parseBeauty100Credential,
   type Beauty100CredentialConfig,
 } from '../../../../src/lib/contentBeauty100.ts';
+import { fetchRecentArticleList } from '../../../../src/lib/contentDomains.ts';
 import {
   AdapterError,
   type AdapterArticleInput,
@@ -525,8 +526,10 @@ export const beauty100Adapter: ContentAdapter = {
       });
     }
 
-    // 上傳 probe：真正驗證「封面搬得過去」。同一個路徑覆寫，避免留下垃圾。
-    const probePath = `${BEAUTY100_PROBE_PREFIX}/${randomToken(12)}.svg`;
+    // 上傳 probe：真正驗證「封面搬得過去」。
+    // Beauty100 的 uploads bucket 只允許 JPEG／PNG／WebP／GIF／PDF，SVG 會被 400 擋下；
+    // 這裡用 1×1 PNG，避免把 bucket 的 MIME 限制誤判成「不能上傳」。
+    const probePath = `${BEAUTY100_PROBE_PREFIX}/${randomToken(12)}.png`;
     let uploaded = false;
     try {
       const response = await request(
@@ -536,9 +539,14 @@ export const beauty100Adapter: ContentAdapter = {
           method: 'POST',
           headers: {
             ...storageHeaders(config, token),
-            'Content-Type': 'image/svg+xml',
+            'Content-Type': 'image/png',
           },
-          body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>',
+          body: Uint8Array.from(
+            atob(
+              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+            ),
+            (char) => char.charCodeAt(0),
+          ),
         },
         PROBE_TIMEOUT_MS,
       );
@@ -996,5 +1004,17 @@ export const beauty100Adapter: ContentAdapter = {
           }
         : null,
     };
+  },
+
+  async listRecentArticles(input) {
+    const fetchImpl = input.fetchImpl ?? fetch;
+    const config = parseConfig(input.credentials);
+    const token = await signIn(config, fetchImpl);
+    return fetchRecentArticleList({
+      fetchImpl,
+      kind: 'beauty100',
+      headers: restHeaders(config, token),
+      url: `${config.supabaseUrl}/rest/v1/blog_articles?select=title,excerpt,content&order=created_at.desc&limit=10`,
+    });
   },
 };

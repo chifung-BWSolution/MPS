@@ -933,12 +933,21 @@ test('路由：hash 解析與組裝、非法值回落', () => {
   const route = navigation.parseContentRoute(
     '#tools-center/social-automation?zone=seo&page=keywords&id=k1',
   );
-  assert.deepEqual(route, { zone: 'seo', page: 'keywords', id: 'k1' });
+  assert.deepEqual(route, { zone: 'seo', page: 'keywords', id: 'k1', focus: null });
+
+  const focused = navigation.parseContentRoute(
+    '#tools-center/social-automation?zone=seo&page=articles&id=site-1&focus=pending',
+  );
+  assert.deepEqual(focused, { zone: 'seo', page: 'articles', id: 'site-1', focus: 'pending' });
+  assert.equal(
+    navigation.buildContentHash('seo', 'articles', 'site-1', 'failed'),
+    '#tools-center/social-automation?zone=seo&page=articles&id=site-1&focus=failed',
+  );
 
   const fallback = navigation.parseContentRoute(
     '#tools-center/social-automation?zone=seo&page=bogus',
   );
-  assert.deepEqual(fallback, { zone: 'seo', page: 'sites', id: null });
+  assert.deepEqual(fallback, { zone: 'seo', page: 'sites', id: null, focus: null });
 
   assert.equal(
     navigation.buildContentHash('seo', 'plan', 'abc'),

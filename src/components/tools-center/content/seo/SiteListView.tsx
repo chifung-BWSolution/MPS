@@ -59,6 +59,7 @@ import { contentErrorMessage } from '@/lib/contentApi';
 import {
   CONTENT_NOT_ENABLED_MESSAGE,
   type ContentConnectionTestResult,
+  type ContentListFocus,
   type ContentSiteStatus,
   type ContentSiteWithProfile,
   type ContentTier,
@@ -92,6 +93,31 @@ const EMPTY_COUNTS: ContentSiteTodayCounts = {
   published: 0,
   failed: 0,
 };
+
+type SiteMetricFocus = Exclude<ContentListFocus, 'missing'>;
+
+function CountLink({
+  label,
+  value,
+  valueClassName,
+  onClick,
+}: {
+  label: string;
+  value: number;
+  valueClassName: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={`查看${label}列表，點文章即可編輯`}
+      className="rounded px-0.5 text-left text-muted-foreground transition-colors hover:bg-white hover:text-[#0d1a2d] hover:underline"
+    >
+      {label} <strong className={cn('tabular-nums', valueClassName)}>{value}</strong>
+    </button>
+  );
+}
 
 function siteDomain(site: ContentSiteWithProfile): string {
   const raw = site.profile?.domain_url ?? '';
@@ -141,6 +167,7 @@ interface SiteCardProps {
   onPlan: () => void;
   onToggleStatus: () => void;
   onRemove: () => void;
+  onMetric: (focus: SiteMetricFocus) => void;
 }
 
 function SiteCard({
@@ -152,6 +179,7 @@ function SiteCard({
   onPlan,
   onToggleStatus,
   onRemove,
+  onMetric,
 }: SiteCardProps) {
   const name = siteDisplayName(site);
   const paused = site.status === 'paused';
@@ -230,22 +258,17 @@ function SiteCard({
             {cadenceSummary(site.cadence)}
           </span>
         </p>
-        <p className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px]">
-          <span className="text-muted-foreground">
-            今日 生成 <strong className="tabular-nums text-[#0d1a2d]">{counts.generated}</strong>
-          </span>
-          <span className="text-muted-foreground">
-            待審 <strong className="tabular-nums text-amber-700">{counts.pending}</strong>
-          </span>
-          <span className="text-muted-foreground">
-            已發 <strong className="tabular-nums text-teal-700">{counts.published}</strong>
-          </span>
-          {counts.failed > 0 && (
-            <span className="text-rose-600">
-              失敗 <strong className="tabular-nums">{counts.failed}</strong>
-            </span>
-          )}
-        </p>
+        <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px]">
+          <CountLink label="今日生成" value={counts.generated} valueClassName="text-[#0d1a2d]" onClick={() => onMetric('generated')} />
+          <CountLink label="待審" value={counts.pending} valueClassName="text-amber-700" onClick={() => onMetric('pending')} />
+          <CountLink label="已發" value={counts.published} valueClassName="text-teal-700" onClick={() => onMetric('published')} />
+          <CountLink
+            label="失敗"
+            value={counts.failed}
+            valueClassName={counts.failed > 0 ? 'text-rose-600' : 'text-slate-400'}
+            onClick={() => onMetric('failed')}
+          />
+        </div>
       </div>
 
       <div className="mt-auto flex flex-wrap items-center gap-1.5">
@@ -316,6 +339,7 @@ interface Beauty100SiteCardProps {
   onManage: () => void;
   onArticles: () => void;
   onPlan: () => void;
+  onMetric: (focus: SiteMetricFocus) => void;
   onTest: () => void;
   onToggleStatus: () => void;
 }
@@ -335,6 +359,7 @@ function Beauty100SiteCard({
   onManage,
   onArticles,
   onPlan,
+  onMetric,
   onTest,
   onToggleStatus,
 }: Beauty100SiteCardProps) {
@@ -397,41 +422,27 @@ function Beauty100SiteCard({
       </div>
 
       <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50/70 px-2.5 py-2">
-          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
-            今日生成
-          </p>
-          <p className="mt-0.5 text-[16px] font-bold tabular-nums text-[#0d1a2d]">
-            {counts.generated}
-          </p>
-        </div>
-        <div className="rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50/70 px-2.5 py-2">
-          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
-            待審
-          </p>
-          <p className="mt-0.5 text-[16px] font-bold tabular-nums text-amber-700">{counts.pending}</p>
-        </div>
-        <div className="rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50/70 px-2.5 py-2">
-          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
-            今日已發
-          </p>
-          <p className="mt-0.5 text-[16px] font-bold tabular-nums text-teal-700">
-            {counts.published}
-          </p>
-        </div>
-        <div className="rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50/70 px-2.5 py-2">
-          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
-            失敗
-          </p>
-          <p
-            className={cn(
-              'mt-0.5 text-[16px] font-bold tabular-nums',
-              counts.failed > 0 ? 'text-rose-600' : 'text-slate-400',
-            )}
+        {(
+          [
+            ['generated', '今日生成', counts.generated, 'text-[#0d1a2d]'],
+            ['pending', '待審', counts.pending, 'text-amber-700'],
+            ['published', '今日已發', counts.published, 'text-teal-700'],
+            ['failed', '失敗', counts.failed, counts.failed > 0 ? 'text-rose-600' : 'text-slate-400'],
+          ] as const
+        ).map(([focus, label, value, tone]) => (
+          <button
+            key={focus}
+            type="button"
+            onClick={() => onMetric(focus)}
+            title={`查看${label}列表，點文章即可編輯`}
+            className="rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50/70 px-2.5 py-2 text-left transition-colors hover:border-teal-200 hover:bg-white"
           >
-            {counts.failed}
-          </p>
-        </div>
+            <p className="text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+              {label}
+            </p>
+            <p className={cn('mt-0.5 text-[16px] font-bold tabular-nums', tone)}>{value}</p>
+          </button>
+        ))}
       </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-slate-600">
@@ -649,36 +660,36 @@ export function SiteListView({ navigate }: ContentViewProps) {
       {
         label: '今日生成',
         value: metrics.metrics.generated,
-        hint: '今天新增的文章數（香港時間）',
-        onClick: () => navigate('seo', 'articles'),
+        hint: '今天新增的文章，點進去可編輯',
+        onClick: () => navigate('seo', 'articles', null, 'generated'),
       },
       {
         label: '待審',
         value: metrics.metrics.pending,
         tone: metrics.metrics.pending > 0 ? 'warn' : 'default',
-        hint: '等待決定的文章',
-        onClick: () => navigate('seo', 'articles'),
+        hint: '待審與需修改的文章，點進去可編輯',
+        onClick: () => navigate('seo', 'articles', null, 'pending'),
       },
       {
         label: '已發',
         value: metrics.metrics.published,
         tone: 'ok',
-        hint: '今天完成發布的文章',
-        onClick: () => navigate('seo', 'articles'),
+        hint: '今天完成發布的文章，點進去可查看與編輯',
+        onClick: () => navigate('seo', 'articles', null, 'published'),
       },
       {
         label: '失敗',
         value: metrics.metrics.failed,
         tone: metrics.metrics.failed > 0 ? 'danger' : 'default',
-        hint: '發布或驗證失敗，需要處理',
-        onClick: () => navigate('seo', 'publish'),
+        hint: '發佈失敗或驗證失敗的文章，點進去可處理',
+        onClick: () => navigate('seo', 'articles', null, 'failed'),
       },
       {
         label: '缺關鍵字',
         value: metrics.metrics.missingKeywords,
         tone: metrics.metrics.missingKeywords > 0 ? 'warn' : 'default',
-        hint: '排程格尚未指派關鍵字',
-        onClick: () => navigate('seo', 'plan'),
+        hint: '尚未指派關鍵字的排程格，點進去可補上',
+        onClick: () => navigate('seo', 'plan', null, 'missing'),
       },
     ],
     [metrics.metrics, navigate],
@@ -804,6 +815,7 @@ export function SiteListView({ navigate }: ContentViewProps) {
             onManage={() => navigate('seo', 'site', beauty100Site.website_profile_id)}
             onArticles={() => navigate('seo', 'articles', beauty100Site.website_profile_id)}
             onPlan={() => navigate('seo', 'plan', beauty100Site.website_profile_id)}
+            onMetric={(focus) => navigate('seo', 'articles', beauty100Site.website_profile_id, focus)}
             onTest={() => void handleTestBeauty100(beauty100Site)}
             onToggleStatus={() => void handleToggleStatus(beauty100Site)}
           />
@@ -847,6 +859,7 @@ export function SiteListView({ navigate }: ContentViewProps) {
                   busy={busySiteId === site.website_profile_id}
                   onOpen={() => navigate('seo', 'site', site.website_profile_id)}
                   onPlan={() => navigate('seo', 'plan', site.website_profile_id)}
+                  onMetric={(focus) => navigate('seo', 'articles', site.website_profile_id, focus)}
                   onToggleStatus={() => void handleToggleStatus(site)}
                   onRemove={() => setRemoveTarget(site)}
                 />

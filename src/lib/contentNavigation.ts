@@ -9,6 +9,7 @@
  */
 
 import type {
+  ContentListFocus,
   ContentPage,
   ContentRoute,
   ContentZone,
@@ -20,7 +21,24 @@ export const CONTENT_MODULE = 'tools-center';
 export const CONTENT_SUBMODULE = 'social-automation';
 
 /** 所有 content 頁面元件的統一 props（由 ContentAutomationCenter 注入） */
-export type ContentNavigate = (zone: ContentZone, page: ContentPage, id?: string | null) => void;
+export type ContentNavigate = (
+  zone: ContentZone,
+  page: ContentPage,
+  id?: string | null,
+  focus?: ContentListFocus | null,
+) => void;
+
+const CONTENT_LIST_FOCUSES = new Set<ContentListFocus>([
+  'generated',
+  'pending',
+  'published',
+  'failed',
+  'missing',
+]);
+
+export function isContentListFocus(value: unknown): value is ContentListFocus {
+  return typeof value === 'string' && CONTENT_LIST_FOCUSES.has(value as ContentListFocus);
+}
 
 export interface ContentViewProps {
   route: ContentRoute;
@@ -139,7 +157,13 @@ export function parseContentRoute(hash: string): ContentRoute {
     : DEFAULT_PAGE_BY_ZONE[zone];
 
   const idParam = params.get('id');
-  return { zone, page, id: idParam && idParam.trim() ? idParam.trim() : null };
+  const focusParam = params.get('focus');
+  return {
+    zone,
+    page,
+    id: idParam && idParam.trim() ? idParam.trim() : null,
+    focus: isContentListFocus(focusParam) ? focusParam : null,
+  };
 }
 
 /** 組出完整 hash（含 `#`），供 window.location.hash 或 <a href> 使用 */
@@ -147,10 +171,12 @@ export function buildContentHash(
   zone: ContentZone,
   page: ContentPage,
   id?: string | null,
+  focus?: ContentListFocus | null,
 ): string {
   const safePage = isPageInZone(zone, page) ? page : DEFAULT_PAGE_BY_ZONE[zone];
   const params = new URLSearchParams({ zone, page: safePage });
   if (id) params.set('id', id);
+  if (isContentListFocus(focus)) params.set('focus', focus);
   return `#${CONTENT_MODULE}/${CONTENT_SUBMODULE}?${params.toString()}`;
 }
 
@@ -169,8 +195,8 @@ export function sameRoute(
   return a.zone === b.zone && a.page === b.page && (a.id ?? null) === (b.id ?? null);
 }
 
-export function routeKey(route: Pick<ContentRoute, 'zone' | 'page' | 'id'>): string {
-  return `${route.zone}/${route.page}${route.id ? `/${route.id}` : ''}`;
+export function routeKey(route: Pick<ContentRoute, 'zone' | 'page' | 'id' | 'focus'>): string {
+  return `${route.zone}/${route.page}${route.id ? `/${route.id}` : ''}${route.focus ? `?${route.focus}` : ''}`;
 }
 
 /** 最後瀏覽的 zone（PRD §5.1：記在 localStorage） */

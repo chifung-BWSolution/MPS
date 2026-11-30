@@ -12,6 +12,7 @@
  * 純 TS：fetch 可注入，方便契約測試。
  */
 
+import { fetchRecentArticleList } from '../../../../src/lib/contentDomains.ts';
 import {
   AdapterError,
   type AdapterArticleInput,
@@ -239,5 +240,19 @@ export const wordpressAdapter: ContentAdapter = {
       httpStatus: response.status,
       raw: payload,
     };
+  },
+
+  async listRecentArticles({ site, credentials, fetchImpl }) {
+    const fetchFn = fetchImpl ?? fetch;
+    const auth = parseCredential(credentials.secret);
+    return fetchRecentArticleList({
+      fetchImpl: fetchFn,
+      kind: 'wordpress',
+      headers: {
+        Authorization: basicAuth(auth.username, auth.password),
+        Accept: 'application/json',
+      },
+      url: `${baseUrl(site)}/wp-json/wp/v2/posts?per_page=10&orderby=date&order=desc&_fields=title,excerpt,content`,
+    });
   },
 };

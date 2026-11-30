@@ -77,6 +77,16 @@ export interface ContentArticleFilter {
   dateFrom?: string | null;
   /** 建立日期迄（YYYY-MM-DD，含當日） */
   dateTo?: string | null;
+  /** 多個狀態一起篩（例如待審＋需修改）。有值時蓋過單一 status */
+  statuses?: readonly string[] | null;
+  /** 建立時間起（UTC ISO）。有值時蓋過 dateFrom */
+  createdFromIso?: string | null;
+  /** 建立時間迄（UTC ISO，不含）。有值時蓋過 dateTo */
+  createdToIso?: string | null;
+  /** 發佈時間起（UTC ISO） */
+  publishedFromIso?: string | null;
+  /** 發佈時間迄（UTC ISO，不含） */
+  publishedToIso?: string | null;
 }
 
 /** 佇列頂部指標（M3-14 的內容區版本） */
@@ -314,6 +324,11 @@ export function useContentArticles(filter?: ContentArticleFilter): UseContentArt
   const search = (filter?.search ?? '').trim() || null;
   const dateFrom = (filter?.dateFrom ?? '').trim() || null;
   const dateTo = (filter?.dateTo ?? '').trim() || null;
+  const statusesKey = (filter?.statuses ?? []).filter((item) => item.trim()).join('\u0001');
+  const createdFromIso = (filter?.createdFromIso ?? '').trim() || null;
+  const createdToIso = (filter?.createdToIso ?? '').trim() || null;
+  const publishedFromIso = (filter?.publishedFromIso ?? '').trim() || null;
+  const publishedToIso = (filter?.publishedToIso ?? '').trim() || null;
   const filterPage = Math.max(1, Math.floor(Number(filter?.page) || 1));
 
   const [page, setPageState] = useState(filterPage);
@@ -370,11 +385,17 @@ export function useContentArticles(filter?: ContentArticleFilter): UseContentArt
     setError(null);
     try {
       let query: ArticleListQuery = articleListQuery();
+      const statusList = statusesKey ? statusesKey.split('\u0001') : [];
       if (siteId) query = query.eq('site_id', siteId);
-      if (status) query = query.eq('status', status);
+      if (statusList.length > 0) query = query.in('status', statusList);
+      else if (status) query = query.eq('status', status);
       if (search) query = query.ilike('title', `%${escapeLikePattern(search)}%`);
-      if (dateFrom) query = query.gte('created_at', `${dateFrom}T00:00:00`);
-      if (dateTo) query = query.lte('created_at', `${dateTo}T23:59:59.999`);
+      if (createdFromIso) query = query.gte('created_at', createdFromIso);
+      else if (dateFrom) query = query.gte('created_at', `${dateFrom}T00:00:00`);
+      if (createdToIso) query = query.lt('created_at', createdToIso);
+      else if (dateTo) query = query.lte('created_at', `${dateTo}T23:59:59.999`);
+      if (publishedFromIso) query = query.gte('published_at', publishedFromIso);
+      if (publishedToIso) query = query.lt('published_at', publishedToIso);
 
       const from = (page - 1) * CONTENT_ARTICLES_PAGE_SIZE;
       const { data, error: queryError, count } = await query
@@ -434,7 +455,7 @@ export function useContentArticles(filter?: ContentArticleFilter): UseContentArt
     } finally {
       if (requestIdRef.current === requestId) setLoading(false);
     }
-  }, [siteId, status, search, dateFrom, dateTo, page]);
+  }, [siteId, status, statusesKey, search, dateFrom, dateTo, createdFromIso, createdToIso, publishedFromIso, publishedToIso, page]);
 
   useEffect(() => {
     void refresh();

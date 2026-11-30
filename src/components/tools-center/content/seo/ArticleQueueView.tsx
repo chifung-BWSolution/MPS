@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   CalendarDays,
   DatabaseZap,
@@ -26,7 +27,14 @@ import type { ContentViewProps } from '@/lib/contentNavigation.ts';
 import { pageMeta } from '@/lib/contentNavigation.ts';
 import type { ContentArticleListItem } from '@/lib/contentTypes.ts';
 import { ARTICLE_STATUS_LABEL, publishStage } from '@/lib/contentState.ts';
-import { HONG_KONG_TIME_ZONE, formatRelativeHours, formatZoneDateTime } from '@/lib/contentFormat.ts';
+import {
+  HONG_KONG_TIME_ZONE,
+  addDaysToDateString,
+  formatRelativeHours,
+  formatZoneDateTime,
+  todayInZone,
+  zonedWallTimeToUtc,
+} from '@/lib/contentFormat.ts';
 import { can } from '@/lib/contentPermissions.ts';
 import type { ContentArticleStatus } from '@/lib/contentTypes.ts';
 import { useContentArticles, CONTENT_ARTICLES_PAGE_SIZE } from '@/hooks/useContentArticles';
@@ -80,6 +88,38 @@ export function ArticleQueueView({ route, navigate }: ContentViewProps) {
   const canWrite = can({ role: systemUser?.role ?? null }, 'write');
 
   const [siteId, setSiteId] = useState<string | null>(route.id ?? null);
+
+  useEffect(() => {
+    setSiteId(route.id ?? null);
+  }, [route.id]);
+
+  const focusRange = useMemo(() => {
+    if (!route.focus || route.focus === 'missing') return null;
+    const today = todayInZone(HONG_KONG_TIME_ZONE);
+    const start = zonedWallTimeToUtc(today, '00:00', HONG_KONG_TIME_ZONE).toISOString();
+    const end = zonedWallTimeToUtc(addDaysToDateString(today, 1), '00:00', HONG_KONG_TIME_ZONE).toISOString();
+    if (route.focus === 'generated') {
+      return { label: '今日生成', detail: '香港時間今天建立的文章', createdFromIso: start, createdToIso: end };
+    }
+    if (route.focus === 'pending') {
+      return {
+        label: '待審',
+        detail: '待審與需修改的文章',
+        statuses: ['pending_review', 'changes_requested'] as const,
+      };
+    }
+    if (route.focus === 'published') {
+      return { label: '今日已發', detail: '香港時間今天有發佈時間的文章', publishedFromIso: start, publishedToIso: end };
+    }
+    if (route.focus === 'failed') {
+      return {
+        label: '失敗',
+        detail: '發佈失敗或驗證失敗的文章',
+        statuses: ['publish_failed', 'verify_failed'] as const,
+      };
+    }
+    return null;
+  }, [route.focus]);
   const [status, setStatus] = useState<string | null>(null);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -99,7 +139,18 @@ export function ArticleQueueView({ route, navigate }: ContentViewProps) {
     setPage,
     metrics,
     submitManyForReview,
-  } = useContentArticles({ siteId, status, search, dateFrom, dateTo });
+  } = useContentArticles({
+    siteId,
+    status: focusRange ? null : status,
+    statuses: focusRange && 'statuses' in focusRange ? focusRange.statuses : null,
+    search: focusRange ? null : search,
+    dateFrom: focusRange ? null : dateFrom,
+    dateTo: focusRange ? null : dateTo,
+    createdFromIso: focusRange && 'createdFromIso' in focusRange ? focusRange.createdFromIso : null,
+    createdToIso: focusRange && 'createdToIso' in focusRange ? focusRange.createdToIso : null,
+    publishedFromIso: focusRange && 'publishedFromIso' in focusRange ? focusRange.publishedFromIso : null,
+    publishedToIso: focusRange && 'publishedToIso' in focusRange ? focusRange.publishedToIso : null,
+  });
 
   // 搜尋 debounce（避免每個字都打一次 PostgREST）
   useEffect(() => {
@@ -112,7 +163,7 @@ export function ArticleQueueView({ route, navigate }: ContentViewProps) {
     setPage(1);
     setSelectedIds(new Set());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [siteId, status, search, dateFrom, dateTo]);
+  }, [siteId, status, search, dateFrom, dateTo, route.focus]);
 
   useEffect(() => {
     setSelectedIds(new Set());
@@ -129,7 +180,7 @@ export function ArticleQueueView({ route, navigate }: ContentViewProps) {
   );
   const selectedNotEligible = selectedItems.length - selectedEligible.length;
 
-  const hasActiveFilters = Boolean(siteId || status || dateFrom || dateTo || search);
+  const hasActiveFilters = Boolean(siteId || status || dateFrom || dateTo || search || focusRange);
   const totalPages = Math.max(1, Math.ceil(total / CONTENT_ARTICLES_PAGE_SIZE));
 
   const toggleSelect = (articleId: string) => {
@@ -154,6 +205,7 @@ export function ArticleQueueView({ route, navigate }: ContentViewProps) {
     setDateTo('');
     setSearchInput('');
     setSearch('');
+    if (route.focus) navigate('seo', 'articles');
   };
 
   const openStudio = useCallback(
@@ -537,6 +589,10 @@ export function ArticleQueueView({ route, navigate }: ContentViewProps) {
         subtitle={meta.description}
         actions={
           <>
+            <Button size="sm" variant="outline" className="gap-1" onClick={() => navigate('seo', 'sites')}>
+              <ArrowLeft size={13} />
+              返回上頁
+            </Button>
             <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={loading}>
               <RefreshCw size={13} className={loading ? 'animate-spin' : undefined} />
               重新整理
@@ -550,6 +606,22 @@ export function ArticleQueueView({ route, navigate }: ContentViewProps) {
         meta={<ContentMetricBar items={metricItems} loading={loading} />}
       />
 
+      {focusRange && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal-200 bg-teal-50/70 px-3 py-2">
+          <p className="text-[12.5px] leading-relaxed text-teal-900">
+            目前只顯示「{focusRange.label}」：{focusRange.detail}。點一篇，或按「開啟工作室」，就能編輯。
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 bg-white text-[12px]"
+            onClick={() => navigate('seo', 'articles', siteId)}
+          >
+            查看全部文章
+          </Button>
+        </div>
+      )}
+
       {/* 篩選列 */}
       <div className="flex flex-wrap items-end gap-2 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card">
         <div className="w-[220px]">
@@ -560,7 +632,8 @@ export function ArticleQueueView({ route, navigate }: ContentViewProps) {
         <div className="w-[168px]">
           <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">狀態</div>
           <Select
-            value={status ?? 'all'}
+            value={focusRange ? 'all' : (status ?? 'all')}
+            disabled={Boolean(focusRange)}
             onValueChange={(next) => setStatus(next === 'all' ? null : next)}
           >
             <SelectTrigger className="h-9 text-[12px]">
@@ -582,7 +655,8 @@ export function ArticleQueueView({ route, navigate }: ContentViewProps) {
           <div className="flex items-center gap-1.5">
             <Input
               type="date"
-              value={dateFrom}
+              value={focusRange ? '' : dateFrom}
+              disabled={Boolean(focusRange)}
               onChange={(event) => setDateFrom(event.target.value)}
               className="h-9 w-[140px] text-[12px]"
               aria-label="開始日期"
@@ -590,7 +664,8 @@ export function ArticleQueueView({ route, navigate }: ContentViewProps) {
             <span className="text-[11px] text-slate-400">–</span>
             <Input
               type="date"
-              value={dateTo}
+              value={focusRange ? '' : dateTo}
+              disabled={Boolean(focusRange)}
               onChange={(event) => setDateTo(event.target.value)}
               className="h-9 w-[140px] text-[12px]"
               aria-label="結束日期"
@@ -603,7 +678,8 @@ export function ArticleQueueView({ route, navigate }: ContentViewProps) {
           <div className="relative">
             <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <Input
-              value={searchInput}
+              value={focusRange ? '' : searchInput}
+              disabled={Boolean(focusRange)}
               onChange={(event) => setSearchInput(event.target.value)}
               placeholder="輸入文章標題關鍵字"
               className="h-9 pl-8 text-[12px]"

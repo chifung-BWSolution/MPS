@@ -81,6 +81,7 @@ export interface UseSocialWorkspaceResult {
   updateTarget: (targetId: string, copyText: string) => Promise<void>;
   schedulePost: (postId: string, scheduledAt: string | null) => Promise<void>;
   buildPackage: (postId: string) => Promise<SocialPackageResult>;
+  generateMedia: (postId: string, input: { slotId?: string; failedOnly?: boolean }) => Promise<void>;
 }
 
 const POLL_MS = 30_000;
@@ -284,6 +285,20 @@ export function useSocialWorkspace(): UseSocialWorkspaceResult {
     [refresh, run],
   );
 
+  const generateMedia = useCallback(
+    async (postId: string, input: { slotId?: string; failedOnly?: boolean }) =>
+      run(`media:${input.slotId ?? 'failed'}:${postId}`, async () => {
+        await invokeContentFunction('content-social', {
+          action: 'generate_media',
+          post_id: postId,
+          slot_id: input.slotId,
+          failed_only: input.failedOnly === true,
+        });
+        await refresh();
+      }),
+    [refresh, run],
+  );
+
   const buildPackage = useCallback(
     async (postId: string) =>
       run(`package:${postId}`, async () => {
@@ -316,6 +331,7 @@ export function useSocialWorkspace(): UseSocialWorkspaceResult {
     updateTarget,
     schedulePost,
     buildPackage,
+    generateMedia,
   };
 }
 

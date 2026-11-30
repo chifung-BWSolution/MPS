@@ -466,7 +466,7 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
         description="審核工作室需要的資料表還沒建立（content_articles／content_assets）。請先執行 migration 後重新載入。"
         action={
           <Button size="sm" variant="outline" onClick={() => navigate('seo', 'articles')}>
-            回到文章佇列
+            返回上頁
           </Button>
         }
       />
@@ -487,7 +487,7 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
               重新載入
             </Button>
             <Button size="sm" variant="ghost" onClick={() => navigate('seo', 'articles')}>
-              回到文章佇列
+              返回上頁
             </Button>
           </>
         }
@@ -516,7 +516,7 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
         description="連結可能已失效，或文章已被刪除。回到佇列重新挑一篇。"
         action={
           <Button size="sm" onClick={() => navigate('seo', 'articles')}>
-            回到文章佇列
+            返回上頁
           </Button>
         }
       />
@@ -571,7 +571,7 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
             )}
             <Button size="sm" variant="outline" onClick={() => navigate('seo', 'articles')}>
               <ArrowLeft size={13} />
-              回佇列
+              返回上頁
             </Button>
             <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={loading || busy}>
               <RefreshCw size={13} className={loading ? 'animate-spin' : undefined} />

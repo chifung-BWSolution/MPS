@@ -38,6 +38,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { contentDomainLabel } from '@/lib/contentDomains.ts';
+import type { ContentDomainId } from '@/lib/contentDomains.ts';
+import { DomainPicker } from './DomainPicker';
 import { useAuth } from '@/context/AuthContext';
 import { can } from '@/lib/contentPermissions';
 import { Button } from '@/components/ui/button';
@@ -138,6 +141,7 @@ import {
   runConnectionTest,
   removeSite,
   saveCredential,
+  analyzeSite,
   saveSite,
   setSiteStatus,
   siteDisplayName,
@@ -644,6 +648,7 @@ interface SettingsDraft {
   timezone: string;
   status: ContentSiteStatus;
   notes: string;
+  domains: ContentDomainId[];
 }
 
 function toSettingsDraft(site: ContentSiteWithProfile): SettingsDraft {
@@ -655,6 +660,7 @@ function toSettingsDraft(site: ContentSiteWithProfile): SettingsDraft {
     timezone: site.timezone,
     status: site.status,
     notes: site.notes ?? '',
+    domains: site.domains ?? [],
   };
 }
 
@@ -863,6 +869,7 @@ function SettingsTab({
 }) {
   const [draft, setDraft] = useState<SettingsDraft>(() => toSettingsDraft(site));
   const [saving, setSaving] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
   // 只在站點設定真的變更（updated_at 由 DB trigger 更新）時重置表單，
   // 避免「儲存憑證／測試連線」的 refresh 把使用者尚未儲存的編輯洗掉。
   const siteVersion = `${site.website_profile_id}:${site.updated_at}`;
@@ -893,8 +900,15 @@ function SettingsTab({
         timezone: draft.timezone,
         status: draft.status,
         notes: draft.notes.trim() || null,
+        domains: draft.domains,
+      });
+      const analysis = await analyzeSite(site.website_profile_id, {
+        preserveDomains: draft.domains.length > 0,
       });
       toast.success('站點設定已儲存');
+      if (analysis.warning) {
+        toast.message('文章方向分析未完成', { description: analysis.warning });
+      }
       await onRefresh();
     } catch (thrown) {
       toast.error('儲存站點設定失敗', { description: contentErrorMessage(thrown) });
@@ -1044,6 +1058,54 @@ function SettingsTab({
                 ))}
               </SelectContent>
             </Select>
+          </Field>
+          <Field label="內容領域" hint="留空再儲存，會改由模型判斷美妝或時尚" className="sm:col-span-2 lg:col-span-3">
+            <DomainPicker
+              value={draft.domains}
+              disabled={!canManageSites}
+              onChange={(next) => update('domains', next)}
+            />
+            <p className="mt-2 text-[11.5px] leading-relaxed text-muted-foreground">
+              {site.editorial_profile.articlesAvailable
+                ? `已讀 ${site.editorial_profile.articlesRead} 篇。${site.editorial_profile.summary || site.editorial_profile.preferences || '已記錄文章方向。'}`
+                : site.editorial_profile.note || '尚未分析站內文章。'}
+              {site.domains.length > 0 && (
+                <span>
+                  {' '}
+                  目前領域：{site.domains.map((id) => contentDomainLabel(id)).filter(Boolean).join('、')}
+                  {site.editorial_profile.domainSource === 'llm' ? '（模型判斷）' : '（手動）'}
+                </span>
+              )}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-2 h-7 px-2 text-[11.5px]"
+              disabled={!canManageSites || analyzing || dirty}
+              title={dirty ? '請先儲存領域變更' : '重新閱讀最近文章並更新文章方向'}
+              onClick={() => {
+                setAnalyzing(true);
+                void analyzeSite(site.website_profile_id, {
+                  preserveDomains: site.domains.length > 0,
+                })
+                  .then(async (analysis) => {
+                    if (analysis.warning) {
+                      toast.message('重新分析完成，但有提醒', { description: analysis.warning });
+                    } else {
+                      toast.success('已更新文章方向');
+                    }
+                    await onRefresh();
+                  })
+                  .catch((thrown) => {
+                    toast.error('重新分析失敗', { description: contentErrorMessage(thrown) });
+                  })
+                  .finally(() => setAnalyzing(false));
+              }}
+            >
+              {analyzing ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+              重新分析
+            </Button>
           </Field>
           <Field label="備註（選填）" className="sm:col-span-2 lg:col-span-3">
             <Textarea
@@ -2290,7 +2352,7 @@ export function SiteDetailView({ route, navigate }: ContentViewProps) {
           className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-teal-50"
         >
           <ArrowLeft size={12} />
-          站點
+          返回上頁
         </button>
       }
       title={site ? name : '站點詳情'}
@@ -2328,7 +2390,7 @@ export function SiteDetailView({ route, navigate }: ContentViewProps) {
         <>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={backToList}>
             <ArrowLeft size={13} />
-            站點清單
+            返回上頁
           </Button>
           {site && (
             <>
@@ -2384,7 +2446,7 @@ export function SiteDetailView({ route, navigate }: ContentViewProps) {
           description="這個連結缺少站點 ID。請從站點清單重新進入。"
           action={
             <Button size="sm" onClick={backToList}>
-              回到站點清單
+              返回上頁
             </Button>
           }
         />
@@ -2442,7 +2504,7 @@ export function SiteDetailView({ route, navigate }: ContentViewProps) {
           description="找不到 content_sites 設定列。可回到站點清單重新接入，或確認資料是否已被移除。"
           action={
             <Button size="sm" onClick={backToList}>
-              回到站點清單
+              返回上頁
             </Button>
           }
         />

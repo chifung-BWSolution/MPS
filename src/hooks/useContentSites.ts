@@ -24,6 +24,12 @@ import {
   isContentSchemaMissing,
 } from '@/lib/contentApi';
 import {
+  emptyEditorialProfile,
+  normalizeContentDomains,
+  parseEditorialProfile,
+  type ContentDomainId,
+} from '@/lib/contentDomains.ts';
+import {
   DEFAULT_BRAND_VOICE,
   DEFAULT_SEO_DEFAULTS,
   HONG_KONG_TIME_ZONE,
@@ -267,6 +273,8 @@ export function normalizeContentSite(value: unknown): ContentSiteWithProfile | n
   return {
     website_profile_id: siteId,
     tier: pickEnum(raw.tier, TIER_OPTIONS, 'B'),
+    domains: normalizeContentDomains(raw.domains),
+    editorial_profile: parseEditorialProfile(raw.editorial_profile ?? emptyEditorialProfile()),
     adapter: pickEnum(raw.adapter, ADAPTER_OPTIONS, 'manual'),
     publish_mode: pickEnum(raw.publish_mode, PUBLISH_MODE_OPTIONS, 'manual'),
     locale: asTrimmedString(raw.locale) ?? 'zh-HK',
@@ -998,6 +1006,7 @@ export interface ContentSiteSettingsPatch {
   cadence?: Partial<ContentCadence>;
   seo_defaults?: Partial<ContentSeoDefaults>;
   brand_voice?: Partial<ContentBrandVoice>;
+  domains?: ContentDomainId[];
 }
 
 interface ContentSitesFunctionBody extends Record<string, unknown> {
@@ -1006,6 +1015,25 @@ interface ContentSitesFunctionBody extends Record<string, unknown> {
 
 async function callSiteFunction<T>(body: ContentSitesFunctionBody): Promise<T> {
   return invokeContentFunction<T>('content-sites', body);
+}
+
+export interface SiteAnalysisResult {
+  domains: ContentDomainId[];
+  editorial_profile: ReturnType<typeof parseEditorialProfile>;
+  warning: string | null;
+}
+
+/** 讀最近文章、補空的領域、更新文章方向。失敗不影響已儲存的站點設定。 */
+export async function analyzeSite(
+  siteId: string,
+  options?: { preserveDomains?: boolean },
+): Promise<SiteAnalysisResult> {
+  if (!siteId) throw new Error('缺少站點 ID，無法分析站點。');
+  return callSiteFunction<SiteAnalysisResult>({
+    action: 'analyze_site',
+    site_id: siteId,
+    preserve_domains: options?.preserveDomains === true,
+  });
 }
 
 /** 接入／更新站點設定（首次呼叫會自動建立 content_sites 列，前提是站點主檔存在） */

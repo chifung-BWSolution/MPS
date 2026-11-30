@@ -358,3 +358,36 @@ export async function generateArticleWithLlm(
     { retryable: true },
   );
 }
+
+/** 領域判定、文章方向等短 JSON。全部模型都失敗時回 null，不讓站點接入中斷。 */
+export async function askTextLlmJson(
+  prompt: string,
+  timeoutMs: number,
+): Promise<Record<string, unknown> | null> {
+  const budgetMs = Math.max(8_000, timeoutMs);
+  const startedAt = Date.now();
+  const steps = TEXT_LLM_ORDER.filter((provider) => {
+    if (provider === "grok") return Boolean(grokApiKey());
+    return Boolean((Deno.env.get(ENV_API_KEY) || "").trim());
+  });
+  for (const provider of steps) {
+    const remaining = budgetMs - (Date.now() - startedAt);
+    if (remaining < 6_000) break;
+    const attemptMs = Math.min(provider === "gemini" ? 20_000 : 12_000, remaining);
+    try {
+      const result = provider === "grok"
+        ? await callGrokJson(prompt, attemptMs)
+        : await callGeminiJson<Record<string, unknown>>({
+          prompt,
+          timeoutMs: attemptMs,
+          temperature: 0.2,
+        });
+      if (result.data && typeof result.data === "object" && !Array.isArray(result.data)) {
+        return result.data;
+      }
+    } catch (error) {
+      console.warn(`[content-llm] ${provider} JSON 失敗：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return null;
+}

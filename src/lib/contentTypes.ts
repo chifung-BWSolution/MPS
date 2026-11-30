@@ -8,6 +8,8 @@
  * 因此不得引入任何瀏覽器或 Node API。
  */
 
+import type { ContentDomainId, EditorialProfile } from './contentDomains.ts';
+
 // ============================================================
 // 路由
 // ============================================================
@@ -39,10 +41,15 @@ export type SeoPage =
 
 export type ContentPage = SocialPage | SeoPage;
 
+/** 站點數字點進去之後，列表要對上同一個口徑 */
+export type ContentListFocus = 'generated' | 'pending' | 'published' | 'failed' | 'missing';
+
 export interface ContentRoute {
   zone: ContentZone;
   page: ContentPage;
   id: string | null;
+  /** 從站點數字進來時帶上；沒有就是一般瀏覽 */
+  focus: ContentListFocus | null;
 }
 
 // ============================================================
@@ -121,6 +128,9 @@ export interface ContentBrandVoice {
 export interface ContentSite {
   website_profile_id: string;
   tier: ContentTier;
+  /** 美妝 beauty／時尚 fashion；空陣列代表尚未選擇 */
+  domains: ContentDomainId[];
+  editorial_profile: EditorialProfile;
   adapter: ContentAdapterName;
   publish_mode: ContentPublishMode;
   locale: string;
@@ -550,7 +560,8 @@ export type ContentJobType =
   | 'site_health'
   | 'send_digest'
   | 'generate_social'
-  | 'delete_article';
+  | 'delete_article'
+  | 'enrich_social_post';
 
 export type ContentJobStatus = 'queued' | 'running' | 'done' | 'failed' | 'dead';
 
@@ -580,6 +591,7 @@ export interface ContentJobPayloads {
   send_digest: { date: string; dedupe_key?: string; resend?: boolean };
   generate_social: { event_id: string; dedupe_key?: string };
   delete_article: { article_id: string; reason?: string; dedupe_key?: string };
+  enrich_social_post: { post_id: string; dedupe_key?: string };
 }
 
 export interface ContentLlmUsage {
@@ -773,6 +785,10 @@ export interface ContentBrief {
   existingTitles: string[];
   publishAt: string | null;
   language: string;
+  /** 站內文章方向（最近文章分析）。沒有就不寫進提示。 */
+  writingDirection?: string | null;
+  /** 這次熱點的素材。要求另寫，不要逐句複製。 */
+  sourceMaterial?: string | null;
 }
 
 export interface ContentGeneratedArticle {

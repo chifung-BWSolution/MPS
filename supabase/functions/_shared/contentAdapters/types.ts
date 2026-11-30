@@ -7,6 +7,7 @@
  * 純 TS：不得 import Deno API，方便以 Node 跑契約測試。
  */
 
+import type { RecentArticleSnippet } from '../../../../src/lib/contentDomains.ts';
 import type {
   ContentAdapterName,
   ContentPublishMode,
@@ -157,6 +158,15 @@ export interface ContentAdapter {
    * 真正刪除站點上的文章（不是只刪 MPS 記錄）。
    * 未實作＝該 adapter 不支援遠端刪除；呼叫端必須明確報錯，不可靜默假成功。
    */
+  /**
+   * 最近最多 10 篇文章（標題＋開頭）。沒有列表 API 的 adapter 不實作。
+   * 失敗應拋錯，由呼叫端改記「未讀到站內文章」，不要假造文章。
+   */
+  listRecentArticles?(input: {
+    site: AdapterSite;
+    credentials: AdapterCredentials;
+    fetchImpl?: typeof fetch;
+  }): Promise<RecentArticleSnippet[]>;
   deleteArticle?(input: {
     site: AdapterSite;
     credentials: AdapterCredentials;

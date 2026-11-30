@@ -43,6 +43,9 @@ import {
   zoneTimeString,
 } from '@/lib/contentFormat.ts';
 import { platformOrder, socialPlatformLabel } from '@/lib/contentSocialGenerate.ts';
+import { contentDomainLabel, truncateCopyPreview } from '@/lib/contentDomains.ts';
+import { ARTICLE_STATUS_LABEL } from '@/lib/contentState.ts';
+import type { ContentArticleStatus } from '@/lib/contentTypes.ts';
 import { ContentApiError, contentErrorMessage } from '@/lib/contentApi.ts';
 import type { ContentStatusTone } from '@/lib/contentState.ts';
 import { useSocialDesk } from '@/hooks/useSocialDesk';
@@ -357,6 +360,8 @@ interface PostCardProps {
   onMarkAll: (post: SocialDeskPost) => void;
   onMarkTarget: (post: SocialDeskPost, target: SocialDeskTarget) => void;
   onCopy: (postId: string, platform: string, text: string) => void;
+  onOpen: (post: SocialDeskPost) => void;
+  onOpenArticle: (articleId: string) => void;
 }
 
 function PostCard({
@@ -368,6 +373,8 @@ function PostCard({
   onMarkAll,
   onMarkTarget,
   onCopy,
+  onOpen,
+  onOpenArticle,
 }: PostCardProps) {
   const meta = postStatusMeta(post.status);
   const groups = useMemo(() => groupTargetsByPlatform(post.targets), [post.targets]);
@@ -390,6 +397,10 @@ function PostCard({
 
   const reviewBusy = acting === `review:${post.id}`;
   const markBusy = acting === `mark:${post.id}`;
+  const siteArticles = post.site_articles ?? [];
+  const waitingForSiteArticle =
+    (post.domains?.length ?? 0) > 0 && siteArticles.length === 0 && !post.enrich_note;
+  const showPlatformGrid = groups.length > 0 || siteArticles.length > 0 || waitingForSiteArticle;
 
   return (
     <article className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3.5 shadow-card transition-shadow hover:shadow-card-hover">
@@ -424,31 +435,39 @@ function PostCard({
         {post.title || '（未命名長文）'}
       </h3>
 
-      {/* 平台分組：平台名 + 帳號 chips + 複製文案 */}
-      {groups.length > 0 ? (
-        <div className="mt-2.5 space-y-1.5">
+      {/* 平台分組：平台名 + 帳號 chips + 複製文案；領域命中的站點文章同一列 */}
+      {showPlatformGrid ? (
+        <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
           {groups.map((group) => {
             const copyKey = `${post.id}:${group.platform}`;
             const copied = copiedKey === copyKey;
+            const preview = truncateCopyPreview(group.copyText);
             return (
               <div
                 key={group.platform}
-                className="rounded-md border border-[rgba(13,26,45,0.08)] bg-[#fbfdff] px-2.5 py-2"
+                role="link"
+                tabIndex={0}
+                onClick={() => onOpen(post)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    onOpen(post);
+                  }
+                }}
+                className="flex min-h-[168px] cursor-pointer flex-col rounded-md border border-[rgba(13,26,45,0.08)] bg-[#fbfdff] px-2.5 py-2 text-left transition-colors hover:border-teal-200 hover:bg-white"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="text-[11.5px] font-bold text-[#0d1a2d]">
-                      {socialPlatformLabel(group.platform)}
-                    </span>
-                    <span className="text-[10.5px] text-muted-foreground">
-                      {group.targets.length} 個帳號
-                    </span>
-                  </div>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-[11.5px] font-bold text-[#0d1a2d]">
+                    {socialPlatformLabel(group.platform)}
+                  </span>
                   <button
                     type="button"
                     disabled={!group.copyText.trim()}
                     title="複製這一組的導流文案"
-                    onClick={() => onCopy(post.id, group.platform, group.copyText)}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onCopy(post.id, group.platform, group.copyText);
+                    }}
                     className={cn(
                       'inline-flex h-6 shrink-0 items-center gap-1 rounded border px-1.5 text-[10.5px] font-semibold transition-colors',
                       copied
@@ -458,35 +477,31 @@ function PostCard({
                     )}
                   >
                     {copied ? <Check size={10} strokeWidth={2.4} /> : <Copy size={10} strokeWidth={2.2} />}
-                    {copied ? '已複製' : '複製文案'}
+                    {copied ? '已複製' : '複製'}
                   </button>
                 </div>
-
-                <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                <p className="mt-2 flex-1 text-[12px] leading-relaxed text-slate-700">{preview || '這組還沒有文案'}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-[rgba(13,26,45,0.06)] pt-1.5">
                   {group.targets.map((target) => {
                     const targetMeta = targetStatusMeta(target.status);
                     const targetBusy = acting === `mark:${post.id}:${target.id}`;
                     return (
                       <span
                         key={target.id}
-                        className="inline-flex items-center gap-1 rounded border border-[rgba(13,26,45,0.08)] bg-white px-1.5 py-[2px] text-[10.5px]"
+                        className="inline-flex max-w-full items-center gap-1 text-[10.5px]"
                       >
                         <span
                           title={`狀態：${targetMeta.label}`}
                           className={cn('h-1.5 w-1.5 shrink-0 rounded-full', targetMeta.dot)}
                         />
-                        <span className="font-semibold text-[#0d1a2d]">@{target.handle || '—'}</span>
-                        {target.display_name && (
-                          <span className="max-w-[96px] truncate text-muted-foreground">
-                            {target.display_name}
-                          </span>
-                        )}
+                        <span className="truncate font-semibold text-[#0d1a2d]">@{target.handle || '—'}</span>
                         {target.published_url && (
                           <a
                             href={target.published_url}
                             target="_blank"
                             rel="noreferrer"
                             title="開啟已發佈連結"
+                            onClick={(event) => event.stopPropagation()}
                             className="text-teal-700 hover:text-teal-800"
                           >
                             <ExternalLink size={10} strokeWidth={2.2} />
@@ -497,8 +512,11 @@ function PostCard({
                             type="button"
                             disabled={!!acting}
                             title="標記這個帳號已發"
-                            onClick={() => onMarkTarget(post, target)}
-                            className="ml-0.5 inline-flex items-center rounded px-1 py-[1px] text-[10px] font-semibold text-teal-700 transition-colors hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-40"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onMarkTarget(post, target);
+                            }}
+                            className="inline-flex items-center rounded px-1 py-[1px] text-[10px] font-semibold text-teal-700 transition-colors hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             {targetBusy ? <Loader2 size={9} className="animate-spin" /> : '已發'}
                           </button>
@@ -510,11 +528,74 @@ function PostCard({
               </div>
             );
           })}
+          {siteArticles.map((article) => {
+            const copyKey = `${post.id}:site:${article.article_id}`;
+            const copied = copiedKey === copyKey;
+            const preview = truncateCopyPreview(article.excerpt || article.title);
+            const statusLabel =
+              ARTICLE_STATUS_LABEL[article.status as ContentArticleStatus] ?? article.status;
+            return (
+              <div
+                key={article.article_id}
+                role="link"
+                tabIndex={0}
+                title="這篇就是網站內容自動化文章佇列裡的同一篇，點擊進入編輯"
+                onClick={() => onOpenArticle(article.article_id)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    onOpenArticle(article.article_id);
+                  }
+                }}
+                className="flex min-h-[168px] cursor-pointer flex-col rounded-md border border-teal-200 bg-[#fbfdff] px-2.5 py-2 text-left transition-colors hover:bg-white"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-[11.5px] font-bold text-[#0d1a2d]">{article.site_name}</span>
+                  <button
+                    type="button"
+                    disabled={!preview.trim()}
+                    title="複製站點文章預覽"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onCopy(post.id, `site:${article.article_id}`, article.excerpt || article.title);
+                    }}
+                    className={cn(
+                      'inline-flex h-6 shrink-0 items-center gap-1 rounded border px-1.5 text-[10.5px] font-semibold transition-colors',
+                      copied
+                        ? 'border-teal-200 bg-teal-50 text-teal-700'
+                        : 'border-[rgba(13,26,45,0.08)] bg-white text-slate-600 hover:border-teal-200 hover:bg-teal-50 hover:text-teal-700',
+                      'disabled:cursor-not-allowed disabled:opacity-50',
+                    )}
+                  >
+                    {copied ? <Check size={10} strokeWidth={2.4} /> : <Copy size={10} strokeWidth={2.2} />}
+                    {copied ? '已複製' : '複製'}
+                  </button>
+                </div>
+                <p className="mt-1 text-[12px] font-semibold leading-snug text-[#0d1a2d]">
+                  {article.title || '（未命名文章）'}
+                </p>
+                <p className="mt-1 flex-1 text-[12px] leading-relaxed text-slate-700">{preview || '文章尚未有摘要'}</p>
+                <div className="mt-2 flex items-center justify-between gap-2 border-t border-[rgba(13,26,45,0.06)] pt-1.5 text-[10.5px]">
+                  <span className="font-semibold text-teal-700">{statusLabel}</span>
+                  <span className="text-muted-foreground">文章佇列同一篇</span>
+                </div>
+              </div>
+            );
+          })}
+          {waitingForSiteArticle && (
+            <div className="flex min-h-[168px] flex-col justify-center rounded-md border border-dashed border-teal-200 bg-teal-50/40 px-2.5 py-2 text-[12px] leading-relaxed text-teal-800">
+              已對上{post.domains?.map((id) => contentDomainLabel(id) || id).join('、')}，站點文章生成中。完成後會出現在這一列，並進入該站文章佇列。
+            </div>
+          )}
         </div>
       ) : (
         <p className="mt-2 rounded-md border border-dashed border-[rgba(13,26,45,0.12)] bg-slate-50/60 px-2.5 py-2 text-[11px] text-muted-foreground">
           這批還沒有綁定帳號；在品牌組加入帳號後重新生成，就會長出各平台導流。
         </p>
+      )}
+
+      {post.enrich_note && siteArticles.length === 0 && (
+        <p className="mt-2 text-[11.5px] leading-relaxed text-amber-800">{post.enrich_note}</p>
       )}
 
       {/* 長文（純文字，不解析 markdown） */}
@@ -1008,6 +1089,8 @@ export function SocialDeskView({ route, navigate }: ContentViewProps) {
                     }}
                     onMarkTarget={handleMarkTarget}
                     onCopy={handleCopy}
+                    onOpen={(target) => navigate('social', 'studio', target.id)}
+                    onOpenArticle={(articleId) => navigate('seo', 'studio', articleId)}
                   />
                 ))}
               </div>

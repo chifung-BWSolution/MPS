@@ -25,6 +25,7 @@ import {
   invokeContentFunction,
   isContentSchemaMissing,
 } from '@/lib/contentApi.ts';
+import type { MediaManifest } from '@/lib/contentDomains.ts';
 
 /** Edge Function 名稱（前端不得直接 fetch，一律走 invokeContentFunction） */
 const SOCIAL_FUNCTION = 'content-social';
@@ -77,6 +78,16 @@ export interface SocialDeskTarget {
   published_at: string | null;
 }
 
+/** 領域命中後寫入文章佇列的同一篇網站文章 */
+export interface SocialDeskSiteArticle {
+  site_id: string;
+  site_name: string;
+  article_id: string;
+  title: string;
+  excerpt: string;
+  status: string;
+}
+
 export interface SocialDeskPost {
   id: string;
   event_id: string;
@@ -91,6 +102,10 @@ export interface SocialDeskPost {
   created_at: string;
   /** template｜grok：這篇是 AI 生成還是模板草稿 */
   generator: string;
+  domains?: string[];
+  media_manifest?: MediaManifest;
+  enrich_note?: string | null;
+  site_articles: SocialDeskSiteArticle[];
   targets: SocialDeskTarget[];
 }
 
@@ -216,8 +231,23 @@ function normalizeTarget(raw: unknown): SocialDeskTarget {
   };
 }
 
+function normalizeSiteArticle(raw: unknown): SocialDeskSiteArticle {
+  const row = asRecord(raw);
+  return {
+    site_id: asString(row.site_id),
+    site_name: asString(row.site_name, '站點'),
+    article_id: asString(row.article_id),
+    title: asString(row.title),
+    excerpt: asString(row.excerpt),
+    status: asString(row.status, 'draft'),
+  };
+}
+
 function normalizePost(raw: unknown): SocialDeskPost {
   const row = asRecord(raw);
+  const domains = Array.isArray(row.domains)
+    ? row.domains.filter((item): item is string => typeof item === 'string' && item.length > 0)
+    : [];
   return {
     id: asString(row.id),
     event_id: asString(row.event_id),
@@ -231,6 +261,11 @@ function normalizePost(raw: unknown): SocialDeskPost {
     approved_at: asNullableString(row.approved_at),
     created_at: asString(row.created_at),
     generator: asString(row.generator, 'template'),
+    domains,
+    enrich_note: asNullableString(row.enrich_note),
+    site_articles: asArray(row.site_articles)
+      .map(normalizeSiteArticle)
+      .filter((article) => article.article_id.length > 0),
     targets: asArray(row.targets).map(normalizeTarget),
   };
 }

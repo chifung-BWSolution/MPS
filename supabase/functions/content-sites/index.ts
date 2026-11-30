@@ -26,6 +26,12 @@ import {
   parseBeauty100Credential,
 } from "../../../src/lib/contentBeauty100.ts";
 import {
+  isContentDomainId,
+  normalizeContentDomains,
+  parseEditorialProfile,
+} from "../../../src/lib/contentDomains.ts";
+import { refreshSiteDirection } from "../_shared/contentSocialEnrich.ts";
+import {
   CONTENT_NOT_ENABLED_MESSAGE,
   type ContentAdapterName,
   type ContentBrandVoice,
@@ -353,6 +359,8 @@ interface ContentSiteRow {
   last_verified_at: string | null;
   status: string | null;
   notes: string | null;
+  domains?: unknown;
+  editorial_profile?: unknown;
   created_at: string;
   updated_at: string;
 }
@@ -430,6 +438,8 @@ function toContentSite(row: ContentSiteRow): ContentSite {
 
   return {
     website_profile_id: row.website_profile_id,
+    domains: normalizeContentDomains(row.domains),
+    editorial_profile: parseEditorialProfile(row.editorial_profile),
     tier,
     adapter,
     publish_mode: publishMode,
@@ -723,6 +733,13 @@ function buildSettingsPatch(
     update.timezone = timezone;
   }
   if (patch.notes !== undefined) update.notes = parseNotes(patch.notes);
+  if (patch.domains !== undefined) {
+    if (!Array.isArray(patch.domains) || patch.domains.some((item) => !isContentDomainId(item))) {
+      fail(400, "invalid_patch", "領域只能選擇美妝或時尚", { field: "domains" });
+    }
+    const domains = normalizeContentDomains(patch.domains);
+    update.domains = domains;
+  }
 
   if (patch.cadence !== undefined) {
     if (!isRecord(patch.cadence)) {
@@ -862,6 +879,20 @@ async function handleUpsertSettings(body: Record<string, unknown>): Promise<Cont
   throwDb(error, existing ? "更新站點設定失敗" : "接入站點失敗");
 
   return toContentSite(data as ContentSiteRow);
+}
+
+async function handleAnalyzeSite(body: Record<string, unknown>): Promise<unknown> {
+  const db = serviceClient();
+  const siteId = requireSiteId(body);
+  await loadSiteRow(db, siteId);
+  const result = await refreshSiteDirection(db, siteId, {
+    preserveDomains: body.preserve_domains === true,
+  });
+  return {
+    domains: result.domains,
+    editorial_profile: result.profile,
+    warning: result.warning,
+  };
 }
 
 // ============================================================
@@ -1713,6 +1744,7 @@ const ACTION_HANDLERS: Record<string, ActionHandler> = {
   list: () => handleList(),
   get: handleGet,
   upsert_settings: handleUpsertSettings,
+  analyze_site: handleAnalyzeSite,
   set_status: handleSetStatus,
   remove_site: handleRemoveSite,
   list_sections: handleListSections,

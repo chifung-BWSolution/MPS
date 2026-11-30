@@ -126,10 +126,24 @@ export function buildGenerationPrompt(brief: ContentBrief): string {
     lines.push('', `## 禁用詞（出現即視為不合格）`, ...brief.bannedWords.map((word) => `- ${word}`));
   }
 
+  if (brief.writingDirection) {
+    lines.push('', '## 這站的文章方向（對齊語氣與題材，不要重寫舊文）', brief.writingDirection);
+  }
+  if (brief.sourceMaterial) {
+    lines.push(
+      '',
+      '## 這次要寫的熱點',
+      brief.sourceMaterial,
+      '依熱點另寫一篇站內文章，不要逐句複製社群長文。',
+    );
+  }
+
   if (brief.existingTitles.length) {
     lines.push(
       '',
-      '## 已存在文章（避免重複主題與相近標題）',
+      brief.writingDirection
+        ? '## 這站最近文章標題（對齊方向，不要重複標題）'
+        : '## 已存在文章（避免重複主題與相近標題）',
       ...brief.existingTitles.slice(0, 30).map((title) => `- ${title}`),
     );
   }
