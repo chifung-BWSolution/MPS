@@ -41,13 +41,11 @@ function IconAction({
   label,
   onClick,
   disabled,
-  className,
   children,
 }: {
   label: string;
   onClick: () => void;
   disabled?: boolean;
-  className?: string;
   children: ReactNode;
 }) {
   return (
@@ -57,10 +55,7 @@ function IconAction({
           type="button"
           variant="ghost"
           size="icon"
-          className={cn(
-            'h-7 w-7 text-muted-foreground hover:text-[#0d1a2d]',
-            className,
-          )}
+          className="h-7 w-7 text-muted-foreground hover:text-white"
           onClick={onClick}
           disabled={disabled}
           aria-label={label}
