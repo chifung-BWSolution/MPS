@@ -639,6 +639,162 @@ for (const heading of ['OFFICE DESIGN & BUILD', '讓現場音樂，成為賓客�
   }
 }
 
+// A wrapped paragraph keeps one text node when its parent is not a flow container.
+{
+  const paragraph = '效果圖先模擬從走廊望入會議室的視線，決定玻璃高度與磨砂腰線；完工後私隱度與通透感同時保留。';
+  const textNode = { nodeType: 3, textContent: paragraph };
+  const paragraphEl = {
+    tagName: 'P',
+    styleMap: {
+      display: 'block', visibility: 'visible', opacity: '1', position: 'static',
+      backgroundColor: 'rgba(0, 0, 0, 0)', backgroundImage: 'none', borderRadius: '0px',
+      borderWidth: '0px', padding: '0px', margin: '0px', maxWidth: 'none', overflow: 'visible',
+      color: 'rgb(24, 24, 24)', fontFamily: 'Noto Sans TC', fontSize: '16px', fontWeight: '400',
+      lineHeight: '24px', letterSpacing: '0px', textAlign: 'left', textTransform: 'none',
+    },
+    rect: { left: 25, top: 158, right: 408, bottom: 226, width: 383, height: 68 },
+    children: [] as unknown[],
+    childNodes: [textNode],
+    matches: (sel: string) => sel.split(',').map((part) => part.trim().toLowerCase()).includes('p'),
+    closest: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getAttribute: () => null,
+    getBoundingClientRect() { return this.rect; },
+  };
+  const appRoot = {
+    tagName: 'DIV',
+    styleMap: paragraphEl.styleMap,
+    rect: { left: 0, top: 0, right: 1440, bottom: 400, width: 1440, height: 400 },
+    children: [paragraphEl],
+    childNodes: [paragraphEl],
+    matches: () => false,
+    closest: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getAttribute: (attr: string) => attr === 'id' ? 'root' : null,
+    getBoundingClientRect() { return this.rect; },
+  };
+  class ParagraphElement {}
+  Object.setPrototypeOf(paragraphEl, ParagraphElement.prototype);
+  Object.setPrototypeOf(appRoot, ParagraphElement.prototype);
+  const previous = {
+    document: (globalThis as Record<string, unknown>).document,
+    getComputedStyle: (globalThis as Record<string, unknown>).getComputedStyle,
+    Node: (globalThis as Record<string, unknown>).Node,
+    Element: (globalThis as Record<string, unknown>).Element,
+    HTMLImageElement: (globalThis as Record<string, unknown>).HTMLImageElement,
+  };
+  try {
+    (globalThis as Record<string, unknown>).Element = ParagraphElement;
+    (globalThis as Record<string, unknown>).HTMLImageElement = class extends ParagraphElement {};
+    (globalThis as Record<string, unknown>).Node = { TEXT_NODE: 3 };
+    (globalThis as Record<string, unknown>).getComputedStyle = (el: typeof paragraphEl) => el.styleMap;
+    (globalThis as Record<string, unknown>).document = {
+      documentElement: { clientWidth: 1440, scrollHeight: 400 },
+      body: appRoot,
+      querySelector: () => appRoot,
+      createElement: () => ({ width: 1, height: 1, getContext: () => null }),
+      createRange: () => ({
+        setStart: () => {},
+        setEnd: () => {},
+        getClientRects: () => [
+          { left: 25, top: 158, right: 405, bottom: 182, width: 380, height: 24 },
+          { left: 25, top: 182, right: 405, bottom: 206, width: 380, height: 24 },
+        ],
+      }),
+    };
+    const captured = await captureVisiblePage(null);
+    const scene = (captured.scenes as Array<{ children?: Array<{ type?: string; text?: string }> }>)[0];
+    const texts = (scene.children || []).filter((child) => child.type === 'text');
+    assert.equal(texts.length, 1);
+    assert.equal(texts[0].text, paragraph);
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete (globalThis as Record<string, unknown>)[key];
+      else (globalThis as Record<string, unknown>)[key] = value;
+    }
+  }
+}
+
+// Adjacent text of one font size stays one block. A different size stays separate.
+{
+  class SameSizeElement {}
+  const make = (
+    tag: string,
+    text: string,
+    rect: { left: number; top: number; width: number; height: number },
+    fontSize: string,
+  ) => {
+    const el = {
+      tagName: tag.toUpperCase(),
+      styleMap: {
+        display: 'inline', visibility: 'visible', opacity: '1', position: 'static',
+        backgroundColor: 'rgba(0, 0, 0, 0)', backgroundImage: 'none', borderRadius: '0px',
+        borderWidth: '0px', padding: '0px', margin: '0px', maxWidth: 'none', overflow: 'visible',
+        color: 'rgb(24, 24, 24)', fontFamily: 'Noto Sans TC', fontSize, fontWeight: '400',
+        lineHeight: '24px', letterSpacing: '0px', textAlign: 'left', textTransform: 'none',
+      },
+      rect: { ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height },
+      children: [] as unknown[],
+      childNodes: text ? [{ nodeType: 3, textContent: text }] : [],
+      textContent: text,
+      matches: (sel: string) => sel.split(',').some((part) => part.trim().toLowerCase() === tag.toLowerCase()),
+      closest: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getAttribute: () => null,
+      getBoundingClientRect() { return this.rect; },
+    };
+    Object.setPrototypeOf(el, SameSizeElement.prototype);
+    return el;
+  };
+  const room = make('span', '玻璃會議室', { left: 25, top: 80, width: 72, height: 20 }, '16px');
+  const place = make('span', '尖沙咀', { left: 105, top: 80, width: 80, height: 20 }, '16px');
+  const title = make('h3', '玻璃分區與會議室視線', { left: 25, top: 112, width: 220, height: 28 }, '20px');
+  const card = make('div', '', { left: 20, top: 40, width: 400, height: 160 }, '16px');
+  card.children = [room, place, title];
+  card.childNodes = [room, place, title];
+  card.styleMap.display = 'block';
+  const appRoot = make('div', '', { left: 0, top: 0, width: 1440, height: 400 }, '16px');
+  appRoot.children = [card];
+  appRoot.childNodes = [card];
+  appRoot.getAttribute = (attr: string) => attr === 'id' ? 'root' : null;
+  const previous = {
+    document: (globalThis as Record<string, unknown>).document,
+    getComputedStyle: (globalThis as Record<string, unknown>).getComputedStyle,
+    Node: (globalThis as Record<string, unknown>).Node,
+    Element: (globalThis as Record<string, unknown>).Element,
+    HTMLImageElement: (globalThis as Record<string, unknown>).HTMLImageElement,
+  };
+  try {
+    (globalThis as Record<string, unknown>).Element = SameSizeElement;
+    (globalThis as Record<string, unknown>).HTMLImageElement = class extends SameSizeElement {};
+    (globalThis as Record<string, unknown>).Node = { TEXT_NODE: 3 };
+    (globalThis as Record<string, unknown>).getComputedStyle = (el: { styleMap: Record<string, string> }) => el.styleMap;
+    (globalThis as Record<string, unknown>).document = {
+      documentElement: { clientWidth: 1440, scrollHeight: 400 },
+      body: appRoot,
+      querySelector: () => appRoot,
+      createElement: () => ({ width: 1, height: 1, getContext: () => null }),
+      createRange: () => ({ setStart: () => {}, setEnd: () => {}, getClientRects: () => [] }),
+    };
+    const captured = await captureVisiblePage(null);
+    const scene = (captured.scenes as Array<{ children?: Array<{ type?: string; text?: string; style?: { fontSize?: string } }> }>)[0];
+    const texts = (scene.children || []).filter((child) => child.type === 'text');
+    assert.equal(texts.length, 2);
+    assert.equal(texts[0].text, '玻璃會議室 尖沙咀');
+    assert.equal(texts[0].style?.fontSize, '16px');
+    assert.equal(texts[1].text, '玻璃分區與會議室視線');
+    assert.equal(texts[1].style?.fontSize, '20px');
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete (globalThis as Record<string, unknown>)[key];
+      else (globalThis as Record<string, unknown>)[key] = value;
+    }
+  }
+}
+
 // Verify fixed header mounts directly on Breakpoint (not inside overflow:clip Readdy Content),
 // internal page links resolve to existing WebPageNode without invalid htmlTag="a", and appear/shadow propagate.
 {

@@ -631,6 +631,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
     const containerContentWidth = Math.max(0, containerContentRight - containerContentLeft);
     for (const child of directNodes) {
       if (child instanceof Element) {
+        if (child.tagName === "BR") continue;
         if (child.matches("script,style,link,meta,noscript,template") || child.getAttribute("data-readdy-skip") === "1") continue;
         const cCss = getComputedStyle(child);
         if (cCss.display === "none" || cCss.visibility === "hidden" || cCss.opacity === "0") continue;
@@ -675,7 +676,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
       layout.maxWidth = round(viewportWidth);
     }
 
-    const isLeafFlowText = inFlow && visibleDirectElCount === 0 && directTexts.length > 0 && !paintedBackground?.length;
+    const isLeafFlowText = visibleDirectElCount === 0 && directTexts.length > 0 && !paintedBackground?.length;
     const inferred: InferredContainerLayout | null = isLeafFlowText
       ? null
       : inferContainerStackLayout(
@@ -696,6 +697,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
       if (paddingStr) layout.padding = paddingStr;
       layout.measuredHeight = round(box.height);
       layout.height = "auto";
+      if (!inFlow) layout.minHeight = round(box.height);
     } else if (inferred) {
       layout.mode = inferred.mode;
       if (inferred.direction) layout.direction = inferred.direction;
@@ -754,8 +756,11 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
       });
     }
     if (isLeafFlowText) {
-      const combined = directTexts.map((node) => node.textContent || "").join(" ");
-      const normalized = applyPaintedTextCase(combined, css.textTransform).replace(/\s+/g, " ").trim();
+      const combined = directNodes.map((node) => {
+        if (node instanceof Element && node.tagName === "BR") return "\n";
+        return node.nodeType === Node.TEXT_NODE ? node.textContent || "" : "";
+      }).join("");
+      const normalized = applyPaintedTextCase(combined, css.textTransform).replace(/[^\S\n]+/g, " ").replace(/ *\n */g, "\n").trim();
       if (normalized) {
         const narrow = parentFlow ? box.width < parentFlow.contentWidth - 8 : false;
         children.push({
@@ -772,35 +777,145 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
         });
       }
     } else {
-      directNodes.forEach((child, index) => {
-        const childId = id + "-" + index;
-        if (child instanceof Element) {
-          const nextFlow = flowEls.has(child) ? childParentFlow : null;
-          const node = visit(child, childId, box, depth + 1, nextFlow);
-          if (node) children.push(node);
-        } else if (child.nodeType === Node.TEXT_NODE && child.textContent?.trim()) {
-          const lines = readPaintedTextLines(child);
-          lines.forEach((line, index) => {
-            const width = line.right - line.left;
-            // Leave a few pixels for font-renderer rounding. Absolute text layers
-            // have no effect on the positioning of the next captured line.
-            children.push({
-              id: index === 0 ? childId : childId + "-line-" + index,
-              type: "text",
-              text: applyPaintedTextCase(line.text, css.textTransform).replace(/\s+/g, " ").trim(),
-              htmlTag: index === 0 && !children.some((item) => (item as { htmlTag?: string }).htmlTag === tag) && /^h[1-6]$/.test(tag) ? tag : "p",
-              layout: {
-                position: "absolute",
-                left: round(line.left - box.left),
-                top: round(line.top - box.top),
-                width: round(width + 2),
-                height: "auto",
-              },
-              style: { ...style, textAlign: "left", opacity: undefined },
-            });
+      const fontPx = (value: string | null | undefined) => Math.round(Number.parseFloat(value || "") || 0);
+      const inlineSentence = /^(p|span|h[1-6]|em|strong|small|label)$/.test(tag);
+      const canMergeText = layout.mode !== "grid" &&
+        !(layout.mode === "stack" && layout.direction === "horizontal" && !inlineSentence);
+      const inlineTags = new Set(["SPAN", "BR", "EM", "STRONG", "B", "I", "SMALL", "WBR", "SUB", "SUP", "MARK"]);
+      const plainTextElement = (el: Element) => {
+        if (!canMergeText || el.matches("li,a[href],img,svg,video,button,input,textarea,select,form,iframe,canvas")) return false;
+        if (el.getAttribute("data-readdy-widget") || el.getAttribute("data-readdy-skip") === "1") return false;
+        if (el.querySelector("a[href],img,svg,video,button,input,textarea,select,form,iframe,canvas")) return false;
+        if (Array.from(el.children).some((nested) => !inlineTags.has(nested.tagName))) return false;
+        const size = fontPx(getComputedStyle(el).fontSize);
+        if (!size || !(el.textContent || "").trim()) return false;
+        return Array.from(el.querySelectorAll("*")).every((nested) => {
+          if (nested.tagName === "BR") return true;
+          const nestedCss = getComputedStyle(nested);
+          if (nestedCss.display === "none" || nestedCss.visibility === "hidden") return true;
+          return fontPx(nestedCss.fontSize) === size;
+        });
+      };
+      type TextPiece = { text: string; left: number; top: number; right: number; bottom: number; size: number; source: Element };
+      const pieces: TextPiece[] = [];
+      const flushPieces = () => {
+        if (!pieces.length) return;
+        const ordered = pieces.slice().sort((a, b) => a.top - b.top || a.left - b.left);
+        let text = "";
+        let previous: TextPiece | null = null;
+        for (const piece of ordered) {
+          const part = piece.text.replace(/[^\S\n]+/g, " ").replace(/ *\n */g, "\n").trim();
+          if (!part) continue;
+          if (!previous) text = part;
+          else if (piece.top >= previous.bottom - 1) text += "\n" + part;
+          else text += (/\s$/.test(text) ? "" : " ") + part;
+          previous = piece;
+        }
+        if (text) {
+          const sourceCss = getComputedStyle(ordered[0].source);
+          const left = Math.min(...ordered.map((piece) => piece.left));
+          const top = Math.min(...ordered.map((piece) => piece.top));
+          const right = Math.max(...ordered.map((piece) => piece.right));
+          const sourceTag = ordered[0].source.tagName.toLowerCase();
+          const inColumn = Boolean(parentFlow && parentFlow.mode !== "grid" && parentFlow.direction !== "horizontal");
+          children.push({
+            id: id + "-text-" + children.length,
+            type: "text",
+            text,
+            htmlTag: /^h[1-6]$/.test(sourceTag) ? sourceTag : "p",
+            layout: inColumn
+              ? { position: "relative", width: "100%", height: "auto" }
+              : {
+                  position: "absolute",
+                  left: round(left - box.left),
+                  top: round(top - box.top),
+                  width: round(Math.max(24, right - left + 2)),
+                  height: "auto",
+                },
+            style: {
+              color: color(sourceCss.color),
+              fontFamily: sourceCss.fontFamily,
+              fontSize: sourceCss.fontSize,
+              fontWeight: Number.parseInt(sourceCss.fontWeight, 10),
+              lineHeight: sourceCss.lineHeight,
+              letterSpacing: sourceCss.letterSpacing,
+              textAlign: sourceCss.textAlign === "center" || sourceCss.textAlign === "right" || sourceCss.textAlign === "justify"
+                ? sourceCss.textAlign
+                : sourceCss.textAlign === "end" ? "right" : "left",
+            },
           });
         }
+        pieces.length = 0;
+      };
+      const pushPiece = (piece: TextPiece) => {
+        const previous = pieces[pieces.length - 1];
+        const sameSize = !previous || previous.size === piece.size;
+        const near = !previous || (() => {
+          const sameLine = piece.top < previous.bottom - 1 && piece.left >= previous.left - 1;
+          const gap = sameLine ? piece.left - previous.right : piece.top - previous.bottom;
+          const line = Math.max(8, piece.bottom - piece.top, previous.bottom - previous.top);
+          return gap <= line * 0.85;
+        })();
+        if (!sameSize || !near) flushPieces();
+        pieces.push(piece);
+      };
+      directNodes.forEach((child, index) => {
+        if (child instanceof Element) {
+          if (child.tagName === "BR" && pieces.length) {
+            const previous = pieces[pieces.length - 1];
+            pieces.push({ text: "\n", left: previous.left, top: previous.bottom, right: previous.left, bottom: previous.bottom + 1, size: previous.size, source: previous.source });
+            return;
+          }
+          if (plainTextElement(child)) {
+            const childCss = getComputedStyle(child);
+            const childBox = child.getBoundingClientRect();
+            pushPiece({
+              text: applyPaintedTextCase(child.textContent || "", childCss.textTransform),
+              left: childBox.left,
+              top: childBox.top,
+              right: childBox.right,
+              bottom: childBox.bottom,
+              size: fontPx(childCss.fontSize),
+              source: child,
+            });
+            return;
+          }
+          flushPieces();
+          const nextFlow = flowEls.has(child) ? childParentFlow : null;
+          const node = visit(child, id + "-" + index, box, depth + 1, nextFlow);
+          if (node) children.push(node);
+          return;
+        }
+        if (child.nodeType === Node.TEXT_NODE && child.textContent?.trim()) {
+          const size = fontPx(css.fontSize);
+          const lines = readPaintedTextLines(child);
+          if (canMergeText) {
+            for (const line of lines) {
+              pushPiece({
+                text: applyPaintedTextCase(line.text, css.textTransform),
+                left: line.left,
+                top: line.top,
+                right: line.right,
+                bottom: line.bottom,
+                size,
+                source: el,
+              });
+            }
+          } else if (lines.length) {
+            pushPiece({
+              text: lines.map((line) => applyPaintedTextCase(line.text, css.textTransform)).join("\n"),
+              left: Math.min(...lines.map((line) => line.left)),
+              top: Math.min(...lines.map((line) => line.top)),
+              right: Math.max(...lines.map((line) => line.right)),
+              bottom: Math.max(...lines.map((line) => line.bottom)),
+              size,
+              source: el,
+            });
+            flushPieces();
+          }
+        }
       });
+      flushPieces();
     }
     if (!children.length && !style.background && !imageUrl && !gradient && !style.border) return null;
     if (css.display === "contents") limitations.add("display: contents 版面需要人工覆核");
