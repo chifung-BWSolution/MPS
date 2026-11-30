@@ -84,7 +84,6 @@ export function AltSuggestionRow({
   busy,
 }: AltSuggestionRowProps) {
   const suggestion = row.suggestion;
-  const approved = suggestion?.status === 'approved';
   const failed = suggestion?.status === 'failed';
   const selectable = isSelectableRow(row);
   const [draft, setDraft] = useState(suggestion?.suggested_alt || '');
@@ -155,44 +154,42 @@ export function AltSuggestionRow({
 
       <TableCell className="w-[300px] align-top">
         {suggestion ? (
-          approved ? (
-            <div>
-              <p className="text-[12px] leading-relaxed text-[#0d1a2d]">{savedAlt || '（裝飾圖，alt=""）'}</p>
-              <div className="mt-1 flex items-center gap-2">
-                <span className="text-[10px] text-muted-foreground">已生成</span>
-                {suggestion.issues.length > 0 ? <AltIssueHint issues={suggestion.issues} /> : null}
-              </div>
+          <div>
+            <div className="relative">
+              <Textarea
+                value={draft}
+                onChange={(event) => {
+                  setDraft(event.target.value);
+                  onDraftChange(event.target.value);
+                }}
+                onBlur={() => {
+                  const next = draft.trim();
+                  if (next !== (suggestion.suggested_alt || '').trim()) onSaveAlt(next);
+                }}
+                rows={2}
+                disabled={busy}
+                placeholder={generated ? '可在此修改 ALT' : '尚未生成，或按「生成」'}
+                className="min-h-[54px] resize-y bg-white pb-5 pr-12 text-[12px] leading-relaxed"
+                aria-label={`${row.image.filename || '圖片'} 的建議 ALT`}
+              />
+              <span
+                className={cn(
+                  'pointer-events-none absolute bottom-1.5 right-2 text-[10px]',
+                  overLimit ? 'text-rose-600' : 'text-muted-foreground',
+                )}
+              >
+                {charCount}/125
+              </span>
             </div>
-          ) : (
-            <div>
-              <div className="relative">
-                <Textarea
-                  value={draft}
-                  onChange={(event) => {
-                    setDraft(event.target.value);
-                    onDraftChange(event.target.value);
-                  }}
-                  onBlur={() => {
-                    const next = draft.trim();
-                    if (next !== (suggestion.suggested_alt || '').trim()) onSaveAlt(next);
-                  }}
-                  rows={2}
-                  disabled={busy}
-                  placeholder={generated ? '可在此修改 ALT' : '尚未生成，或按「生成」'}
-                  className="min-h-[54px] resize-y bg-white pb-5 pr-12 text-[12px] leading-relaxed"
-                  aria-label={`${row.image.filename || '圖片'} 的建議 ALT`}
-                />
-                <span
-                  className={cn(
-                    'pointer-events-none absolute bottom-1.5 right-2 text-[10px]',
-                    overLimit ? 'text-rose-600' : 'text-muted-foreground',
-                  )}
-                >
-                  {charCount}/125
-                </span>
+            {generated ? (
+              <div className="mt-1 flex items-start gap-2">
+                <span className="shrink-0 pt-0.5 text-[10px] text-muted-foreground">已生成</span>
+                <p className="text-[12px] leading-relaxed text-[#0d1a2d]">
+                  {draft.trim() || (suggestion.decorative ? '（裝飾圖，alt=""）' : '（空白）')}
+                </p>
               </div>
-            </div>
-          )
+            ) : null}
+          </div>
         ) : (
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-muted-foreground">尚未生成</span>
@@ -216,7 +213,7 @@ export function AltSuggestionRow({
 
       <TableCell className="w-[110px]">
         <div className="flex flex-col items-start gap-1">
-          <div className="flex h-6 items-center gap-1">
+          <div className="flex min-h-6 items-center gap-1">
             <AltStatusPill status={suggestion && generated ? suggestion.status : 'empty'} />
             {generated && suggestion && suggestion.issues.length > 0 ? (
               <AltIssueHint issues={suggestion.issues} />
@@ -246,8 +243,8 @@ export function AltSuggestionRow({
           </IconAction>
           <IconAction
             label="複製 ALT"
-            onClick={() => onCopy(approved ? savedAlt : draft)}
-            disabled={!(approved ? savedAlt : draft).trim()}
+            onClick={() => onCopy(draft.trim() || savedAlt)}
+            disabled={!(draft.trim() || savedAlt)}
           >
             <Copy size={13} />
           </IconAction>

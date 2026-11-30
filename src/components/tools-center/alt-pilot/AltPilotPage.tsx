@@ -259,6 +259,22 @@ function AltPilotViewTabs({
   );
 }
 
+function withDrafts(
+  suggestions: AltSuggestionRow[],
+  drafts: Record<string, string>,
+): AltSuggestionRow[] {
+  return suggestions.map((suggestion) => {
+    const draft = drafts[suggestion.id];
+    if (draft == null) return suggestion;
+    const next = draft.trim();
+    return {
+      ...suggestion,
+      suggested_alt: next,
+      final_alt: suggestion.status === 'approved' ? next : suggestion.final_alt,
+    };
+  });
+}
+
 function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const { profiles, loading: sitesLoading } = useWebsiteProfiles();
   const { user } = useApp();
@@ -541,7 +557,11 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     [images, suggestionByUrl],
   );
 
-  const exportableCount = suggestions.filter(isExportableSuggestion).length;
+  const liveSuggestions = useMemo(
+    () => withDrafts(suggestions, drafts),
+    [suggestions, drafts],
+  );
+  const exportableCount = liveSuggestions.filter(isExportableSuggestion).length;
   const failedCount = suggestions.filter((suggestion) => suggestion.status === 'failed').length;
 
   const handleSiteChange = (nextSiteId: string) => {
@@ -893,7 +913,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
 
   const handleCopyApproved = async () => {
     if (!run) return;
-    const exportable = suggestions.filter(isExportableSuggestion);
+    const exportable = liveSuggestions.filter(isExportableSuggestion);
     if (exportable.length === 0) {
       toast.info('先選擇或生成至少一張 ALT');
       return;
@@ -917,7 +937,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
 
   const handleExport = async (format: 'csv' | 'json' | 'checklist') => {
     if (!run) return;
-    const exportable = suggestions.filter(isExportableSuggestion);
+    const exportable = liveSuggestions.filter(isExportableSuggestion);
     if (exportable.length === 0) {
       toast.info('先選擇或生成至少一張 ALT 再匯出');
       return;
@@ -945,7 +965,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   };
 
   const handleMarkExported = async () => {
-    const exportable = suggestions.filter(isExportableSuggestion);
+    const exportable = liveSuggestions.filter(isExportableSuggestion);
     if (exportable.length === 0) {
       toast.info('沒有可匯出的 ALT');
       return;
