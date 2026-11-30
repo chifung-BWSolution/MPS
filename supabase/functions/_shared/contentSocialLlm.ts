@@ -555,7 +555,7 @@ export async function composeSocialImagePrompt(input: {
   const direction = (input.direction || "").replace(/\s+/g, " ").trim().slice(0, 200);
   const title = (input.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
   const timeoutMs = input.timeoutMs ?? 40_000;
-  const models = [grokModel(), "gemini-2.5-flash", "gemini-3.5-flash"];
+  const models = [grokModel(), "gemini-3.8-flash", "gemini-3.5-flash"];
   let lastError: SocialLlmError | null = null;
 
   for (let attempt = 0; attempt < models.length; attempt += 1) {
@@ -590,7 +590,7 @@ export async function composeSocialImagePrompt(input: {
         operation: "social_image_prompt",
       });
       if (!response.ok) {
-        const retryable = response.status === 429 || response.status === 503;
+        const retryable = response.status === 404 || response.status === 429 || response.status === 503;
         const error = new SocialLlmError(
           `http_${response.status}`,
           `Gemini 沒有寫出配圖提示詞：${response.raw.slice(0, 180)}`,
