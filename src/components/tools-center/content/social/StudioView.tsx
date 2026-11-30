@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { contentErrorMessage } from '@/lib/contentApi';
 import { cn } from '@/lib/utils';
 import { formatZoneDateTime, HONG_KONG_TIME_ZONE } from '@/lib/contentFormat.ts';
 import { nextPublishAtHkt, socialPlatformLabel } from '@/lib/contentSocialGenerate.ts';
@@ -47,6 +48,7 @@ import {
   type MediaSlot,
 } from '@/lib/contentDomains.ts';
 import { planArticleImages } from '@/lib/contentImagePlacement';
+import { ImagePromptRewriteFields, requestImagePromptRewrite } from '../ImagePromptRewrite';
 
 type PlatformGroup = ReturnType<typeof groupTargetsByPlatform>[number];
 
@@ -155,6 +157,8 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
   const [markUrl, setMarkUrl] = useState('');
   const [pendingSlotId, setPendingSlotId] = useState<string | null>(null);
   const [promptDraft, setPromptDraft] = useState('');
+  const [promptDirection, setPromptDirection] = useState('');
+  const [rewritingPrompt, setRewritingPrompt] = useState(false);
 
   useEffect(() => {
     setTitle(post.title);
@@ -191,7 +195,26 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
     const planned = planArticleImages(post.title, editing ? bodyMd : post.body_md)
       .find((item) => item.slotId === slotId);
     setPromptDraft(slot?.prompt || planned?.prompt || '');
+    setPromptDirection('');
     setPendingSlotId(slotId);
+  };
+
+  const rewritePrompt = async () => {
+    if (!pendingSlotId || rewritingPrompt) return;
+    setRewritingPrompt(true);
+    try {
+      const prompt = await requestImagePromptRewrite({
+        markdown: editing ? bodyMd : post.body_md,
+        slotId: pendingSlotId,
+        title: post.title,
+        direction: promptDirection,
+      });
+      setPromptDraft(prompt);
+    } catch (error) {
+      toast.error(contentErrorMessage(error));
+    } finally {
+      setRewritingPrompt(false);
+    }
   };
 
   const confirmRegenerate = () => {
@@ -595,20 +618,24 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={pendingSlotId !== null} onOpenChange={(open) => { if (!open && !mediaLocked) setPendingSlotId(null); }}>
-        <DialogContent className="max-w-md">
+      <Dialog open={pendingSlotId !== null} onOpenChange={(open) => { if (!open && !mediaLocked && !rewritingPrompt) setPendingSlotId(null); }}>
+        <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>重新生成圖片？</DialogTitle>
-            <DialogDescription>會用下面的提示詞生成新圖，並替換現在這張。提交前可以改。</DialogDescription>
+            <DialogDescription>會用下面的提示詞生成新圖，並替換現在這張。可先輸入改寫方向，重新生成 Prompt。</DialogDescription>
           </DialogHeader>
-          <Textarea
-            value={promptDraft}
-            onChange={(event) => setPromptDraft(event.target.value)}
-            className="min-h-[140px] bg-white text-[13px] leading-relaxed"
+          <ImagePromptRewriteFields
+            direction={promptDirection}
+            onDirection={setPromptDirection}
+            onRewrite={() => void rewritePrompt()}
+            rewriting={rewritingPrompt}
+            prompt={promptDraft}
+            onPrompt={setPromptDraft}
+            imageBusy={mediaLocked}
           />
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setPendingSlotId(null)} disabled={mediaLocked}>取消</Button>
-            <Button onClick={confirmRegenerate} disabled={mediaLocked || !promptDraft.trim()}>重新生成</Button>
+            <Button variant="ghost" onClick={() => setPendingSlotId(null)} disabled={mediaLocked || rewritingPrompt}>取消</Button>
+            <Button onClick={confirmRegenerate} disabled={mediaLocked || rewritingPrompt || !promptDraft.trim()}>重新生成</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

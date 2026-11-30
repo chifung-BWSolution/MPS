@@ -45,6 +45,7 @@ import { can } from '@/lib/contentPermissions.ts';
 import { contentErrorMessage, invokeContentFunction } from '@/lib/contentApi.ts';
 import { parseMediaManifest } from '@/lib/contentDomains.ts';
 import { planArticleImages } from '@/lib/contentImagePlacement';
+import { ImagePromptRewriteFields, requestImagePromptRewrite } from '../ImagePromptRewrite';
 import { supabase } from '@/lib/supabase';
 import { isVersionConflictError, useContentArticle } from '@/hooks/useContentArticles';
 import { useAuth } from '@/context/AuthContext';
@@ -270,6 +271,8 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
   const [rightTab, setRightTab] = useState<'qa' | 'images'>('qa');
   const [regenSlot, setRegenSlot] = useState<string | null>(null);
   const [promptDraft, setPromptDraft] = useState('');
+  const [promptDirection, setPromptDirection] = useState('');
+  const [rewritingPrompt, setRewritingPrompt] = useState(false);
   const [slotPrompts, setSlotPrompts] = useState<Record<string, string>>({});
   const seoColumnRef = useRef<HTMLDivElement>(null);
   const [seoColumnHeight, setSeoColumnHeight] = useState(0);
@@ -621,7 +624,26 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
   const openRegenerate = (slotId: string) => {
     const planned = planArticleImages(article.title, draftValues.body_md).find((item) => item.slotId === slotId);
     setPromptDraft(slotPrompts[slotId] || planned?.prompt || '');
+    setPromptDirection('');
     setRegenSlot(slotId);
+  };
+
+  const rewritePrompt = async () => {
+    if (!regenSlot || rewritingPrompt || !draftValues) return;
+    setRewritingPrompt(true);
+    try {
+      const prompt = await requestImagePromptRewrite({
+        markdown: draftValues.body_md,
+        slotId: regenSlot,
+        title: article.title,
+        direction: promptDirection,
+      });
+      setPromptDraft(prompt);
+    } catch (error: unknown) {
+      toast.error(contentErrorMessage(error));
+    } finally {
+      setRewritingPrompt(false);
+    }
   };
 
   const confirmRegenerate = () => {
@@ -1094,24 +1116,28 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={regenSlot !== null} onOpenChange={(next) => { if (!next && busyAction !== 'cover') setRegenSlot(null); }}>
-        <DialogContent className="max-w-md">
+      <Dialog open={regenSlot !== null} onOpenChange={(next) => { if (!next && busyAction !== 'cover' && !rewritingPrompt) setRegenSlot(null); }}>
+        <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="text-[16px]">重新生成圖片？</DialogTitle>
             <DialogDescription className="text-[12.5px] leading-relaxed">
-              會用下面的提示詞生成新圖，並替換現在這張。提交前可以改。
+              會用下面的提示詞生成新圖，並替換現在這張。可先輸入改寫方向，重新生成 Prompt。
             </DialogDescription>
           </DialogHeader>
-          <Textarea
-            value={promptDraft}
-            onChange={(event) => setPromptDraft(event.target.value)}
-            className="min-h-[140px] bg-white text-[13px] leading-relaxed"
+          <ImagePromptRewriteFields
+            direction={promptDirection}
+            onDirection={setPromptDirection}
+            onRewrite={() => void rewritePrompt()}
+            rewriting={rewritingPrompt}
+            prompt={promptDraft}
+            onPrompt={setPromptDraft}
+            imageBusy={busyAction === 'cover'}
           />
           <DialogFooter className="gap-2">
-            <Button type="button" variant="ghost" disabled={busyAction === 'cover'} onClick={() => setRegenSlot(null)}>
+            <Button type="button" variant="ghost" disabled={busyAction === 'cover' || rewritingPrompt} onClick={() => setRegenSlot(null)}>
               取消
             </Button>
-            <Button type="button" disabled={busyAction === 'cover' || !promptDraft.trim()} onClick={confirmRegenerate}>
+            <Button type="button" disabled={busyAction === 'cover' || rewritingPrompt || !promptDraft.trim()} onClick={confirmRegenerate}>
               {busyAction === 'cover' ? <Loader2 size={13} className="animate-spin" /> : <ImageIcon size={13} />}
               重新生成
             </Button>

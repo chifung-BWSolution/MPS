@@ -22,7 +22,13 @@ import {
   type MediaSlot,
 } from "../../../src/lib/contentDomains.ts";
 import { generateRunningHubImage } from "../_shared/contentRunningHubImage.ts";
-import { planArticleImages, upsertSlotImage, type PlannedSlotImage } from "../../../src/lib/contentImagePlacement.ts";
+import {
+  buildImagePromptFromParagraph,
+  paragraphBeforeImage,
+  planArticleImages,
+  upsertSlotImage,
+  type PlannedSlotImage,
+} from "../../../src/lib/contentImagePlacement.ts";
 // 匯入熱點的去重鍵與熱度：與 content-sources／看板共用同一套純函式（PRD §10）
 import {
   contentFingerprint,
@@ -45,6 +51,7 @@ import {
   type ComposedLongform,
 } from "../../../src/lib/contentSocialGenerate.ts";
 import {
+  askSocialJson,
   composeWithGrok,
   grokConfigured,
   grokModel,
@@ -3246,6 +3253,42 @@ async function handleUpdateTarget(
 }
 
 // ============================================================
+// 動作：rewrite_image_prompt
+// 只把圖片正前方最近一段交給模型，依改寫方向重寫提示詞。不讀整篇文章。
+// ============================================================
+
+async function handleRewriteImagePrompt(body: Record<string, unknown>): Promise<{ prompt: string }> {
+  const markdown = typeof body.markdown === "string" ? body.markdown : "";
+  const slotId = asTrimmedString(body.slot_id) ?? "cover";
+  const title = asTrimmedString(body.title) ?? "";
+  const direction = (asTrimmedString(body.direction) ?? "").slice(0, 200);
+  const paragraph = paragraphBeforeImage(markdown, slotId, title);
+  if (!paragraph) fail(400, "no_paragraph", "圖片前面沒有可分析的段落");
+
+  const asked = await askSocialJson(
+    [
+      "你是雜誌配圖的提示詞編輯。只根據「圖片正前方最近的一段正文」決定畫面。",
+      "不要使用、不要推測這一段以外的文章內容。",
+      "寫一條英文生圖提示詞：寫實編輯照片，畫面裡不要文字、浮水印、標誌。",
+      "畫面要對應該段裡的具體物件、動作或場景。",
+      "若有改寫方向，必須遵守。",
+      '只輸出 JSON：{"prompt":"..."}',
+      "",
+      `主題（只用於辨認，不要把整篇標題畫進畫面）：${title || "文章"}`,
+      "",
+      "最近一段：",
+      paragraph,
+      "",
+      `改寫方向：${direction || "依這一段的具體畫面來配圖"}`,
+    ].join("\n"),
+    20_000,
+  );
+  const fromModel = typeof asked?.prompt === "string" ? asked.prompt.replace(/\s+/g, " ").trim() : "";
+  const prompt = (fromModel || buildImagePromptFromParagraph(title, paragraph, direction)).slice(0, 800);
+  return { prompt };
+}
+
+// ============================================================
 // 動作：schedule_post（日曆排期／取消排期；PRD §10 審核／看板／日曆、M4-08）
 //
 // 狀態機（只有這兩種狀態可以動時間，其餘 409 invalid_transition）：
@@ -4148,6 +4191,7 @@ const ACTION_PERMISSIONS: Record<string, ContentAction> = {
   // M4-07：單一帳號的導流文案屬一般編輯
   update_target: "write",
   generate_media: "write",
+  rewrite_image_prompt: "write",
   // M4-08：排期會決定「什麼時候發出去」，視同批准
   schedule_post: "approve",
   // M4-09：發佈包是對外交付物，視同批准
@@ -4174,6 +4218,7 @@ const ACTION_HANDLERS: Record<string, ActionHandler> = {
   update_post: (db, _actor, body) => handleUpdatePost(db, body),
   update_target: (db, _actor, body) => handleUpdateTarget(db, body),
   generate_media: (db, _actor, body) => handleGenerateMedia(db, body),
+  rewrite_image_prompt: (_db, _actor, body) => handleRewriteImagePrompt(body),
   schedule_post: (db, _actor, body) => handleSchedulePost(db, body),
   social_package: (db, actor, body) => handleSocialPackage(db, actor, body),
   autopilot_status: (db) => handleAutopilotStatus(db),

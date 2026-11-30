@@ -44,33 +44,59 @@ export function planArticleImages(title: string, markdown: string | null | undef
   const later = chosen[1] ?? null;
   const sameSection = !later || later.heading === early?.heading;
 
+  const coverParagraph = proseAt(intro.text, 0) || firstProse(markdown || '');
+  const earlyParagraph = proseAt(early?.text || intro.text, 0);
+  const laterParagraph = sameSection
+    ? proseAt(early?.text || intro.text, 1)
+    : proseAt(later?.text || '', 0);
+
   return [
     {
       slotId: 'cover',
       alt: clip(title || '封面', 80),
-      prompt: buildPrompt(title, null, intro.text || markdown || ''),
+      prompt: buildImagePromptFromParagraph(title, coverParagraph),
       anchorHeading: null,
       paragraphIndex: 0,
     },
     {
       slotId: 'inline-1',
       alt: clip(early?.heading || '文內配圖 1', 80),
-      prompt: buildPrompt(title, early?.heading ?? null, early?.text || intro.text),
+      prompt: buildImagePromptFromParagraph(title, earlyParagraph),
       anchorHeading: early?.heading ?? null,
       paragraphIndex: 0,
     },
     {
       slotId: 'inline-2',
       alt: clip((sameSection ? null : later?.heading) || '文內配圖 2', 80),
-      prompt: buildPrompt(
-        title,
-        sameSection ? early?.heading ?? null : later?.heading ?? null,
-        sameSection ? paragraphAt(early?.text || intro.text, 1) : (later?.text || ''),
-      ),
+      prompt: buildImagePromptFromParagraph(title, laterParagraph),
       anchorHeading: sameSection ? early?.heading ?? null : later?.heading ?? null,
       paragraphIndex: sameSection ? 1 : 0,
     },
   ];
+}
+
+/** 圖片標記正前方最近的一段正文。沒有標記時，用計劃插入點前面的那一段。 */
+export function paragraphBeforeImage(
+  markdown: string | null | undefined,
+  slotId: string,
+  title = '',
+): string {
+  const source = (markdown || '').replace(/\r\n/g, '\n');
+  const beforeMarker = proseBeforeMarker(source, slotId);
+  if (beforeMarker) return beforeMarker;
+  if (slotId === 'cover') return firstProse(source);
+  const plan = planArticleImages(title, source).find((item) => item.slotId === slotId);
+  if (!plan) return firstProse(source);
+  const section = sectionText(source, plan.anchorHeading);
+  return clip(proseAt(section, plan.paragraphIndex), 400) || firstProse(source);
+}
+
+/** 只用一段正文組提示詞，不帶文章其餘部分。 */
+export function buildImagePromptFromParagraph(title: string, paragraph: string, direction = ''): string {
+  const scene = clip(plain(paragraph), 360);
+  const subject = clip(title || '文章', 80);
+  const steer = direction.trim() ? ` Direction: ${clip(direction.trim(), 160)}.` : '';
+  return `${PROMPT_RULE} Article: ${subject}.${steer} Depict only this passage: ${scene}`.replace(/\s+/g, ' ').trim();
 }
 
 export function upsertSlotImage(
@@ -109,11 +135,41 @@ export function substituteAssetMarkers(html: string, replacements: Array<{ asset
   return next;
 }
 
-function buildPrompt(title: string, heading: string | null, text: string): string {
-  const scene = clip(plain(text), 240);
-  const subject = clip(title || '文章', 120);
-  const section = heading ? ` Section: ${clip(heading, 80)}.` : '';
-  return `${PROMPT_RULE} Article: ${subject}.${section} ${scene}`.replace(/\s+/g, ' ').trim();
+function proseBeforeMarker(markdown: string, slotId: string): string {
+  const match = new RegExp(`!\\[[^\\]]*\\]\\(mps-asset:${escapeRegExp(slotId)}:[^)]+\\)`).exec(markdown);
+  if (!match) return '';
+  return nearestProse(markdown.slice(0, match.index));
+}
+
+function sectionText(markdown: string, heading: string | null): string {
+  const sections = splitSections(markdown);
+  if (!heading) return sections.find((section) => !section.heading)?.text || '';
+  return sections.find((section) => section.heading === heading)?.text || '';
+}
+
+function nearestProse(before: string): string {
+  const blocks = before.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
+  for (let index = blocks.length - 1; index >= 0; index -= 1) {
+    const text = proseBlock(blocks[index]);
+    if (text) return clip(text, 400);
+  }
+  return '';
+}
+
+function firstProse(source: string): string {
+  const blocks = source.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
+  for (const block of blocks) {
+    const text = proseBlock(block);
+    if (text) return clip(text, 400);
+  }
+  return '';
+}
+
+function proseBlock(block: string): string {
+  if (/^#{1,6}\s/.test(block)) return '';
+  if (/^!\[[^\]]*\]\(/.test(block)) return '';
+  const text = plain(block);
+  return text.length >= 8 ? text : '';
 }
 
 function splitSections(markdown: string): SectionChunk[] {
@@ -130,6 +186,16 @@ function splitSections(markdown: string): SectionChunk[] {
 function paragraphAt(text: string, index: number): string {
   const paragraphs = text.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
   return paragraphs[index] || paragraphs[paragraphs.length - 1] || text;
+}
+
+function proseAt(text: string, index: number): string {
+  const paragraphs = text
+    .split(/\n\s*\n/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((block) => proseBlock(block))
+    .filter(Boolean);
+  return paragraphs[index] || paragraphs[paragraphs.length - 1] || '';
 }
 
 function insertAtAnchor(markdown: string, heading: string | null, paragraphIndex: number, line: string): string {
