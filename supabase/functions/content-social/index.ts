@@ -21,7 +21,7 @@ import {
   type MediaManifest,
   type MediaSlot,
 } from "../../../src/lib/contentDomains.ts";
-import { generateGeminiImage } from "../_shared/contentGeminiImage.ts";
+import { generateRunningHubImage } from "../_shared/contentRunningHubImage.ts";
 // 匯入熱點的去重鍵與熱度：與 content-sources／看板共用同一套純函式（PRD §10）
 import {
   contentFingerprint,
@@ -1941,10 +1941,10 @@ async function attachSignedMedia(db: Db, views: SocialPostView[]): Promise<Socia
 async function generateOneSlot(db: Db, post: SocialPostRow, slot: MediaSlot): Promise<MediaSlot> {
   const title = post.title || "文章";
   const prompt = slot.role === "cover"
-    ? `Photorealistic editorial cover, 16:9, no text, no watermark, no logo. Subject: ${title}. ${slot.alt}`
+    ? `Photorealistic editorial cover, no text, no watermark, no logo. Subject: ${title}. ${slot.alt}`
     : `Photorealistic editorial photo, no text, no watermark, no logo. Article: ${title}. Scene: ${slot.alt}`;
   try {
-    const image = await generateGeminiImage(prompt);
+    const image = await generateRunningHubImage(prompt);
     const extension = image.mimeType.includes("jpeg") ? "jpg" : "png";
     const storagePath = `social/${post.id}/${slot.id}-${Date.now()}.${extension}`;
     const blob = new Blob([image.bytes], { type: image.mimeType });
@@ -1964,9 +1964,9 @@ async function generateOneSlot(db: Db, post: SocialPostRow, slot: MediaSlot): Pr
         bytes: image.bytes.byteLength,
         source: "ai_generated",
         alt: slot.alt,
-        width: 1200,
-        height: slot.role === "cover" ? 675 : 800,
-        license_info: "Gemini 手動生成",
+        width: image.width,
+        height: image.height,
+        license_info: "RunningHub FLUX.2",
       })
       .select("id")
       .single();
