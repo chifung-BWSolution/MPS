@@ -555,7 +555,8 @@ export async function composeSocialImagePrompt(input: {
   const direction = (input.direction || "").replace(/\s+/g, " ").trim().slice(0, 200);
   const title = (input.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
   const timeoutMs = input.timeoutMs ?? 40_000;
-  const models = [grokModel(), "gemini-3.8-flash", "gemini-3.5-flash"];
+  const models = [grokModel(), "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"]
+    .filter((model, index, list) => list.indexOf(model) === index);
   let lastError: SocialLlmError | null = null;
 
   for (let attempt = 0; attempt < models.length; attempt += 1) {
