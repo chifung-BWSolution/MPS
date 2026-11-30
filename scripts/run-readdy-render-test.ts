@@ -1856,7 +1856,10 @@ assert.equal(
       },
       remove: () => {},
       setParent: () => {},
-      patch: () => {},
+      patch: (id: string, attrs: Record<string, unknown>) => {
+        const existing = wNodeMap.get(id);
+        if (existing) Object.assign(existing, attrs);
+      },
       assetReference: async (u: string) => ({ url: u }),
     },
   });
@@ -1958,6 +1961,47 @@ assert.equal(
     false,
     'No failure or placeholder warnings emitted when files.write reports nothing changed',
   );
+
+  // Verify $control__-prefixed keys do not double-prefix and empty-controls + insert-drop triggers tree.patch fallback
+  insertedNodes.length = 0;
+  const prefixedControlsApi = {
+    ...makeMockWidgetApi(true),
+    controls: {
+      components: async (ids: string[]) => Object.fromEntries(ids.map((id) => {
+        if (id.includes('ReaddyCarousel')) {
+          return [id, { controls: { $control__slidesJson: { id: '$control__slidesJson', title: 'Slides JSON' } } }];
+        }
+        if (id.includes('ReaddyCardSlider')) {
+          return [id, { controls: { $control__cardsJson: { id: '$control__cardsJson', title: 'Cards JSON' } } }];
+        }
+        return [id, { controls: {} }];
+      })),
+    },
+    tree: {
+      ...makeMockWidgetApi(true).tree,
+      insert: (type: string, id: string, attrs: Record<string, unknown>) => {
+        const n = { id, type, parent: attrs.parent, component: attrs.component, children: [] } as Record<string, unknown>;
+        insertedNodes.push({ type, id, attrs });
+        wNodeMap.set(id, n);
+        const p = wNodeMap.get(String(attrs.parent || '')) as { children?: Array<{ id: string; elementId: string }> } | undefined;
+        if (p && Array.isArray(p.children)) p.children.push({ id, elementId: String(attrs.elementId || '') });
+        return n;
+      },
+    },
+  };
+  const fallbackRes = await new Function('api', `return (async () => { ${widgetProgram} })();`)(prefixedControlsApi);
+  assert.deepEqual(fallbackRes.missingMarkers, []);
+  const patchedNodes = insertedNodes
+    .filter((n) => n.type === 'ComponentInstanceNode')
+    .map((n) => wNodeMap.get(n.id)!)
+    .filter(Boolean);
+  const patchedHero = patchedNodes.find((n) => String(n.component).includes('ReaddyCarousel'));
+  assert.ok(patchedHero && typeof patchedHero.$control__slidesJson === 'string' && String(patchedHero.$control__slidesJson).includes('/s2.jpg'), 'Prefixed control avoids double-$control__ and patches when insert drops it');
+  assert.equal(patchedHero!['$control__$control__slidesJson'], undefined, 'Must never emit double $control__$control__ prefix');
+  const patchedSlider = patchedNodes.find((n) => String(n.component).includes('ReaddyCardSlider'));
+  assert.ok(patchedSlider && typeof patchedSlider.$control__cardsJson === 'string' && String(patchedSlider.$control__cardsJson).includes('想看看你的活動可以怎樣呈現？'), 'Post-insert tree.patch applies cardsJson when controls lookup returned empty');
+  const patchedFaq = patchedNodes.find((n) => String(n.component).includes('ReaddyAccordion'));
+  assert.ok(patchedFaq && typeof patchedFaq.$control__itemsJson === 'string' && String(patchedFaq.$control__itemsJson).includes('最少要幾耐前預約？'), 'Empty controls lookup falls back to $control__<propName> via tree.patch');
 
   // Verify graceful fallback when canManageCodeFiles is false
   insertedNodes.length = 0;

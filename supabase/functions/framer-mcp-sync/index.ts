@@ -833,6 +833,11 @@ function buildRenderedOps(
     const isStack = isFlow && !isGrid;
     const isFixed = layout?.position === "fixed";
     const isAbsolute = isFixed || (root ? (absoluteRoots && !isFixed) : (!parentIsFlow || layout?.position === "absolute"));
+    const widgetKind = node.type === "widget" ? node.widget?.kind : undefined;
+    const effectiveZ =
+      widgetKind === "card-slider" || widgetKind === "marquee"
+        ? Math.max(5, Number(layout?.zIndex) || 0)
+        : (isFixed ? (layout?.zIndex ?? 50) : layout?.zIndex);
     const geometry = {
       visible: true,
       position: isFixed ? "fixed" : isAbsolute ? "absolute" : "relative",
@@ -840,7 +845,7 @@ function buildRenderedOps(
       height: layout?.height,
       maxWidth: !isAbsolute ? layout?.maxWidth : undefined,
       minHeight: layout?.minHeight,
-      zIndex: isFixed ? (layout?.zIndex ?? 50) : layout?.zIndex,
+      zIndex: effectiveZ,
       opacity: style?.opacity,
       left: isAbsolute ? (isFixed ? layout?.left || "0px" : layout?.left) : undefined,
       top: isAbsolute ? (isFixed ? layout?.top || "0px" : layout?.top) : undefined,
@@ -970,7 +975,10 @@ function buildRenderedOps(
       const contentItems: Variants[] = [];
       for (const child of children.values()) {
         const primary = child.desktop || child.tablet || child.phone;
-        if (isFullWidthNode(primary) && !hasTextNode(primary)) {
+        const isBackdropWidget =
+          primary?.type === "widget" &&
+          (primary.widget?.kind === "carousel" || primary.widget?.kind === "card-slider" || primary.widget?.kind === "marquee");
+        if (isFullWidthNode(primary) && !hasTextNode(primary) && (primary?.type !== "widget" || isBackdropWidget)) {
           backdropItems.push(child);
         } else {
           contentItems.push(child);
@@ -2091,10 +2099,25 @@ async function ensureCodeComponent(kind) {
       codeComponentCache[kind] = null;
       return null;
     }
-    const lookup = await api.controls.components([comp.id]);
-    const entry = lookup && lookup[comp.id];
-    const controls = entry && !entry.error ? entry.controls : null;
-    const resolved = { id: comp.id, controls };
+    let lookup = await api.controls.components([comp.id]);
+    const pickLookupEntry = (res) =>
+      (res && res[comp.id]) ||
+      (res && Object.values(res).find((v) => v && typeof v === "object" && !v.error && v.controls)) ||
+      null;
+    let entry = pickLookupEntry(lookup);
+    let controls = entry && !entry.error ? entry.controls : null;
+    if (!controls || (typeof controls === "object" && Object.keys(controls).length === 0)) {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      lookup = await api.controls.components([comp.id]);
+      entry = pickLookupEntry(lookup);
+      controls = entry && !entry.error ? entry.controls : null;
+    }
+    const resolved = {
+      id: comp.id,
+      controls,
+      lookupError: entry && entry.error ? String(entry.error) : null,
+      lookupKeys: lookup && typeof lookup === "object" ? Object.keys(lookup) : [],
+    };
     codeComponentCache[kind] = resolved;
     return resolved;
   } catch (error) {
@@ -2103,34 +2126,60 @@ async function ensureCodeComponent(kind) {
     return null;
   }
 }
-function mapWidgetControls(controls, propValues) {
+function mapWidgetControls(controls, propValues, nodeSnapshot) {
   const mapped = {};
-  if (!controls || !propValues) return mapped;
+  if (!propValues) return mapped;
   const titleMap = spec.controlTitles || {};
+  const stripPrefix = (k) => String(k || "").replace(/^\$control__/, "");
+  const toControlKey = (id) => {
+    const s = String(id || "");
+    return s.startsWith("$control__") ? s : "$control__" + s;
+  };
   const entries = Array.isArray(controls)
     ? controls.map((c) => [c && (c.key || c.name || c.id), c])
-    : Object.entries(controls);
+    : (controls && typeof controls === "object" ? Object.entries(controls) : []);
+  const nodeKeys = nodeSnapshot && typeof nodeSnapshot === "object" ? Object.keys(nodeSnapshot) : [];
+  const hasAnyControls = entries.length > 0;
   for (const [propName, rawValue] of Object.entries(propValues)) {
     if (rawValue === undefined || rawValue === null) continue;
     const expectedTitle = titleMap[propName];
+    const normTitles = Array.isArray(expectedTitle)
+      ? expectedTitle.map((t) => String(t).trim().toLowerCase())
+      : (expectedTitle ? [String(expectedTitle).trim().toLowerCase()] : []);
     let matchedId = null;
     for (const [entryKey, def] of entries) {
-      if (!def || typeof def !== "object") continue;
+      const cleanEntryKey = stripPrefix(entryKey);
+      if (!def || typeof def !== "object") {
+        if (cleanEntryKey === propName) {
+          matchedId = entryKey;
+          break;
+        }
+        continue;
+      }
       const id = def.id || entryKey;
-      const titleMatch = Array.isArray(expectedTitle)
-        ? expectedTitle.includes(def.title)
-        : Boolean(expectedTitle && def.title === expectedTitle);
+      const defTitle = String(def.title || def.label || "").trim().toLowerCase();
+      const titleMatch = Boolean(defTitle && normTitles.includes(defTitle));
       if (
-        entryKey === propName ||
-        def.key === propName ||
-        def.name === propName ||
+        cleanEntryKey === propName ||
+        stripPrefix(def.id) === propName ||
+        stripPrefix(def.key) === propName ||
+        stripPrefix(def.name) === propName ||
+        stripPrefix(def.property) === propName ||
         titleMatch
       ) {
         matchedId = id;
         break;
       }
     }
-    if (matchedId) mapped["$control__" + matchedId] = rawValue;
+    if (matchedId) {
+      mapped[toControlKey(matchedId)] = rawValue;
+    } else if (nodeKeys.includes("$control__" + propName)) {
+      mapped["$control__" + propName] = rawValue;
+    } else if (nodeKeys.includes(propName)) {
+      mapped[propName] = rawValue;
+    } else if (!hasAnyControls) {
+      mapped["$control__" + propName] = rawValue;
+    }
   }
   return mapped;
 }
@@ -2195,13 +2244,43 @@ async function writeSection(sectionSpec) {
       if (op.op === "widget") {
         const compInfo = op.widget ? await ensureCodeComponent(op.widget.kind) : null;
         if (compInfo && compInfo.id) {
-          const controlAttrs = mapWidgetControls(compInfo.controls, op.widgetProps);
+          const controlAttrs = mapWidgetControls(compInfo.controls, op.widgetProps, null);
           node = tree.insert("ComponentInstanceNode", wireId, {
             ...insertAttrs,
             ...controlAttrs,
             parent: parentId,
             component: compInfo.id,
           });
+          let instSnap = tree.get(node.id);
+          const desiredControls = mapWidgetControls(compInfo.controls, op.widgetProps, instSnap);
+          const missingPatch = {};
+          for (const [ck, cv] of Object.entries(desiredControls)) {
+            if (!instSnap || instSnap[ck] !== cv) missingPatch[ck] = cv;
+          }
+          if (Object.keys(missingPatch).length > 0 && typeof tree.patch === "function") {
+            try { tree.patch(node.id, missingPatch); } catch { /* Best-effort control patch */ }
+            instSnap = tree.get(node.id);
+          }
+          const primaryKey = ["slidesJson", "cardsJson", "itemsJson", "linksJson", "tabsJson", "statesJson", "fieldsJson"]
+            .find((k) => op.widgetProps && op.widgetProps[k] !== undefined);
+          const hasPrimaryValue = (snap, expected) => Boolean(
+            snap && Object.keys(snap).some((k) => (k.startsWith("$control__") || k === primaryKey) && snap[k] === expected),
+          );
+          if (primaryKey && !hasPrimaryValue(instSnap, op.widgetProps[primaryKey]) && typeof tree.patch === "function") {
+            try { tree.patch(node.id, op.widgetProps); } catch { /* Best-effort raw prop fallback */ }
+            instSnap = tree.get(node.id);
+          }
+          if (primaryKey && !hasPrimaryValue(instSnap, op.widgetProps[primaryKey])) {
+            const ctrlKeys = compInfo.controls && typeof compInfo.controls === "object" ? Object.keys(compInfo.controls) : [];
+            const nodeControlKeys = instSnap ? Object.keys(instSnap).filter((k) => k.startsWith("$control__") || k.endsWith("Json")) : [];
+            warnings.push(
+              "Code Component 控制項未生效 (" + (op.widget?.kind || "widget") + ", comp=" + compInfo.id +
+              (compInfo.lookupError ? ", err=" + compInfo.lookupError : "") +
+              ", controls=" + JSON.stringify(ctrlKeys.slice(0, 8)) +
+              ", attempted=" + JSON.stringify(Object.keys(desiredControls).slice(0, 8)) +
+              ", nodeKeys=" + JSON.stringify(nodeControlKeys.slice(0, 8)) + ")",
+            );
+          }
         } else {
           warnings.push("互動組件改以預留框匯入: " + (op.attrs?.name || op.widget?.kind || "widget"));
           node = tree.insert("FrameNode", wireId, { ...insertAttrs, parent: parentId });
@@ -2787,6 +2866,39 @@ Deno.serve(async (req: Request) => {
       });
       assertMcpOk(result);
       const payload = extractExecPayload(result);
+      const collectExecRejections = (src: unknown): string[] => {
+        const out: string[] = [];
+        const inspect = (obj: unknown) => {
+          if (!obj || typeof obj !== "object") return;
+          const rec = obj as Record<string, unknown>;
+          for (const key of ["rejected", "rejectedKeys", "failedKeys", "diagnostics"]) {
+            const val = rec[key];
+            if (Array.isArray(val) && val.length > 0) {
+              out.push(`${key}: ${JSON.stringify(val.slice(0, 6))}`);
+            } else if (val && typeof val === "object" && Object.keys(val as Record<string, unknown>).length > 0) {
+              out.push(`${key}: ${JSON.stringify(val)}`);
+            }
+          }
+        };
+        inspect(src);
+        if (src && typeof src === "object") {
+          const outObj = (src as Record<string, unknown>).output;
+          inspect(outObj);
+          if (outObj && typeof outObj === "object") inspect((outObj as Record<string, unknown>).result);
+        }
+        return out;
+      };
+      const rejectionNotes = [...collectExecRejections((result as Record<string, unknown>)?.structuredContent)];
+      const rawMcpText = extractMcpText(result);
+      if (rawMcpText) {
+        try {
+          rejectionNotes.push(...collectExecRejections(JSON.parse(rawMcpText)));
+        } catch { /* Non-JSON MCP text */ }
+      }
+      if (rejectionNotes.length > 0) {
+        const existingWarnings = Array.isArray(payload.warnings) ? payload.warnings.map(String) : [];
+        payload.warnings = [...existingWarnings, ...rejectionNotes.map((n) => `Framer exec ${n}`)];
+      }
       const wroteSection = Boolean((spec.sections && spec.sections.length > 0) || spec.ops.length > 0);
       if (wroteSection && !payload.sectionId) {
         const raw = extractMcpText(result).replace(/\s+/g, " ").trim().slice(0, 300);
