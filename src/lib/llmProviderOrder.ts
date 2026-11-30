@@ -22,6 +22,13 @@ export function resolveGeminiModel(model: string | null | undefined): string {
   return value;
 }
 
+/** 這個 xAI 團隊沒有 grok-4.7。空值或 4.7 都改走已在用的 grok-4.5。 */
+export function resolveGrokModel(model: string | null | undefined): string {
+  const value = (model || '').trim();
+  if (!value || value.toLowerCase() === 'grok-4.7') return DEFAULT_CONNECTED_MODELS.grok;
+  return value;
+}
+
 export function modelProviderId(model: string): TextLlmProvider | null {
   const value = model.trim().toLowerCase();
   if (!value) return null;

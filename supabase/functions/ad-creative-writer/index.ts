@@ -12,7 +12,7 @@ import {
   type AdBrief,
   type AdCreativeResult,
 } from "../../../src/lib/adCreative.ts";
-import { resolveGeminiModel, TEXT_LLM_ORDER } from "../../../src/lib/llmProviderOrder.ts";
+import { resolveGeminiModel, resolveGrokModel, TEXT_LLM_ORDER } from "../../../src/lib/llmProviderOrder.ts";
 
 /**
  * 文案工坊 · 廣告切角與 A/B 文案矩陣 · 生成 Edge Function
@@ -247,6 +247,7 @@ async function callGemini(
             temperature: 0.8,
             maxOutputTokens: MAX_OUTPUT_TOKENS,
             responseMimeType: "application/json",
+            thinkingConfig: { thinkingBudget: 0 },
           },
           safetySettings: [],
         }),
@@ -430,7 +431,7 @@ Deno.serve(async (req: Request) => {
     return failJson(503, "llm_not_configured", "系統未設定 AI，請聯絡管理員");
   }
 
-  const grokModel = (Deno.env.get("GROK_MODEL") || "").trim() || DEFAULT_GROK_MODEL;
+  const grokModel = resolveGrokModel((Deno.env.get("GROK_MODEL") || "").trim() || DEFAULT_GROK_MODEL);
   const geminiModel = resolveGeminiModel((Deno.env.get("GEMINI_MODEL") || "").trim() || DEFAULT_GEMINI_MODEL);
 
   const startedAt = Date.now();

@@ -14,7 +14,7 @@ import {
   type CopyPlatform,
   type CopyVariant,
 } from "../../../src/lib/crosspost.ts";
-import { resolveGeminiModel, TEXT_LLM_ORDER } from "../../../src/lib/llmProviderOrder.ts";
+import { resolveGeminiModel, resolveGrokModel, TEXT_LLM_ORDER } from "../../../src/lib/llmProviderOrder.ts";
 
 /**
  * 跨平台一稿多發 · 生成 Edge Function
@@ -243,8 +243,9 @@ async function callGemini(
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           generationConfig: {
             temperature: 0.7,
-            maxOutputTokens: 4096,
+            maxOutputTokens: 8192,
             responseMimeType: "application/json",
+            thinkingConfig: { thinkingBudget: 0 },
           },
           safetySettings: [],
         }),
@@ -456,7 +457,7 @@ Deno.serve(async (req: Request) => {
     return failJson(503, "llm_not_configured", "系統未設定 AI，請聯絡管理員");
   }
 
-  const grokModel = (Deno.env.get("GROK_MODEL") || "").trim() || DEFAULT_GROK_MODEL;
+  const grokModel = resolveGrokModel((Deno.env.get("GROK_MODEL") || "").trim() || DEFAULT_GROK_MODEL);
   const geminiModel = resolveGeminiModel((Deno.env.get("GEMINI_MODEL") || "").trim() || DEFAULT_GEMINI_MODEL);
 
   const keyed: Record<Provider, { model: string; apiKey: string }> = {
