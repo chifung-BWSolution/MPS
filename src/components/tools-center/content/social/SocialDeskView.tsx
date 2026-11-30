@@ -397,6 +397,13 @@ function PostCard({
   const reviewBusy = acting === `review:${post.id}`;
   const markBusy = acting === `mark:${post.id}`;
   const siteArticles = post.site_articles ?? [];
+  const generatedByAi = post.generator === 'gemini' || post.generator === 'grok';
+  const generatorTitle =
+    post.generator === 'gemini'
+      ? '由 Gemini 生成'
+      : post.generator === 'grok'
+        ? '由 Grok 生成'
+        : '模板快版（未呼叫模型）';
   const waitingForSiteArticle =
     (post.domains?.length ?? 0) > 0 && siteArticles.length === 0 && !post.enrich_note;
   const showPlatformGrid = groups.length > 0 || siteArticles.length > 0 || waitingForSiteArticle;
@@ -412,15 +419,15 @@ function PostCard({
           </span>
         )}
         <span
-          title={post.generator === 'grok' ? '由 Grok 生成' : '模板快版（未呼叫模型）'}
+          title={generatorTitle}
           className={cn(
             'rounded border px-1.5 py-[1px] text-[10.5px] font-semibold',
-            post.generator === 'grok'
+            generatedByAi
               ? 'border-teal-200 bg-teal-50 text-teal-700'
               : 'border-slate-200 bg-white text-slate-500',
           )}
         >
-          {post.generator === 'grok' ? 'AI 生成' : '模板草稿'}
+          {generatedByAi ? 'AI 生成' : '模板草稿'}
         </span>
         <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground" title={post.event_title}>
           熱點：{post.event_title || '—'}

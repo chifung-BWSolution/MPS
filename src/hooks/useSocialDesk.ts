@@ -100,7 +100,7 @@ export interface SocialDeskPost {
   scheduled_at: string | null;
   approved_at: string | null;
   created_at: string;
-  /** template｜grok：這篇是 AI 生成還是模板草稿 */
+  /** template｜gemini｜grok：這篇是 AI 生成還是模板草稿 */
   generator: string;
   domains?: string[];
   media_manifest?: MediaManifest;

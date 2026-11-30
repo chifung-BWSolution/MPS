@@ -76,7 +76,7 @@ import {
  * content-social｜社媒自動營運（熱點 → 1 篇長文 + 每個帳號一條導流；同一事件不重複生成）
  *
  * 這一版把最小鏈路打通：熱點 → 產稿 → 審核 → 排期／標記已發，並自動推進。
- * 文案預設用 **Grok（xAI）** 生成；沒有 key、超時或格式錯誤時自動退回模板，
+ * 文案用 **Gemini** 生成；沒有 key、超時或格式錯誤時自動退回模板，
  * 所以「模型壞了」不會讓整條自動化停擺（稿件會標 generator 區分來源）。
  *
  * actions（全部 POST JSON body；回應一律 { ok, data } / { ok:false, code, error }）：
@@ -472,7 +472,7 @@ interface SocialPostView {
   scheduled_at: string | null;
   approved_at: string | null;
   created_at: string;
-  /** template｜grok：讓 UI 誠實標示這篇是 AI 還是模板 */
+  /** template｜gemini｜grok：讓 UI 誠實標示這篇是 AI 還是模板 */
   generator: string;
   domains: string[];
   media_manifest: MediaManifest;
@@ -1021,8 +1021,8 @@ async function generateForEvent(
       body_html: renderMarkdownToHtml(longform.body_md),
       // 一律先進待審：自動化只負責產稿，批准仍由真人決定
       status: "pending_review",
-      // template｜grok：UI 會標示來源，模板 fallback 不會被誤認成 AI
-      generator: llm ? "grok" : "template",
+      // template｜gemini：UI 會標示來源，模板 fallback 不會被誤認成 AI
+      generator: llm ? "gemini" : "template",
       domains: [],
       media_manifest: emptyMediaManifest(),
       enrich_note: null,
@@ -1060,7 +1060,7 @@ async function generateForEvent(
     copiesByPlatform,
   );
 
-  // 用量與成本：只有真的呼叫 Grok 才記
+  // 用量與成本：只有真的呼叫 Gemini 才記
   if (llm) await recordSocialUsage(db, post.id, llm.usage);
 
   // 只貼標題的熱點：用生成出的摘要回填，讓看板卡片有「標題 + 註釋」
@@ -1102,7 +1102,7 @@ async function insertPostWithoutFingerprint(
       body_md: longform.body_md,
       body_html: renderMarkdownToHtml(longform.body_md),
       status: "pending_review",
-      generator: llm ? "grok" : "template",
+      generator: llm ? "gemini" : "template",
       domains: [],
       media_manifest: emptyMediaManifest(),
       enrich_note: null,
@@ -1162,7 +1162,7 @@ function uniqueRosterAccounts(eligible: GroupWithAccounts[]): SocialAccountRow[]
 }
 
 /**
- * 嘗試用 Grok 產稿；任何失敗（沒有 key／超時／格式錯）都退回模板，
+ * 嘗試用 Gemini 產稿；任何失敗（沒有 key／超時／格式錯）都退回模板，
  * 讓自動化不會因為模型問題停擺。
  */
 async function tryComposeWithLlm(
@@ -1178,12 +1178,12 @@ async function tryComposeWithLlm(
       eventUrl: event.url,
       groupName,
       platforms,
-      // grok-4.3 實測 60 秒內可完成；仍留 fallback，超時就退回模板
+      // Gemini 逾時就退回模板
       timeoutMs: 60_000,
       maxTokens: 2_000,
     });
   } catch (error) {
-    console.warn(`[content-social] Grok 生成失敗，退回模板：${errorMessage(error)}`);
+    console.warn(`[content-social] Gemini 生成失敗，退回模板：${errorMessage(error)}`);
     return null;
   }
 }
@@ -1202,7 +1202,7 @@ async function recordSocialUsage(
     use_case: "social",
     tokens_in: usage.tokens_in,
     tokens_out: usage.tokens_out,
-    // 以公開牌價估算（Grok 4 系列：$3 in／$15 out per 1M tokens）；實際以 xAI 帳單為準
+    // 以公開牌價估算；實際以 Gemini 帳單為準
     cost_usd: estimateLlmCostUsd(usage.model, usage.tokens_in, usage.tokens_out),
   });
   if (error) {
@@ -1577,7 +1577,7 @@ async function findDuplicateEvent(
 
 /**
  * 把重複事件併進保留事件：
- *   - 兩邊的稿一起挑「最值得留的一篇」（狀態 > grok > 導流數 > 時間），
+ *   - 兩邊的稿一起挑「最值得留的一篇」（狀態 > AI 生成 > 導流數 > 時間），
  *     其餘的導流搬過去後刪掉，避免為了合併事件反而刪掉已批准／AI 稿
  *   - 重複報導掛進保留事件的 item_ids（AIHOT 的 event_items 概念），熱度累加
  *   - 重複事件標成 ignored + duplicate_of，之後不會再被掃描或比對
@@ -2413,7 +2413,7 @@ async function handleAutoTick(
 }
 
 /**
- * 診斷：確認 Grok 是否可用（只給 service_role）。
+ * 診斷：確認 Gemini 是否可用（只給 service_role）。
  * 會實際打一次小請求，回傳模型、token 用量與樣本標題；
  * 失敗時回 ok:false 但不拋錯，方便維運一眼看出是 key、額度還是格式問題。
  */
@@ -2430,7 +2430,7 @@ async function handleLlmCheck(body: Record<string, unknown> = {}): Promise<unkno
   }
 
   if (!configured) {
-    return { configured: false, ok: false, model, error: "XAI_API_KEY 未設定" };
+    return { configured: false, ok: false, model, error: "GEMINI_API_KEY 未設定" };
   }
 
   const timeoutMs = Math.min(
@@ -2441,7 +2441,7 @@ async function handleLlmCheck(body: Record<string, unknown> = {}): Promise<unkno
   try {
     const result = await composeWithGrok({
       eventTitle: "換季敏感肌點樣揀潔面？",
-      eventSummary: "測試用：確認 Grok 能回傳合法 JSON。",
+      eventSummary: "測試用：確認 Gemini 能回傳合法 JSON。",
       platforms: ["instagram"],
       timeoutMs,
       model,

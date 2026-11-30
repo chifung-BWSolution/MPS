@@ -242,13 +242,14 @@ export interface DedupePostLike {
 }
 
 /**
- * 保留哪一篇：狀態最先進、其次 AI 生成（grok）優先於模板、
+ * 保留哪一篇：狀態最先進、其次 AI 生成（gemini／舊的 grok）優先於模板、
  * 再其次導流帳號最多（合併後不漏帳號）、最後最早建立（看板上原本就在的那張）。
  */
 export function comparePostForKeep(left: DedupePostLike, right: DedupePostLike): number {
   const rank = (post: DedupePostLike) => POST_KEEPER_STATUS_RANK[post.status] ?? 1;
   if (rank(left) !== rank(right)) return rank(right) - rank(left);
-  const generator = (post: DedupePostLike) => (post.generator === 'grok' ? 1 : 0);
+  const generator = (post: DedupePostLike) =>
+    post.generator === 'gemini' || post.generator === 'grok' ? 1 : 0;
   if (generator(left) !== generator(right)) return generator(right) - generator(left);
   const targets = (post: DedupePostLike) => Number(post.target_count ?? 0);
   if (targets(left) !== targets(right)) return targets(right) - targets(left);

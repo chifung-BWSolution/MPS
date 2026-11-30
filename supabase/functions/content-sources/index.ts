@@ -27,7 +27,7 @@ import {
 } from "../_shared/contentSocialLlm.ts";
 import { estimateLlmCostUsd } from "../../../src/lib/contentFormat.ts";
 
-/** 呼叫 Grok 判斷兩則報導的關係，並把 token 用量寫進 content_llm_usage（use_case=social_dedupe） */
+/** 呼叫 Gemini 判斷兩則報導的關係，並把 token 用量寫進 content_llm_usage（use_case=social_dedupe） */
 async function judgeWithUsage(
   db: Db,
   input: {
