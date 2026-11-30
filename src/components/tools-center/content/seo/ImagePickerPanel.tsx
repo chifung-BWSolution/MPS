@@ -60,6 +60,8 @@ export interface ImagePickerPanelProps {
   onSelectCover: (assetId: string | null) => Promise<void> | void;
   onGenerateCover: () => Promise<void> | void;
   className?: string;
+  /** 放進頁籤同一張卡時，去掉自己的外框 */
+  embedded?: boolean;
 }
 
 function AssetThumb({
@@ -149,6 +151,7 @@ export function ImagePickerPanel({
   onSelectCover,
   onGenerateCover,
   className,
+  embedded = false,
 }: ImagePickerPanelProps) {
   const library = useContentAssets(siteId || null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
@@ -231,10 +234,14 @@ export function ImagePickerPanel({
   const isSuggested = (asset: ContentAsset) =>
     (asset.tags ?? []).some((tag) => suggestedTagSet.has(String(tag).trim().toLowerCase()));
 
+  const sectionClass = embedded
+    ? 'border-b border-[rgba(13,26,45,0.06)] bg-white p-3 last:border-b-0'
+    : 'rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card';
+
   return (
-    <div className={cn('space-y-3', className)}>
+    <div className={cn(embedded ? 'divide-y-0' : 'space-y-3', className)}>
       {/* 封面 */}
-      <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card">
+      <div className={sectionClass}>
         <div className="mb-2 flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#0d1a2d]">
             <ImageIcon size={13} className="text-teal-600" strokeWidth={2} />
@@ -337,7 +344,7 @@ export function ImagePickerPanel({
       </div>
 
       {/* 內文圖 */}
-      <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card">
+      <div className={sectionClass}>
         <div className="mb-2 flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#0d1a2d]">
             <Images size={13} className="text-teal-600" strokeWidth={2} />
@@ -385,7 +392,7 @@ export function ImagePickerPanel({
       </div>
 
       {/* 素材庫 */}
-      <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card">
+      <div className={sectionClass}>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#0d1a2d]">
             <Images size={13} className="text-teal-600" strokeWidth={2} />

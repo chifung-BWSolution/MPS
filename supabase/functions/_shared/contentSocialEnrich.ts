@@ -1,13 +1,15 @@
 /**
  * 社媒批次寫完之後：打領域標籤，並為領域命中的已啟用站點各寫一篇待審文章。
- * 不生圖。同一 post + site 已有文章就跳過。
+ * 文字模型不生照片。封面用 SVG 圖卡，已有文章但沒封面時也會補上。
+ * 同一 post + site 已有文章就不再重寫正文。
  */
 
-import { askTextLlmJson, generateArticleWithLlm } from "./contentLlm.ts";
+import { askSocialJson, generateSocialSiteArticle } from "./contentSocialLlm.ts";
 import { getContentAdapter } from "./contentAdapters/index.ts";
 import { ContentVaultError, unsealCredential } from "./contentVault.ts";
 import { serviceClient } from "./contentAuth.ts";
 import { renderMarkdownToHtml } from "../../../src/lib/contentGenerate.ts";
+import { buildSvgCard, SVG_CARD_HEIGHT, SVG_CARD_WIDTH } from "../../../src/lib/contentMedia.ts";
 import {
   canonicalUrl,
   ensureUniqueSlug,
@@ -32,6 +34,68 @@ import {
 import type { ContentBrief, ContentSite } from "../../../src/lib/contentTypes.ts";
 
 type Db = ReturnType<typeof serviceClient>;
+
+const COVER_BUCKET = "content-assets";
+
+/** 沒有封面才補一張 SVG 圖卡。文字模型沒有生圖能力，不呼叫影像 API。 */
+async function ensureSvgCover(db: Db, articleId: string, siteName: string | null): Promise<void> {
+  const { data: article, error } = await db
+    .from("content_articles")
+    .select("id, site_id, title, excerpt, cover_asset_id")
+    .eq("id", articleId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  const row = article as {
+    id: string;
+    site_id: string;
+    title: string | null;
+    excerpt: string | null;
+    cover_asset_id: string | null;
+  } | null;
+  if (!row || row.cover_asset_id) return;
+
+  const title = text(row.title) || "未命名文章";
+  const svg = buildSvgCard({
+    title,
+    subtitle: text(row.excerpt) || null,
+    brand: siteName,
+    variant: "cover",
+  });
+  const bytes = new TextEncoder().encode(svg);
+  const storagePath = `sites/${row.site_id}/covers/${articleId}.svg`;
+  const { error: uploadError } = await db.storage.from(COVER_BUCKET).upload(storagePath, bytes, {
+    contentType: "image/svg+xml",
+    upsert: true,
+  });
+  if (uploadError) throw new Error(uploadError.message);
+
+  const { data: asset, error: assetError } = await db
+    .from("content_assets")
+    .insert({
+      site_id: row.site_id,
+      bucket: COVER_BUCKET,
+      storage_path: storagePath,
+      filename: `${articleId}.svg`,
+      mime_type: "image/svg+xml",
+      bytes: bytes.byteLength,
+      source: "vector",
+      tags: ["cover"],
+      alt: title.slice(0, 200),
+      license_info: "MPS 自動生成圖卡",
+      width: SVG_CARD_WIDTH,
+      height: SVG_CARD_HEIGHT,
+    })
+    .select("id")
+    .single();
+  if (assetError || !asset) throw new Error(assetError?.message || "封面素材寫入失敗");
+
+  const { error: coverError } = await db
+    .from("content_articles")
+    .update({ cover_asset_id: (asset as { id: string }).id })
+    .eq("id", articleId)
+    .is("cover_asset_id", null);
+  if (coverError) throw new Error(coverError.message);
+}
 
 const ADAPTER_CREDENTIAL_KINDS: Record<string, string[]> = {
   next_custom: ["http_bearer", "http_hmac"],
@@ -72,7 +136,7 @@ async function loadPost(db: Db, postId: string) {
 async function classifyDomains(sample: string): Promise<ContentDomainId[]> {
   const inferred = inferDomainsFromText(sample);
   if (inferred.length > 0) return inferred;
-  const payload = await askTextLlmJson(
+  const payload = await askSocialJson(
     [
       "你只能從 beauty、fashion 兩個 id 裡選領域。beauty＝美妝，fashion＝時尚。",
       "不要發明其他標籤。沒有把握就回傳空陣列。只輸出 JSON：{\"domains\":[\"beauty\"]}",
@@ -94,7 +158,7 @@ async function describeArticles(
   const lines = articles
     .map((article, index) => `${index + 1}. ${article.title}｜${article.excerpt}`)
     .join("\n");
-  const payload = await askTextLlmJson(
+  const payload = await askSocialJson(
     [
       `閱讀「${siteName}」最近文章，用繁體中文摘要這站的內容喜好。`,
       "只輸出 JSON：{\"summary\":\"80字內\",\"preferences\":\"語氣、常寫題材、避免的寫法，120字內\"}",
@@ -293,7 +357,24 @@ export async function enrichSocialPost(db: Db, postId: string, startedAt: number
       .eq("post_id", post.id)
       .eq("site_id", siteId)
       .maybeSingle();
-    if (linked) continue;
+    if (linked?.article_id) {
+      try {
+        const { data: profileRow } = await db
+          .from("webandsystem_list")
+          .select("website_name")
+          .eq("id", siteId)
+          .maybeSingle();
+        await ensureSvgCover(
+          db,
+          text((linked as { article_id?: string }).article_id),
+          text((profileRow as { website_name?: string } | null)?.website_name) || null,
+        );
+      } catch (error) {
+        notes.push(`${siteId}：封面圖卡失敗`);
+        console.warn("[content-social-enrich] cover", error instanceof Error ? error.message : error);
+      }
+      continue;
+    }
 
     if (quota.limit > 0 && usedToday >= quota.limit) {
       notes.push(`${siteId}：今日文章上限已滿`);
@@ -352,11 +433,7 @@ export async function enrichSocialPost(db: Db, postId: string, startedAt: number
     };
 
     try {
-      const generated = await generateArticleWithLlm({
-        brief,
-        parseOptions: { brief },
-        timeoutMs: 40_000,
-      });
+      const generated = await generateSocialSiteArticle(brief, 55_000);
       const slug = ensureUniqueSlug(
         generated.generated.slug || slugifyTitle(generated.generated.title),
         await existingSlugs(db, siteId),
@@ -394,6 +471,12 @@ export async function enrichSocialPost(db: Db, postId: string, startedAt: number
       if (linkError) {
         notes.push(`${siteName}：文章已建立但關聯失敗`);
         continue;
+      }
+      try {
+        await ensureSvgCover(db, articleId, siteName);
+      } catch (error) {
+        notes.push(`${siteName}：文章已建立，封面圖卡失敗`);
+        console.warn("[content-social-enrich] cover", error instanceof Error ? error.message : error);
       }
       created += 1;
       usedToday += 1;
