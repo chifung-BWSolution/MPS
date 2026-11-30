@@ -186,14 +186,6 @@ interface PlatformGroup {
   copyText: string;
 }
 
-const META_PLATFORMS = new Set(['instagram', 'threads', 'facebook']);
-
-function deliveryRole(platform: string): string | null {
-  if (META_PLATFORMS.has(platform)) return '引流';
-  if (platform === 'xiaohongshu') return '手動發';
-  return null;
-}
-
 function groupTargetsByPlatform(targets: SocialDeskTarget[]): PlatformGroup[] {
   const buckets = new Map<string, SocialDeskTarget[]>();
   for (const target of targets) {
@@ -505,7 +497,6 @@ function PostCard({
             </div>
           )}
           {groups.map((group) => {
-            const role = deliveryRole(group.platform);
             const copyKey = `${post.id}:${group.platform}`;
             const copied = copiedKey === copyKey;
             const preview = truncateCopyPreview(group.copyText);
@@ -524,11 +515,8 @@ function PostCard({
                 className="flex min-h-[168px] cursor-pointer flex-col rounded-md border border-[rgba(13,26,45,0.08)] bg-[#fbfdff] px-2.5 py-2 text-left transition-colors hover:border-teal-200 hover:bg-white"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className="min-w-0">
-                    <span className="block text-[11.5px] font-bold text-[#0d1a2d]">
-                      {socialPlatformLabel(group.platform)}
-                    </span>
-                    {role && <span className="text-[10px] font-semibold text-teal-700">{role}</span>}
+                  <span className="text-[11.5px] font-bold text-[#0d1a2d]">
+                    {socialPlatformLabel(group.platform)}
                   </span>
                   <button
                     type="button"
