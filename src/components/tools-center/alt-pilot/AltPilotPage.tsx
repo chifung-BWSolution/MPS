@@ -301,6 +301,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
 
   const runIdRef = useRef<string | null>(null);
   const openedForSiteRef = useRef(false);
+  const applyingRunRef = useRef(false);
 
   const sites = useMemo(() => {
     const websites = profiles.filter((profile) => profile.profileType === 'website');
@@ -333,6 +334,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       const bundle = await fetchAltRunBundle(runId);
       setRun(bundle.run);
       setSuggestions(bundle.suggestions);
+      setImages(bundle.suggestions.map(imageFromSuggestion));
     } catch (refreshError) {
       if (isAltSchemaMissing(refreshError)) setSchemaMissing(true);
       else setError(altErrorMessage(refreshError));
@@ -368,6 +370,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const loadRun = useCallback(async (runId: string) => {
     setRunLoading(true);
     setError(null);
+    applyingRunRef.current = true;
     try {
       const bundle = await fetchAltRunBundle(runId);
       setRun(bundle.run);
@@ -387,6 +390,9 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       else setError(altErrorMessage(loadError));
     } finally {
       setRunLoading(false);
+      window.setTimeout(() => {
+        applyingRunRef.current = false;
+      }, 0);
     }
   }, []);
 
@@ -539,6 +545,10 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const failedCount = suggestions.filter((suggestion) => suggestion.status === 'failed').length;
 
   const handleSiteChange = (nextSiteId: string) => {
+    if (applyingRunRef.current) {
+      setSiteId(nextSiteId);
+      return;
+    }
     const previous = sites.find((site) => site.id === siteId);
     const next = sites.find((site) => site.id === nextSiteId);
     setSiteId(nextSiteId);

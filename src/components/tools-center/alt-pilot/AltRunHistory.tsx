@@ -60,7 +60,7 @@ export function AltRunHistory({
         <DialogHeader className="border-b border-border px-6 py-4 pr-12 text-left">
           <DialogTitle className="text-[16px]">歷史紀錄</DialogTitle>
           <DialogDescription className="text-[12px]">
-            最近 30 次頁面分析；點擊可重看建議與匯出。
+            最近 7 天的頁面分析；點擊可重看已保存的圖片與 ALT，不會再抓原本的網域。
           </DialogDescription>
         </DialogHeader>
 

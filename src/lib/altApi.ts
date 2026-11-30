@@ -349,10 +349,14 @@ export async function fetchAltModelUsage(preferredRunId?: string | null): Promis
   return picked;
 }
 
+export const ALT_RUN_TTL_DAYS = 7;
+
 export async function listAltRuns(limit = 30, siteId?: string | null): Promise<AltRunRow[]> {
+  const cutoff = new Date(Date.now() - ALT_RUN_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
   let query = supabase
     .from('alt_runs')
     .select('*')
+    .gte('created_at', cutoff)
     .order('created_at', { ascending: false })
     .limit(Math.max(1, Math.min(100, limit)));
   const scopedSiteId = (siteId || '').trim();

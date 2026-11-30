@@ -2,7 +2,7 @@
  * ALT Pilot · Edge Function
  *
  * Actions:
- *   analyze   抓頁 + 解析，寫 alt_runs
+ *   analyze   抓頁 + 解析，寫 alt_runs，並把圖片快照寫進 alt_suggestions
  *   generate  抓圖 + Gemini/Grok vision，寫 alt_suggestions / alt_llm_usage
  *   regenerate 單張重生成
  *   verify    重新抓頁，比對已批准 ALT 是否已寫回
@@ -411,6 +411,43 @@ function imageContextExcerpt(image: AltImageCandidate): string {
   );
 }
 
+const ALT_RETENTION_DAYS = 7;
+
+async function purgeExpiredAltRuns(admin: DbClient): Promise<void> {
+  const cutoff = new Date(Date.now() - ALT_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const { error } = await admin.from("alt_runs").delete().lt("created_at", cutoff);
+  if (error) console.error("[alt-pilot] purge expired runs", error);
+}
+
+async function persistAnalyzedImages(
+  admin: DbClient,
+  runId: string,
+  images: AltImageCandidate[],
+  keyword: string,
+): Promise<void> {
+  const rows = images
+    .filter((image) => /^https?:\/\//i.test(image.url))
+    .map((image) => ({
+      run_id: runId,
+      image_url: image.url,
+      image_host: imageHost(image.url),
+      filename: image.filename,
+      location: image.location,
+      current_alt: image.currentAlt,
+      context_excerpt: imageContextExcerpt(image),
+      keyword,
+      decorative: image.decorative,
+      status: "pending" as const,
+      suggested_alt: "",
+      short_alt: "",
+    }));
+  if (rows.length === 0) return;
+  const { error } = await admin
+    .from("alt_suggestions")
+    .upsert(rows, { onConflict: "run_id,image_url", ignoreDuplicates: true });
+  if (error) console.error("[alt-pilot] persist analyzed images", error);
+}
+
 function imageHost(url: string): string {
   try {
     return new URL(url).host;
@@ -782,8 +819,12 @@ async function handleAnalyze(admin: DbClient, body: Record<string, unknown>, app
 
   if (error) throw error;
 
+  const run = inserted as AltRunRow;
+  await persistAnalyzedImages(admin, run.id, analysis.images, keyword);
+  await purgeExpiredAltRuns(admin);
+
   return {
-    run: inserted as AltRunRow,
+    run,
     page: analysis.page,
     images: analysis.images,
     usage: await usageSummary(admin, settings),
