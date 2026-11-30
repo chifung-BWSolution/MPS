@@ -58,6 +58,8 @@ async function postGemini(params: {
   maxOutputTokens: number;
   signal: AbortSignal;
   operation: string;
+  /** 部分新模型不接受 thinkingBudget，傳 false 就不要帶這個欄位。 */
+  thinking?: boolean;
 }): Promise<{ ok: boolean; status: number; text: string; raw: string; tokensIn: number; tokensOut: number }> {
   const response = await fetchWithAiUsage(
     `${ENDPOINT}/${encodeURIComponent(params.model)}:generateContent`,
@@ -73,7 +75,7 @@ async function postGemini(params: {
           temperature: params.temperature,
           maxOutputTokens: params.maxOutputTokens,
           responseMimeType: "application/json",
-          thinkingConfig: { thinkingBudget: 0 },
+          ...(params.thinking === false ? {} : { thinkingConfig: { thinkingBudget: 0 } }),
         },
       }),
       signal: params.signal,
@@ -589,9 +591,10 @@ export async function composeSocialImagePrompt(input: {
         maxOutputTokens: 512,
         signal: controller.signal,
         operation: "social_image_prompt",
+        thinking: model === grokModel(),
       });
       if (!response.ok) {
-        const retryable = response.status === 404 || response.status === 429 || response.status === 503;
+        const retryable = response.status === 400 || response.status === 404 || response.status === 429 || response.status === 503;
         const error = new SocialLlmError(
           `http_${response.status}`,
           `Gemini 沒有寫出配圖提示詞：${response.raw.slice(0, 180)}`,
