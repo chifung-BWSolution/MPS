@@ -787,6 +787,12 @@ for (const heading of ['OFFICE DESIGN & BUILD', '讓現場音樂，成為賓客�
     assert.equal(texts[0].style?.fontSize, '16px');
     assert.equal(texts[1].text, '玻璃分區與會議室視線');
     assert.equal(texts[1].style?.fontSize, '20px');
+    const sceneLayout = (scene as { layout?: { mode?: string } }).layout;
+    if (sceneLayout?.mode !== 'stack') {
+      assert.equal(texts[0].layout?.position, 'absolute');
+      assert.equal(texts[1].layout?.position, 'absolute');
+      assert.notEqual(texts[0].layout?.top, texts[1].layout?.top);
+    }
   } finally {
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete (globalThis as Record<string, unknown>)[key];

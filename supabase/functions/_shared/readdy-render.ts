@@ -796,40 +796,47 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
           return fontPx(nestedCss.fontSize) === size;
         });
       };
-      type TextPiece = { text: string; left: number; top: number; right: number; bottom: number; size: number; source: Element };
+      type TextPiece = { text: string; left: number; top: number; right: number; bottom: number; size: number; source: Element; ink: boolean };
       const pieces: TextPiece[] = [];
+      const nextRow = (previous: TextPiece, piece: TextPiece) =>
+        piece.top - previous.top > Math.max(6, Math.min(previous.bottom - previous.top, piece.bottom - piece.top) * 0.45);
       const flushPieces = () => {
         if (!pieces.length) return;
         const ordered = pieces.slice().sort((a, b) => a.top - b.top || a.left - b.left);
         let text = "";
         let previous: TextPiece | null = null;
+        const rowTops: number[] = [];
         for (const piece of ordered) {
           const part = piece.text.replace(/[^\S\n]+/g, " ").replace(/ *\n */g, "\n").trim();
           if (!part) continue;
+          const row = !previous || nextRow(previous, piece);
           if (!previous) text = part;
-          else if (piece.top >= previous.bottom - 1) text += "\n" + part;
+          else if (row) text += "\n" + part;
           else text += (/\s$/.test(text) ? "" : " ") + part;
+          if (row) rowTops.push(piece.top);
           previous = piece;
         }
         if (text) {
           const sourceCss = getComputedStyle(ordered[0].source);
           const left = Math.min(...ordered.map((piece) => piece.left));
           const top = Math.min(...ordered.map((piece) => piece.top));
-          const right = Math.max(...ordered.map((piece) => piece.right));
           const sourceTag = ordered[0].source.tagName.toLowerCase();
-          const inColumn = Boolean(parentFlow && parentFlow.mode !== "grid" && parentFlow.direction !== "horizontal");
+          const inkWidth = Math.max(...ordered.map((piece) => piece.right - piece.left));
+          const width = ordered.some((piece) => piece.ink) ? inkWidth + Math.max(12, inkWidth * 0.06) : inkWidth;
+          const stride = rowTops.length > 1 ? rowTops[1] - rowTops[0] : 0;
+          const flowText = layout.mode === "stack" && layout.direction !== "horizontal";
           children.push({
             id: id + "-text-" + children.length,
             type: "text",
             text,
             htmlTag: /^h[1-6]$/.test(sourceTag) ? sourceTag : "p",
-            layout: inColumn
+            layout: flowText
               ? { position: "relative", width: "100%", height: "auto" }
               : {
                   position: "absolute",
                   left: round(left - box.left),
                   top: round(top - box.top),
-                  width: round(Math.max(24, right - left + 2)),
+                  width: round(Math.max(24, width)),
                   height: "auto",
                 },
             style: {
@@ -837,7 +844,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
               fontFamily: sourceCss.fontFamily,
               fontSize: sourceCss.fontSize,
               fontWeight: Number.parseInt(sourceCss.fontWeight, 10),
-              lineHeight: sourceCss.lineHeight,
+              lineHeight: stride > 0 ? Math.round(stride * 10) / 10 + "px" : sourceCss.lineHeight,
               letterSpacing: sourceCss.letterSpacing,
               textAlign: sourceCss.textAlign === "center" || sourceCss.textAlign === "right" || sourceCss.textAlign === "justify"
                 ? sourceCss.textAlign
@@ -851,7 +858,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
         const previous = pieces[pieces.length - 1];
         const sameSize = !previous || previous.size === piece.size;
         const near = !previous || (() => {
-          const sameLine = piece.top < previous.bottom - 1 && piece.left >= previous.left - 1;
+          const sameLine = !nextRow(previous, piece);
           const gap = sameLine ? piece.left - previous.right : piece.top - previous.bottom;
           const line = Math.max(8, piece.bottom - piece.top, previous.bottom - previous.top);
           return gap <= line * 0.85;
@@ -863,7 +870,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
         if (child instanceof Element) {
           if (child.tagName === "BR" && pieces.length) {
             const previous = pieces[pieces.length - 1];
-            pieces.push({ text: "\n", left: previous.left, top: previous.bottom, right: previous.left, bottom: previous.bottom + 1, size: previous.size, source: previous.source });
+            pieces.push({ text: "\n", left: previous.left, top: previous.bottom, right: previous.left, bottom: previous.bottom + 1, size: previous.size, source: previous.source, ink: previous.ink });
             return;
           }
           if (plainTextElement(child)) {
@@ -877,6 +884,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
               bottom: childBox.bottom,
               size: fontPx(childCss.fontSize),
               source: child,
+              ink: false,
             });
             return;
           }
@@ -899,6 +907,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
                 bottom: line.bottom,
                 size,
                 source: el,
+                ink: true,
               });
             }
           } else if (lines.length) {
@@ -910,6 +919,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
               bottom: Math.max(...lines.map((line) => line.bottom)),
               size,
               source: el,
+              ink: true,
             });
             flushPieces();
           }
