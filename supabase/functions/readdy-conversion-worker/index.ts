@@ -22,6 +22,10 @@ const PAGES_PER_WAKE = 3;
 const MAX_WAKE_MS = 180_000;
 const LEASE_MS = 4 * 60 * 1000;
 const SESSION_RETRY_MS = 360_000;
+const WRITE_CONCURRENCY = Deno.env.get("READDY_FRAMER_WRITE_CONCURRENCY") === "2" ? 2 : 1;
+
+type SessionHint = Record<string, unknown>;
+type PageCheckpoint = { jobId: string; sectionCount: number; prepared?: boolean };
 
 type PageRecord = ReaddyConversionPageResult & {
   pageId?: string;
@@ -35,9 +39,13 @@ type RunProgress = {
   currentPageId?: string | null;
   done?: number;
   total?: number;
-  pages?: PageRecord[];
+  pages?: Array<PageRecord | null>;
   attempts?: number[];
-  mcpSession?: Record<string, unknown> | null;
+  mcpSession?: SessionHint | null;
+  writeSessions?: Record<number, SessionHint | null>;
+  pageCheckpoints?: Record<number, PageCheckpoint>;
+  pageRetryAfter?: Record<number, string>;
+  singleWriter?: boolean;
   retryAfter?: string | null;
   leaseToken?: string | null;
   leaseUntil?: string | null;
@@ -81,6 +89,7 @@ type RunRow = {
   };
   progress: RunProgress;
   page_index: number;
+  updated_at: string;
   error: string | null;
 };
 
@@ -115,7 +124,7 @@ async function callFunction(name: string, body: Record<string, unknown>) {
 async function loadRun(id: string): Promise<RunRow | null> {
   const { data, error } = await supabaseAdmin()
     .from("framer_conversion_runs")
-    .select("id, user_id, project_key, status, payload, progress, page_index, error")
+    .select("id, user_id, project_key, status, payload, progress, page_index, updated_at, error")
     .eq("id", id)
     .maybeSingle();
   if (error) throw new Error(error.message);
@@ -125,14 +134,17 @@ async function loadRun(id: string): Promise<RunRow | null> {
 async function saveRun(
   id: string,
   patch: Record<string, unknown>,
-  opts?: { onlyIfNotCancelled?: boolean },
+  opts?: { expectedUpdatedAt?: string; leaseToken?: string | null },
 ): Promise<boolean> {
   let query = supabaseAdmin()
     .from("framer_conversion_runs")
     .update({ ...patch, updated_at: new Date().toISOString() })
     .eq("id", id);
-  if (opts?.onlyIfNotCancelled) {
+  if (opts) {
     query = query.in("status", ["queued", "running"]);
+    if (opts.expectedUpdatedAt) query = query.eq("updated_at", opts.expectedUpdatedAt);
+    if (opts.leaseToken) query = query.eq("progress->>leaseToken", opts.leaseToken);
+    if (opts.leaseToken === null) query = query.is("progress->>leaseToken", null);
     const { data, error } = await query.select("id");
     if (error) throw new Error(error.message);
     return Array.isArray(data) && data.length > 0;
@@ -166,8 +178,8 @@ async function triggerNextWake(id: string, token: string): Promise<boolean> {
 }
 
 async function finishRun(row: RunRow, progress: RunProgress, cancelled: boolean) {
-  const pages = progress.pages ?? [];
-  const unstarted = Math.max(0, row.payload.pages.length - pages.filter((page) => page.status).length);
+  const pages = (progress.pages ?? []).filter((page): page is PageRecord => Boolean(page));
+  const unstarted = Math.max(0, row.payload.pages.length - pages.length);
   const failed = cancelled || unstarted > 0 || pages.some((page) => page.status === "failed");
   let publishNote: string | undefined;
   if (!cancelled && pages.some((page) => page.status === "migrated")) {
@@ -176,7 +188,7 @@ async function finishRun(row: RunRow, progress: RunProgress, cancelled: boolean)
         action: "publish_project",
         framer_project_url: row.payload.framerProjectUrl,
         session_slot: 1,
-        mcp_session: progress.mcpSession ?? null,
+        mcp_session: progress.writeSessions?.[1] ?? progress.mcpSession ?? null,
       });
       publishNote = formatFramerPublishNote(published.publish as FramerPublishResult) ?? undefined;
     } catch (err) {
@@ -236,222 +248,300 @@ async function finishRun(row: RunRow, progress: RunProgress, cancelled: boolean)
   });
 }
 
-async function saveRunningStep(
-  id: string,
-  fallbackRow: RunRow,
-  patch: Record<string, unknown>,
-  progress: RunProgress,
-): Promise<boolean> {
-  const ok = await saveRun(id, patch, { onlyIfNotCancelled: true });
-  if (ok) return true;
-  const latest = await loadRun(id);
-  if (latest?.status === "cancelled") {
-    await finishRun(latest ?? fallbackRow, progress, true);
+async function parsePage(row: RunRow, page: RunRow["payload"]["pages"][number]): Promise<PageCheckpoint> {
+  const sourceOrigin = (row.payload.analysis as { sourceOrigin?: string }).sourceOrigin?.trim() || "";
+  let loaded: { code: string; includedFiles: string[]; repoMeta: Record<string, unknown> | null };
+  if (sourceOrigin) {
+    const ghMeta = row.payload.analysis.githubMeta as
+      | { repo?: string; full_name?: string; branch?: string; is_private?: boolean }
+      | null
+      | undefined;
+    loaded = {
+      code: "",
+      includedFiles: page.sourceFile ? [page.sourceFile] : [],
+      repoMeta:
+        row.payload.sourceType === "github" && ghMeta
+          ? {
+              repo: ghMeta.full_name || ghMeta.repo || row.payload.githubRepoUrl || "",
+              branch: ghMeta.branch || "",
+              file_path: page.sourceFile || "",
+              commit_sha: "",
+              is_private: Boolean(ghMeta.is_private),
+            }
+          : null,
+    };
+  } else if (row.payload.sourceType === "github" && row.payload.analysis.githubMeta) {
+    const bundle = await callFunction("readdy-github-fetch", {
+      action: "fetch_page_bundle",
+      repo_url: row.payload.githubRepoUrl,
+      branch: row.payload.analysis.githubMeta.branch,
+      page,
+      shared_files: row.payload.analysis.sharedFiles,
+      all_paths: row.payload.githubAllPaths,
+      project_name: row.payload.siteName,
+    });
+    loaded = {
+      code: String(bundle.code || ""),
+      includedFiles: Array.isArray(bundle.included_files) ? bundle.included_files as string[] : [],
+      repoMeta: (bundle.repo_meta as Record<string, unknown> | null) ?? null,
+    };
+  } else {
+    const assembled = assembleReaddyPageCode(
+      page as never,
+      row.payload.fileMap || {},
+      row.payload.analysis as never,
+    );
+    loaded = { code: assembled.code, includedFiles: assembled.includedFiles, repoMeta: null };
   }
-  return false;
+  if (!loaded.code.trim() && !sourceOrigin) {
+    throw new Error("這個頁面沒有可解析的代碼");
+  }
+
+  const parsed = await callFunction("readdy-parse-ir", {
+    user_id: row.user_id,
+    framer_project_url: row.payload.framerProjectUrl,
+    source_type: row.payload.sourceType,
+    github_repo_meta: loaded.repoMeta,
+    storage_bundle_path: row.payload.analysis.storageBundlePath ?? null,
+    grid_config: row.payload.gridConfig,
+    raw_readdy_code: loaded.code,
+    tailwind_config: row.payload.analysis.tailwindConfig ?? null,
+    asset_url_map: row.payload.analysis.assetUrlMap ?? {},
+    page_meta: {
+      path: page.path,
+      title: page.title,
+      locale: page.locale,
+      pageKind: page.pageKind,
+      sourceFile: page.sourceFile,
+      includedFiles: loaded.includedFiles,
+    },
+    css_tokens: row.payload.analysis.cssTokens,
+    project_name: row.payload.siteName,
+    source_origin: sourceOrigin || undefined,
+  });
+  const sectionCount = Array.isArray((parsed.ir_payload as { sections?: unknown[] } | undefined)?.sections)
+    ? ((parsed.ir_payload as { sections: unknown[] }).sections.length)
+    : 0;
+  if (sectionCount === 0) throw new Error("解析後沒有可寫入的區塊");
+  if (typeof parsed.job_id !== "string" || !parsed.job_id) {
+    throw new Error("解析未回傳工作 ID");
+  }
+  return { jobId: parsed.job_id, sectionCount };
+}
+
+function normalizedPagePath(path: string): string {
+  return ("/" + path.trim().replace(/^\/+|\/+$/g, "")).toLowerCase();
 }
 
 async function processRun(id: string, token?: string) {
   const wakeStartedAt = Date.now();
-  const row = await loadRun(id);
-  if (!row || row.status === "success" || row.status === "failed") return;
+  const loadedRow = await loadRun(id);
+  if (!loadedRow || loadedRow.status === "success" || loadedRow.status === "failed") return;
+  const row = loadedRow;
+  const progress: RunProgress = { ...(row.progress || {}) };
+  const previousToken = progress.leaseToken ?? null;
+  const leaseLive = Boolean(previousToken) && Date.parse(progress.leaseUntil || "") > Date.now();
+  if (leaseLive && previousToken !== token) return;
   if (row.status === "cancelled") {
-    await finishRun(row, { ...(row.progress || {}) }, true);
+    await finishRun(row, progress, true);
     return;
   }
-  const progress: RunProgress = { ...(row.progress || {}) };
-  const leaseUntil = Date.parse(progress.leaseUntil || "");
-  const leaseLive = Boolean(progress.leaseToken) && Number.isFinite(leaseUntil) && leaseUntil > Date.now();
-  if (leaseLive && progress.leaseToken !== token) return;
-  const nextToken = token && leaseLive ? token : crypto.randomUUID();
+
+  const nextToken = crypto.randomUUID();
+  const pages = progress.pages ??= [];
+  const attempts = progress.attempts ??= [];
+  const sessions = progress.writeSessions ??= { 1: progress.mcpSession ?? null };
+  const checkpoints = progress.pageCheckpoints ??= {};
+  const retryAfter = progress.pageRetryAfter ??= {};
+  const total = row.payload.pages.length;
+  if (progress.retryAfter && row.page_index < total) {
+    retryAfter[row.page_index] ??= progress.retryAfter;
+  }
+  progress.retryAfter = null;
   progress.leaseToken = nextToken;
   progress.leaseUntil = new Date(Date.now() + LEASE_MS).toISOString();
-  progress.total = row.payload.pages.length;
-  if (!(await saveRunningStep(id, row, { status: "running", progress }, progress))) {
-    return;
+  progress.total = total;
+  if (!(await saveRun(id, { status: "running", progress }, {
+    expectedUpdatedAt: row.updated_at,
+    leaseToken: previousToken,
+  }))) return;
+
+  let ownershipLost = false;
+  async function checkpoint(): Promise<boolean> {
+    if (ownershipLost) return false;
+    const index = row.payload.pages.findIndex((_, i) => !pages[i]);
+    progress.done = pages.filter(Boolean).length;
+    progress.leaseUntil = progress.leaseToken ? new Date(Date.now() + LEASE_MS).toISOString() : null;
+    const saved = await saveRun(id, {
+      status: "running",
+      page_index: index < 0 ? total : index,
+      progress,
+    }, { leaseToken: nextToken });
+    ownershipLost = !saved;
+    return saved;
   }
 
-  const pages = progress.pages ?? [];
-  progress.pages = pages;
-  const attempts = progress.attempts ?? [];
-  progress.attempts = attempts;
-  let processed = 0;
-  let index = row.page_index;
-
-  while (
-    processed < PAGES_PER_WAKE &&
-    index < row.payload.pages.length &&
-    (processed === 0 || Date.now() - wakeStartedAt < MAX_WAKE_MS)
-  ) {
-    const latest = await loadRun(id);
-    if (!latest || latest.status === "cancelled") {
-      await finishRun(latest ?? row, progress, true);
-      return;
-    }
-    if (progress.retryAfter && Date.parse(progress.retryAfter) > Date.now()) return;
-
+  function recordFailure(index: number, slot: number, error: unknown) {
     const page = row.payload.pages[index];
-    progress.currentPageId = page.id;
-    progress.currentLabel = `正在轉換 ${page.path}（${index + 1}/${row.payload.pages.length}）`;
-    progress.leaseUntil = new Date(Date.now() + LEASE_MS).toISOString();
-    if (!(await saveRunningStep(id, latest, { status: "running", page_index: index, progress }, progress))) {
+    const message = error instanceof Error ? error.message : String(error);
+    const limited = (error instanceof Error && error.name === "FramerSessionLimit") ||
+      isFramerSessionLimitError(message);
+    if (limited) {
+      progress.singleWriter = true;
+      sessions[slot] = null;
+      progress.mcpSession = sessions[1] ?? null;
+    }
+    if (limited && (attempts[index] ?? 0) < 1) {
+      attempts[index] = 1;
+      retryAfter[index] = new Date(Date.now() + SESSION_RETRY_MS).toISOString();
+      progress.currentLabel = `${page.path} 已達 Framer 工作階段上限，360 秒後再試`;
       return;
     }
+    pages[index] = {
+      path: page.path,
+      title: page.title,
+      status: "failed",
+      sectionCount: checkpoints[index]?.sectionCount ?? page.sectionCount ?? 0,
+      jobId: checkpoints[index]?.jobId,
+      error: message,
+      pageId: page.id,
+    };
+    delete retryAfter[index];
+    progress.currentLabel = `${page.path} 失敗：${message}`;
+  }
 
-    try {
-      const sourceOrigin = (row.payload.analysis as { sourceOrigin?: string }).sourceOrigin?.trim() || "";
-      let loaded: { code: string; includedFiles: string[]; repoMeta: Record<string, unknown> | null };
-      if (sourceOrigin) {
-        const ghMeta = row.payload.analysis.githubMeta as
-          | { repo?: string; full_name?: string; branch?: string; is_private?: boolean }
-          | null
-          | undefined;
-        loaded = {
-          code: "",
-          includedFiles: page.sourceFile ? [page.sourceFile] : [],
-          repoMeta:
-            row.payload.sourceType === "github" && ghMeta
-              ? {
-                  repo: ghMeta.full_name || ghMeta.repo || row.payload.githubRepoUrl || "",
-                  branch: ghMeta.branch || "",
-                  file_path: page.sourceFile || "",
-                  commit_sha: "",
-                  is_private: Boolean(ghMeta.is_private),
-                }
-              : null,
-        };
-      } else if (row.payload.sourceType === "github" && row.payload.analysis.githubMeta) {
-        const bundle = await callFunction("readdy-github-fetch", {
-          action: "fetch_page_bundle",
-          repo_url: row.payload.githubRepoUrl,
-          branch: row.payload.analysis.githubMeta.branch,
-          page,
-          shared_files: row.payload.analysis.sharedFiles,
-          all_paths: row.payload.githubAllPaths,
-          project_name: row.payload.siteName,
-        });
-        loaded = {
-          code: String(bundle.code || ""),
-          includedFiles: Array.isArray(bundle.included_files) ? bundle.included_files as string[] : [],
-          repoMeta: (bundle.repo_meta as Record<string, unknown> | null) ?? null,
-        };
-      } else {
-        const assembled = assembleReaddyPageCode(
-          page as never,
-          row.payload.fileMap || {},
-          row.payload.analysis as never,
-        );
-        loaded = { code: assembled.code, includedFiles: assembled.includedFiles, repoMeta: null };
+  function syncParams(index: number, slot: number, parsed: PageCheckpoint) {
+    const page = row.payload.pages[index];
+    return {
+      job_id: parsed.jobId,
+      framer_project_url: row.payload.framerProjectUrl,
+      page_path: page.path,
+      page_title: page.title,
+      session_slot: slot,
+      mcp_session: sessions[slot] ?? null,
+      publish: false,
+    };
+  }
+
+  function rememberSession(slot: number, result: Record<string, unknown>) {
+    sessions[slot] = (result.mcp_session as SessionHint | undefined) ?? sessions[slot] ?? null;
+    progress.mcpSession = sessions[1] ?? null;
+  }
+
+  async function writePage(index: number, slot: number, parsed: PageCheckpoint) {
+    return await callFunction("framer-mcp-sync", {
+      ...syncParams(index, slot, parsed),
+      sync_page: true,
+      reuse_page_setup: parsed.prepared === true,
+    });
+  }
+
+  const selected = new Set<number>();
+  const wakePageLimit = WRITE_CONCURRENCY === 2 ? 4 : PAGES_PER_WAKE;
+  while (!ownershipLost && selected.size < wakePageLimit &&
+    (selected.size === 0 || Date.now() - wakeStartedAt < MAX_WAKE_MS)) {
+    const concurrency = progress.singleWriter ? 1 : WRITE_CONCURRENCY;
+    const wave: number[] = [];
+    const paths = new Set<string>();
+    const now = Date.now();
+    for (let i = 0; i < total && wave.length < concurrency && selected.size + wave.length < wakePageLimit; i += 1) {
+      if (pages[i]) continue;
+      const path = normalizedPagePath(row.payload.pages[i].path);
+      if (paths.has(path)) continue;
+      paths.add(path);
+      if (selected.has(i) || Date.parse(retryAfter[i] || "") > now) continue;
+      wave.push(i);
+    }
+    if (wave.length === 0) break;
+
+    const writes: Array<{ index: number; slot: number; parsed: PageCheckpoint }> = [];
+    // Prepare pages in source order so the project-wide color token has one writer.
+    for (const [lane, index] of wave.entries()) {
+      if (lane > 0 && progress.singleWriter) break;
+      selected.add(index);
+      const slot = lane + 1;
+      const page = row.payload.pages[index];
+      progress.currentPageId = page.id;
+      progress.currentLabel = `正在轉換 ${page.path}（${index + 1}/${total}）`;
+      if (!(await checkpoint())) break;
+
+      if (!checkpoints[index]) {
+        try {
+          checkpoints[index] = await parsePage(row, page);
+        } catch (error) {
+          recordFailure(index, slot, error);
+          if (!(await checkpoint())) break;
+          continue;
+        }
+        if (!(await checkpoint())) break;
       }
-      if (!loaded.code.trim() && !sourceOrigin) {
-        throw new Error("這個頁面沒有可解析的代碼");
+      const parsed = checkpoints[index];
+      if (concurrency === 2 && !parsed.prepared) {
+        try {
+          const prepared = await callFunction("framer-mcp-sync", {
+            ...syncParams(index, slot, parsed),
+            prepare_page: true,
+          });
+          if (prepared.prepared !== true) throw new Error("Framer 未確認頁面準備完成");
+          parsed.prepared = true;
+          rememberSession(slot, prepared);
+        } catch (error) {
+          recordFailure(index, slot, error);
+          if (!(await checkpoint())) break;
+          continue;
+        }
+        if (!(await checkpoint())) break;
       }
+      writes.push({ index, slot, parsed });
+    }
 
-      const parsed = await callFunction("readdy-parse-ir", {
-        user_id: row.user_id,
-        framer_project_url: row.payload.framerProjectUrl,
-        source_type: row.payload.sourceType,
-        github_repo_meta: loaded.repoMeta,
-        storage_bundle_path: row.payload.analysis.storageBundlePath ?? null,
-        grid_config: row.payload.gridConfig,
-        raw_readdy_code: loaded.code,
-        tailwind_config: row.payload.analysis.tailwindConfig ?? null,
-        asset_url_map: row.payload.analysis.assetUrlMap ?? {},
-        page_meta: {
-          path: page.path,
-          title: page.title,
-          locale: page.locale,
-          pageKind: page.pageKind,
-          sourceFile: page.sourceFile,
-          includedFiles: loaded.includedFiles,
-        },
-        css_tokens: row.payload.analysis.cssTokens,
-        project_name: row.payload.siteName,
-        source_origin: sourceOrigin || undefined,
-      });
-      const sectionCount = Array.isArray((parsed.ir_payload as { sections?: unknown[] } | undefined)?.sections)
-        ? ((parsed.ir_payload as { sections: unknown[] }).sections.length)
-        : 0;
-      if (sectionCount === 0) throw new Error("解析後沒有可寫入的區塊");
-
-      const synced = await callFunction("framer-mcp-sync", {
-        job_id: parsed.job_id,
-        sync_page: true,
-        framer_project_url: row.payload.framerProjectUrl,
-        page_path: page.path,
-        page_title: page.title,
-        session_slot: 1,
-        mcp_session: progress.mcpSession ?? null,
-        publish: false,
-      });
-      progress.mcpSession = (synced.mcp_session as Record<string, unknown> | null) ?? progress.mcpSession ?? null;
-      progress.retryAfter = null;
+    if (ownershipLost || writes.length === 0) continue;
+    progress.currentLabel = `正在寫入 Framer（${writes.length} 頁）`;
+    if (!(await checkpoint())) break;
+    const outcomes = await Promise.allSettled(writes.map(({ index, slot, parsed }) => writePage(index, slot, parsed)));
+    for (const [position, outcome] of outcomes.entries()) {
+      const { index, slot, parsed } = writes[position];
+      if (outcome.status === "rejected") {
+        recordFailure(index, slot, outcome.reason);
+        continue;
+      }
+      const synced = outcome.value;
+      const page = row.payload.pages[index];
+      rememberSession(slot, synced);
       pages[index] = {
         path: page.path,
         title: page.title,
         status: "migrated",
-        sectionCount,
+        sectionCount: parsed.sectionCount,
         pageId: page.id,
-        jobId: typeof parsed.job_id === "string" ? parsed.job_id : null,
+        jobId: parsed.jobId,
         framerPageNodeId: typeof synced.framer_page_node_id === "string" ? synced.framer_page_node_id : null,
         lastSyncedAt: new Date().toISOString(),
       };
-      index += 1;
-      processed += 1;
-      progress.currentPageId = row.payload.pages[index]?.id ?? null;
-      progress.done = pages.filter((item) => item?.status === "migrated" || item?.status === "failed").length;
+      delete checkpoints[index];
+      delete retryAfter[index];
       progress.currentLabel = `${page.path} 已寫入 Framer`;
-      if (!(await saveRunningStep(id, row, { status: "running", page_index: index, progress }, progress))) {
-        return;
-      }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const limited = (err instanceof Error && err.name === "FramerSessionLimit") || isFramerSessionLimitError(message);
-      const used = attempts[index] ?? 0;
-      if (limited && used < 1) {
-        attempts[index] = used + 1;
-        progress.mcpSession = null;
-        progress.retryAfter = new Date(Date.now() + SESSION_RETRY_MS).toISOString();
-        progress.leaseUntil = progress.retryAfter;
-        progress.leaseToken = null;
-        progress.currentLabel = `${page.path} 已達 Framer 工作階段上限，360 秒後再試`;
-        await saveRunningStep(id, row, { status: "running", page_index: index, progress }, progress);
-        return;
-      }
-      pages[index] = {
-        path: page.path,
-        title: page.title,
-        status: "failed",
-        sectionCount: page.sectionCount ?? 0,
-        error: message,
-        pageId: page.id,
-      };
-      index += 1;
-      processed += 1;
-      progress.currentPageId = row.payload.pages[index]?.id ?? null;
-      progress.done = pages.filter((item) => item?.status === "migrated" || item?.status === "failed").length;
-      progress.currentLabel = `${page.path} 失敗：${message}`;
-      if (!(await saveRunningStep(id, row, { status: "running", page_index: index, progress }, progress))) {
-        return;
-      }
     }
+    await checkpoint();
   }
 
-  if (index >= row.payload.pages.length) {
-    await finishRun({ ...row, page_index: index }, progress, false);
-    return;
-  }
   const latest = await loadRun(id);
-  if (!latest || latest.status === "cancelled") {
-    await finishRun(latest ?? row, progress, true);
+  if (latest?.status === "cancelled") {
+    await finishRun(latest, progress, true);
     return;
   }
-  const handedOff = await triggerNextWake(id, nextToken);
-  if (!handedOff) {
-    progress.leaseToken = null;
-    progress.leaseUntil = null;
-    await saveRunningStep(id, latest, { status: "running", page_index: index, progress }, progress);
+  if (!latest || ownershipLost || latest.progress.leaseToken !== nextToken) return;
+  if (pages.filter(Boolean).length >= total) {
+    await finishRun(latest, progress, false);
+    return;
   }
+
+  const unfinished = row.payload.pages.map((_, index) => index).filter((index) => !pages[index]);
+  const nextReady = Math.min(...unfinished.map((index) => Date.parse(retryAfter[index] || "") || 0));
+  if (nextReady <= Date.now() && await triggerNextWake(id, nextToken)) return;
+  progress.retryAfter = nextReady > Date.now() ? new Date(nextReady).toISOString() : null;
+  progress.leaseToken = null;
+  await checkpoint();
 }
 
 async function tick() {
