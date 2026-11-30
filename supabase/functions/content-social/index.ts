@@ -2134,6 +2134,39 @@ async function handleGenerateMedia(
   if (!post) fail(404, "post_not_found", "找不到這篇社媒稿");
   const manifest = parseMediaManifest(post.media_manifest);
   const promptOverride = asTrimmedString(body.prompt);
+  if (body.queue_missing === true) {
+    const source = await articleSourceForPost(db, post);
+    const plans = planArticleImages(post.title || "文章", source);
+    const now = Date.now();
+    let queued = 0;
+    for (let index = 0; index < manifest.slots.length; index += 1) {
+      const slot = manifest.slots[index];
+      const plan = plans.find((item) => item.slotId === slot.id);
+      if (slot.status === "ok" && slot.asset_id && plan) {
+        await placeSlotInDocuments(db, post, { ...plan, alt: slot.alt || plan.alt, prompt: slot.prompt || plan.prompt }, slot.asset_id);
+        continue;
+      }
+      if (slot.status === "queued") {
+        queued += 1;
+        continue;
+      }
+      manifest.slots[index] = {
+        ...slot,
+        status: "queued",
+        asset_id: null,
+        error: null,
+        queued_at: new Date(now + index).toISOString(),
+      };
+      queued += 1;
+    }
+    const { error } = await db
+      .from("content_social_posts")
+      .update({ media_manifest: { slots: manifest.slots } })
+      .eq("id", post.id);
+    throwDb(error, "更新配圖狀態失敗");
+    if (queued > 0) continueQueuedMedia();
+    return { ok: true };
+  }
   if (body.place_only === true) {
     const source = await articleSourceForPost(db, post);
     const plans = planArticleImages(post.title || "文章", source);
@@ -2208,17 +2241,20 @@ async function findNextQueued(db: Db): Promise<{ postId: string; slotId: string 
   return best ? { postId: best.postId, slotId: best.slotId } : null;
 }
 
-function continueQueuedMedia(): void {
+function continueQueuedMedia(delayMs = 0): void {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return;
-  const pending = fetch(`${SUPABASE_URL}/functions/v1/content-social`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
-      apikey: SUPABASE_SERVICE_ROLE_KEY,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ action: "generate_media", resume_queue: true }),
-  });
+  const pending = (async () => {
+    if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+    await fetch(`${SUPABASE_URL}/functions/v1/content-social`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        apikey: SUPABASE_SERVICE_ROLE_KEY,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ action: "generate_media", resume_queue: true }),
+    });
+  })();
   const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (promise: Promise<unknown>) => void } }).EdgeRuntime;
   if (runtime?.waitUntil) runtime.waitUntil(pending);
   else void pending;
@@ -2234,6 +2270,7 @@ async function resumeQueuedMedia(db: Db): Promise<void> {
   const result = await generateOneSlot(db, post, slot, slot.prompt);
   await mergeMediaSlot(db, next.postId, result);
   if (result.status === "ok" || result.status === "failed") continueQueuedMedia();
+  else if (result.status === "queued") continueQueuedMedia(20_000);
 }
 
 // ============================================================

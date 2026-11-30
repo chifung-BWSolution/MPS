@@ -7,7 +7,7 @@
 import { askSocialJson, generateSocialSiteArticle } from "./contentSocialLlm.ts";
 import { getContentAdapter } from "./contentAdapters/index.ts";
 import { ContentVaultError, unsealCredential } from "./contentVault.ts";
-import { serviceClient } from "./contentAuth.ts";
+import { serviceClient, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL } from "./contentAuth.ts";
 import { renderMarkdownToHtml } from "../../../src/lib/contentGenerate.ts";
 import { buildSvgCard, SVG_CARD_HEIGHT, SVG_CARD_WIDTH } from "../../../src/lib/contentMedia.ts";
 import {
@@ -321,6 +321,7 @@ export async function enrichSocialPost(
   if (domains.length === 0) {
     const note = "這篇內容對不上美妝或時尚，沒有站點文章";
     await db.from("content_social_posts").update({ enrich_note: note }).eq("id", post.id);
+    await kickAutomaticImages(post.id);
     return { ok: true, sites: 0, created: 0, note };
   }
 
@@ -517,5 +518,27 @@ export async function enrichSocialPost(
 
   const note = notes.slice(0, 8).join("；") || null;
   await db.from("content_social_posts").update({ enrich_note: note }).eq("id", post.id);
+  await kickAutomaticImages(post.id);
   return { ok: true, sites: considered, created, note };
+}
+
+/** 文字寫完就排封面和兩張文內圖。生圖在另一個請求裡逐張跑，不卡住這次寫文。 */
+async function kickAutomaticImages(postId: string): Promise<void> {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return;
+  try {
+    const response = await fetch(`${SUPABASE_URL}/functions/v1/content-social`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        apikey: SUPABASE_SERVICE_ROLE_KEY,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ action: "generate_media", queue_missing: true, post_id: postId }),
+    });
+    if (!response.ok) {
+      console.warn(`[content-social-enrich] 排程配圖失敗 ${response.status}`);
+    }
+  } catch (error) {
+    console.warn("[content-social-enrich] 排程配圖失敗", error instanceof Error ? error.message : error);
+  }
 }
