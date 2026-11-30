@@ -533,6 +533,11 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
           } else if (widget.kind === "mobile-menu") {
             widgetLayout.width = round(Math.max(box.width, 36));
             widgetLayout.height = round(Math.max(box.height, 36));
+          } else if (widget.kind === "card-slider") {
+            widgetLayout.width = inFlow ? (parentFlow?.mode === "grid" ? "1fr" : "100%") : flowWidth;
+            widgetLayout.height = "auto";
+            widgetLayout.measuredHeight = round(box.height + 56);
+            widgetLayout.minHeight = round(Math.max(box.height + 48, 280));
           } else if (widget.kind === "carousel") {
             widgetLayout.width = fullViewport && fullParent ? "100%" : flowWidth;
             widgetLayout.height = round(box.height);
@@ -545,6 +550,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
             marquee: "Infinite Marquee",
             "state-switch": "Interactive Switcher",
             form: "Interactive Form",
+            "card-slider": "Card Slider",
           };
           return {
             id,
@@ -1040,14 +1046,31 @@ async function extractInteractiveWidgets() {
     const rect = el.getBoundingClientRect();
     return rect.width >= 300 && rect.height >= 240 && isVisibleEl(el);
   });
+  const hasForegroundContent = (el: Element, ignoreEl?: Element | null): boolean =>
+    Array.from(el.querySelectorAll("h1,h2,h3,h4,p,a,button,input,textarea,select")).some((child) => {
+      if (ignoreEl && (ignoreEl === child || ignoreEl.contains(child))) return false;
+      if (!isVisibleEl(child)) return false;
+      return (child.textContent || "").trim().length >= 2;
+    });
+  const toHttpsSlideUrl = (raw: string | null | undefined): string | undefined => {
+    if (!raw || typeof raw !== "string") return undefined;
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    if (/^https:\/\//i.test(trimmed)) return trimmed;
+    try {
+      const resolved = new URL(trimmed, location.href).href;
+      return /^https:\/\//i.test(resolved) ? resolved : undefined;
+    } catch {
+      return undefined;
+    }
+  };
   const readSlideSrc = (el: Element): string | undefined => {
     if (el instanceof HTMLImageElement) {
-      const s = el.currentSrc || el.src;
-      return /^https:\/\//i.test(s || "") ? s : undefined;
+      return toHttpsSlideUrl(el.currentSrc || el.src);
     }
     const bg = getComputedStyle(el).backgroundImage;
     const m = bg.match(/url\(["']?([^"')]+)["']?\)/)?.[1];
-    return /^https:\/\//i.test(m || "") ? m : undefined;
+    return toHttpsSlideUrl(m);
   };
   const findDotGroup = (root: Element): { group: Element; buttons: HTMLButtonElement[] } | null => {
     for (const candidate of Array.from(root.querySelectorAll("div,ul,nav"))) {
@@ -1077,18 +1100,54 @@ async function extractInteractiveWidgets() {
       mediaLayers.map((layer) => [readSlideSrc(layer)!, { layer, src: readSlideSrc(layer)!, hidden: getComputedStyle(layer).opacity === "0" || getComputedStyle(layer).visibility === "hidden" }])
     ).values());
     if (uniqueStacked.length >= 2 && uniqueStacked.some((item) => item.hidden)) {
-      const parentLayer = mediaLayers[0].parentElement || sec;
       const dots = findDotGroup(sec);
       if (dots) dots.group.setAttribute("data-readdy-skip", "1");
       const firstImg = mediaLayers.find((m): m is HTMLImageElement => m instanceof HTMLImageElement);
-      parentLayer.setAttribute("data-readdy-widget", JSON.stringify({
+      const slidePayload = JSON.stringify({
         kind: "carousel",
         slides: uniqueStacked.map((item) => ({ src: item.src })),
         intervalSec: 5,
         autoplay: true,
         showDots: true,
         objectFit: firstImg && getComputedStyle(firstImg).objectFit === "contain" ? "contain" : "cover",
-      }));
+      });
+      const candidateParent = mediaLayers[0].parentElement;
+      const isDedicatedWrapper = Boolean(
+        candidateParent &&
+        candidateParent !== sec &&
+        mediaLayers.every((m) => candidateParent.contains(m)) &&
+        !hasForegroundContent(candidateParent, dots?.group),
+      );
+      if (isDedicatedWrapper && candidateParent) {
+        candidateParent.setAttribute("data-readdy-widget", slidePayload);
+      } else {
+        const activeMedia =
+          mediaLayers.find((m) => {
+            const c = getComputedStyle(m);
+            return c.opacity !== "0" && c.visibility !== "hidden";
+          }) || mediaLayers[0];
+        const activeParent = activeMedia.parentElement;
+        const activeWrapperOk = Boolean(
+          activeParent &&
+          activeParent !== sec &&
+          !hasForegroundContent(activeParent, dots?.group) &&
+          !mediaLayers.some((m) => m !== activeMedia && activeParent.contains(m)),
+        );
+        const widgetTarget = activeWrapperOk && activeParent ? activeParent : activeMedia;
+        widgetTarget.setAttribute("data-readdy-widget", slidePayload);
+        for (const m of mediaLayers) {
+          if (m === activeMedia) continue;
+          const mp = m.parentElement;
+          const skipWrapperOk = Boolean(
+            mp &&
+            mp !== sec &&
+            mp !== widgetTarget &&
+            !mp.contains(widgetTarget) &&
+            !hasForegroundContent(mp, dots?.group),
+          );
+          (skipWrapperOk && mp ? mp : m).setAttribute("data-readdy-skip", "1");
+        }
+      }
       continue;
     }
 
@@ -1100,7 +1159,7 @@ async function extractInteractiveWidgets() {
       const r = layer.getBoundingClientRect();
       return r.width >= secRect.width * 0.8 && r.height >= 200 && Boolean(readSlideSrc(layer));
     });
-    if (!coverLayer) continue;
+    if (!coverLayer || coverLayer === sec || hasForegroundContent(coverLayer, dots.group)) continue;
     const slideUrls: string[] = [];
     const firstUrl = readSlideSrc(coverLayer);
     if (firstUrl) slideUrls.push(firstUrl);
@@ -1777,6 +1836,214 @@ async function extractInteractiveWidgets() {
       itemHeight: maxImgHeight > 16 ? Math.min(120, Math.max(20, Math.round(maxImgHeight))) : 40,
     }));
     markWidgetSkip(rootEl);
+  }
+
+  // --- 5b. Horizontal Card Slider ---
+  const infiniteAnimTargets = new Set<Element>();
+  if (typeof document.getAnimations === "function") {
+    for (const anim of document.getAnimations()) {
+      const eff = anim.effect as KeyframeEffect | null;
+      if (eff?.getTiming?.()?.iterations === Infinity && eff.target) {
+        infiniteAnimTargets.add(eff.target);
+      }
+    }
+  }
+
+  for (const el of Array.from(document.querySelectorAll("div, ul"))) {
+    const track = el as HTMLElement;
+    if (isAlreadyWidget(track) || track.closest("header, nav, footer, form")) continue;
+    if (infiniteAnimTargets.has(track)) continue;
+    const cssTrack = getComputedStyle(track);
+    const isScrollableRow =
+      cssTrack.overflowX === "auto" ||
+      cssTrack.overflowX === "scroll" ||
+      (cssTrack.display.includes("flex") && cssTrack.flexDirection === "row");
+    if (!isScrollableRow || track.scrollWidth <= track.clientWidth + 80) continue;
+
+    const cardEls = Array.from(track.children).filter((c) => {
+      if (!(c instanceof HTMLElement) || !isVisibleEl(c)) return false;
+      const r = c.getBoundingClientRect();
+      return r.width >= 160 && r.height >= 160;
+    }) as HTMLElement[];
+    if (cardEls.length < 3 || cardEls.length > 24) continue;
+
+    const r0 = cardEls[0].getBoundingClientRect();
+    const r1 = cardEls[1].getBoundingClientRect();
+    if (Math.abs(r1.top - r0.top) > 24 || r1.left <= r0.left + 80) continue;
+
+    // Look for prev/next arrow button group in ancestor containers
+    let arrowGroup: HTMLElement | null = null;
+    let arrowBg = "rgba(255, 255, 255, 0.08)";
+    let arrowColor = "#ffffff";
+    let arrowBorderColor = "rgba(255, 255, 255, 0.16)";
+    const secScope = track.closest("section") || document.body;
+    let ancestor: HTMLElement | null = track.parentElement;
+    for (let step = 0; step < 3 && ancestor && ancestor !== document.body; step++) {
+      const btnContainers = Array.from(ancestor.querySelectorAll("div")).filter((d) => !track.contains(d));
+      for (const bc of btnContainers) {
+        const directBtns = Array.from(bc.children).filter(
+          (b): b is HTMLButtonElement => b instanceof HTMLButtonElement && isVisibleEl(b),
+        );
+        if (directBtns.length !== 2) continue;
+        const looksLikeArrows = directBtns.every((b) => {
+          const br = b.getBoundingClientRect();
+          if (br.width > 64 || br.height > 64 || br.width < 20 || br.height < 20) return false;
+          const t = normText(b.textContent);
+          const aria = b.getAttribute("aria-label") || "";
+          return (
+            Boolean(b.querySelector("svg")) ||
+            /^[<>‹›←→]$/.test(t) ||
+            /prev|next|left|right|上|下|左|右/i.test(aria)
+          );
+        });
+        if (looksLikeArrows) {
+          arrowGroup = bc as HTMLElement;
+          const ac = getComputedStyle(directBtns[1]);
+          if (!isTransparent(ac.backgroundColor)) arrowBg = ac.backgroundColor;
+          if (ac.color) arrowColor = ac.color;
+          if (parseFloat(ac.borderTopWidth || "0") > 0 && !isTransparent(ac.borderTopColor)) {
+            arrowBorderColor = ac.borderTopColor;
+          }
+          break;
+        }
+      }
+      if (arrowGroup || ancestor === secScope) break;
+      ancestor = ancestor.parentElement;
+    }
+    if (arrowGroup) arrowGroup.setAttribute("data-readdy-skip", "1");
+
+    const cards: Array<Record<string, unknown>> = [];
+    let firstMediaW = 0;
+    let firstMediaH = 0;
+    let accentColor = "#c83846";
+
+    for (const card of cardEls) {
+      const cr = card.getBoundingClientRect();
+      const cardHref =
+        card.tagName === "A"
+          ? safeHref(card.getAttribute("href"))
+          : safeHref(card.querySelector("a[href]")?.getAttribute("href"));
+
+      const coverImg = Array.from(card.querySelectorAll("img")).find((img) => {
+        if (!isVisibleEl(img)) return false;
+        const ir = img.getBoundingClientRect();
+        return ir.width >= cr.width * 0.5 && ir.height >= cr.height * 0.4;
+      });
+      const coverSrc = coverImg ? toHttpsSlideUrl(coverImg.currentSrc || coverImg.src) : readSlideSrc(card);
+
+      if (coverSrc) {
+        if (!firstMediaW) {
+          firstMediaW = Math.round(cr.width);
+          firstMediaH = Math.round(cr.height);
+        }
+        const badgeCandidates = Array.from(card.querySelectorAll("span, div, p"))
+          .filter((el) => {
+            if (el === card || el.children.length > 0 || !isVisibleEl(el as HTMLElement)) return false;
+            const er = el.getBoundingClientRect();
+            const t = normText(el.textContent);
+            return t.length >= 1 && t.length <= 20 && er.height <= 42 && er.top - cr.top <= cr.height * 0.38;
+          })
+          .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+
+        const badgeLeftEl = badgeCandidates[0];
+        const badgeRightEl = badgeCandidates.length > 1 ? badgeCandidates[badgeCandidates.length - 1] : undefined;
+        const badgeRightBg = badgeRightEl ? getComputedStyle(badgeRightEl).backgroundColor : "";
+        if (badgeRightBg && !isTransparent(badgeRightBg)) accentColor = badgeRightBg;
+
+        const textCandidates = Array.from(card.querySelectorAll("h1, h2, h3, h4, p, span, div, a"))
+          .filter((el) => {
+            if (el === badgeLeftEl || el === badgeRightEl || el.children.length > 0 || !isVisibleEl(el as HTMLElement)) return false;
+            const er = el.getBoundingClientRect();
+            const t = normText(el.textContent);
+            return t.length >= 2 && er.top - cr.top >= cr.height * 0.45;
+          });
+        const ctaEl = textCandidates.find((el) => /查看|了解|↗|→|view|more/i.test(normText(el.textContent)));
+        const titleEl =
+          textCandidates.find((el) => el !== ctaEl && /^H[1-4]$/.test(el.tagName)) ||
+          textCandidates
+            .filter((el) => el !== ctaEl)
+            .sort((a, b) => parseFloat(getComputedStyle(b).fontSize || "0") - parseFloat(getComputedStyle(a).fontSize || "0"))[0];
+        const subEl = textCandidates.find((el) => el !== titleEl && el !== ctaEl);
+
+        cards.push({
+          kind: "media",
+          imageSrc: coverSrc,
+          ...(badgeLeftEl ? { badgeLeft: normText(badgeLeftEl.textContent) } : {}),
+          ...(badgeRightEl ? { badgeRight: normText(badgeRightEl.textContent) } : {}),
+          ...(badgeRightBg && !isTransparent(badgeRightBg) ? { badgeRightBg } : {}),
+          ...(titleEl ? { title: normText(titleEl.textContent) } : {}),
+          ...(subEl ? { subtitle: normText(subEl.textContent) } : {}),
+          ...(ctaEl ? { ctaLabel: normText(ctaEl.textContent) } : {}),
+          ...(cardHref ? { href: cardHref } : {}),
+        });
+      } else {
+        const cssCard = getComputedStyle(card);
+        const textLines = Array.from(card.querySelectorAll("h1, h2, h3, h4, p, span, a, div"))
+          .filter((el) => el.children.length === 0 && isVisibleEl(el as HTMLElement) && normText(el.textContent).length >= 2)
+          .map((el) => ({
+            text: normText(el.textContent),
+            size: parseFloat(getComputedStyle(el).fontSize || "14"),
+            color: getComputedStyle(el).color,
+          }));
+        const iconDot = Array.from(card.querySelectorAll("div, span")).find((el) => {
+          const er = el.getBoundingClientRect();
+          const ec = getComputedStyle(el);
+          return er.width >= 24 && er.width <= 64 && Math.abs(er.width - er.height) <= 6 && !isTransparent(ec.backgroundColor);
+        });
+        const cardAccent = iconDot ? getComputedStyle(iconDot).backgroundColor : accentColor;
+
+        if (textLines.length >= 1 && textLines.length <= 5) {
+          const sortedBySize = textLines.slice().sort((a, b) => b.size - a.size);
+          const primary = sortedBySize[0];
+          const secondary = textLines.find((t) => t.text !== primary.text);
+          cards.push({
+            kind: "cta",
+            title: primary.text,
+            ...(secondary ? { ctaLabel: secondary.text, mutedColor: secondary.color } : {}),
+            textColor: primary.color || cssCard.color || "#ffffff",
+            cardBg: !isTransparent(cssCard.backgroundColor) ? cssCard.backgroundColor : "#1a1514",
+            borderColor:
+              parseFloat(cssCard.borderTopWidth || "0") > 0 && !isTransparent(cssCard.borderTopColor)
+                ? cssCard.borderTopColor
+                : "rgba(255, 255, 255, 0.14)",
+            accentColor: cardAccent,
+            ...(cardHref ? { href: cardHref } : {}),
+          });
+        } else {
+          cards.push({
+            kind: "custom",
+            blocks: snapshotSafeTree(card),
+            cardBg: !isTransparent(cssCard.backgroundColor) ? cssCard.backgroundColor : "#1a1514",
+            borderColor:
+              parseFloat(cssCard.borderTopWidth || "0") > 0 && !isTransparent(cssCard.borderTopColor)
+                ? cssCard.borderTopColor
+                : "rgba(255, 255, 255, 0.14)",
+            ...(cardHref ? { href: cardHref } : {}),
+          });
+        }
+      }
+    }
+
+    if (cards.length < 3) continue;
+    const cssCard0 = getComputedStyle(cardEls[0]);
+    const gapPx = parseFloat(cssTrack.columnGap || cssTrack.gap || "20");
+    const radiusPx = parseFloat(cssCard0.borderRadius || "16");
+
+    track.setAttribute("data-readdy-widget", JSON.stringify({
+      kind: "card-slider",
+      cards,
+      cardWidth: firstMediaW || Math.round(r0.width),
+      cardHeight: firstMediaH || Math.round(r0.height),
+      gap: Number.isFinite(gapPx) && gapPx > 0 ? Math.round(gapPx) : 20,
+      borderRadius: Number.isFinite(radiusPx) && radiusPx > 0 ? Math.min(40, Math.round(radiusPx)) : 16,
+      showArrows: true,
+      arrowBg,
+      arrowColor,
+      arrowBorderColor,
+      accentColor,
+      fontFamily: cssTrack.fontFamily || cssCard0.fontFamily,
+    }));
+    markWidgetSkip(track);
   }
 
   // --- 6. Generic Catch-All State Switcher ---

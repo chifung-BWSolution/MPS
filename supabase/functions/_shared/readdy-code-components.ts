@@ -160,6 +160,39 @@ export type FormWidgetSpec = {
   fontFamily?: string;
 };
 
+export type CardSliderItem = {
+  kind?: "media" | "cta" | "custom";
+  imageSrc?: string;
+  badgeLeft?: string;
+  badgeRight?: string;
+  badgeRightBg?: string;
+  title?: string;
+  subtitle?: string;
+  ctaLabel?: string;
+  href?: string;
+  cardBg?: string;
+  borderColor?: string;
+  textColor?: string;
+  mutedColor?: string;
+  accentColor?: string;
+  blocks?: SafeBlock[];
+};
+
+export type CardSliderWidgetSpec = {
+  kind: "card-slider";
+  cards: CardSliderItem[];
+  cardWidth?: number;
+  cardHeight?: number;
+  gap?: number;
+  borderRadius?: number;
+  showArrows?: boolean;
+  arrowBg?: string;
+  arrowColor?: string;
+  arrowBorderColor?: string;
+  accentColor?: string;
+  fontFamily?: string;
+};
+
 export type WidgetSpec =
   | AccordionWidgetSpec
   | CarouselWidgetSpec
@@ -167,7 +200,8 @@ export type WidgetSpec =
   | TabsWidgetSpec
   | MarqueeWidgetSpec
   | StateSwitchWidgetSpec
-  | FormWidgetSpec;
+  | FormWidgetSpec
+  | CardSliderWidgetSpec;
 
 export type CodeComponentBundle = {
   filePath: string;
@@ -666,7 +700,7 @@ const SAFE_STYLE_KEYS = new Set([
   "boxShadow", "listStyle",
 ]);
 
-function safeUrl(raw) {
+function safeUrl(raw: any): string | undefined {
   if (typeof raw !== "string") return undefined;
   const s = raw.trim();
   if (!s) return undefined;
@@ -675,9 +709,9 @@ function safeUrl(raw) {
   return undefined;
 }
 
-function sanitizeStyle(raw) {
+function sanitizeStyle(raw: any): React.CSSProperties | undefined {
   if (!raw || typeof raw !== "object") return undefined;
-  const out = {};
+  const out: Record<string, any> = {};
   for (const key of Object.keys(raw)) {
     if (!SAFE_STYLE_KEYS.has(key)) continue;
     const val = raw[key];
@@ -688,7 +722,7 @@ function sanitizeStyle(raw) {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function renderSafeBlock(block, key) {
+function renderSafeBlock(block: any, key: string): React.ReactNode {
   if (!block || typeof block !== "object") return null;
   const tag = SAFE_TAGS.has(block.tag) ? block.tag : "div";
   const style = sanitizeStyle(block.style);
@@ -702,17 +736,17 @@ function renderSafeBlock(block, key) {
       style: { maxWidth: "100%", display: "block", ...(style || {}) },
     });
   }
-  const props = { key, style };
+  const props: Record<string, any> = { key, style };
   if (tag === "a") {
     const href = safeUrl(block.href);
     if (href) props.href = href;
   }
-  const kids = [];
+  const kids: React.ReactNode[] = [];
   if (typeof block.text === "string" && block.text.length > 0) {
     kids.push(block.text);
   }
   if (Array.isArray(block.children)) {
-    block.children.forEach((child, i) => {
+    block.children.forEach((child: any, i: number) => {
       const rendered = renderSafeBlock(child, String(key) + "-" + i);
       if (rendered !== null) kids.push(rendered);
     });
@@ -731,7 +765,7 @@ ${SAFE_BLOCK_RENDERER_SNIPPET}
  * @framerIntrinsicWidth 960
  * @framerIntrinsicHeight 360
  */
-export default function ReaddyTabs(props) {
+export default function ReaddyTabs(props: any) {
   const {
     tabsJson = "[]",
     layout = "horizontal",
@@ -746,7 +780,7 @@ export default function ReaddyTabs(props) {
     style = {},
   } = props;
 
-  let tabs = [];
+  let tabs: any[] = [];
   try {
     const parsed = JSON.parse(tabsJson);
     if (Array.isArray(parsed)) tabs = parsed;
@@ -782,7 +816,7 @@ export default function ReaddyTabs(props) {
           minWidth: isVertical ? 180 : undefined,
         }}
       >
-        {tabs.map((tab, idx) => {
+        {tabs.map((tab: any, idx: number) => {
           const isActive = idx === activeIdx;
           return (
             <button
@@ -825,7 +859,7 @@ export default function ReaddyTabs(props) {
         }}
       >
         {Array.isArray(current?.blocks)
-          ? current.blocks.map((block, idx) => renderSafeBlock(block, "tab-" + activeIdx + "-" + idx))
+          ? current.blocks.map((block: any, idx: number) => renderSafeBlock(block, "tab-" + activeIdx + "-" + idx))
           : null}
       </div>
     </div>
@@ -862,7 +896,7 @@ const READDY_MARQUEE_SOURCE = `import * as React from "react";
 import { useState } from "react";
 import { addPropertyControls, ControlType } from "framer";
 
-function safeUrl(raw) {
+function safeUrl(raw: any): string | undefined {
   if (typeof raw !== "string") return undefined;
   const s = raw.trim();
   if (/^(https?:|mailto:|tel:|#)/i.test(s)) return s;
@@ -876,7 +910,7 @@ function safeUrl(raw) {
  * @framerIntrinsicWidth 1200
  * @framerIntrinsicHeight 88
  */
-export default function ReaddyMarquee(props) {
+export default function ReaddyMarquee(props: any) {
   const {
     itemsJson = "[]",
     speedSec = 28,
@@ -892,7 +926,7 @@ export default function ReaddyMarquee(props) {
     style = {},
   } = props;
 
-  let items = [];
+  let items: any[] = [];
   try {
     const parsed = JSON.parse(itemsJson);
     if (Array.isArray(parsed)) items = parsed;
@@ -904,7 +938,7 @@ export default function ReaddyMarquee(props) {
   const duration = Math.max(4, Number(speedSec) || 28);
   const animName = direction === "right" ? "readdyMarqueeRight" : "readdyMarqueeLeft";
 
-  const renderGroup = (groupIdx) => (
+  const renderGroup = (groupIdx: number) => (
     <div
       key={groupIdx}
       aria-hidden={groupIdx === 1}
@@ -916,7 +950,7 @@ export default function ReaddyMarquee(props) {
         paddingRight: gap,
       }}
     >
-      {items.map((item, idx) => {
+      {items.map((item: any, idx: number) => {
         const href = safeUrl(item.href);
         const imgSrc = safeUrl(item.imageSrc);
         const content = (
@@ -1032,7 +1066,7 @@ ${SAFE_BLOCK_RENDERER_SNIPPET}
  * @framerIntrinsicWidth 960
  * @framerIntrinsicHeight 320
  */
-export default function ReaddyStateSwitch(props) {
+export default function ReaddyStateSwitch(props: any) {
   const {
     statesJson = "[]",
     triggerBg = "transparent",
@@ -1045,7 +1079,7 @@ export default function ReaddyStateSwitch(props) {
     style = {},
   } = props;
 
-  let states = [];
+  let states: any[] = [];
   try {
     const parsed = JSON.parse(statesJson);
     if (Array.isArray(parsed)) states = parsed;
@@ -1081,7 +1115,7 @@ export default function ReaddyStateSwitch(props) {
           border: "1px solid " + borderColor,
         }}
       >
-        {states.map((st, idx) => {
+        {states.map((st: any, idx: number) => {
           const isActive = idx === activeIdx;
           return (
             <button
@@ -1119,7 +1153,7 @@ export default function ReaddyStateSwitch(props) {
         }}
       >
         {Array.isArray(current?.blocks)
-          ? current.blocks.map((block, idx) => renderSafeBlock(block, "st-" + activeIdx + "-" + idx))
+          ? current.blocks.map((block: any, idx: number) => renderSafeBlock(block, "st-" + activeIdx + "-" + idx))
           : null}
       </div>
     </div>
@@ -1148,7 +1182,7 @@ import { addPropertyControls, ControlType } from "framer";
  * @framerIntrinsicWidth 640
  * @framerIntrinsicHeight 480
  */
-export default function ReaddyForm(props) {
+export default function ReaddyForm(props: any) {
   const {
     fieldsJson = "[]",
     columns = 1,
@@ -1168,13 +1202,13 @@ export default function ReaddyForm(props) {
     style = {},
   } = props;
 
-  let fields = [];
+  let fields: any[] = [];
   try {
     const parsed = JSON.parse(fieldsJson);
     if (Array.isArray(parsed)) fields = parsed;
   } catch {}
 
-  const [values, setValues] = useState({});
+  const [values, setValues] = useState<Record<string, any>>({});
   const [errorMsg, setErrorMsg] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -1182,7 +1216,7 @@ export default function ReaddyForm(props) {
   const isTwoCol = Number(columns) === 2;
   const radius = Math.max(0, Number(borderRadius) || 8);
 
-  const updateField = (name, val) => {
+  const updateField = (name: string, val: any) => {
     setValues((prev) => ({ ...prev, [name]: val }));
     if (errorMsg) setErrorMsg("");
   };
@@ -1193,7 +1227,7 @@ export default function ReaddyForm(props) {
     setSubmitted(false);
   };
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: any) => {
     e.preventDefault();
     if (submitting) return;
 
@@ -1220,8 +1254,8 @@ export default function ReaddyForm(props) {
       }
     }
 
-    const payload = {};
-    fields.forEach((f) => {
+    const payload: Record<string, any> = {};
+    fields.forEach((f: any) => {
       if (f && f.name) {
         payload[f.name] = f.type === "checkbox" ? Boolean(values[f.name]) : String(values[f.name] || "").trim();
       }
@@ -1254,7 +1288,7 @@ export default function ReaddyForm(props) {
 
     const trimmedMailto = typeof mailtoEmail === "string" ? mailtoEmail.trim() : "";
     if (trimmedMailto.indexOf("@") > 0 && typeof window !== "undefined") {
-      const lines = fields.map((f) => {
+      const lines = fields.map((f: any) => {
         const key = f.label || f.name;
         const val = f.type === "checkbox" ? (values[f.name] ? "Yes" : "No") : String(values[f.name] || "");
         return key + ": " + val;
@@ -1358,7 +1392,7 @@ export default function ReaddyForm(props) {
         }
       \`}</style>
       <div className="readdy-form-grid">
-        {fields.map((field, idx) => {
+        {fields.map((field: any, idx: number) => {
           if (!field || !field.name) return null;
           const val = values[field.name];
           const fullWidth =
@@ -1431,7 +1465,7 @@ export default function ReaddyForm(props) {
                   style={baseInputStyle}
                 >
                   <option value="">{field.placeholder || "請選擇"}</option>
-                  {(Array.isArray(field.options) ? field.options : []).map((opt, optIdx) => (
+                  {(Array.isArray(field.options) ? field.options : []).map((opt: any, optIdx: number) => (
                     <option key={optIdx} value={opt}>
                       {opt}
                     </option>
@@ -1439,7 +1473,7 @@ export default function ReaddyForm(props) {
                 </select>
               ) : field.type === "radio" ? (
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 14, paddingTop: 2 }}>
-                  {(Array.isArray(field.options) ? field.options : []).map((opt, optIdx) => (
+                  {(Array.isArray(field.options) ? field.options : []).map((opt: any, optIdx: number) => (
                     <label
                       key={optIdx}
                       style={{
@@ -1536,6 +1570,383 @@ addPropertyControls(ReaddyForm, {
 });
 `;
 
+const READDY_CARD_SLIDER_SOURCE = `import * as React from "react";
+import { useEffect, useRef, useState } from "react";
+import { addPropertyControls, ControlType } from "framer";
+${SAFE_BLOCK_RENDERER_SNIPPET}
+/**
+ * @framerSupportedLayoutWidth any-prefer-fixed
+ * @framerSupportedLayoutHeight any
+ * @framerIntrinsicWidth 1280
+ * @framerIntrinsicHeight 520
+ */
+export default function ReaddyCardSlider(props: any) {
+  const {
+    cardsJson = "[]",
+    cardWidth = 340,
+    cardHeight = 420,
+    gap = 20,
+    borderRadius = 16,
+    showArrows = true,
+    arrowBg = "rgba(255, 255, 255, 0.08)",
+    arrowColor = "#ffffff",
+    arrowBorderColor = "rgba(255, 255, 255, 0.16)",
+    accentColor = "#c83846",
+    fontFamily = "inherit",
+    style = {},
+  } = props;
+
+  let cards: any[] = [];
+  try {
+    const parsed = JSON.parse(cardsJson);
+    if (Array.isArray(parsed)) cards = parsed;
+  } catch {}
+
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const [canLeft, setCanLeft] = useState(false);
+  const [canRight, setCanRight] = useState(true);
+
+  const cardW = Math.max(200, Number(cardWidth) || 340);
+  const cardH = Math.max(200, Number(cardHeight) || 420);
+  const gapPx = Math.max(8, Number(gap) || 20);
+  const radiusPx = Math.max(0, Number(borderRadius) || 16);
+
+  const syncArrows = () => {
+    const el = trackRef.current;
+    if (!el) return;
+    setCanLeft(el.scrollLeft > 4);
+    setCanRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  };
+
+  useEffect(() => {
+    syncArrows();
+    if (typeof window === "undefined") return;
+    window.addEventListener("resize", syncArrows);
+    return () => window.removeEventListener("resize", syncArrows);
+  }, [cards.length, cardW, gapPx]);
+
+  const scrollByStep = (dir: number) => {
+    const el = trackRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * (cardW + gapPx), behavior: "smooth" });
+  };
+
+  if (cards.length === 0) return null;
+
+  return (
+    <div
+      style={{
+        width: "100%",
+        fontFamily,
+        display: "flex",
+        flexDirection: "column",
+        gap: 16,
+        boxSizing: "border-box",
+        ...style,
+      }}
+    >
+      <style>{\`
+        .readdy-card-slider-track::-webkit-scrollbar {
+          display: none;
+        }
+      \`}</style>
+
+      {showArrows ? (
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+          <button
+            type="button"
+            aria-label="Previous"
+            disabled={!canLeft}
+            onClick={() => scrollByStep(-1)}
+            style={{
+              appearance: "none",
+              width: 40,
+              height: 40,
+              borderRadius: 9999,
+              border: "1px solid " + arrowBorderColor,
+              backgroundColor: arrowBg,
+              color: arrowColor,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: canLeft ? "pointer" : "default",
+              opacity: canLeft ? 1 : 0.38,
+              fontSize: 16,
+              fontFamily: "inherit",
+              transition: "opacity 160ms ease",
+            }}
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            aria-label="Next"
+            disabled={!canRight}
+            onClick={() => scrollByStep(1)}
+            style={{
+              appearance: "none",
+              width: 40,
+              height: 40,
+              borderRadius: 9999,
+              border: "1px solid " + arrowBorderColor,
+              backgroundColor: arrowBg,
+              color: arrowColor,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: canRight ? "pointer" : "default",
+              opacity: canRight ? 1 : 0.38,
+              fontSize: 16,
+              fontFamily: "inherit",
+              transition: "opacity 160ms ease",
+            }}
+          >
+            ›
+          </button>
+        </div>
+      ) : null}
+
+      <div
+        ref={trackRef}
+        className="readdy-card-slider-track"
+        onScroll={syncArrows}
+        style={{
+          display: "flex",
+          flexDirection: "row",
+          gap: gapPx,
+          overflowX: "auto",
+          scrollSnapType: "x proximity",
+          scrollbarWidth: "none",
+          paddingBottom: 4,
+        }}
+      >
+        {cards.map((card: any, idx: number) => {
+          const href = safeUrl(card?.href);
+          const imgSrc = safeUrl(card?.imageSrc);
+          const isCta = card?.kind === "cta" || (!imgSrc && !Array.isArray(card?.blocks) && (card?.title || card?.ctaLabel));
+          const cardBg = card?.cardBg || "#1a1514";
+          const borderCol = card?.borderColor || "rgba(255, 255, 255, 0.14)";
+          const txtCol = card?.textColor || "#ffffff";
+          const mutedCol = card?.mutedColor || "rgba(255, 255, 255, 0.72)";
+          const cardAccent = card?.accentColor || accentColor;
+
+          let inner: React.ReactNode;
+          if (Array.isArray(card?.blocks) && card.blocks.length > 0 && !imgSrc && !isCta) {
+            inner = (
+              <div
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  backgroundColor: cardBg,
+                  border: "1px solid " + borderCol,
+                  borderRadius: radiusPx,
+                  padding: 20,
+                  boxSizing: "border-box",
+                  overflow: "hidden",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 10,
+                }}
+              >
+                {card.blocks.map((b: any, bi: number) => renderSafeBlock(b, "cs-" + idx + "-" + bi))}
+              </div>
+            );
+          } else if (isCta) {
+            inner = (
+              <div
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  backgroundColor: cardBg,
+                  border: "1px solid " + borderCol,
+                  borderRadius: radiusPx,
+                  padding: 28,
+                  boxSizing: "border-box",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  textAlign: "center",
+                  gap: 14,
+                }}
+              >
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 9999,
+                    backgroundColor: cardAccent,
+                    color: "#ffffff",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 18,
+                    fontWeight: 700,
+                    flexShrink: 0,
+                  }}
+                >
+                  ↗
+                </div>
+                {card?.title ? (
+                  <div style={{ fontSize: 19, fontWeight: 600, color: txtCol, lineHeight: 1.4 }}>
+                    {card.title}
+                  </div>
+                ) : null}
+                {card?.subtitle ? (
+                  <div style={{ fontSize: 13, color: mutedCol, lineHeight: 1.5 }}>
+                    {card.subtitle}
+                  </div>
+                ) : null}
+                {card?.ctaLabel ? (
+                  <div style={{ fontSize: 13, fontWeight: 500, color: mutedCol }}>
+                    {card.ctaLabel}
+                  </div>
+                ) : null}
+              </div>
+            );
+          } else {
+            inner = (
+              <div
+                style={{
+                  position: "relative",
+                  width: "100%",
+                  height: "100%",
+                  borderRadius: radiusPx,
+                  overflow: "hidden",
+                  backgroundColor: "#1a1514",
+                }}
+              >
+                {imgSrc ? (
+                  <img
+                    src={imgSrc}
+                    alt={card?.title || ""}
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "cover",
+                      display: "block",
+                    }}
+                  />
+                ) : null}
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    background: "linear-gradient(180deg, rgba(0,0,0,0.08) 0%, rgba(0,0,0,0.18) 45%, rgba(0,0,0,0.82) 100%)",
+                  }}
+                />
+                <div
+                  style={{
+                    position: "relative",
+                    zIndex: 1,
+                    width: "100%",
+                    height: "100%",
+                    padding: 18,
+                    boxSizing: "border-box",
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    {card?.badgeLeft ? (
+                      <span
+                        style={{
+                          padding: "4px 10px",
+                          borderRadius: 9999,
+                          backgroundColor: "rgba(255, 255, 255, 0.9)",
+                          color: "#2d2725",
+                          fontSize: 12,
+                          fontWeight: 600,
+                          lineHeight: 1.3,
+                        }}
+                      >
+                        {card.badgeLeft}
+                      </span>
+                    ) : <span />}
+                    {card?.badgeRight ? (
+                      <span
+                        style={{
+                          padding: "4px 10px",
+                          borderRadius: 9999,
+                          backgroundColor: card?.badgeRightBg || cardAccent,
+                          color: "#ffffff",
+                          fontSize: 12,
+                          fontWeight: 600,
+                          lineHeight: 1.3,
+                        }}
+                      >
+                        {card.badgeRight}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {card?.title ? (
+                      <div style={{ fontSize: 17, fontWeight: 600, color: "#ffffff", lineHeight: 1.35 }}>
+                        {card.title}
+                      </div>
+                    ) : null}
+                    {card?.subtitle ? (
+                      <div style={{ fontSize: 13, color: "rgba(255, 255, 255, 0.78)", lineHeight: 1.4 }}>
+                        {card.subtitle}
+                      </div>
+                    ) : null}
+                    {card?.ctaLabel ? (
+                      <div style={{ fontSize: 12, color: "rgba(255, 255, 255, 0.85)", fontWeight: 500 }}>
+                        {card.ctaLabel}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            );
+          }
+
+          const wrapStyle: React.CSSProperties = {
+            flex: "0 0 auto",
+            width: cardW,
+            height: cardH,
+            scrollSnapAlign: "start",
+            textDecoration: "none",
+            color: "inherit",
+            display: "block",
+          };
+
+          if (href) {
+            return (
+              <a key={idx} href={href} style={wrapStyle}>
+                {inner}
+              </a>
+            );
+          }
+          return (
+            <div key={idx} style={wrapStyle}>
+              {inner}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+addPropertyControls(ReaddyCardSlider, {
+  cardsJson: { type: ControlType.String, title: "Cards JSON", defaultValue: "[]" },
+  cardWidth: { type: ControlType.Number, title: "Card Width", defaultValue: 340, min: 180, max: 640 },
+  cardHeight: { type: ControlType.Number, title: "Card Height", defaultValue: 420, min: 180, max: 720 },
+  gap: { type: ControlType.Number, title: "Item Gap", defaultValue: 20, min: 8, max: 80 },
+  borderRadius: { type: ControlType.Number, title: "Border Radius", defaultValue: 16, min: 0, max: 40 },
+  showArrows: { type: ControlType.Boolean, title: "Show Arrows", defaultValue: true },
+  arrowBg: { type: ControlType.Color, title: "Arrow Background", defaultValue: "rgba(255, 255, 255, 0.08)" },
+  arrowColor: { type: ControlType.Color, title: "Arrow Color", defaultValue: "#ffffff" },
+  arrowBorderColor: { type: ControlType.Color, title: "Arrow Border", defaultValue: "rgba(255, 255, 255, 0.16)" },
+  accentColor: { type: ControlType.Color, title: "Accent Color", defaultValue: "#c83846" },
+  fontFamily: { type: ControlType.String, title: "Font Family", defaultValue: "inherit" },
+});
+`;
+
 export const WIDGET_DISPLAY_NAMES: Record<WidgetSpec["kind"], string> = {
   accordion: "FAQ Accordion",
   carousel: "Hero Carousel",
@@ -1544,6 +1955,7 @@ export const WIDGET_DISPLAY_NAMES: Record<WidgetSpec["kind"], string> = {
   marquee: "Infinite Marquee",
   "state-switch": "Interactive Switcher",
   form: "Interactive Form",
+  "card-slider": "Card Slider",
 };
 
 export const WIDGET_CONTROL_TITLES: Record<string, string | string[]> = {
@@ -1605,6 +2017,14 @@ export const WIDGET_CONTROL_TITLES: Record<string, string | string[]> = {
   buttonBgColor: "Button Background",
   buttonTextColor: "Button Text Color",
   borderRadius: "Border Radius",
+  // Card Slider
+  cardsJson: "Cards JSON",
+  cardWidth: "Card Width",
+  cardHeight: "Card Height",
+  showArrows: "Show Arrows",
+  arrowBg: "Arrow Background",
+  arrowColor: "Arrow Color",
+  arrowBorderColor: "Arrow Border",
 };
 
 export const CODE_COMPONENTS: Record<WidgetSpec["kind"], CodeComponentBundle> = {
@@ -1615,6 +2035,7 @@ export const CODE_COMPONENTS: Record<WidgetSpec["kind"], CodeComponentBundle> = 
   marquee: { filePath: "ReaddyMarquee.tsx", source: READDY_MARQUEE_SOURCE },
   "state-switch": { filePath: "ReaddyStateSwitch.tsx", source: READDY_STATE_SWITCH_SOURCE },
   form: { filePath: "ReaddyForm.tsx", source: READDY_FORM_SOURCE },
+  "card-slider": { filePath: "ReaddyCardSlider.tsx", source: READDY_CARD_SLIDER_SOURCE },
 };
 
 export function widgetControlProps(widget: WidgetSpec): Record<string, string | number | boolean> {
@@ -1700,6 +2121,21 @@ export function widgetControlProps(widget: WidgetSpec): Record<string, string | 
       buttonBgColor: widget.buttonBgColor || "#2d2725",
       buttonTextColor: widget.buttonTextColor || "#ffffff",
       borderRadius: widget.borderRadius ?? 8,
+      fontFamily: widget.fontFamily || "inherit",
+    };
+  }
+  if (widget.kind === "card-slider") {
+    return {
+      cardsJson: JSON.stringify(widget.cards),
+      cardWidth: widget.cardWidth ?? 340,
+      cardHeight: widget.cardHeight ?? 420,
+      gap: widget.gap ?? 20,
+      borderRadius: widget.borderRadius ?? 16,
+      showArrows: widget.showArrows ?? true,
+      arrowBg: widget.arrowBg || "rgba(255, 255, 255, 0.08)",
+      arrowColor: widget.arrowColor || "#ffffff",
+      arrowBorderColor: widget.arrowBorderColor || "rgba(255, 255, 255, 0.16)",
+      accentColor: widget.accentColor || "#c83846",
       fontFamily: widget.fontFamily || "inherit",
     };
   }

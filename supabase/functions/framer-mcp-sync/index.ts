@@ -2050,27 +2050,44 @@ async function ensureCodeComponent(kind) {
   }
   try {
     if (!cachedComponentCatalog) cachedComponentCatalog = await api.components.list();
-    const existingList = cachedComponentCatalog?.project?.code?.[def.filePath];
+    let existingList = cachedComponentCatalog?.project?.code?.[def.filePath];
     let writeRes = null;
+    const isNoChangeErr = (e) => /matches the current source|nothing changed/i.test(String(e || ""));
     if (Array.isArray(existingList) && existingList.length > 0 && typeof api.files.write === "function") {
-      writeRes = await api.files.write(def.filePath, def.source);
+      try {
+        writeRes = await api.files.write(def.filePath, def.source);
+      } catch (writeErr) {
+        if (!isNoChangeErr(writeErr)) throw writeErr;
+      }
     } else if (typeof api.files.create === "function") {
       try {
         writeRes = await api.files.create(def.filePath, def.source);
       } catch (err) {
         if (typeof api.files.write === "function") {
-          writeRes = await api.files.write(def.filePath, def.source);
+          try {
+            writeRes = await api.files.write(def.filePath, def.source);
+          } catch (writeErr) {
+            if (!isNoChangeErr(writeErr)) throw writeErr;
+          }
         } else {
           throw err;
         }
       }
     }
-    const candidates = (writeRes && Array.isArray(writeRes.components) && writeRes.components.length)
+    let candidates = (writeRes && Array.isArray(writeRes.components) && writeRes.components.length)
       ? writeRes.components
       : (Array.isArray(existingList) ? existingList : []);
+    if (!candidates.length && typeof api.components.list === "function") {
+      cachedComponentCatalog = await api.components.list();
+      existingList = cachedComponentCatalog?.project?.code?.[def.filePath];
+      if (Array.isArray(existingList)) candidates = existingList;
+    }
     const comp = candidates.find((item) => item && item.type === "component") || candidates[0];
     if (!comp || !comp.id) {
-      warnings.push("Code Component 建立後未偵測到匯出元件: " + def.filePath);
+      const diagSummary = writeRes && Array.isArray(writeRes.diagnostics) && writeRes.diagnostics.length
+        ? " (" + JSON.stringify(writeRes.diagnostics.slice(0, 3)) + ")"
+        : "";
+      warnings.push("Code Component 建立後未偵測到匯出元件: " + def.filePath + diagSummary);
       codeComponentCache[kind] = null;
       return null;
     }
