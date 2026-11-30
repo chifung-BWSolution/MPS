@@ -64,6 +64,7 @@ import {
   SAME_EVENT_RELATIONS,
   type SocialLlmResult,
 } from "../_shared/contentSocialLlm.ts";
+import { enrichSocialPost } from "../_shared/contentSocialEnrich.ts";
 import {
   ContentVaultError,
   sealCredential,
@@ -187,7 +188,7 @@ const READY_STATUS_SET: ReadonlySet<string> = new Set(READY_STATUSES);
 /** 建熱點卻沒有任何可產稿的組／帳號時的回應（第一次使用最常撞到，訊息要說真話） */
 const NO_ACCOUNTS_MESSAGE = "請先建立品牌組與社群帳號";
 
-const SERVICE_ACTIONS = new Set(["auto_tick", "llm_check", "dedupe_cleanup"]);
+const SERVICE_ACTIONS = new Set(["auto_tick", "llm_check", "dedupe_cleanup", "rewrite_post"]);
 
 /** 自動營運總開關（存在 content_settings.feature_flags.social_autopilot；缺省＝開啟） */
 const AUTOPILOT_FLAG = "social_autopilot";
@@ -4290,6 +4291,102 @@ const ACTION_PERMISSIONS: Record<string, ContentAction> = {
   set_autopilot: "manage_settings",
 };
 
+const LOCKED_POST_STATUSES = new Set(["published", "publishing", "cancelled"]);
+
+/** 用現行港式粵語鏈路重寫一篇已有社媒稿，並覆寫已關聯的站內文章。已發佈的稿不改。 */
+async function handleRewritePost(db: Db, body: Record<string, unknown>): Promise<unknown> {
+  const postId = asTrimmedString(body.post_id);
+  if (!postId) fail(400, "invalid_post", "缺少 post_id");
+  const { data: postRow, error: postError } = await db
+    .from("content_social_posts")
+    .select("id, event_id, title, status")
+    .eq("id", postId)
+    .maybeSingle();
+  throwDb(postError, "讀取社媒稿失敗");
+  const post = postRow as { id: string; event_id: string | null; title: string | null; status: string } | null;
+  if (!post) fail(404, "post_not_found", "找不到此社媒稿");
+  if (LOCKED_POST_STATUSES.has(post.status)) {
+    fail(409, "post_locked", "已發佈或已取消的稿不能重寫");
+  }
+  if (!post.event_id) fail(409, "event_missing", "這篇稿沒有對應熱點");
+
+  const { data: eventRow, error: eventError } = await db
+    .from("content_hot_events")
+    .select("id, title, summary, url")
+    .eq("id", post.event_id)
+    .maybeSingle();
+  throwDb(eventError, "讀取熱點失敗");
+  const event = eventRow as { id: string; title: string; summary: string | null; url: string | null } | null;
+  if (!event?.title) fail(404, "event_not_found", "找不到對應熱點");
+
+  const { data: targetRows, error: targetError } = await db
+    .from("content_social_targets")
+    .select("id, account_id, status")
+    .eq("post_id", post.id);
+  throwDb(targetError, "讀取導流失敗");
+  const targets = (targetRows ?? []) as { id: string; account_id: string; status: string }[];
+  const accountIds = [...new Set(targets.map((target) => target.account_id).filter(Boolean))];
+  const { data: accountRows, error: accountError } = accountIds.length === 0
+    ? { data: [], error: null }
+    : await db.from("content_social_accounts").select("id, platform").in("id", accountIds);
+  throwDb(accountError, "讀取帳號失敗");
+  const platformByAccount = new Map(
+    ((accountRows ?? []) as { id: string; platform: string | null }[]).map((account) => [
+      account.id,
+      account.platform || "other",
+    ]),
+  );
+  const platforms = [...new Set([...platformByAccount.values()])];
+  if (platforms.length === 0) platforms.push("instagram", "threads", "facebook", "xiaohongshu");
+
+  let llm: SocialLlmResult;
+  try {
+    llm = await composeWithGrok({
+      eventTitle: event.title,
+      eventSummary: event.summary,
+      eventUrl: event.url,
+      platforms,
+      timeoutMs: 70_000,
+      maxTokens: 8_192,
+    });
+  } catch (error) {
+    const message = error instanceof SocialLlmError ? error.message : errorMessage(error);
+    fail(502, "rewrite_failed", message);
+  }
+
+  const { error: updateError } = await db
+    .from("content_social_posts")
+    .update({
+      title: llm.longform.title,
+      body_md: llm.longform.body_md,
+      body_html: renderMarkdownToHtml(llm.longform.body_md),
+      generator: "gemini",
+      content_fingerprint: contentFingerprint(llm.longform.title, llm.longform.body_md),
+    })
+    .eq("id", post.id);
+  throwDb(updateError, "更新社媒稿失敗");
+
+  for (const target of targets) {
+    if (LOCKED_POST_STATUSES.has(target.status)) continue;
+    const platform = platformByAccount.get(target.account_id) || "other";
+    const copy = llm.copies[platform];
+    if (!copy) continue;
+    const { error: copyError } = await db
+      .from("content_social_targets")
+      .update({ copy_text: copy })
+      .eq("id", target.id);
+    if (copyError) console.warn(`[content-social] 更新導流失敗（${target.id}）：${dbError(copyError)}`);
+  }
+
+  const enrich = await enrichSocialPost(db, post.id, Date.now(), { rewriteExisting: true });
+  return {
+    post_id: post.id,
+    event_title: event.title,
+    post_title: llm.longform.title,
+    enrich,
+  };
+}
+
 const ACTION_HANDLERS: Record<string, ActionHandler> = {
   list: (db, _actor, body) => handleList(db, body),
   create_event: (db, _actor, body) => handleCreateEvent(db, body),
@@ -4315,6 +4412,7 @@ const ACTION_HANDLERS: Record<string, ActionHandler> = {
   auto_tick: (db) => handleAutoTick(db),
   dedupe_cleanup: (db, _actor, body) => handleDedupeCleanup(db, body),
   llm_check: (_db, _actor, body) => handleLlmCheck(body),
+  rewrite_post: (db, _actor, body) => handleRewritePost(db, body),
 };
 
 /**

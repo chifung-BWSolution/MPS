@@ -89,8 +89,11 @@ export function buildBrief(input: BuildBriefInput): ContentBrief {
 // ============================================================
 
 export function buildGenerationPrompt(brief: ContentBrief): string {
+  const fromSocial = Boolean(brief.sourceMaterial?.trim());
   const lines: string[] = [
-    '你是一位資深 SEO 內容編輯，請用繁體中文（' + brief.language + '）撰寫一篇可直接上線的站內文章。',
+    fromSocial
+      ? '你是香港美妝時尚媒體的編輯，請用香港粵語寫一篇可直接上線的站內文章。'
+      : '你是一位資深 SEO 內容編輯，請用繁體中文（' + brief.language + '）撰寫一篇可直接上線的站內文章。',
     '',
     '## 站點與讀者',
     `- 站點：${brief.siteName}${brief.domain ? `（${brief.domain}）` : ''}`,
@@ -135,6 +138,8 @@ export function buildGenerationPrompt(brief: ContentBrief): string {
       '## 這次要寫的熱點',
       brief.sourceMaterial,
       '依熱點另寫一篇站內文章，不要逐句複製社群長文。',
+      '全文用香港粵語，唔好寫成繁體普通話或台灣書面語。要用嘅、咗、喺、唔、冇、啲、點解、係、我哋呢類港式寫法。',
+      '標題必須洗稿：唔好同熱點原題或目標關鍵字整句相同，亦唔好只加前綴或標點。保留品牌同人名，改寫句式同角度。',
     );
   }
 
@@ -160,7 +165,9 @@ export function buildGenerationPrompt(brief: ContentBrief): string {
     '## 輸出 JSON schema',
     JSON.stringify(
       {
-        title: 'H1 標題，10–70 字元，含目標關鍵字',
+        title: fromSocial
+          ? '洗稿後的香港粵語 H1，10–70 字元，含主題但不可照抄原題'
+          : 'H1 標題，10–70 字元，含目標關鍵字',
         slug: 'english-kebab-case，≤8 詞',
         excerpt: '摘要 80–160 字元',
         meta_title: '≤60 字元，含關鍵字',

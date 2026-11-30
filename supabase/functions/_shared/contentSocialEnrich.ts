@@ -1,7 +1,7 @@
 /**
  * 社媒批次寫完之後：打領域標籤，並為領域命中的已啟用站點各寫一篇待審文章。
  * 文字模型不生照片。封面用 SVG 圖卡，已有文章但沒封面時也會補上。
- * 同一 post + site 已有文章就不再重寫正文。
+ * 同一 post + site 已有文章就不再重寫正文。rewriteExisting 只用於重跑同一篇。
  */
 
 import { askSocialJson, generateSocialSiteArticle } from "./contentSocialLlm.ts";
@@ -160,7 +160,7 @@ async function describeArticles(
     .join("\n");
   const payload = await askSocialJson(
     [
-      `閱讀「${siteName}」最近文章，用繁體中文摘要這站的內容喜好。`,
+      `閱讀「${siteName}」最近文章，用香港粵語摘要這站的內容喜好。`,
       "只輸出 JSON：{\"summary\":\"80字內\",\"preferences\":\"語氣、常寫題材、避免的寫法，120字內\"}",
       "",
       lines.slice(0, 2500),
@@ -302,7 +302,12 @@ async function existingSlugs(db: Db, siteId: string): Promise<string[]> {
   return ((data ?? []) as { slug: string | null }[]).map((row) => row.slug || "").filter(Boolean);
 }
 
-export async function enrichSocialPost(db: Db, postId: string, startedAt: number): Promise<EnrichOutcome> {
+export async function enrichSocialPost(
+  db: Db,
+  postId: string,
+  startedAt: number,
+  options?: { rewriteExisting?: boolean },
+): Promise<EnrichOutcome> {
   const post = await loadPost(db, postId);
   if (!post) return { ok: true, sites: 0, created: 0, note: "找不到社媒稿" };
 
@@ -357,7 +362,8 @@ export async function enrichSocialPost(db: Db, postId: string, startedAt: number
       .eq("post_id", post.id)
       .eq("site_id", siteId)
       .maybeSingle();
-    if (linked?.article_id) {
+    const existingArticleId = text((linked as { article_id?: string } | null)?.article_id);
+    if (existingArticleId && !options?.rewriteExisting) {
       try {
         const { data: profileRow } = await db
           .from("webandsystem_list")
@@ -366,7 +372,7 @@ export async function enrichSocialPost(db: Db, postId: string, startedAt: number
           .maybeSingle();
         await ensureSvgCover(
           db,
-          text((linked as { article_id?: string }).article_id),
+          existingArticleId,
           text((profileRow as { website_name?: string } | null)?.website_name) || null,
         );
       } catch (error) {
@@ -376,7 +382,7 @@ export async function enrichSocialPost(db: Db, postId: string, startedAt: number
       continue;
     }
 
-    if (quota.limit > 0 && usedToday >= quota.limit) {
+    if (!existingArticleId && quota.limit > 0 && usedToday >= quota.limit) {
       notes.push(`${siteId}：今日文章上限已滿`);
       continue;
     }
@@ -404,6 +410,15 @@ export async function enrichSocialPost(db: Db, postId: string, startedAt: number
     const voice = { ...DEFAULT_BRAND_VOICE, ...voiceSource };
     const seo = { ...DEFAULT_SEO_DEFAULTS, ...seoSource };
     const direction = [profile.summary, profile.preferences, profile.note].filter(Boolean).join("\n");
+    let eventTitle = "";
+    if (post.event_id) {
+      const { data: eventRow } = await db
+        .from("content_hot_events")
+        .select("title")
+        .eq("id", post.event_id)
+        .maybeSingle();
+      eventTitle = text((eventRow as { title?: string } | null)?.title);
+    }
 
     const brief: ContentBrief = {
       siteId,
@@ -429,11 +444,32 @@ export async function enrichSocialPost(db: Db, postId: string, startedAt: number
       publishAt: null,
       language: text(raw.locale) || "zh-HK",
       writingDirection: direction || null,
-      sourceMaterial: `標題：${post.title ?? ""}\n摘要：${(post.body_md ?? "").replace(/\s+/g, " ").slice(0, 400)}`,
+      sourceMaterial: `熱點原題：${eventTitle || post.title || ""}\n社媒標題：${post.title ?? ""}\n摘要：${(post.body_md ?? "").replace(/\s+/g, " ").slice(0, 400)}`,
     };
 
     try {
       const generated = await generateSocialSiteArticle(brief, 55_000);
+      const nextBody = {
+        title: generated.generated.title,
+        excerpt: generated.generated.excerpt,
+        body_md: generated.generated.body_md,
+        body_html: renderMarkdownToHtml(generated.generated.body_md),
+        meta_title: generated.generated.meta_title,
+        meta_description: generated.generated.meta_description,
+        language: brief.language,
+      };
+      if (existingArticleId) {
+        const { error: updateError } = await db
+          .from("content_articles")
+          .update(nextBody)
+          .eq("id", existingArticleId);
+        if (updateError) {
+          notes.push(`${siteName}：重寫文章失敗`);
+          continue;
+        }
+        created += 1;
+        continue;
+      }
       const slug = ensureUniqueSlug(
         generated.generated.slug || slugifyTitle(generated.generated.title),
         await existingSlugs(db, siteId),
@@ -444,15 +480,9 @@ export async function enrichSocialPost(db: Db, postId: string, startedAt: number
         .insert({
           site_id: siteId,
           section_id: section?.id ?? null,
-          title: generated.generated.title,
+          ...nextBody,
           slug,
-          excerpt: generated.generated.excerpt,
-          body_md: generated.generated.body_md,
-          body_html: renderMarkdownToHtml(generated.generated.body_md),
-          meta_title: generated.generated.meta_title,
-          meta_description: generated.generated.meta_description,
           canonical,
-          language: brief.language,
           status: "pending_review",
           checks: { source: "social_enrich", post_id: post.id, domains: matched },
         })

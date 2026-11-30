@@ -81,6 +81,28 @@ function pick<T>(list: T[], seed: string): T {
   return list[hash % list.length];
 }
 
+/** 標題是否仍是原題：去標點後相同，或只加了四個字以內。 */
+export function sameHeadline(a: string, b: string): boolean {
+  const norm = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const left = norm(a);
+  const right = norm(b);
+  if (!left || !right) return false;
+  if (left === right) return true;
+  const shorter = left.length <= right.length ? left : right;
+  const longer = left.length <= right.length ? right : left;
+  return longer.includes(shorter) && longer.length - shorter.length <= 4;
+}
+
+/** 模板退路用的洗稿標題：保留主題，但唔好原句照貼。 */
+export function washHeadline(source: string): string {
+  const raw = source.replace(/\s+/g, ' ').trim();
+  if (!raw) return '今日熱話';
+  const core = raw.replace(/^(專訪|獨家|最新消息|一文看懂|一文睇清)\s*/u, '').replace(/[？?！!]$/u, '').trim();
+  const washed = trimTo(`想知${core}，其實可以點做`, 42);
+  if (!sameHeadline(washed, raw)) return washed;
+  return trimTo(`編輯室改寫：${core}`, 42);
+}
+
 function hashtagsOf(title: string, extra: string[] = []): string[] {
   const stop = new Set(['嘅', '咗', '係', '同', '與', '及', '的', '了', '在', '和', '就', '都', '唔', '好', '呢', '個', '我', '你', '他', '她', '這', '那', '有', '無', '要', '會', '可以', '一次', '點', '樣', '做', '嗎', '？', '?']);
   const tokens = (title || '')
@@ -97,7 +119,7 @@ function hashtagsOf(title: string, extra: string[] = []): string[] {
  * 為什麼值得談 → 重點整理 → 實際做法 → 常見誤區 → 編輯室點睇。
  */
 export function composeLongform(input: ComposeLongformInput): ComposedLongform {
-  const title = trimTo(input.eventTitle, 42) || '今日熱點';
+  const title = washHeadline(input.eventTitle);
   const summary = trimTo(input.eventSummary || '', 120);
   const group = (input.groupName || input.brandName || '').trim();
   const hook = pick(HOOKS, title);
@@ -109,37 +131,37 @@ export function composeLongform(input: ComposeLongformInput): ComposedLongform {
   const sections: { heading: string; body: string }[] = [
     {
       heading: '點解呢件事值得留意',
-      body: `${hook}：**${title}**。\n\n${summary || '大家关心的不只是「有沒有效」，而是「適不適合自己、要花多少時間與預算」。這篇文章把討論整理成可以行動的版本。'}`,
+      body: `${hook}。熱點原題係：**${input.eventTitle}**。\n\n${summary || '大家關心嘅唔止「有冇效」，仲有「啱唔啱自己、要花幾多時間同預算」。呢篇將討論整理成可以跟住做嘅版本。'}`,
     },
     {
       heading: '重點整理',
       body: [
-        `- **核心問題**：${trimTo(summary || title, 60)}`,
-        '- **誰需要留意**：正在考慮同類選擇、或已經試過但效果不似預期的人。',
-        '- **最常見誤解**：把「別人有效」直接當成「自己一定有效」，忽略了條件差異。',
-        '- **判斷標準**：先看自己的條件與限制，再看方案，而不是倒過來。',
+        `- **核心問題**：${trimTo(summary || input.eventTitle, 60)}`,
+        '- **邊類人要留意**：正考慮同類選擇，或者試過但效果唔似預期嘅人。',
+        '- **最常見誤解**：將「人哋有效」直接當成「自己一定有效」，忽略咗條件唔同。',
+        '- **判斷標準**：先睇自己嘅條件同限制，再睇做法，唔好掉轉。',
       ].join('\n'),
     },
     {
       heading: '實際可以點做',
       body: [
-        '1. **先釐清目標**：想要的是即時效果、長期穩定，還是兩者兼顧？目標不同，選擇就不同。',
-        '2. **檢查自身條件**：時間、預算、可承受的風險，先寫下來再比較方案。',
-        '3. **由小範圍開始**：先用最小可行的方法試一輪，記錄結果，再決定是否加碼。',
-        '4. **預留調整空間**：任何方案都需要一次修正，不要把時間表排到剛剛好。',
+        '1. **先搞清楚目標**：想要即時效果、長期穩定，定係兩者兼顧？目標唔同，選擇就唔同。',
+        '2. **檢查自身條件**：時間、預算、承受得幾多風險，先寫低再比較。',
+        '3. **由細範圍開始**：先用最小可行嘅方法試一輪，記低結果，再決定加唔加碼。',
+        '4. **預留調整空間**：任何做法都要留一次修正，唔好將時間表排到剛剛好。',
       ].join('\n'),
     },
     {
       heading: '常見誤區',
       body: [
-        '- 只看見成功案例，沒有看見對方背後的條件與投入。',
-        '- 一次過把所有方法疊加，結果分不清哪一個有效。',
-        '- 用「有沒有效」取代「適不適合」，最後花了錢卻沒有解決問題。',
+        '- 只見到成功例子，冇見到對方背後嘅條件同投入。',
+        '- 一次過將所有方法疊加，結果分唔清邊個先至有效。',
+        '- 用「有冇效」取代「啱唔啱」，最後花咗錢都未解決問題。',
       ].join('\n'),
     },
     {
       heading: '編輯室點睇',
-      body: `我哋的建議是：先處理最影響結果的那一個變數，其餘的先放一邊。${group ? `\n\n本文由 ${group} 編輯整理。` : ''}`,
+      body: `我哋建議先處理最影響結果嗰一個變數，其餘嘅先放埋一邊。${group ? `\n\n本文由 ${group} 編輯整理。` : ''}`,
     },
   ];
 
@@ -221,7 +243,7 @@ export function composeSocial(input: ComposeSocialInput): ComposedSocial {
         '',
         excerpt || '最近同唔少客人傾開呢個話題，整理咗幾個重點同大家分享。',
         '',
-        '文章入面會講清楚：為什麼值得留意、實際可以點做、同最常見嘅誤區。',
+        '文章入面會講清楚：點解值得留意、實際可以點做，同最常見嘅誤區。',
         linkLine,
         '',
         tagLine(tags.slice(0, 3)),

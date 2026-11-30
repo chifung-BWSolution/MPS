@@ -505,6 +505,14 @@ test('生成：buildBrief 帶入站點語氣與限制', () => {
   assert.deepEqual(brief.bannedWords, ['最']);
   assert.equal(brief.internalLinkCandidates.length, 1);
   assert.match(generate.buildGenerationPrompt(brief), /目標關鍵字：辦公室設計/);
+  assert.match(generate.buildGenerationPrompt(brief), /繁體中文/);
+  const socialBrief = {
+    ...brief,
+    sourceMaterial: '熱點原題：專訪 NARS\n社媒標題：專訪 NARS\n摘要：透明感妝容',
+  };
+  const socialPrompt = generate.buildGenerationPrompt(socialBrief);
+  assert.match(socialPrompt, /香港粵語/);
+  assert.match(socialPrompt, /標題必須洗稿/);
 });
 
 test('生成：buildArticleJsonLd 產出合法結構（不再 ReferenceError）', () => {
@@ -714,13 +722,14 @@ test('日報：收件人正規化與驗證', () => {
 // 社媒自動營運（v0 autopilot）
 // ============================================================
 
-test('社媒：長文有 5 個 H2 且標題沿用熱點', () => {
+test('社媒：長文有 5 個 H2，標題要洗稿', () => {
   const article = socialGenerate.composeLongform({
     eventTitle: '換季敏感肌點樣揀潔面？',
     eventSummary: '轉季時好多人用錯潔面，洗完繃緊代表屏障被洗走。',
     groupName: 'Beauty100 美妝組',
   });
-  assert.equal(article.title, '換季敏感肌點樣揀潔面？');
+  assert.notEqual(article.title, '換季敏感肌點樣揀潔面？');
+  assert.equal(socialGenerate.sameHeadline(article.title, '換季敏感肌點樣揀潔面？'), false);
   assert.equal((article.body_md.match(/^## /gm) || []).length, 5);
   assert.ok(article.excerpt.length > 20);
   assert.ok(article.hashtags.length > 0);

@@ -1,6 +1,6 @@
 import { fetchWithAiUsage } from "./ai-usage.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import type { ComposedLongform } from "../../../src/lib/contentSocialGenerate.ts";
+import { sameHeadline, type ComposedLongform } from "../../../src/lib/contentSocialGenerate.ts";
 import {
   buildGenerationPrompt,
   isValidGeneratedArticle,
@@ -126,13 +126,21 @@ export interface SocialLlmResult {
 }
 
 const PLATFORM_RULES: Record<string, string> = {
-  instagram: "Instagram：香港女生語氣，開頭一句 hook，3–5 個重點 bullet，emoji 適量（✨👉），最後 5 個 hashtag",
-  threads: "Threads：口語、短、像同朋友講嘢，1–2 句加一條問題，1–2 個 hashtag",
-  facebook: "Facebook：較完整嘅兩段，說明文章講咩，可放連結，2–3 個 hashtag",
-  xiaohongshu: "小紅書：內地女生語氣，🔥 開頭，用「姊妹們」、1️⃣2️⃣3️⃣ 列點，5–6 個 hashtag",
-  youtube: "YouTube：描述欄文案，兩段，清楚講今集重點",
-  other: "其他平台：簡短兩段 + 2 個 hashtag",
+  instagram: "Instagram：香港粵語，開頭一句 hook，3–5 個重點 bullet，emoji 適量（✨👉），最後 5 個 hashtag",
+  threads: "Threads：香港粵語，短，好似同朋友講嘢，1–2 句加一條問題，1–2 個 hashtag",
+  facebook: "Facebook：香港粵語，較完整嘅兩段，講明篇文章講咩，可放連結，2–3 個 hashtag",
+  xiaohongshu: "小紅書：一樣用香港粵語，唔好寫簡體普通話；🔥 開頭，1️⃣2️⃣3️⃣ 列點，5–6 個 hashtag",
+  youtube: "YouTube：香港粵語描述欄，兩段，清楚講今集重點",
+  other: "其他平台：香港粵語，簡短兩段 + 2 個 hashtag",
 };
+
+const HK_CANTONESE_RULES = [
+  "全文（標題、摘要、正文、每段平台文案）用香港粵語，好似香港美妝編輯同讀者講嘢。",
+  "要用嘅、咗、喺、佢、唔、冇、啲、嚟、咁、嗰、乜嘢、點解、係、喺度、我哋、你哋。",
+  "唔好寫成繁體普通話或台灣書面語。避免：的、了、在、這、這些、什麼、為什麼、進行、透過、品質、資訊、影片、軟體、以及、我們、本文將、讓讀者。",
+  "品牌名、人名、產品名同英文保持原樣。",
+  "標題必須洗稿：唔好抄熱點原題，唔好只加前綴、括號或標點。保留事實，改寫角度同句式，令標題同原題明顯唔同。",
+].join("\n");
 
 /**
  * 診斷用：列出 Gemini 可用模型（順便驗證 key 與網路）。
@@ -189,7 +197,7 @@ function buildPrompt(input: SocialLlmInput): string {
     .join(",\n");
 
   return [
-    "你是一位香港美妝生活媒體的資深內容編輯，請為以下熱點寫一篇文章，並為每個平台寫一段導流文案。",
+    "你是香港美妝生活媒體的編輯。請用香港粵語為以下熱點寫一篇文章，並為每個平台寫一段導流文案。",
     "",
     "## 熱點",
     `標題：${input.eventTitle}`,
@@ -197,8 +205,11 @@ function buildPrompt(input: SocialLlmInput): string {
     input.groupName ? `品牌組：${input.groupName}` : "",
     input.eventUrl ? `原文連結：${input.eventUrl}` : "",
     "",
+    "## 語言同標題",
+    HK_CANTONESE_RULES,
+    "",
     "## 文章要求",
-    "- 繁體中文（香港用語），語氣專業但易讀，不要內地簡體用語",
+    "- 香港粵語，語氣專業但易讀，不要內地簡體，也不要台灣書面語",
     "- 只有一個 H1（不要在 body_md 內），正文用 Markdown，**剛好 5 個 H2 小節**",
     "- 每節 2–4 段，總字數 700–1000 字",
     "- 具體、可執行；不要編造醫療療效、不要用「最」「保證」「第一」等絕對化宣稱",
@@ -211,7 +222,7 @@ function buildPrompt(input: SocialLlmInput): string {
     "## 輸出 JSON（嚴格照這個 schema，不要 markdown 圍欄）",
     JSON.stringify(
       {
-        title: "文章標題，10–40 字，含關鍵字",
+        title: "洗稿後的香港粵語標題，10–40 字，不可與熱點原題相同",
         excerpt: "摘要 80–140 字",
         body_md: "## 小節一\\n\\n內容…（共 5 個 H2）",
         hashtags: ["3–6 個 hashtag，不含 #"],
@@ -400,17 +411,59 @@ export async function composeWithGrok(input: SocialLlmInput): Promise<SocialLlmR
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 
-  let response: Awaited<ReturnType<typeof postGemini>>;
+  const basePrompt = `你只輸出合法 JSON，不要加任何解釋或 markdown 圍欄。\n\n${buildPrompt(input)}`;
+  let extra = "";
+  let response: Awaited<ReturnType<typeof postGemini>> | null = null;
+  let parsed: Record<string, unknown> = {};
+  let title = "";
+  let excerpt = "";
+  let body = "";
+  let hashtags: string[] = [];
+  let copies: Record<string, string> = {};
+
   try {
-    response = await postGemini({
-      model,
-      prompt: `你只輸出合法 JSON，不要加任何解釋或 markdown 圍欄。\n\n${buildPrompt(input)}`,
-      temperature: 0.7,
-      maxOutputTokens: Math.max(input.maxTokens ?? 2_400, 8_192),
-      signal: controller.signal,
-      operation: "social",
-    });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      response = await postGemini({
+        model,
+        prompt: extra ? `${basePrompt}\n\n${extra}` : basePrompt,
+        temperature: 0.7,
+        maxOutputTokens: Math.max(input.maxTokens ?? 2_400, 8_192),
+        signal: controller.signal,
+        operation: "social",
+      });
+      if (!response.ok) {
+        throw new SocialLlmError(
+          `http_${response.status}`,
+          `Gemini 回應 ${response.status}：${response.raw.slice(0, 300)}`,
+        );
+      }
+      parsed = extractJson(response.text) as Record<string, unknown>;
+      title = String(parsed.title ?? "").trim();
+      excerpt = String(parsed.excerpt ?? "").trim();
+      body = String(parsed.body_md ?? parsed.body ?? "").trim();
+      hashtags = Array.isArray(parsed.hashtags)
+        ? parsed.hashtags.map((tag) => String(tag).replace(/^#/, "").trim()).filter(Boolean)
+        : [];
+      const rawCopies = (parsed.copies ?? {}) as Record<string, unknown>;
+      copies = {};
+      for (const platform of input.platforms) {
+        const value = String(rawCopies[platform] ?? "").trim();
+        if (value) copies[platform] = value;
+      }
+      if (!title || !body || (body.match(/^## /gm) || []).length < 3) {
+        throw new SocialLlmError("invalid_content", "Gemini 回傳的內容不完整（缺標題或小節不足）");
+      }
+      if (Object.keys(copies).length === 0) {
+        throw new SocialLlmError("invalid_copies", "Gemini 沒有回傳任何平台文案");
+      }
+      if (!sameHeadline(title, input.eventTitle)) break;
+      if (attempt === 1) {
+        throw new SocialLlmError("title_not_rewritten", "標題未洗稿，仍然貼住熱點原題");
+      }
+      extra = "上次標題同熱點原題太接近。標題要洗稿：換角度、換句式，保留品牌同人名，唔好整句相同，亦唔好只加幾個字。";
+    }
   } catch (error) {
+    if (error instanceof SocialLlmError) throw error;
     if (error instanceof DOMException && error.name === "AbortError") {
       throw new SocialLlmError("timeout", `Gemini 逾時（${input.timeoutMs ?? DEFAULT_TIMEOUT_MS}ms）`);
     }
@@ -422,34 +475,7 @@ export async function composeWithGrok(input: SocialLlmInput): Promise<SocialLlmR
     clearTimeout(timer);
   }
 
-  if (!response.ok) {
-    throw new SocialLlmError(
-      `http_${response.status}`,
-      `Gemini 回應 ${response.status}：${response.raw.slice(0, 300)}`,
-    );
-  }
-
-  const parsed = extractJson(response.text) as Record<string, unknown>;
-
-  const title = String(parsed.title ?? "").trim();
-  const excerpt = String(parsed.excerpt ?? "").trim();
-  const body = String(parsed.body_md ?? parsed.body ?? "").trim();
-  const hashtags = Array.isArray(parsed.hashtags)
-    ? parsed.hashtags.map((tag) => String(tag).replace(/^#/, "").trim()).filter(Boolean)
-    : [];
-  const rawCopies = (parsed.copies ?? {}) as Record<string, unknown>;
-  const copies: Record<string, string> = {};
-  for (const platform of input.platforms) {
-    const value = String(rawCopies[platform] ?? "").trim();
-    if (value) copies[platform] = value;
-  }
-
-  if (!title || !body || (body.match(/^## /gm) || []).length < 3) {
-    throw new SocialLlmError("invalid_content", "Gemini 回傳的內容不完整（缺標題或小節不足）");
-  }
-  if (Object.keys(copies).length === 0) {
-    throw new SocialLlmError("invalid_copies", "Gemini 沒有回傳任何平台文案");
-  }
+  if (!response) throw new SocialLlmError("invalid_content", "Gemini 沒有回傳內容");
 
   return {
     longform: {
@@ -507,26 +533,38 @@ export async function generateSocialSiteArticle(
   const model = grokModel();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const sourceTitle = /^(?:熱點原題|標題)：(.+)$/m.exec(brief.sourceMaterial || "")?.[1]?.trim() || "";
+  const basePrompt = `你只輸出合法 JSON，不要加任何解釋或 markdown 圍欄。\n\n${buildGenerationPrompt(brief)}`;
+  let extra = "";
   try {
-    const response = await postGemini({
-      model,
-      prompt: `你只輸出合法 JSON，不要加任何解釋或 markdown 圍欄。\n\n${buildGenerationPrompt(brief)}`,
-      temperature: 0.65,
-      maxOutputTokens: 8_192,
-      signal: controller.signal,
-      operation: "social_site_article",
-    });
-    if (!response.ok) {
-      throw new SocialLlmError(
-        `http_${response.status}`,
-        `Gemini 回應 ${response.status}：${response.raw.slice(0, 300)}`,
-      );
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const response = await postGemini({
+        model,
+        prompt: extra ? `${basePrompt}\n\n${extra}` : basePrompt,
+        temperature: 0.65,
+        maxOutputTokens: 8_192,
+        signal: controller.signal,
+        operation: "social_site_article",
+      });
+      if (!response.ok) {
+        throw new SocialLlmError(
+          `http_${response.status}`,
+          `Gemini 回應 ${response.status}：${response.raw.slice(0, 300)}`,
+        );
+      }
+      const generated = parseGeneratedArticle(extractJson(response.text), { brief });
+      if (!isValidGeneratedArticle(generated)) {
+        throw new SocialLlmError("invalid_content", "Gemini 回傳的站內文章不完整");
+      }
+      const copied = sameHeadline(generated.title, brief.keyword)
+        || (sourceTitle ? sameHeadline(generated.title, sourceTitle) : false);
+      if (!copied) return { generated };
+      if (attempt === 1) {
+        throw new SocialLlmError("title_not_rewritten", "站內標題未洗稿，仍然貼住原題");
+      }
+      extra = "上次標題同原題或關鍵字太接近。標題要洗稿：換角度、換句式，保留品牌同人名，唔好整句相同。";
     }
-    const generated = parseGeneratedArticle(extractJson(response.text), { brief });
-    if (!isValidGeneratedArticle(generated)) {
-      throw new SocialLlmError("invalid_content", "Gemini 回傳的站內文章不完整");
-    }
-    return { generated };
+    throw new SocialLlmError("invalid_content", "Gemini 沒有回傳站內文章");
   } catch (error) {
     if (error instanceof SocialLlmError) throw error;
     if (error instanceof DOMException && error.name === "AbortError") {
