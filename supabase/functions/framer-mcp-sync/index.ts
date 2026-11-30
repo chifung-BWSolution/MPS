@@ -881,7 +881,7 @@ function buildRenderedOps(
     const isAbsolute = isFixed || (root ? (absoluteRoots && !isFixed) : (!parentIsFlow || layout?.position === "absolute"));
     const widgetKind = node.type === "widget" ? node.widget?.kind : undefined;
     const effectiveZ =
-      widgetKind === "card-slider" || widgetKind === "marquee"
+      widgetKind === "card-slider" || widgetKind === "marquee" || widgetKind === "nav-dropdown"
         ? Math.max(5, Number(layout?.zIndex) || 0)
         : (isFixed ? (layout?.zIndex ?? 50) : layout?.zIndex);
     const geometry = {

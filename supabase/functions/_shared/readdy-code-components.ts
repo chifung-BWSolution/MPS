@@ -50,6 +50,25 @@ export type MobileMenuWidgetSpec = {
   fontFamily?: string;
 };
 
+export type NavDropdownItem = {
+  label: string;
+  href: string;
+};
+
+export type NavDropdownWidgetSpec = {
+  kind: "nav-dropdown";
+  label: string;
+  items: NavDropdownItem[];
+  textColor?: string;
+  triggerBg?: string;
+  panelBg?: string;
+  panelTextColor?: string;
+  fontFamily?: string;
+  fontSize?: number;
+  fontWeight?: number;
+  borderRadius?: number;
+};
+
 export type SafeBlock = {
   tag: "div" | "span" | "p" | "h1" | "h2" | "h3" | "h4" | "ul" | "li" | "a" | "img";
   text?: string;
@@ -206,6 +225,7 @@ export type WidgetSpec =
   | AccordionWidgetSpec
   | CarouselWidgetSpec
   | MobileMenuWidgetSpec
+  | NavDropdownWidgetSpec
   | TabsWidgetSpec
   | MarqueeWidgetSpec
   | StateSwitchWidgetSpec
@@ -696,6 +716,174 @@ addPropertyControls(ReaddyMobileMenu, {
     textColor: { type: ControlType.Color, title: "Text Color" },
     accentColor: { type: ControlType.Color, title: "Accent Color" },
     fontFamily: { type: ControlType.String, title: "Font Family" },
+})
+`;
+
+const NAV_DROPDOWN_SOURCE = `import * as React from "react"
+import * as ReactDOM from "react-dom"
+import { addPropertyControls, ControlType } from "framer"
+
+/**
+ * @framerSupportedLayoutWidth auto
+ * @framerSupportedLayoutHeight auto
+ */
+export default function ReaddyNavDropdown(props: {
+    label: string
+    itemsJson: string
+    textColor: string
+    triggerBg: string
+    panelBg: string
+    panelTextColor: string
+    fontFamily: string
+    fontSize: number
+    fontWeight: number
+    borderRadius: number
+    style?: React.CSSProperties
+}) {
+    const [open, setOpen] = React.useState(false)
+    const triggerRef = React.useRef<HTMLButtonElement | null>(null)
+    const [box, setBox] = React.useState<{ left: number; top: number; width: number } | null>(null)
+
+    const items = React.useMemo(() => {
+        try {
+            const parsed = JSON.parse(props.itemsJson || "[]")
+            return Array.isArray(parsed)
+                ? parsed.filter((item) => item && typeof item.label === "string" && typeof item.href === "string")
+                : []
+        } catch {
+            return []
+        }
+    }, [props.itemsJson])
+
+    React.useEffect(() => {
+        if (!open) return
+        const place = () => {
+            const rect = triggerRef.current?.getBoundingClientRect()
+            if (!rect) return
+            setBox({ left: rect.left, top: rect.bottom + 8, width: Math.max(rect.width, 180) })
+        }
+        place()
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setOpen(false)
+        }
+        const onPointer = (event: PointerEvent) => {
+            const target = event.target
+            if (target instanceof Node && triggerRef.current?.contains(target)) return
+            setOpen(false)
+        }
+        window.addEventListener("keydown", onKey)
+        window.addEventListener("pointerdown", onPointer)
+        window.addEventListener("resize", place)
+        window.addEventListener("scroll", place, true)
+        return () => {
+            window.removeEventListener("keydown", onKey)
+            window.removeEventListener("pointerdown", onPointer)
+            window.removeEventListener("resize", place)
+            window.removeEventListener("scroll", place, true)
+        }
+    }, [open])
+
+    const menu = open && box && typeof document !== "undefined"
+        ? ReactDOM.createPortal(
+            <div
+                role="menu"
+                style={{
+                    position: "fixed",
+                    left: box.left,
+                    top: box.top,
+                    minWidth: box.width,
+                    zIndex: 9999,
+                    backgroundColor: props.panelBg || "#161616",
+                    color: props.panelTextColor || "#ffffff",
+                    fontFamily: props.fontFamily || "inherit",
+                    borderRadius: 12,
+                    padding: "8px",
+                    boxShadow: "0 12px 32px rgba(0, 0, 0, 0.28)",
+                    display: "flex",
+                    flexDirection: "column",
+                }}
+            >
+                {items.map((item, index) => (
+                    <a
+                        key={item.href + "-" + index}
+                        href={item.href}
+                        role="menuitem"
+                        onClick={() => setOpen(false)}
+                        style={{
+                            display: "block",
+                            padding: "10px 12px",
+                            color: "inherit",
+                            textDecoration: "none",
+                            fontSize: Math.max(13, Number(props.fontSize) || 15),
+                            borderRadius: 8,
+                            whiteSpace: "nowrap",
+                        }}
+                    >
+                        {item.label}
+                    </a>
+                ))}
+            </div>,
+            document.body
+        )
+        : null
+
+    return (
+        <div style={{ display: "inline-flex", alignItems: "center", height: "100%", ...props.style }}>
+            <button
+                ref={triggerRef}
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={open}
+                onClick={() => setOpen((prev) => !prev)}
+                style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    height: "100%",
+                    padding: "8px 12px",
+                    border: "none",
+                    borderRadius: Number(props.borderRadius) || 0,
+                    background: props.triggerBg || "transparent",
+                    color: props.textColor || "#ffffff",
+                    fontFamily: props.fontFamily || "inherit",
+                    fontSize: Number(props.fontSize) || 15,
+                    fontWeight: Number(props.fontWeight) || 500,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                }}
+            >
+                {props.label || "選單"}
+                <span aria-hidden="true" style={{ fontSize: 10, lineHeight: 1 }}>▾</span>
+            </button>
+            {menu}
+        </div>
+    )
+}
+
+ReaddyNavDropdown.defaultProps = {
+    label: "選單",
+    itemsJson: JSON.stringify([{ label: "子項目", href: "/" }]),
+    textColor: "#ffffff",
+    triggerBg: "transparent",
+    panelBg: "#161616",
+    panelTextColor: "#ffffff",
+    fontFamily: "Noto Sans TC, sans-serif",
+    fontSize: 15,
+    fontWeight: 500,
+    borderRadius: 0,
+}
+
+addPropertyControls(ReaddyNavDropdown, {
+    label: { type: ControlType.String, title: "Menu Label" },
+    itemsJson: { type: ControlType.String, title: "Menu Items JSON", displayTextArea: true },
+    textColor: { type: ControlType.Color, title: "Menu Text" },
+    triggerBg: { type: ControlType.Color, title: "Menu Trigger BG" },
+    panelBg: { type: ControlType.Color, title: "Menu Panel BG" },
+    panelTextColor: { type: ControlType.Color, title: "Menu Panel Text" },
+    fontFamily: { type: ControlType.String, title: "Menu Font" },
+    fontSize: { type: ControlType.Number, title: "Menu Size", min: 12, max: 28 },
+    fontWeight: { type: ControlType.Number, title: "Menu Weight", min: 400, max: 800 },
+    borderRadius: { type: ControlType.Number, title: "Menu Radius", min: 0, max: 999 },
 })
 `;
 
@@ -2047,6 +2235,7 @@ export const WIDGET_DISPLAY_NAMES: Record<WidgetSpec["kind"], string> = {
   accordion: "FAQ Accordion",
   carousel: "Hero Carousel",
   "mobile-menu": "Mobile Menu",
+  "nav-dropdown": "Nav Dropdown",
   tabs: "Interactive Tabs",
   marquee: "Infinite Marquee",
   "state-switch": "Interactive Switcher",
@@ -2057,14 +2246,14 @@ export const WIDGET_DISPLAY_NAMES: Record<WidgetSpec["kind"], string> = {
 
 export const WIDGET_CONTROL_TITLES: Record<string, string | string[]> = {
   // Accordion
-  itemsJson: "Items JSON",
+  itemsJson: ["Items JSON", "Menu Items JSON"],
   defaultOpenIndex: "Default Open",
   allowMultiple: "Allow Multiple",
   questionColor: "Question Color",
   activeQuestionColor: "Active Color",
   answerColor: "Answer Color",
   borderColor: "Border Color",
-  fontFamily: "Font Family",
+  fontFamily: ["Font Family", "Menu Font"],
   questionFontSize: "Question Size",
   answerFontSize: "Answer Size",
   // Carousel
@@ -2081,7 +2270,7 @@ export const WIDGET_CONTROL_TITLES: Record<string, string | string[]> = {
   ctaHref: "CTA Link",
   iconColor: "Icon Color",
   bgColor: ["Drawer BG", "Background"],
-  textColor: "Text Color",
+  textColor: ["Text Color", "Menu Text"],
   accentColor: "Accent Color",
   // Tabs / Marquee / State-Switch
   tabsJson: "Tabs JSON",
@@ -2097,8 +2286,9 @@ export const WIDGET_CONTROL_TITLES: Record<string, string | string[]> = {
   activeTabBg: "Active Tab Background",
   tabTextColor: "Tab Text Color",
   activeTabTextColor: "Active Tab Text",
-  panelBg: "Panel Background",
-  triggerBg: "Trigger Background",
+  panelBg: ["Panel Background", "Menu Panel BG"],
+  panelTextColor: "Menu Panel Text",
+  triggerBg: ["Trigger Background", "Menu Trigger BG"],
   activeTriggerBg: "Active Trigger Background",
   triggerTextColor: "Trigger Text Color",
   activeTriggerTextColor: "Active Trigger Text",
@@ -2113,7 +2303,10 @@ export const WIDGET_CONTROL_TITLES: Record<string, string | string[]> = {
   labelColor: "Label Color",
   buttonBgColor: "Button Background",
   buttonTextColor: "Button Text Color",
-  borderRadius: "Border Radius",
+  borderRadius: ["Border Radius", "Menu Radius"],
+  label: "Menu Label",
+  fontSize: "Menu Size",
+  fontWeight: "Menu Weight",
   // Card Slider
   cardsJson: "Cards JSON",
   cardWidth: "Card Width",
@@ -2131,6 +2324,7 @@ export const CODE_COMPONENTS: Record<WidgetSpec["kind"], CodeComponentBundle> = 
   accordion: { filePath: "ReaddyAccordion.tsx", source: ACCORDION_SOURCE },
   carousel: { filePath: "ReaddyCarousel.tsx", source: CAROUSEL_SOURCE },
   "mobile-menu": { filePath: "ReaddyMobileMenu.tsx", source: MOBILE_MENU_SOURCE },
+  "nav-dropdown": { filePath: "ReaddyNavDropdown.tsx", source: NAV_DROPDOWN_SOURCE },
   tabs: { filePath: "ReaddyTabs.tsx", source: READDY_TABS_SOURCE },
   marquee: { filePath: "ReaddyMarquee.tsx", source: READDY_MARQUEE_SOURCE },
   "state-switch": { filePath: "ReaddyStateSwitch.tsx", source: READDY_STATE_SWITCH_SOURCE },
@@ -2238,6 +2432,20 @@ export function widgetControlProps(widget: WidgetSpec): Record<string, string | 
       arrowBorderColor: widget.arrowBorderColor || "rgba(255, 255, 255, 0.16)",
       accentColor: widget.accentColor || "#c83846",
       fontFamily: widget.fontFamily || "inherit",
+    };
+  }
+  if (widget.kind === "nav-dropdown") {
+    return {
+      label: widget.label,
+      itemsJson: JSON.stringify(widget.items),
+      textColor: widget.textColor || "#ffffff",
+      triggerBg: widget.triggerBg || "transparent",
+      panelBg: widget.panelBg || "#161616",
+      panelTextColor: widget.panelTextColor || "#ffffff",
+      fontFamily: widget.fontFamily || "inherit",
+      fontSize: widget.fontSize || 15,
+      fontWeight: widget.fontWeight || 500,
+      borderRadius: widget.borderRadius ?? 0,
     };
   }
   if (widget.kind === "embed") {

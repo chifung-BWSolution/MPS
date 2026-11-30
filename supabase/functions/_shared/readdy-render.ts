@@ -538,6 +538,9 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
           } else if (widget.kind === "mobile-menu") {
             widgetLayout.width = round(Math.max(box.width, 36));
             widgetLayout.height = round(Math.max(box.height, 36));
+          } else if (widget.kind === "nav-dropdown") {
+            widgetLayout.width = round(Math.max(box.width, 72));
+            widgetLayout.height = round(Math.max(box.height, 32));
           } else if (widget.kind === "card-slider") {
             widgetLayout.width = flowWidgetWidth;
             widgetLayout.height = "auto";
@@ -555,6 +558,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
             accordion: "FAQ Accordion",
             carousel: "Hero Carousel",
             "mobile-menu": "Mobile Menu",
+            "nav-dropdown": "Nav Dropdown",
             tabs: "Interactive Tabs",
             marquee: "Infinite Marquee",
             "state-switch": "Interactive Switcher",
@@ -1319,6 +1323,122 @@ async function extractInteractiveWidgets() {
   };
   const isAlreadyWidget = (el: Element | null) =>
     Boolean(el && (el.closest("[data-readdy-widget]") || el.querySelector("[data-readdy-widget]")));
+
+  // Desktop header dropdowns: each nav item that owns hidden submenu links
+  // becomes one trigger. The whole bar stays in place.
+  if (document.documentElement.clientWidth >= 1024) {
+    const navRoots = Array.from(document.querySelectorAll("header, nav")).filter((el) =>
+      !el.parentElement?.closest("header, nav") && isVisibleEl(el)
+    );
+    const collectMenuLinks = (root: ParentNode) => {
+      const seen = new Set<string>();
+      const items: Array<{ label: string; href: string }> = [];
+      for (const anchor of Array.from(root.querySelectorAll("a[href]"))) {
+        if (isVisibleEl(anchor) || anchor.hasAttribute("data-lang-switch") || anchor.hasAttribute("hreflang")) continue;
+        const href = safeHref(anchor.getAttribute("href"));
+        const label = normText(anchor.textContent);
+        if (!href || !label || label.length > 40) continue;
+        const key = href + "|" + label;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push({ label, href });
+      }
+      return items;
+    };
+    for (const root of navRoots) {
+      const candidates = Array.from(root.querySelectorAll("li, div"))
+        .map((el) => el as HTMLElement)
+        .filter((el) => isVisibleEl(el) && !isAlreadyWidget(el));
+      candidates.sort((a, b) => a.querySelectorAll("*").length - b.querySelectorAll("*").length);
+      for (const item of candidates) {
+        if (isAlreadyWidget(item)) continue;
+        const trigger = (item.matches("button, a, summary")
+          ? item
+          : item.querySelector("button, a, summary")) as HTMLElement | null;
+        if (!trigger || !isVisibleEl(trigger)) continue;
+        const rect = trigger.getBoundingClientRect();
+        const itemRect = item.getBoundingClientRect();
+        if (rect.width < 36 || rect.width > 280 || rect.height < 18 || rect.height > 80) continue;
+        if (itemRect.width > 360) continue;
+        const triggerHint = `${trigger.getAttribute("aria-label") || ""} ${String(trigger.className || "")}`;
+        if (/language|語言|语言|hamburger|選單|菜单/i.test(triggerHint)) continue;
+        let items = collectMenuLinks(item);
+        const controlsId = trigger.getAttribute("aria-controls");
+        const externalPanel = controlsId ? document.getElementById(controlsId) : null;
+        if (items.length < 1 && externalPanel) items = collectMenuLinks(externalPanel);
+        if (items.length < 1 && trigger.matches("button, summary")) {
+          const hasPopup = Boolean(
+            trigger.getAttribute("aria-haspopup") ||
+            trigger.getAttribute("aria-expanded") !== null ||
+            trigger.querySelector("svg")
+          );
+          if (hasPopup) {
+            const before = new Set(Array.from(document.querySelectorAll("a[href]")).filter(isVisibleEl));
+            trigger.click();
+            await wait(160);
+            const opened = Array.from(document.querySelectorAll("a[href]")).filter((anchor) => {
+              if (!isVisibleEl(anchor) || before.has(anchor)) return false;
+              const box = anchor.getBoundingClientRect();
+              return box.top >= rect.bottom - 8 && box.top < rect.bottom + 420 && Math.abs(box.left - rect.left) < 280;
+            });
+            const seen = new Set<string>();
+            items = [];
+            for (const anchor of opened) {
+              const href = safeHref(anchor.getAttribute("href"));
+              const label = normText(anchor.textContent);
+              if (!href || !label || label.length > 40 || anchor.hasAttribute("data-lang-switch")) continue;
+              const key = href + "|" + label;
+              if (seen.has(key)) continue;
+              seen.add(key);
+              items.push({ label, href });
+            }
+            trigger.click();
+            await wait(80);
+            if (trigger.getAttribute("aria-expanded") === "true") trigger.click();
+          }
+        }
+        if (items.length < 1) continue;
+        const label = normText(trigger.textContent).replace(/[▾▼▽⌄˅]\s*$/, "").trim();
+        if (!label || label.length > 24) continue;
+        const css = getComputedStyle(trigger);
+        const itemCss = getComputedStyle(item);
+        const hiddenLink = Array.from(item.querySelectorAll("a[href]")).find((anchor) => !isVisibleEl(anchor)) as HTMLElement | undefined;
+        const panel = (externalPanel ||
+          item.querySelector("ul, [role='menu'], [class*='dropdown'], [class*='submenu']")) as HTMLElement | null;
+        const panelCss = panel ? getComputedStyle(panel) : null;
+        const linkCss = hiddenLink ? getComputedStyle(hiddenLink) : null;
+        const radius = Math.min(999, Math.round(Number.parseFloat(css.borderRadius) || 0));
+        const host = itemRect.height > rect.height * 1.6 || itemRect.width > rect.width * 1.8 ? trigger : item;
+        host.setAttribute("data-readdy-widget", JSON.stringify({
+          kind: "nav-dropdown",
+          label,
+          items,
+          textColor: css.color,
+          triggerBg: isTransparent(itemCss.backgroundColor)
+            ? (isTransparent(css.backgroundColor) ? "transparent" : css.backgroundColor)
+            : itemCss.backgroundColor,
+          panelBg: panelCss && !isTransparent(panelCss.backgroundColor)
+            ? panelCss.backgroundColor
+            : (linkCss && !isTransparent(linkCss.backgroundColor) ? linkCss.backgroundColor : "#161616"),
+          panelTextColor: linkCss?.color || panelCss?.color || "#ffffff",
+          fontFamily: css.fontFamily,
+          fontSize: Math.round(Number.parseFloat(css.fontSize) || 15),
+          fontWeight: Number.parseInt(css.fontWeight, 10) || 500,
+          borderRadius: radius,
+        }));
+        markWidgetSkip(host);
+        const panels = [
+          ...Array.from(item.querySelectorAll("ul, [role='menu'], [class*='dropdown'], [class*='submenu']")),
+          externalPanel,
+        ];
+        for (const panel of panels) {
+          if (!panel || panel === host || host.contains(panel)) continue;
+          panel.setAttribute("data-readdy-skip", "1");
+          markWidgetSkip(panel);
+        }
+      }
+    }
+  }
 
   // --- Interactive Form Detector (runs before Tabs/State-Switch to claim forms first) ---
   const supportedInputTypes = new Set(["text", "email", "tel", "number", "date", "url", "textarea", "select", "checkbox", "radio"]);

@@ -1597,7 +1597,7 @@ assert.equal(
 
 // --- Interactive Code Components (Accordion, Carousel, Mobile Menu, Tabs, Marquee, State-Switch, Form, Card Slider, Embed) ---
 {
-  for (const kind of ['accordion', 'carousel', 'mobile-menu', 'tabs', 'marquee', 'state-switch', 'form', 'card-slider', 'embed'] as const) {
+  for (const kind of ['accordion', 'carousel', 'mobile-menu', 'nav-dropdown', 'tabs', 'marquee', 'state-switch', 'form', 'card-slider', 'embed'] as const) {
     const bundle = CODE_COMPONENTS[kind];
     assert.ok(bundle, `CODE_COMPONENTS has ${kind}`);
     assert.ok(bundle.filePath.endsWith('.tsx'), `${kind} filePath ends with .tsx`);
@@ -1614,6 +1614,7 @@ assert.equal(
     assert.equal(tsxErrors.length, 0, `${kind} compiles cleanly as TSX`);
   }
   assert.match(CODE_COMPONENTS['mobile-menu'].source, /createPortal\(/, 'Mobile menu drawer portals to document.body');
+  assert.match(CODE_COMPONENTS['nav-dropdown'].source, /createPortal\(/, 'Nav dropdown menu portals to document.body');
 
   // Verify captureVisiblePage converts data-readdy-widget into widget nodes and skips data-readdy-skip
   type MockWidgetStyle = Record<string, string>;
