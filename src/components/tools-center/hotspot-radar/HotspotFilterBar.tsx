@@ -15,8 +15,8 @@ export { DEFAULT_FILTERS } from '@/lib/hotspotFeed';
 
 const SOURCE_TABS: { id: HotspotSourceTab; label: string }[] = [
   { id: 'all', label: '全部' },
-  { id: 'account', label: '對標帳號' },
-  { id: 'hashtag', label: 'Hashtag' },
+  { id: 'account', label: '貼文' },
+  { id: 'hashtag', label: '標籤' },
   { id: 'ad_keyword', label: '廣告' },
   { id: 'library', label: '⭐ 靈感庫' },
 ];

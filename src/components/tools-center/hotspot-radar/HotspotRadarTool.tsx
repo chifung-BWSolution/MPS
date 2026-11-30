@@ -100,7 +100,7 @@ function describeWarning(code: string): string {
   if (code.startsWith('unsupported_source:')) {
     const kind = code.split(':')[1] ?? '';
     const label =
-      kind === 'hashtag' ? 'Hashtag' : kind === 'ad_keyword' ? '廣告' : kind;
+      kind === 'hashtag' ? '標籤' : kind === 'ad_keyword' ? '廣告' : kind;
     return `${label} 來源尚未接入，這次只抓已支援的帳號。`;
   }
   return code;
@@ -251,7 +251,7 @@ export function HotspotRadarTool() {
         <div>
           <h1 className="text-[32px] font-bold tracking-tight">熱點雷達</h1>
           <p className="mt-1 text-[14px] text-muted-foreground">
-            對標 IG 熱門內容與競品廣告，收藏成靈感庫。
+            抓 Instagram、Facebook、Threads 的貼文、標籤與廣告，收藏成靈感庫。
           </p>
         </div>
         <HotspotEmptyState
@@ -284,7 +284,7 @@ export function HotspotRadarTool() {
             )}
           </h1>
           <p className="mt-1 text-[14px] text-muted-foreground">
-            只抓 Instagram、Facebook、Threads。對標帳號會同時看 IG 與同名 Threads；廣告只看 Facebook 廣告庫。
+            只抓 Instagram、Facebook、Threads。貼文會同時看 IG 與同名 Threads；廣告只看 Facebook 廣告庫。
           </p>
         </div>
 
@@ -409,8 +409,8 @@ export function HotspotRadarTool() {
         </div>
       ) : targets.length === 0 && items.length === 0 ? (
         <HotspotEmptyState
-          title="先新增一個對標目標"
-          description="可以加 Instagram 或 Threads 對標帳號、Instagram Hashtag，或 Facebook 廣告關鍵字。加好後按「立即抓取」。"
+          title="先新增一個貼文目標"
+          description="可以加 Instagram 或 Threads 貼文帳號、Instagram 標籤，或 Facebook 廣告關鍵字。加好後按「立即抓取」。"
           action={
             <Button
               size="sm"

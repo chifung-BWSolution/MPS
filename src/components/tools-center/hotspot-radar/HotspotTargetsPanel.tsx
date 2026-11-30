@@ -128,7 +128,7 @@ export function HotspotTargetsPanel({
         <DialogHeader>
           <DialogTitle>監測目標</DialogTitle>
           <DialogDescription>
-            對標帳號、Hashtag、廣告關鍵字共用同一個熱門池；每日抓取會優先處理最久沒更新的目標。
+            貼文、標籤、廣告關鍵字共用同一個熱門池；每日抓取會優先處理最久沒更新的目標。
           </DialogDescription>
         </DialogHeader>
 
@@ -225,7 +225,7 @@ export function HotspotTargetsPanel({
         <div className="max-h-[42vh] space-y-2 overflow-y-auto">
           {targets.length === 0 ? (
             <div className="rounded-md border border-dashed border-slate-200 bg-white px-4 py-8 text-center text-[12px] text-slate-500">
-              還沒有監測目標。先加一個對標帳號，再按「立即抓取」。
+              還沒有監測目標。先加一個貼文帳號，再按「立即抓取」。
             </div>
           ) : (
             targets.map((target) => (

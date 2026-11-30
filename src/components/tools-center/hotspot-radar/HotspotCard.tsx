@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import {
-  Check,
   ExternalLink,
   Flame,
   Heart,
@@ -8,7 +7,6 @@ import {
   Play,
   Star,
   StickyNote,
-  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -235,18 +233,14 @@ export function HotspotCard({
           </p>
         )}
 
-        {!isAd && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-slate-600">
-            {viewMetric ? (
+        <div className="flex items-center gap-2 text-[11.5px] text-slate-600">
+          <div className="flex min-h-7 min-w-0 flex-1 flex-wrap items-center gap-x-3">
+            {!isAd && viewMetric ? (
               <span className="inline-flex items-center gap-1">
                 <Play size={12} className="text-slate-400" />
                 {formatCount(item.plays ?? item.engagement)} 次觀看
               </span>
-            ) : noEngagement ? (
-              <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] text-slate-500">
-                互動數據未提供（RSS 來源）
-              </span>
-            ) : (
+            ) : !isAd && !noEngagement ? (
               <>
                 <span className="inline-flex items-center gap-1">
                   <Heart size={12} className="text-rose-500" />
@@ -263,16 +257,13 @@ export function HotspotCard({
                   </span>
                 )}
               </>
-            )}
+            ) : null}
           </div>
-        )}
-
-        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
           <Button
             size="sm"
             variant={favorite?.status === 'saved' ? 'default' : 'outline'}
             className={cn(
-              'h-7 gap-1 px-2 text-[11.5px]',
+              'ml-auto h-7 shrink-0 gap-1 px-2 text-[11.5px]',
               favorite?.status === 'saved' && 'bg-teal-600 text-white hover:bg-teal-700',
             )}
             disabled={!canWrite || busy}
@@ -282,28 +273,9 @@ export function HotspotCard({
             <Star size={12} />
             {favorite?.status === 'saved' ? STATUS_LABEL.saved : '收藏'}
           </Button>
-          <Button
-            size="sm"
-            variant={favorite?.status === 'used' ? 'default' : 'outline'}
-            className={cn('h-7 gap-1 px-2 text-[11.5px]', favorite?.status === 'used' && 'bg-slate-800 text-white hover:bg-slate-900')}
-            disabled={!canWrite || busy}
-            onClick={() => toggleStatus('used')}
-            title="標記為已參考／已用"
-          >
-            <Check size={12} />
-            已用
-          </Button>
-          <Button
-            size="sm"
-            variant={favorite?.status === 'dropped' ? 'default' : 'outline'}
-            className={cn('h-7 gap-1 px-2 text-[11.5px]', favorite?.status === 'dropped' && 'bg-rose-600 text-white hover:bg-rose-700')}
-            disabled={!canWrite || busy}
-            onClick={() => toggleStatus('dropped')}
-            title="標記為不需要"
-          >
-            <X size={12} />
-            不用
-          </Button>
+        </div>
+
+        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
           <Button
             size="sm"
             variant="ghost"

@@ -68,8 +68,8 @@ export const HOTSPOT_SORT_KEYS: readonly HotspotSortKey[] = [
 
 /** 來源類型中文標籤（UI 與 Edge Function 共用，避免各寫一份） */
 export const HOTSPOT_KIND_LABEL: Record<HotspotKind, string> = {
-  account: '對標帳號',
-  hashtag: 'Hashtag',
+  account: '貼文',
+  hashtag: '標籤',
   ad_keyword: '廣告關鍵字',
 };
 
