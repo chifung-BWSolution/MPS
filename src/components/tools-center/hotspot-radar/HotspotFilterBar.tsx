@@ -68,13 +68,14 @@ export function HotspotFilterBar({
             onChange({ platform: value as HotspotFilters['platform'] })
           }
         >
-          <SelectTrigger className="h-8 w-[118px] text-[12px]">
+          <SelectTrigger className="h-8 w-[132px] text-[12px]">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">全部平台</SelectItem>
             <SelectItem value="instagram">Instagram</SelectItem>
             <SelectItem value="facebook">Facebook</SelectItem>
+            <SelectItem value="threads">Threads</SelectItem>
           </SelectContent>
         </Select>
 

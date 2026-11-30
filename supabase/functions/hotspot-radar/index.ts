@@ -403,43 +403,64 @@ async function runScan(options: {
   const deadline = Date.now() + HOTSPOT_TIME_BUDGET_MS;
 
   try {
-    for (const target of selected) {
-      if (Date.now() > deadline) {
-        warnings.push("time_budget_exhausted");
-        break;
+    // 並行抓取（供應商自訂上限；免費路由=3）：避免逐個 timeout 疊加耗盡 90 秒時間預算。
+    // 不支援的類型跳過，不讓整批失敗。
+    const concurrency = Math.max(1, Math.min(provider.maxConcurrency ?? 1, selected.length || 1));
+    let cursor = 0;
+    let budgetExhausted = false;
+    let fatalError: unknown = null;
+
+    const worker = async (): Promise<void> => {
+      while (!fatalError) {
+        if (cursor >= selected.length) return;
+        const target = selected[cursor];
+        cursor += 1;
+
+        if (budgetExhausted || Date.now() > deadline) {
+          if (!budgetExhausted) {
+            budgetExhausted = true;
+            warnings.push("time_budget_exhausted");
+          }
+          continue;
+        }
+
+        if (provider.supports && !provider.supports(target.kind)) {
+          warnings.push(`unsupported_source:${target.kind}`);
+          continue;
+        }
+
+        try {
+          const limit = itemsForKind(target.kind, settings.items_per_target);
+          const drafts = await fetchTargetItems(provider, target, limit);
+          counters.apiCalls += 1;
+
+          const result = await upsertItems(
+            db,
+            target,
+            drafts,
+            provider.unitPricePer1000(target.kind),
+          );
+          counters.fetched += 1;
+          counters.itemsNew += result.inserted;
+          counters.upserted += result.upserted;
+          counters.costUsd += result.costUsd;
+
+          await markTargetFetched(db, target.id);
+        } catch (error) {
+          warnings.push(`target_failed:${target.value}`.slice(0, 120));
+          await markTargetFailed(db, target.id, errorMessage(error));
+
+          // 供應商層級錯誤（token 壞、被限流）不該繼續打其他目標
+          if (error instanceof HotspotProviderError && !error.retryable) {
+            fatalError = error;
+            return;
+          }
+        }
       }
+    };
 
-      // 免費 RSS 渠道只支援帳號；hashtag／廣告要由其他來源補，跳過而不是讓整批失敗
-      if (provider.supports && !provider.supports(target.kind)) {
-        warnings.push(`unsupported_source:${target.kind}`);
-        continue;
-      }
-
-      try {
-        const limit = itemsForKind(target.kind, settings.items_per_target);
-        const drafts = await fetchTargetItems(provider, target, limit);
-        counters.apiCalls += 1;
-
-        const result = await upsertItems(
-          db,
-          target,
-          drafts,
-          provider.unitPricePer1000(target.kind),
-        );
-        counters.fetched += 1;
-        counters.itemsNew += result.inserted;
-        counters.upserted += result.upserted;
-        counters.costUsd += result.costUsd;
-
-        await markTargetFetched(db, target.id);
-      } catch (error) {
-        warnings.push(`target_failed:${target.value}`.slice(0, 120));
-        await markTargetFailed(db, target.id, errorMessage(error));
-
-        // 供應商層級錯誤（token 壞、被限流）不該繼續打其他目標
-        if (error instanceof HotspotProviderError && !error.retryable) throw error;
-      }
-    }
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+    if (fatalError) throw fatalError;
 
     const remaining = computeTargetsRemaining({
       scope: requestedIds ? "selected" : "all",
@@ -556,7 +577,7 @@ async function handleTestTarget(body: Record<string, unknown>) {
     fail(
       400,
       "unsupported_source",
-      `目前供應商（${provider.name}）不支援${label}目標：IG RSS 只支援帳號；Hashtag／廣告需要其他來源`,
+      `目前供應商（${provider.name}）不支援${label}目標`,
     );
   }
   const drafts: HotspotItemDraft[] = await fetchTargetItems(

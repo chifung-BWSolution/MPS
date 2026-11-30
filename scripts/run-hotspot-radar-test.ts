@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 熱點雷達 · 純函式與接線自測
  *
  * 用法：node scripts/run-hotspot-radar-test.ts（或 npm run hotspot:test）
@@ -36,8 +36,11 @@ import {
   normalizeAdKeyword,
   normalizeHandle,
   normalizeHashtag,
+  asHotspotPlatform,
+  itemEngagement,
   normalizeTarget,
   parseLooseDate,
+  parseThreadsAccount,
   planBudget,
   platformForKind,
   relativeHeatLayer,
@@ -56,6 +59,8 @@ import {
   sanitizeHotspotFilters,
   sortByFeedRank,
 } from '../src/lib/hotspotFeed.ts';
+import { activeDaysFromDate, parseAdLibraryHtml } from '../src/lib/hotspotAds.ts';
+import { parseThreadsFeed } from '../src/lib/hotspotThreads.ts';
 
 let passed = 0;
 
@@ -122,6 +127,23 @@ check('廣告關鍵字：NFKC＋壓縮空白＋長度 2–80', () => {
   assert.equal(normalizeAdKeyword('x'.repeat(81)), '');
 });
 
+check('Threads 網址算對標帳號，純 @handle 仍是 Instagram', () => {
+  const target = normalizeTarget('account', 'https://www.threads.com/@sephorahk');
+  assert.equal(target.valid, true);
+  assert.equal(target.platform, 'threads');
+  assert.equal(target.value, 'sephorahk');
+  assert.equal(target.value_normalized, 'sephorahk');
+  assert.equal(parseThreadsAccount('threads:@hkwatsons')?.value, 'hkwatsons');
+  assert.equal(parseThreadsAccount('@brand_hk'), null);
+  assert.equal(normalizeTarget('account', '@brand_hk').platform, 'instagram');
+  assert.equal(asHotspotPlatform('threads'), 'threads');
+  assert.equal(asHotspotPlatform('youtube'), 'instagram');
+});
+
+check('熱度只計讚與留言', () => {
+  assert.equal(itemEngagement({ likes: 3, comments: 1 }), 4);
+});
+
 check('normalizeTarget：account／hashtag 走 Instagram，廣告走 Facebook', () => {
   assert.equal(platformForKind('account'), 'instagram');
   assert.equal(platformForKind('hashtag'), 'instagram');
@@ -137,6 +159,29 @@ check('normalizeTarget：唯一鍵用小寫，顯示保留原樣', () => {
   assert.equal(target.value_normalized, 'bw_design');
   assert.equal(normalizeTarget('account', '').valid, false);
   assert.equal(normalizeTarget('account', '').reason, 'handle_invalid');
+});
+
+check('Threads RSS 抽出貼文代碼、作者與時間', () => {
+  const xml = `<item><title>@sephorahk: 最後機會</title><link>https://www.threads.com/t/DgWA2_ZjTFB</link><pubDate>Sun, 29 Nov 2026 16:02:11 GMT</pubDate><description>&lt;img src="https://cdn.example/a.jpg"&gt;</description></item>`;
+  const posts = parseThreadsFeed(xml, 5);
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].code, 'DgWA2_ZjTFB');
+  assert.equal(posts[0].author, 'sephorahk');
+  assert.equal(posts[0].caption, '最後機會');
+  assert.equal(posts[0].publishedAt, '2026-11-29T16:02:11.000Z');
+  assert.equal(posts[0].thumbnailUrl, 'https://cdn.example/a.jpg');
+});
+
+check('廣告庫 HTML 抽出 Library ID、文案與開始日', () => {
+  const html = 'x'.repeat(600) + '{"ad_archive_id":"2318708861943315","page_name":"ZAO HK","snapshot":{"body":{"text":"天然粉底棒"},"images":[{"original_image_url":"https://scontent.xx.fbcdn.net/a.jpg"}]},"start_date":1767225600,"is_active":true}';
+  const ads = parseAdLibraryHtml(html, 5);
+  assert.equal(ads.length, 1);
+  assert.equal(ads[0].id, '2318708861943315');
+  assert.equal(ads[0].pageName, 'ZAO HK');
+  assert.equal(ads[0].body, '天然粉底棒');
+  assert.equal(ads[0].startedOn, '2026-01-01');
+  assert.equal(activeDaysFromDate('2026-01-01', Date.parse('2026-01-11T00:00:00.000Z')), 10);
+  assert.deepEqual(parseAdLibraryHtml('<html>executeChallenge</html>'), []);
 });
 
 // ============================================================
@@ -383,6 +428,8 @@ check('列表可見性：NULL 時間留下、過期丟掉、靈感庫忽略未�
   );
   assert.equal(sanitizeHotspotFilters({ days: 15 as 7, sort: 'nope' as 'newest' }).days, 30);
   assert.equal(sanitizeHotspotFilters({ days: 15 as 7, sort: 'nope' as 'newest' }).sort, 'composite');
+  assert.equal(sanitizeHotspotFilters({ platform: 'threads' }).platform, 'threads');
+  assert.equal(sanitizeHotspotFilters({ platform: 'youtube' as 'threads' }).platform, 'all');
   assert.equal(HOTSPOT_PAGE_SIZE, 30);
 });
 
@@ -827,13 +874,18 @@ if (!SKIP_WIRING) {
       'supabase/functions/hotspot-radar/providers/types.ts',
       'supabase/functions/hotspot-radar/providers/apify.ts',
       'supabase/functions/hotspot-radar/providers/ig-rss.ts',
+      'supabase/functions/hotspot-radar/providers/threads.ts',
+      'src/lib/hotspotThreads.ts',
+      'supabase/functions/hotspot-radar/providers/meta-ads.ts',
+      'supabase/functions/hotspot-radar/providers/free.ts',
       'supabase/functions/hotspot-radar/providers/mock.ts',
       'supabase/functions/hotspot-radar/providers/index.ts',
       'supabase/migrations/20261126150000_hotspot_radar.sql',
       'supabase/migrations/20261126151000_hotspot_radar_daily_cron.sql',
       'supabase/migrations/20261126152000_hotspot_radar_controls.sql',
       'supabase/migrations/20261127183000_hotspot_radar_cron_cadence.sql',
-      'supabase/migrations/20261127220000_hotspot_feed.sql',
+      'supabase/migrations/20261127200000_hotspot_feed.sql',
+      'supabase/migrations/20261130150000_hotspot_threads_accounts.sql',
       'src/lib/hotspotFeed.ts',
       'scripts/rollback-hotspot-radar.sql',
     ];
@@ -867,7 +919,7 @@ if (!SKIP_WIRING) {
 
   check('列表第一頁走 hotspot_feed，不等設定接口', () => {
     const hook = read('src/hooks/useHotspotRadar.ts');
-    const feed = read('supabase/migrations/20261127220000_hotspot_feed.sql');
+    const feed = read('supabase/migrations/20261127200000_hotspot_feed.sql');
     assert.ok(hook.includes("from('hotspot_feed')"));
     assert.ok(hook.includes('loadChrome'));
     assert.equal(hook.includes('ITEM_LIMIT'), false);
@@ -948,7 +1000,7 @@ if (!SKIP_WIRING) {
       read('supabase/migrations/20261126151000_hotspot_radar_daily_cron.sql'),
       read('supabase/migrations/20261126152000_hotspot_radar_controls.sql'),
       read('supabase/migrations/20261127183000_hotspot_radar_cron_cadence.sql'),
-      read('supabase/migrations/20261127220000_hotspot_feed.sql'),
+      read('supabase/migrations/20261127200000_hotspot_feed.sql'),
     ]) {
       assert.equal(/\bdrop\s+(table|index|function|policy|column)\b/i.test(sql), false);
       assert.equal(/\btruncate\b/i.test(sql), false);

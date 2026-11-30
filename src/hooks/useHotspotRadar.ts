@@ -26,7 +26,7 @@ import {
   type HotspotFilters,
   type HotspotSourceTab,
 } from '@/lib/hotspotFeed';
-import { toFiniteNumber } from '@/lib/hotspotRadar';
+import { asHotspotPlatform, toFiniteNumber } from '@/lib/hotspotRadar';
 import type {
   HotspotDailyStatus,
   HotspotFavoriteRow,
@@ -34,7 +34,6 @@ import type {
   HotspotFeedItem,
   HotspotItemRow,
   HotspotKind,
-  HotspotPlatform,
   HotspotRunRow,
   HotspotSettings,
   HotspotSettingsResponse,
@@ -129,7 +128,7 @@ function toNullableNumber(value: unknown): number | null {
 function mapItem(row: Record<string, unknown>): HotspotItemRow {
   return {
     id: String(row.id),
-    platform: (row.platform === 'facebook' ? 'facebook' : 'instagram') as HotspotPlatform,
+    platform: asHotspotPlatform(row.platform),
     source_kind: (row.source_kind === 'hashtag' || row.source_kind === 'ad_keyword'
       ? row.source_kind
       : 'account') as HotspotKind,
@@ -195,7 +194,7 @@ function mapTarget(row: Record<string, unknown>): HotspotTargetRow {
   return {
     id: String(row.id),
     kind: (row.kind === 'hashtag' || row.kind === 'ad_keyword' ? row.kind : 'account') as HotspotKind,
-    platform: (row.platform === 'facebook' ? 'facebook' : 'instagram') as HotspotPlatform,
+    platform: asHotspotPlatform(row.platform),
     value: String(row.value ?? ''),
     value_normalized: String(row.value_normalized ?? ''),
     label: row.label == null ? null : String(row.label),

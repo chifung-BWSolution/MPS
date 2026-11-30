@@ -30,7 +30,7 @@ export type HotspotSourceTab = 'all' | 'account' | 'hashtag' | 'ad_keyword' | 'l
 
 export interface HotspotFilters {
   source: HotspotSourceTab;
-  platform: 'all' | 'instagram' | 'facebook';
+  platform: 'all' | HotspotPlatform;
   /** 以 posted_at 為準的回看天數 */
   days: 7 | 30 | 90;
   media: 'all' | 'reel' | 'video' | 'image' | 'carousel' | 'ad';
@@ -52,7 +52,7 @@ export const DEFAULT_FILTERS: HotspotFilters = {
 };
 
 const SOURCES: readonly HotspotSourceTab[] = ['all', 'account', 'hashtag', 'ad_keyword', 'library'];
-const PLATFORMS: readonly HotspotFilters['platform'][] = ['all', 'instagram', 'facebook'];
+const PLATFORMS: readonly HotspotFilters['platform'][] = ['all', 'instagram', 'facebook', 'threads'];
 const DAY_CHOICES: readonly HotspotFilters['days'][] = [7, 30, 90];
 const MEDIAS: readonly HotspotFilters['media'][] = ['all', 'reel', 'video', 'image', 'carousel', 'ad'];
 

@@ -25,6 +25,12 @@ import type {
   HotspotMediaType,
 } from '@/types/hotspotRadar';
 
+const PLATFORM_LABEL = {
+  instagram: 'IG',
+  facebook: 'FB',
+  threads: 'Threads',
+} as const;
+
 const MEDIA_LABEL: Record<HotspotMediaType, string> = {
   reel: 'Reel',
   video: '影片',
@@ -99,8 +105,9 @@ export function HotspotCard({
 
   const isAd = item.source_kind === 'ad_keyword';
   const favorite = item.favorite;
+  const viewMetric = item.raw?.engagement_metric === 'views';
   /** 來源沒有提供互動數（例如 IG RSS）→ 不要顯示 0 讚 0 留言誤導使用者 */
-  const noEngagement = item.raw?.engagement_available === false;
+  const noEngagement = !viewMetric && item.raw?.engagement_available === false;
   // 縮圖後備鏈：IG RSS 主圖用 /media/?size=m（穩定、免登存檔），失敗再用 size=l，
   // 最後才用 RSS 內的 CDN（簽名會過期）。全部都是外鏈，不佔我們的儲存空間。
   const thumbCandidates = (() => {
@@ -166,7 +173,7 @@ export function HotspotCard({
             {MEDIA_LABEL[item.media_type]}
           </span>
           <span className="rounded bg-black/60 px-1.5 py-0.5 text-[10.5px] font-medium text-white/90">
-            {kindLabel(item.source_kind)}
+            {PLATFORM_LABEL[item.platform]} · {kindLabel(item.source_kind)}
           </span>
           {isHot && (
             <span className="inline-flex items-center gap-0.5 rounded bg-rose-600 px-1.5 py-0.5 text-[10.5px] font-semibold text-white">
@@ -230,7 +237,12 @@ export function HotspotCard({
 
         {!isAd && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-slate-600">
-            {noEngagement ? (
+            {viewMetric ? (
+              <span className="inline-flex items-center gap-1">
+                <Play size={12} className="text-slate-400" />
+                {formatCount(item.plays ?? item.engagement)} 次觀看
+              </span>
+            ) : noEngagement ? (
               <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] text-slate-500">
                 互動數據未提供（RSS 來源）
               </span>

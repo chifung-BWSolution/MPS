@@ -284,7 +284,7 @@ export function HotspotRadarTool() {
             )}
           </h1>
           <p className="mt-1 text-[14px] text-muted-foreground">
-            抓取對標帳號、Hashtag 與競品廣告的近期熱門內容；用互動量與帳號內相對熱度排序，收藏成靈感庫。
+            只抓 Instagram、Facebook、Threads。對標帳號會同時看 IG 與同名 Threads；廣告只看 Facebook 廣告庫。
           </p>
         </div>
 
@@ -410,7 +410,7 @@ export function HotspotRadarTool() {
       ) : targets.length === 0 && items.length === 0 ? (
         <HotspotEmptyState
           title="先新增一個對標目標"
-          description="可以加 Instagram 對標帳號、Hashtag，或 Meta 廣告關鍵字。加好後按「立即抓取」，系統會把近期熱門內容放進這裡。"
+          description="可以加 Instagram 或 Threads 對標帳號、Instagram Hashtag，或 Facebook 廣告關鍵字。加好後按「立即抓取」。"
           action={
             <Button
               size="sm"

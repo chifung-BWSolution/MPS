@@ -2,6 +2,7 @@ import {
   mapProviderItem,
   type HotspotItemDraft,
   type HotspotKind,
+  type HotspotPlatform,
 } from '../../../../src/lib/hotspotRadar.ts';
 
 /**
@@ -15,9 +16,11 @@ export type { HotspotItemDraft };
 
 export interface HotspotProvider {
   readonly name: string;
+  /** 同一輪最多同時抓幾個目標（預設 1=逐個）；免費 RSS 渠道可用並行縮短總耗時 */
+  readonly maxConcurrency?: number;
   /** 是否支援某類目標（免費 RSS 渠道只支援帳號，其餘要由其他來源補） */
   supports?(kind: HotspotKind): boolean;
-  fetchAccount(handle: string, limit: number): Promise<HotspotItemDraft[]>;
+  fetchAccount(handle: string, limit: number, platform?: HotspotPlatform): Promise<HotspotItemDraft[]>;
   fetchHashtag(tag: string, limit: number): Promise<HotspotItemDraft[]>;
   fetchAds(keyword: string, limit: number): Promise<HotspotItemDraft[]>;
   /** 每 1,000 筆的美元單價；IG 與廣告不同價 */

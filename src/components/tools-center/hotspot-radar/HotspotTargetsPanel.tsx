@@ -27,9 +27,9 @@ import type {
 } from '@/types/hotspotRadar';
 
 const KIND_HINT: Record<HotspotKind, string> = {
-  account: '例：@brand_hk 或 instagram.com/brand_hk（公開商業／創作者帳號）',
-  hashtag: '例：#網頁設計 或 foodhk（不要空白）',
-  ad_keyword: '例：室內設計（Meta 廣告庫用關鍵字搜尋）',
+  account: 'IG：@brand_hk。Threads：threads.com/@brand_hk',
+  hashtag: '例：#護膚（只抓 Instagram，需要 Apify 每月免費額度）',
+  ad_keyword: '例：護膚（只抓 Facebook 廣告庫）',
 };
 
 function formatDate(iso: string | null): string {
@@ -235,6 +235,7 @@ export function HotspotTargetsPanel({
               >
                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600">
                   {HOTSPOT_KIND_LABEL[target.kind]}
+                  {target.platform === 'threads' ? ' · Threads' : target.platform === 'facebook' ? ' · Facebook' : ''}
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13px] font-medium text-[#0d1a2d]">

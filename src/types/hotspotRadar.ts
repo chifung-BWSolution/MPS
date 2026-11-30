@@ -6,7 +6,7 @@
 
 export type HotspotKind = 'account' | 'hashtag' | 'ad_keyword';
 
-export type HotspotPlatform = 'instagram' | 'facebook';
+export type HotspotPlatform = 'instagram' | 'facebook' | 'threads';
 
 export type HotspotMediaType = 'reel' | 'video' | 'image' | 'carousel' | 'ad' | 'unknown';
 

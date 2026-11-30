@@ -185,6 +185,16 @@ export function normalizeTarget(kind: HotspotKind, raw: unknown): NormalizedTarg
   };
 
   if (kind === 'account') {
+    const threads = parseThreadsAccount(raw);
+    if (threads) {
+      return {
+        ...base,
+        platform: 'threads',
+        value: threads.value,
+        value_normalized: threads.normalized,
+        valid: true,
+      };
+    }
     const handle = normalizeHandle(raw);
     if (!handle) return { ...base, reason: 'handle_invalid' };
     return { ...base, value: handle, value_normalized: handle.toLowerCase(), valid: true };
@@ -220,6 +230,33 @@ export function computeMedian(values: readonly unknown[]): number {
 /** 互動＝讚＋留言（播放數只顯示，不進熱度計算） */
 export function engagementOf(likes: unknown, comments: unknown): number {
   return Math.max(0, Math.floor(toFiniteNumber(likes))) + Math.max(0, Math.floor(toFiniteNumber(comments)));
+}
+
+/** 入庫與相對熱度用的熱度數。目前就是讚＋留言。 */
+export function itemEngagement(draft: {
+  likes?: unknown;
+  comments?: unknown;
+}): number {
+  return engagementOf(draft.likes, draft.comments);
+}
+
+export function asHotspotPlatform(value: unknown): HotspotPlatform {
+  if (value === 'facebook' || value === 'threads' || value === 'instagram') return value;
+  return 'instagram';
+}
+
+/**
+ * Threads 帳號必須帶 threads.com／threads.net 或 threads: 前綴。
+ * 純 @handle 仍是 Instagram，避免把現有對標帳號改掛到另一個平台。
+ */
+export function parseThreadsAccount(raw: unknown): { value: string; normalized: string } | null {
+  const text = String(raw ?? '').trim();
+  if (!text) return null;
+  const fromUrl = text.match(/threads\.(?:com|net)\/@?([\w.]{1,30})/i);
+  const fromPrefix = text.match(/^threads:@?([\w.]{1,30})$/i);
+  const handle = (fromUrl ?? fromPrefix)?.[1] ?? '';
+  if (!handle || !/^[\w.]{1,30}$/.test(handle)) return null;
+  return { value: handle, normalized: handle.toLowerCase() };
 }
 
 export interface RelativeHeatResult {
@@ -728,6 +765,9 @@ function buildItemUrl(platform: HotspotPlatform, kind: HotspotKind, externalId: 
   if (kind === 'ad_keyword' || platform === 'facebook') {
     return `https://www.facebook.com/ads/library/?id=${encodeURIComponent(externalId)}`;
   }
+  if (platform === 'threads' && /^[\w-]{5,20}$/.test(externalId)) {
+    return `https://www.threads.com/t/${encodeURIComponent(externalId)}`;
+  }
   if (/^[A-Za-z0-9_-]{5,30}$/.test(externalId)) {
     return `https://www.instagram.com/p/${encodeURIComponent(externalId)}/`;
   }
@@ -842,11 +882,12 @@ export interface HotspotComputedFields {
  * - 帳號類樣本 <5 → low_sample true
  */
 export function computeItemComputed(
-  draft: Pick<HotspotItemDraft, 'source_kind' | 'likes' | 'comments'>,
+  draft: Pick<HotspotItemDraft, 'source_kind' | 'likes' | 'comments'> &
+    Partial<Pick<HotspotItemDraft, 'plays' | 'raw'>>,
   median: number | null,
   sample: number,
 ): HotspotComputedFields {
-  const engagement = engagementOf(draft.likes, draft.comments);
+  const engagement = itemEngagement(draft);
 
   if (draft.source_kind !== 'account' || median === null) {
     return {

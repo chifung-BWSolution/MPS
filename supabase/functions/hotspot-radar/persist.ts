@@ -5,8 +5,8 @@ import {
   buildItemPayload,
   computeItemComputed,
   computeMedian,
-  engagementOf,
   estimateCostUsd,
+  itemEngagement,
   type HotspotItemDraft,
   type HotspotKind,
   type HotspotPlatform,
@@ -106,12 +106,20 @@ export async function upsertItems(
   const unique = dedupeDrafts(drafts);
   if (unique.length === 0) return { inserted: 0, upserted: 0, costUsd: 0 };
 
-  const existing = await loadExistingExternalIds(
-    db,
-    target.platform,
-    unique.map((draft) => draft.external_id),
-  );
-  const inserted = unique.filter((draft) => !existing.has(draft.external_id)).length;
+  // 同一個 Instagram 目標會同時帶回 Threads 貼文，唯一鍵是 (platform, external_id)。
+  // 唯一鍵是 (platform, external_id)，不能只用目標平台去對。
+  const existing = new Set<string>();
+  const byPlatform = new Map<string, string[]>();
+  for (const draft of unique) {
+    const ids = byPlatform.get(draft.platform) ?? [];
+    ids.push(draft.external_id);
+    byPlatform.set(draft.platform, ids);
+  }
+  for (const [platform, ids] of byPlatform) {
+    const found = await loadExistingExternalIds(db, platform as HotspotPlatform, ids);
+    for (const id of found) existing.add(`${platform}:${id}`);
+  }
+  const inserted = unique.filter((draft) => !existing.has(`${draft.platform}:${draft.external_id}`)).length;
 
   let median: number | null = null;
   let sample = 0;
@@ -123,7 +131,7 @@ export async function upsertItems(
       byExternalId.set(row.external_id, Math.max(0, Number(row.engagement) || 0));
     }
     for (const draft of unique) {
-      byExternalId.set(draft.external_id, engagementOf(draft.likes, draft.comments));
+      byExternalId.set(draft.external_id, itemEngagement(draft));
     }
     const values = [...byExternalId.values()].slice(0, HOTSPOT_MEDIAN_SAMPLE_CAP);
     median = computeMedian(values);
