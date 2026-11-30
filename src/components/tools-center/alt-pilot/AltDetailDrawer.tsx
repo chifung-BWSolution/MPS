@@ -127,7 +127,7 @@ export function AltDetailDrawer({
                         ? '（裝飾圖，建議 alt=""）'
                         : generated
                           ? '可在此修改 ALT'
-                          : '尚未生成；可按下方「生成這張」。')}
+                          : '尚未生成；可按下方「生成」。')}
                 </p>
                 <p className={cn('text-[10px]', Array.from(draftAlt).length > 125 ? 'text-rose-600' : 'text-muted-foreground')}>
                   {Array.from(draftAlt).length}/125 字元 · 目標 20–60 字（中文）
@@ -240,7 +240,7 @@ export function AltDetailDrawer({
                     disabled={busy}
                   >
                     <Sparkles size={13} />
-                    生成這張
+                    生成
                   </Button>
                 )}
               </div>

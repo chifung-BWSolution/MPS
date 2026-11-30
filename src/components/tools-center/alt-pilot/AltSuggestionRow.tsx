@@ -4,7 +4,6 @@ import {
   ImageOff,
   Loader2,
   Maximize2,
-  RefreshCw,
   Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -42,11 +41,13 @@ function IconAction({
   label,
   onClick,
   disabled,
+  className,
   children,
 }: {
   label: string;
   onClick: () => void;
   disabled?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   return (
@@ -56,7 +57,10 @@ function IconAction({
           type="button"
           variant="ghost"
           size="icon"
-          className="h-7 w-7 text-muted-foreground hover:text-[#0D9488]"
+          className={cn(
+            'h-7 w-7 text-[#0d1a2d] hover:bg-[#ccfbf1] hover:text-[#0d1a2d]',
+            className,
+          )}
           onClick={onClick}
           disabled={disabled}
           aria-label={label}
@@ -178,7 +182,7 @@ export function AltSuggestionRow({
                   }}
                   rows={2}
                   disabled={busy}
-                  placeholder={generated ? '可在此修改 ALT' : '尚未生成，或按「生成這張」'}
+                  placeholder={generated ? '可在此修改 ALT' : '尚未生成，或按「生成」'}
                   className="min-h-[54px] resize-y bg-white pb-5 pr-12 text-[12px] leading-relaxed"
                   aria-label={`${row.image.filename || '圖片'} 的建議 ALT`}
                 />
@@ -210,7 +214,7 @@ export function AltSuggestionRow({
               disabled={busy}
             >
               {busy ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
-              生成這張
+              生成
             </Button>
           </div>
         )}
@@ -252,11 +256,12 @@ export function AltSuggestionRow({
             <Copy size={13} />
           </IconAction>
           <IconAction
-            label={generated ? '重新生成' : '生成這張'}
+            label={generated ? '重新生成' : '生成'}
             onClick={onRegenerate}
             disabled={busy || !suggestion}
+            className="bg-[#f0fdfa] hover:bg-[#99f6e4]"
           >
-            {busy ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+            {busy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
           </IconAction>
         </div>
       </TableCell>
