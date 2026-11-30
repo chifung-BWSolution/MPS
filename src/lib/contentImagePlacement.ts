@@ -81,7 +81,9 @@ export function imagePromptCopiesSource(prompt: string, source: string): boolean
   return false;
 }
 
-/** 圖片標記正前方最近的一段正文。沒有標記時，用計劃插入點前面的那一段。 */
+const IMAGE_CONTEXT_CHARS = 400;
+
+/** 圖片前方約 400 字。封面沒有前方正文時，改取開頭約 400 字。 */
 export function paragraphBeforeImage(
   markdown: string | null | undefined,
   slotId: string,
@@ -90,11 +92,11 @@ export function paragraphBeforeImage(
   const source = (markdown || '').replace(/\r\n/g, '\n');
   const beforeMarker = proseBeforeMarker(source, slotId);
   if (beforeMarker) return beforeMarker;
-  if (slotId === 'cover') return firstProse(source);
+  if (slotId === 'cover') return openingProse(source);
   const plan = planArticleImages(title, source).find((item) => item.slotId === slotId);
-  if (!plan) return firstProse(source);
-  const section = sectionText(source, plan.anchorHeading);
-  return clip(proseAt(section, plan.paragraphIndex), 400) || firstProse(source);
+  if (!plan) return openingProse(source);
+  const marked = upsertSlotImage(source, plan, '00000000-0000-4000-8000-000000000001');
+  return proseBeforeMarker(marked, slotId) || openingProse(source);
 }
 
 export function upsertSlotImage(
@@ -136,31 +138,30 @@ export function substituteAssetMarkers(html: string, replacements: Array<{ asset
 function proseBeforeMarker(markdown: string, slotId: string): string {
   const match = new RegExp(`!\\[[^\\]]*\\]\\(mps-asset:${escapeRegExp(slotId)}:[^)]+\\)`).exec(markdown);
   if (!match) return '';
-  return nearestProse(markdown.slice(0, match.index));
+  return tailProse(markdown.slice(0, match.index));
 }
 
-function sectionText(markdown: string, heading: string | null): string {
-  const sections = splitSections(markdown);
-  if (!heading) return sections.find((section) => !section.heading)?.text || '';
-  return sections.find((section) => section.heading === heading)?.text || '';
+function tailProse(before: string): string {
+  return takeEdge(collectProse(before), IMAGE_CONTEXT_CHARS, 'end');
 }
 
-function nearestProse(before: string): string {
-  const blocks = before.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
-  for (let index = blocks.length - 1; index >= 0; index -= 1) {
-    const text = proseBlock(blocks[index]);
-    if (text) return clip(text, 400);
+function openingProse(source: string): string {
+  return takeEdge(collectProse(source), IMAGE_CONTEXT_CHARS, 'start');
+}
+
+function collectProse(source: string): string {
+  const parts: string[] = [];
+  for (const block of source.split(/\n\s*\n/)) {
+    const text = proseBlock(block.trim());
+    if (text) parts.push(text);
   }
-  return '';
+  return parts.join('');
 }
 
-function firstProse(source: string): string {
-  const blocks = source.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
-  for (const block of blocks) {
-    const text = proseBlock(block);
-    if (text) return clip(text, 400);
-  }
-  return '';
+function takeEdge(text: string, max: number, edge: 'start' | 'end'): string {
+  const normalized = text.replace(/\s+/g, '').trim();
+  if (normalized.length <= max) return normalized;
+  return edge === 'end' ? normalized.slice(-max) : normalized.slice(0, max);
 }
 
 function proseBlock(block: string): string {

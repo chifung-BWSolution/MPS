@@ -2049,7 +2049,7 @@ async function generateOneSlot(
       const stored = (slot.prompt || "").trim();
       if (stored && !imagePromptCopiesSource(stored, paragraph)) prompt = stored;
     }
-    if (!prompt) prompt = await composeSocialImagePrompt({ paragraph, title });
+    if (!prompt) prompt = await composeSocialImagePrompt({ paragraph, title, near: slot.id === "cover" ? "start" : "end" });
     const image = await generateRunningHubImage(prompt);
     const extension = image.mimeType.includes("jpeg") ? "jpg" : "png";
     const storagePath = `social/${post.id}/${slot.id}-${Date.now()}.${extension}`;
@@ -3277,7 +3277,12 @@ async function handleRewriteImagePrompt(body: Record<string, unknown>): Promise<
   if (!paragraph) fail(400, "no_paragraph", "圖片前面沒有可分析的段落");
 
   try {
-    const prompt = await composeSocialImagePrompt({ paragraph, title, direction });
+    const prompt = await composeSocialImagePrompt({
+      paragraph,
+      title,
+      direction,
+      near: slotId === "cover" ? "start" : "end",
+    });
     return { prompt };
   } catch (error) {
     if (error instanceof SocialLlmError) fail(502, error.code, error.message);

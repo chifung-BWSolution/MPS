@@ -550,12 +550,15 @@ export async function composeSocialImagePrompt(input: {
   title?: string;
   direction?: string;
   timeoutMs?: number;
+  /** 封面的近圖內容在摘錄開頭；文內圖的近圖內容在摘錄結尾。 */
+  near?: "start" | "end";
 }): Promise<string> {
   if (!apiKey()) throw new SocialLlmError("not_configured", "缺少 GEMINI_API_KEY");
   const paragraph = input.paragraph.replace(/\s+/g, " ").trim().slice(0, 500);
   if (paragraph.length < 8) throw new SocialLlmError("no_paragraph", "圖片前面沒有可分析的段落");
   const direction = (input.direction || "").replace(/\s+/g, " ").trim().slice(0, 200);
   const title = (input.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const near = input.near === "start" ? "start" : "end";
   const timeoutMs = input.timeoutMs ?? 40_000;
   const models = [grokModel(), "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"]
     .filter((model, index, list) => list.indexOf(model) === index);
@@ -569,11 +572,14 @@ export async function composeSocialImagePrompt(input: {
       const response = await postGemini({
         model,
         prompt: [
-          "你是時尚雜誌的攝影指導。只根據「圖片正前方最近的一段正文」寫一條中文生圖提示詞。",
+          "你是時尚雜誌的攝影指導。只根據圖片附近約 400 字寫一條中文生圖提示詞。",
+          near === "end"
+            ? "摘錄按閱讀順序排列，越靠近結尾就越接近圖片，置信度越高，應決定畫面主體；較前面的內容只作輔助。"
+            : "摘錄按閱讀順序排列，越靠近開頭就越接近封面，置信度越高，應決定畫面主體；較後面的內容只作輔助。",
           "提示詞只用中文描述畫面：主體、物件、動作、場景、光線、構圖、鏡頭。",
-          "禁止把正文原句、摘錄或逐句翻譯寫進提示詞。不要用引號包住原文。",
+          "禁止把正文原句、摘錄或逐句照抄進提示詞。不要用引號包住原文。",
           "畫面是寫實編輯照片，不要文字、浮水印、標誌。",
-          "不要使用這一段以外的文章內容。",
+          "不要使用這 400 字以外的文章內容。",
           "若有改寫方向，畫面必須遵守。",
           attempt === 0
             ? ""
@@ -582,7 +588,7 @@ export async function composeSocialImagePrompt(input: {
           "",
           `主題（只用於辨認，不要把標題句子畫進畫面）：${title || "文章"}`,
           "",
-          "最近一段（只供理解畫面，禁止抄進 prompt）：",
+          "圖片附近約 400 字（只供理解畫面，禁止抄進 prompt）：",
           paragraph,
           "",
           `改寫方向：${direction || "依這一段的具體物件和動作，寫一個畫面"}`,
