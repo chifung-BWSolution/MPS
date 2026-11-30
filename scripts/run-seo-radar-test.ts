@@ -35,6 +35,13 @@ import {
   detectMarket,
   isRadarMarketCode,
 } from '../src/lib/seoRadarMarket.ts';
+import { buildSeoRadarHash, parseSeoRadarRoute } from '../src/lib/seoRadarRoute.ts';
+import {
+  filterKeywordsBySource,
+  formatKeywordsForCopy,
+  keywordsToCsv,
+} from '../src/lib/seoKeywordCopy.ts';
+import type { ContentKeyword } from '../src/lib/contentTypes.ts';
 
 let passed = 0;
 
@@ -696,19 +703,20 @@ console.log('\n跳轉與匯入安全');
 check('按鈕順序：關鍵字庫 → 採納 → 刪除，且關鍵字庫沒有箭頭圖示', () => {
   assert.match(
     toolSource,
-    /onClick=\{openKeywordLibrary\}[\s\S]{0,400}?關鍵字庫[\s\S]{0,400}?採納到關鍵字庫（[\s\S]{0,400}?刪除/,
+    /onClick=\{\(\) => switchTab\('library'\)\}[\s\S]{0,400}?關鍵字庫[\s\S]{0,400}?採納到關鍵字庫（[\s\S]{0,400}?刪除/,
   );
   assert.doesNotMatch(toolSource, /ArrowUpRight/);
   assert.match(toolSource, /title="會前往「網站內容自動化 → 關鍵字庫」/);
 });
 
-check('關鍵字庫頁有返回入口，資料安全提醒已移除', () => {
+check('舊關鍵字庫頁已標記 deprecated，且資料安全提醒已移除', () => {
   const library = readFileSync(
     join(root, 'src/components/tools-center/content/seo/KeywordLibraryView.tsx'),
     'utf8',
   );
-  assert.match(library, /返回 SEO 雷達/);
+  assert.match(library, /@deprecated/);
   assert.doesNotMatch(library, /資料安全提醒/);
+  assert.doesNotMatch(library, /返回 SEO 雷達/);
 });
 
 check('CSV 匯入預設改為「暫緩」，不再給 backlog 選項', () => {
@@ -722,6 +730,143 @@ check('CSV 匯入預設改為「暫緩」，不再給 backlog 選項', () => {
   );
   assert.doesNotMatch(dialog, /value="backlog"/);
   assert.match(dialog, /會先標為「暫緩」，不會自動生成文章/);
+});
+
+console.log('\n關鍵字庫遷移（路由／複製／CSV）');
+
+function makeKeyword(patch: Partial<ContentKeyword> & { keyword: string }): ContentKeyword {
+  return {
+    id: patch.id ?? patch.keyword,
+    website_profile_id: 'ws2',
+    normalized_keyword: patch.keyword.trim().toLowerCase(),
+    level: 'level_3',
+    search_volume: null,
+    current_ranking: null,
+    target_ranking: null,
+    target_page: null,
+    difficulty_score: null,
+    status: 'monitoring',
+    ai_generated: false,
+    source: 'import',
+    gsc_site_url: null,
+    last_gsc_sync_at: null,
+    intent: null,
+    priority: null,
+    cluster: null,
+    pipeline_status: null,
+    last_used_at: null,
+    created_at: '2026-11-26T00:00:00.000Z',
+    updated_at: '2026-11-26T00:00:00.000Z',
+    ...patch,
+  };
+}
+
+check('路由：無 query／空字串 → 候選詞', () => {
+  assert.deepEqual(parseSeoRadarRoute('#tools-center/seo-radar'), {
+    tab: 'candidates',
+    site: null,
+  });
+  assert.deepEqual(parseSeoRadarRoute(''), { tab: 'candidates', site: null });
+});
+
+check('路由：tab=library&site=ws58 正確解析', () => {
+  assert.deepEqual(parseSeoRadarRoute('#tools-center/seo-radar?tab=library&site=ws58'), {
+    tab: 'library',
+    site: 'ws58',
+  });
+});
+
+check('路由：非法 tab／空白 site 安全回落', () => {
+  assert.deepEqual(parseSeoRadarRoute('#tools-center/seo-radar?tab=bogus&site=%20'), {
+    tab: 'candidates',
+    site: null,
+  });
+});
+
+check('組裝 hash：帶 site 與不帶 site', () => {
+  assert.equal(
+    buildSeoRadarHash('library', 'ws58'),
+    '#tools-center/seo-radar?tab=library&site=ws58',
+  );
+  assert.equal(buildSeoRadarHash('candidates'), '#tools-center/seo-radar?tab=candidates');
+});
+
+check('來源篩選：all／gsc／import', () => {
+  const rows = [
+    makeKeyword({ keyword: 'a', source: 'gsc' }),
+    makeKeyword({ keyword: 'b', source: 'import' }),
+    makeKeyword({ keyword: 'c', source: 'manual' }),
+  ];
+  assert.equal(filterKeywordsBySource(rows, 'all').length, 3);
+  assert.deepEqual(
+    filterKeywordsBySource(rows, 'gsc').map((row) => row.keyword),
+    ['a'],
+  );
+  assert.deepEqual(
+    filterKeywordsBySource(rows, 'import').map((row) => row.keyword),
+    ['b'],
+  );
+});
+
+check('複製文字：去重、保序、略過空白', () => {
+  const rows = [
+    makeKeyword({ keyword: '寫字樓設計', normalized_keyword: '寫字樓設計' }),
+    makeKeyword({ id: 'dup', keyword: '寫字樓設計', normalized_keyword: '寫字樓設計' }),
+    makeKeyword({ keyword: '   ' }),
+    makeKeyword({ keyword: 'Office 裝修', normalized_keyword: 'office 裝修' }),
+  ];
+  assert.equal(formatKeywordsForCopy(rows), '寫字樓設計\nOffice 裝修');
+});
+
+check('CSV：BOM、表頭、CRLF、逗號跳脫', () => {
+  const csv = keywordsToCsv(
+    [makeKeyword({ keyword: 'a,b', source: 'gsc', search_volume: 909, current_ranking: 12.9 })],
+    (source) => (source === 'gsc' ? 'GSC' : String(source ?? '')),
+  );
+  assert.ok(csv.startsWith('\uFEFF'));
+  assert.ok(csv.includes('關鍵字,來源,搜尋量,目前排名,建立日期\r\n'));
+  assert.ok(csv.includes('"a,b",GSC,909,12.9,'));
+  assert.ok(csv.endsWith('\r\n'));
+});
+
+check('CSV：引號與換行跳脫', () => {
+  const csv = keywordsToCsv([makeKeyword({ keyword: 'he said "hi"\nnext' })], () => '匯入');
+  assert.ok(csv.includes('"he said ""hi""\nnext"'));
+});
+
+console.log('\n關鍵字庫遷移（接線）');
+
+const panelSource = readFileSync(
+  join(root, 'src/components/tools-center/seo-radar/KeywordLibraryPanel.tsx'),
+  'utf8',
+);
+const tabsSource = readFileSync(
+  join(root, 'src/components/tools-center/seo-radar/SeoRadarTabs.tsx'),
+  'utf8',
+);
+const contentCenterSource = readFileSync(
+  join(root, 'src/components/tools-center/content/ContentAutomationCenter.tsx'),
+  'utf8',
+);
+
+check('SEO 雷達改用 tab 路由，不再跳 social-automation', () => {
+  assert.match(toolSource, /<SeoRadarTabs/);
+  assert.match(toolSource, /parseSeoRadarRoute\(/);
+  assert.match(toolSource, /buildSeoRadarHash\(/);
+  assert.doesNotMatch(toolSource, /tools-center\/social-automation/);
+});
+
+check('舊關鍵字庫路由會導向 SEO 雷達', () => {
+  assert.match(contentCenterSource, /buildSeoRadarHash\('library', route\.id\)/);
+  assert.match(contentCenterSource, /window\.location\.replace/);
+  assert.match(contentCenterSource, /if \(isLegacyKeywordsPage\) return null;/);
+});
+
+check('新分頁沒有 pipeline／自動生成 UI，也不直接碰 supabase', () => {
+  assert.doesNotMatch(panelSource, /pipeline_status/);
+  assert.doesNotMatch(panelSource, /啟用生成/);
+  assert.doesNotMatch(panelSource, /@\/lib\/supabase/);
+  assert.match(tabsSource, /role="tablist"/);
 });
 
 console.log(`\nSEO 雷達自測：${passed} 項全部通過\n`);

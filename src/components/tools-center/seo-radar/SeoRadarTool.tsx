@@ -31,14 +31,17 @@ import {
 } from '@/components/ui/select';
 import { useAuth } from '@/context/AuthContext';
 import { can } from '@/lib/contentPermissions';
-import { buildContentHash } from '@/lib/contentNavigation';
 import { cn } from '@/lib/utils';
 import { MARKET_OPTIONS, detectMarket } from '@/lib/seoRadarMarket';
+import { buildSeoRadarHash, parseSeoRadarRoute, type SeoRadarTab } from '@/lib/seoRadarRoute';
 import { useRadarSites, useSeoRadar } from '@/hooks/useSeoRadar';
+import { useSeoKeywordLibrary } from '@/hooks/useSeoKeywordLibrary';
 import type { RadarMarketCode, SeoRadarIdeaRow, SeoRadarRunRow } from '@/types/seoRadar';
 import { AdoptDialog } from './AdoptDialog';
 import { ConfirmActionDialog } from './ConfirmActionDialog';
 import { DeleteDialog } from './DeleteDialog';
+import { KeywordLibraryPanel } from './KeywordLibraryPanel';
+import { SeoRadarTabs } from './SeoRadarTabs';
 import { SeoRadarTable } from './SeoRadarTable';
 
 const SITE_STORAGE_KEY = 'mps.seo-radar.site';
@@ -143,7 +146,10 @@ export function SeoRadarTool() {
   const canManageDaily = can({ role: systemUser?.role ?? null }, 'manage_settings');
 
   const { sites, loading: sitesLoading, error: sitesError, refresh: refreshSites } = useRadarSites();
-  const [siteId, setSiteId] = useState<string | null>(() => readStoredSite());
+  const [route, setRoute] = useState(() =>
+    parseSeoRadarRoute(typeof window === 'undefined' ? '' : window.location.hash),
+  );
+  const [siteId, setSiteId] = useState<string | null>(() => route.site ?? readStoredSite());
   const [marketOverride, setMarketOverride] = useState<'auto' | RadarMarketCode>('auto');
   const [filter, setFilter] = useState<FilterKey>('all');
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -174,6 +180,9 @@ export function SeoRadarTool() {
     setDaily,
   } = radar;
 
+  // 關鍵字庫只在切到該分頁時才查（避免雷達頁每次載入都多一支查詢）
+  const library = useSeoKeywordLibrary(route.tab === 'library' ? siteId : null);
+
   // 站點清單載入後修正選擇（保留上次選的，失效就退回第一個）
   useEffect(() => {
     if (sites.length === 0) return;
@@ -192,6 +201,19 @@ export function SeoRadarTool() {
     setFilter('all');
     setScanNotes([]);
   }, [siteId]);
+
+  // 網址是分頁的單一真相：上一頁／分享連結都靠 hashchange 同步
+  useEffect(() => {
+    const onHashChange = () => setRoute(parseSeoRadarRoute(window.location.hash));
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  // 分享連結帶 ?site= 時以網址為準（不覆寫 localStorage，交給既有 effect）
+  useEffect(() => {
+    if (!route.site) return;
+    setSiteId((current) => (current === route.site ? current : route.site));
+  }, [route.site]);
 
   const selectedSite = useMemo(
     () => sites.find((site) => site.id === siteId) ?? null,
@@ -303,10 +325,30 @@ export function SeoRadarTool() {
     );
   }, [dailyStatus?.enabled, setDaily]);
 
-  const openKeywordLibrary = useCallback(() => {
-    if (!siteId) return;
-    window.location.hash = buildContentHash('seo', 'keywords', siteId);
-  }, [siteId]);
+  /** 切換分頁：網址與狀態一起更新（hash 是唯一真相） */
+  const switchTab = useCallback(
+    (tab: SeoRadarTab) => {
+      const hash = buildSeoRadarHash(tab, siteId);
+      if (typeof window !== 'undefined' && window.location.hash !== hash) {
+        window.location.hash = hash;
+      }
+      setRoute({ tab, site: siteId ?? null });
+    },
+    [siteId],
+  );
+
+  /** 換站點：同時把 site 寫進網址，方便分享與重整 */
+  const changeSite = useCallback(
+    (nextSiteId: string) => {
+      setSiteId(nextSiteId);
+      setRoute((current) => ({ ...current, site: nextSiteId }));
+      const hash = buildSeoRadarHash(route.tab, nextSiteId);
+      if (typeof window !== 'undefined' && window.location.hash !== hash) {
+        window.location.hash = hash;
+      }
+    },
+    [route.tab],
+  );
 
   // ------------------------------------------------------------
   // 阻擋態：資料表未建立
@@ -413,6 +455,30 @@ export function SeoRadarTool() {
         </div>
       </div>
 
+      <SeoRadarTabs
+        active={route.tab}
+        onChange={switchTab}
+        candidateCount={ideas.length}
+        libraryCount={
+          route.tab === 'library' && !library.loading ? library.keywords.length : null
+        }
+      />
+
+      {route.tab === 'library' ? (
+        <KeywordLibraryPanel
+          siteId={siteId}
+          siteName={selectedSite?.websiteName ?? null}
+          keywords={library.keywords}
+          loading={library.loading}
+          error={library.error}
+          missingSchema={library.missingSchema}
+          canWrite={canWrite}
+          onRefresh={library.refresh}
+          onImport={library.importRows}
+          onRemove={library.removeKeywords}
+        />
+      ) : (
+        <>
       {/* 控制列 */}
       <div className="rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-4 shadow-card">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_auto]">
@@ -420,7 +486,7 @@ export function SeoRadarTool() {
             <label className="mb-1.5 block text-[12px] font-medium text-muted-foreground">站點</label>
             <Select
               value={siteId ?? ''}
-              onValueChange={(value) => setSiteId(value)}
+              onValueChange={(value) => changeSite(value)}
               disabled={sitesLoading || sites.length === 0}
             >
               <SelectTrigger className="h-9">
@@ -573,7 +639,7 @@ export function SeoRadarTool() {
             size="sm"
             variant="outline"
             className="h-8"
-            onClick={openKeywordLibrary}
+            onClick={() => switchTab('library')}
             disabled={!siteId}
             title="會前往「網站內容自動化 → 關鍵字庫」，查看已採納的詞"
           >
@@ -621,6 +687,8 @@ export function SeoRadarTool() {
               : '這個篩選下沒有詞，換個條件看看。'
           }
         />
+      )}
+        </>
       )}
 
       <AdoptDialog

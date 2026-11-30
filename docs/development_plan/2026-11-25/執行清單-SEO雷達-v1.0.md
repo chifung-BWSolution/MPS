@@ -143,6 +143,21 @@
 | 返回入口 | 關鍵字庫頁加「← 返回 SEO 雷達」 | 自測斷言 |
 | 工具列 | 關鍵字庫去箭頭、順序改 關鍵字庫 → 採納 → 刪除、tooltip 說明目的地 | 自測斷言 + `vite build` |
 
+### 2026-11-27：把關鍵字庫搬回 SEO 雷達
+
+| # | 任務 | 主要檔案 | 驗證 |
+|---|---|---|---|
+| 1 | 路由純函式（`?tab=`／`?site=` 解析與組裝） | `src/lib/seoRadarRoute.ts` | 4 項自測 |
+| 2 | 複製／CSV 純函式（去重、BOM、跳脫） | `src/lib/seoKeywordCopy.ts` | 4 項自測 |
+| 3 | 資料層 wrapper（批次刪除） | `src/hooks/useSeoKeywordLibrary.ts` | 接線斷言 |
+| 4 | 分頁元件＋關鍵字庫面板 | `SeoRadarTabs.tsx`、`KeywordLibraryPanel.tsx` | SSR 渲染 14/14 |
+| 5 | SEO 雷達整合（hash 驅動、懒載入） | `SeoRadarTool.tsx` | 自測＋渲染 |
+| 6 | 舊路由導向 + 舊頁 deprecated | `ContentAutomationCenter.tsx`、`KeywordLibraryView.tsx` | 自測斷言 |
+| 7 | 文件 | Tools-Center.md、PRD §11.13 | 與實作一致 |
+| 8 | 回歸 | 兩套自測、`tsc` | 自測 70 + 83 全綠；`tsc` 本功能 0 錯誤 |
+
+> ⚠️ 2026-11-27 執行時，`src/context/ReaddyConversionJobContext.tsx`、`readdyConversionRun.ts`、`readdyFramerProgress.ts`、`ReaddyFramerWorkbench.tsx` 存在**未解決的 merge 衝突標記**（`git stash pop` 遺留），導致 `vite build` 無法完成。與本次改動無關，已由隔離打包（esbuild）驗證本次 UI。
+
 
 ---
 

@@ -500,6 +500,22 @@ DETAIL: Key columns "adopted_keyword_id" and "id" are of incompatible types: uui
 
 > 後端 `content-keywords` 的 `DEFAULT_PIPELINE_STATUS` 仍是 `backlog`（只影響非 UI 呼叫者）；目前所有 UI 匯入都會帶明確的 `parked`，不會走到該預設。若要連 API 層也安全，需內容自動化負責人改一行並重新部署該函數。
 
+### 11.13 2026-11-27：關鍵字庫搬回 SEO 雷達
+
+**背景**：關鍵字庫原本掛在「社媒自動化營運 → 網站內容自動化」，但自動生成那條線實際上沒在用，頁面一半的 UI（pipeline 狀態、啟用／暫緩）對使用者只是噪音，而且每次看詞都要跳模組。
+
+| 項目 | 決定 |
+|---|---|
+| 位置 | SEO 雷達的**第二個分頁**（候選詞／關鍵字庫），路由 `#tools-center/seo-radar?tab=library&site=<id>` |
+| 舊入口 | `social-automation?zone=seo&page=keywords` → **自動 replace** 到新位置（保留站點） |
+| 自動生成 UI | 新分頁**完全移除**（`pipeline_status`、啟用生成、暫緩） |
+| 新增能力 | 單筆／批次複製、匯出 CSV（BOM+CRLF）、來源篩選、刪除（二次確認） |
+| 架構 | URL 為單一真相；面板純呈現；純函式集中在 `seoRadarRoute.ts`／`seoKeywordCopy.ts`；重用 `ContentTable`、`KeywordImportDialog`、`ConfirmActionDialog` |
+| 資料層 | 不新增表／函數；`useSeoKeywordLibrary` 包 `useContentKeywords` 並補 `removeKeywords`（RLS 已允許 DELETE；FK 為 `ON DELETE SET NULL`） |
+| 舊檔案 | `KeywordLibraryView` 標 `@deprecated` 暫留，確認無人使用後再刪 |
+
+**測試**：自測由 58 → **70 項**（路由 4、複製／CSV 4、接線 3、其餘既有）；內容自動化自測 83 項不受影響。
+
 ---
 
 ## 12. 假設與風險

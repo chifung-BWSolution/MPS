@@ -1,6 +1,10 @@
 /**
  * 關鍵字庫（M1-16、PRD §6.2.2 配套規則、§8.3）
  *
+ * @deprecated 2026-11-27：關鍵字庫已搬到 SEO 雷達的「關鍵字庫」分頁
+ *   （#tools-center/seo-radar?tab=library）。`ContentAutomationCenter` 會把舊路由
+ *   導向新位置，本檔僅暫時保留供回滾，確認無人使用後再刪除。
+ *
  * 頁面責任：
  *   - 站點切換（SiteSelect；route.id 可能是站點 id）
  *   - CSV 匯入（KeywordImportDialog，逐行錯誤）與 GSC 機會詞掃描（Edge Function）
@@ -791,13 +795,6 @@ export function KeywordLibraryView({ route, navigate }: ContentViewProps) {
       subtitle="管理各站關鍵字與自動生成開關：CSV 匯入、GSC 機會詞、批次啟用（只影響你勾選的詞）"
       actions={
         <>
-          <a
-            href="#tools-center/seo-radar"
-            className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-[12px] font-medium text-teal-700 transition-colors hover:bg-teal-50"
-            title="回到 SEO 雷達，繼續挑選熱門關鍵詞"
-          >
-            ← 返回 SEO 雷達
-          </a>
           <SiteSelect
             value={siteId}
             onChange={handleSiteChange}

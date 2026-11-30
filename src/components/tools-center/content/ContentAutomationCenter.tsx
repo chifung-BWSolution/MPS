@@ -11,6 +11,7 @@ import {
 } from '@/lib/contentNavigation.ts';
 import type { ContentPage, ContentRoute, ContentZone } from '@/lib/contentTypes.ts';
 import { detectContentSchema } from '@/lib/contentApi.ts';
+import { buildSeoRadarHash } from '@/lib/seoRadarRoute.ts';
 import { ContentEmptyState } from './shell/ContentEmptyState';
 import { ContentErrorBoundary } from './shell/ContentErrorBoundary';
 import { ContentMetricBar, type ContentMetricItem } from './shell/ContentMetricBar';
@@ -30,7 +31,6 @@ import { useContentHealth } from '@/hooks/useContentHealth';
 import { SiteListView } from './seo/SiteListView';
 import { SiteWizard } from './seo/SiteWizard';
 import { SiteDetailView } from './seo/SiteDetailView';
-import { KeywordLibraryView } from './seo/KeywordLibraryView';
 import { PlanBoardView } from './seo/PlanBoardView';
 import { ArticleQueueView } from './seo/ArticleQueueView';
 import { ArticleStudioView } from './seo/ArticleStudioView';
@@ -97,6 +97,14 @@ export function ContentAutomationCenter() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
+  // 關鍵字庫已搬到 SEO 雷達的「關鍵字庫」分頁；舊連結以 replace 導向（不污染 history）。
+  const isLegacyKeywordsPage = route.page === 'keywords';
+  useEffect(() => {
+    if (!isLegacyKeywordsPage) return;
+    const hash = buildSeoRadarHash('library', route.id);
+    window.location.replace(`${window.location.pathname}${window.location.search}${hash}`);
+  }, [isLegacyKeywordsPage, route.id]);
+
   const switchZone = useCallback(
     (zone: ContentZone) => {
       if (zone === route.zone) return;
@@ -106,7 +114,10 @@ export function ContentAutomationCenter() {
     [navigate, route.zone],
   );
 
-  const inbox = useContentInbox(schema === 'ready' && route.zone === 'seo');
+  // 舊關鍵字庫頁會被導向 SEO 雷達，不必為它拉收件匣數字
+  const inbox = useContentInbox(
+    schema === 'ready' && route.zone === 'seo' && route.page !== 'keywords',
+  );
   const health = useContentHealth(schema === 'ready' && route.zone === 'social');
 
   const metricItems = useMemo<ContentMetricItem[]>(
@@ -149,6 +160,9 @@ export function ContentAutomationCenter() {
     ],
     [inbox.counts, navigate],
   );
+
+  // 導向中：不渲染舊頁，避免先閃一下再跳走
+  if (isLegacyKeywordsPage) return null;
 
   const meta = pageMeta(route);
 
@@ -213,8 +227,6 @@ export function ContentAutomationCenter() {
         ) : (
           <SiteWizard route={route} navigate={navigate} />
         );
-      case 'keywords':
-        return <KeywordLibraryView route={route} navigate={navigate} />;
       case 'plan':
         return <PlanBoardView route={route} navigate={navigate} />;
       case 'articles':
@@ -250,7 +262,7 @@ export function ContentAutomationCenter() {
         <ContentZoneTabs
           zone={route.zone}
           onChange={switchZone}
-          counts={route.zone === 'seo' ? { seo: inbox.counts.pendingReview } : {}}
+          counts={{ seo: inbox.counts.pendingReview }}
         />
         {route.zone === 'seo' && schema === 'ready' && (
           <ContentMetricBar

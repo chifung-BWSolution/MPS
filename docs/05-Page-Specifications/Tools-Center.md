@@ -19,6 +19,17 @@
 
 ## SEO 雷達 (/seo-radar)
 
+### 分頁
+
+| 分頁 | 路由 | 內容 |
+|---|---|---|
+| 候選詞 | `#tools-center/seo-radar?tab=candidates` | 抓取、篩選、採納、刪除候選詞（預設） |
+| **關鍵字庫** | `#tools-center/seo-radar?tab=library` | 已採納的詞：搜尋、來源篩選、**複製**、匯出 CSV、匯入、刪除 |
+
+- 網址是分頁的單一真相；`&site=<id>` 可分享特定站點（重整／上一頁都會保留）。
+- 舊路徑 `#tools-center/social-automation?zone=seo&page=keywords&id=…` 會**自動導向** `?tab=library&site=…`。
+- 關鍵字庫分頁只在切過去時才查資料（懒載入）。
+
 ### 流程
 
 ```
@@ -97,6 +108,16 @@ Step 3: 勾選 → 採納
 - `pipeline_status` 只在 `enqueue = true` 時寫 `backlog`，且**只**覆寫目前是 `NULL` 或 `backlog` 的列
 - 已存在的詞用 `ON CONFLICT DO NOTHING`，不覆寫人工調整過的欄位
 
+### 關鍵字庫分頁（`?tab=library`）
+
+- 資料：`seo_keywords`（與「採納」同一張表），沿用 `useContentKeywords`，**不新增 API／資料表**。
+- 工具列：來源篩選／匯入 CSV／匯出 CSV／複製已選／刪除（二次確認）／重新載入。
+- 表格：勾選、關鍵字、來源、搜尋量、目前排名、建立日期、單筆複製；搜尋／排序／分頁由 `ContentTable` 提供。
+- 複製格式：一行一個關鍵字（以 `normalized_keyword` 去重、保留畫面順序）。
+- 匯出：UTF-8 BOM + CRLF，Excel 開啟中文不亂碼。
+- 刪除：`ON DELETE SET NULL`，已生成文章會保留、只斷開關聯。
+- **不含** `pipeline_status`／啟用生成／暫緩等自動化控制。
+
 ### 狀態
 
 | 狀態 | 呈現 |
@@ -153,9 +174,9 @@ Step 4: 收藏 → 標記待參考／已用／不用＋備註（團隊共享）
 
 | 來源 | 抓什麼 | 熱度訊號 |
 |---|---|---|
-| 對標帳號 | 公開商業／創作者帳號的近期貼文與 Reels（每次 12 則） | 讚＋留言；相對熱度＝互動 ÷ 該帳號 30 天中位數 |
-| Hashtag | top／recent 貼文（每次 20 則） | 讚＋留言 |
-| 廣告關鍵字 | Meta Ad Library 以關鍵字／Page 搜尋（每次 20 條） | **投放天數**（廣告庫沒有讚／留言） |
+| 對標帳號 | Instagram 公開 RSS；同名帳號再抓 Threads 時間線（RSSHub `/threads/:user`）。也可直接新增 `threads.com/@帳號` | 這兩條 RSS 都沒有讚／留言 |
+| Hashtag | 只抓 Instagram。需要已設定的 Apify hashtag actor（每月重置的免費額度）。Threads 沒有公開標籤頁 | 讚＋留言 |
+| 廣告關鍵字 | 只抓 Facebook 廣告庫。Browserless 月額度優先（每輪最多 4 個關鍵字）；沒有 token 時改走已設定的 Apify 廣告 actor | **投放天數** |
 
 > 廣告不吃「互動 ≥ 門檻」的過濾，否則廣告會被全部濾掉（見 PRD §6.7）。
 
