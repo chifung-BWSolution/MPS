@@ -554,7 +554,7 @@ export async function composeSocialImagePrompt(input: {
   if (paragraph.length < 8) throw new SocialLlmError("no_paragraph", "圖片前面沒有可分析的段落");
   const direction = (input.direction || "").replace(/\s+/g, " ").trim().slice(0, 200);
   const title = (input.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
-  const timeoutMs = input.timeoutMs ?? 20_000;
+  const timeoutMs = input.timeoutMs ?? 40_000;
   const model = grokModel();
   let lastError: SocialLlmError | null = null;
 
@@ -589,10 +589,24 @@ export async function composeSocialImagePrompt(input: {
         operation: "social_image_prompt",
       });
       if (!response.ok) {
-        throw new SocialLlmError(
+        const retryable = response.status === 429 || response.status === 503;
+        const error = new SocialLlmError(
           `http_${response.status}`,
           `Gemini 沒有寫出配圖提示詞：${response.raw.slice(0, 180)}`,
         );
+        if (retryable && attempt < 1) {
+          lastError = error;
+          continue;
+        }
+        throw error;
+      }
+      if (!response.text) {
+        const error = new SocialLlmError("empty", `Gemini 沒有回傳內容${geminiEmptyReason(response.raw)}`);
+        if (attempt < 1) {
+          lastError = error;
+          continue;
+        }
+        throw error;
       }
       const parsed = extractJson(response.text);
       const record = parsed && typeof parsed === "object" && !Array.isArray(parsed)
@@ -616,7 +630,12 @@ export async function composeSocialImagePrompt(input: {
         throw error;
       }
       if (error instanceof DOMException && error.name === "AbortError") {
-        throw new SocialLlmError("timeout", "Gemini 寫提示詞逾時");
+        const error = new SocialLlmError("timeout", "Gemini 寫提示詞逾時");
+        if (attempt < 1) {
+          lastError = error;
+          continue;
+        }
+        throw error;
       }
       throw new SocialLlmError("network", error instanceof Error ? error.message : "Gemini 失敗");
     } finally {
@@ -625,4 +644,17 @@ export async function composeSocialImagePrompt(input: {
   }
 
   throw lastError ?? new SocialLlmError("copied_source", "Gemini 把正文寫進了提示詞，請再試一次");
+}
+
+function geminiEmptyReason(raw: string): string {
+  try {
+    const payload = JSON.parse(raw) as {
+      candidates?: { finishReason?: string }[];
+      promptFeedback?: { blockReason?: string };
+    };
+    const reason = payload.candidates?.[0]?.finishReason || payload.promptFeedback?.blockReason || "";
+    return reason ? `（${reason}）` : "";
+  } catch {
+    return "";
+  }
 }
