@@ -45,6 +45,16 @@ function apiKey(): string {
   return (Deno.env.get("GEMINI_API_KEY") || "").trim();
 }
 
+function socialTextModels(preferred?: string | null): string[] {
+  const first = resolveSocialModel(preferred);
+  return [first, "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"]
+    .filter((model, index, list) => list.indexOf(model) === index);
+}
+
+function modelIsBusy(status: number): boolean {
+  return status === 404 || status === 429 || status === 500 || status === 503;
+}
+
 function resolveSocialModel(override?: string | null): string {
   const raw = (override || "").trim();
   if (!raw || raw.toLowerCase().startsWith("grok")) return grokModel();
@@ -407,90 +417,108 @@ export async function composeWithGrok(input: SocialLlmInput): Promise<SocialLlmR
   const key = apiKey();
   if (!key) throw new SocialLlmError("not_configured", "缺少 GEMINI_API_KEY");
 
-  const model = resolveSocialModel(input.model);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-
+  const models = socialTextModels(input.model);
   const basePrompt = `你只輸出合法 JSON，不要加任何解釋或 markdown 圍欄。\n\n${buildPrompt(input)}`;
-  let extra = "";
-  let response: Awaited<ReturnType<typeof postGemini>> | null = null;
-  let parsed: Record<string, unknown> = {};
-  let title = "";
-  let excerpt = "";
-  let body = "";
-  let hashtags: string[] = [];
-  let copies: Record<string, string> = {};
+  const budget = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const started = Date.now();
+  let lastError: SocialLlmError | null = null;
 
-  try {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      response = await postGemini({
-        model,
-        prompt: extra ? `${basePrompt}\n\n${extra}` : basePrompt,
-        temperature: 0.7,
-        maxOutputTokens: Math.max(input.maxTokens ?? 2_400, 8_192),
-        signal: controller.signal,
-        operation: "social",
-      });
-      if (!response.ok) {
-        throw new SocialLlmError(
-          `http_${response.status}`,
-          `Gemini 回應 ${response.status}：${response.raw.slice(0, 300)}`,
-        );
+  for (let modelIndex = 0; modelIndex < models.length; modelIndex += 1) {
+    const model = models[modelIndex];
+    const remaining = budget - (Date.now() - started);
+    if (remaining < 8_000) break;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.min(remaining, 36_000));
+    let extra = "";
+    try {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const response = await postGemini({
+          model,
+          prompt: extra ? `${basePrompt}\n\n${extra}` : basePrompt,
+          temperature: 0.7,
+          maxOutputTokens: Math.max(input.maxTokens ?? 2_400, 8_192),
+          signal: controller.signal,
+          operation: "social",
+          thinking: model === grokModel(),
+        });
+        if (!response.ok) {
+          const error = new SocialLlmError(
+            `http_${response.status}`,
+            `Gemini 回應 ${response.status}：${response.raw.slice(0, 300)}`,
+          );
+          if (modelIsBusy(response.status) && modelIndex < models.length - 1) {
+            lastError = error;
+            break;
+          }
+          throw error;
+        }
+        const parsed = extractJson(response.text) as Record<string, unknown>;
+        const title = String(parsed.title ?? "").trim();
+        const excerpt = String(parsed.excerpt ?? "").trim();
+        const body = String(parsed.body_md ?? parsed.body ?? "").trim();
+        const hashtags = Array.isArray(parsed.hashtags)
+          ? parsed.hashtags.map((tag) => String(tag).replace(/^#/, "").trim()).filter(Boolean)
+          : [];
+        const rawCopies = (parsed.copies ?? {}) as Record<string, unknown>;
+        const copies: Record<string, string> = {};
+        for (const platform of input.platforms) {
+          const value = String(rawCopies[platform] ?? "").trim();
+          if (value) copies[platform] = value;
+        }
+        if (!title || !body || (body.match(/^## /gm) || []).length < 3) {
+          throw new SocialLlmError("invalid_content", "Gemini 回傳的內容不完整（缺標題或小節不足）");
+        }
+        if (Object.keys(copies).length === 0) {
+          throw new SocialLlmError("invalid_copies", "Gemini 沒有回傳任何平台文案");
+        }
+        if (sameHeadline(title, input.eventTitle)) {
+          if (attempt === 1) {
+            throw new SocialLlmError("title_not_rewritten", "標題未洗稿，仍然貼住熱點原題");
+          }
+          extra = "上次標題同熱點原題太接近。標題要洗稿：換角度、換句式，保留品牌同人名，唔好整句相同，亦唔好只加幾個字。";
+          continue;
+        }
+        return {
+          longform: {
+            title,
+            excerpt: excerpt || body.replace(/[#*_]/g, "").slice(0, 120),
+            body_md: body,
+            hashtags,
+          },
+          copies,
+          usage: {
+            model,
+            tokens_in: response.tokensIn,
+            tokens_out: response.tokensOut,
+          },
+        };
       }
-      parsed = extractJson(response.text) as Record<string, unknown>;
-      title = String(parsed.title ?? "").trim();
-      excerpt = String(parsed.excerpt ?? "").trim();
-      body = String(parsed.body_md ?? parsed.body ?? "").trim();
-      hashtags = Array.isArray(parsed.hashtags)
-        ? parsed.hashtags.map((tag) => String(tag).replace(/^#/, "").trim()).filter(Boolean)
-        : [];
-      const rawCopies = (parsed.copies ?? {}) as Record<string, unknown>;
-      copies = {};
-      for (const platform of input.platforms) {
-        const value = String(rawCopies[platform] ?? "").trim();
-        if (value) copies[platform] = value;
+    } catch (error) {
+      if (error instanceof SocialLlmError) {
+        if ((error.code === "title_not_rewritten" || error.code === "invalid_content") && modelIndex < models.length - 1) {
+          lastError = error;
+          continue;
+        }
+        throw error;
       }
-      if (!title || !body || (body.match(/^## /gm) || []).length < 3) {
-        throw new SocialLlmError("invalid_content", "Gemini 回傳的內容不完整（缺標題或小節不足）");
+      if (error instanceof DOMException && error.name === "AbortError") {
+        const timeout = new SocialLlmError("timeout", `Gemini 逾時（${model}）`);
+        if (modelIndex < models.length - 1) {
+          lastError = timeout;
+          continue;
+        }
+        throw timeout;
       }
-      if (Object.keys(copies).length === 0) {
-        throw new SocialLlmError("invalid_copies", "Gemini 沒有回傳任何平台文案");
-      }
-      if (!sameHeadline(title, input.eventTitle)) break;
-      if (attempt === 1) {
-        throw new SocialLlmError("title_not_rewritten", "標題未洗稿，仍然貼住熱點原題");
-      }
-      extra = "上次標題同熱點原題太接近。標題要洗稿：換角度、換句式，保留品牌同人名，唔好整句相同，亦唔好只加幾個字。";
+      throw new SocialLlmError(
+        "network",
+        `Gemini 連線失敗：${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      clearTimeout(timer);
     }
-  } catch (error) {
-    if (error instanceof SocialLlmError) throw error;
-    if (error instanceof DOMException && error.name === "AbortError") {
-      throw new SocialLlmError("timeout", `Gemini 逾時（${input.timeoutMs ?? DEFAULT_TIMEOUT_MS}ms）`);
-    }
-    throw new SocialLlmError(
-      "network",
-      `Gemini 連線失敗：${error instanceof Error ? error.message : String(error)}`,
-    );
-  } finally {
-    clearTimeout(timer);
   }
 
-  if (!response) throw new SocialLlmError("invalid_content", "Gemini 沒有回傳內容");
-
-  return {
-    longform: {
-      title,
-      excerpt: excerpt || body.replace(/[#*_]/g, "").slice(0, 120),
-      body_md: body,
-      hashtags,
-    },
-    copies,
-    usage: {
-        model,
-        tokens_in: response.tokensIn,
-        tokens_out: response.tokensOut,
-    },
-  };
+  throw lastError ?? new SocialLlmError("invalid_content", "Gemini 沒有回傳內容");
 }
 
 /** 領域、站點方向這類短 JSON。失敗回 null，不改走 Grok。 */
@@ -530,53 +558,81 @@ export async function generateSocialSiteArticle(
   timeoutMs = 55_000,
 ): Promise<{ generated: ReturnType<typeof parseGeneratedArticle> }> {
   if (!apiKey()) throw new SocialLlmError("not_configured", "缺少 GEMINI_API_KEY");
-  const model = grokModel();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const models = socialTextModels();
   const sourceTitle = /^(?:熱點原題|標題)：(.+)$/m.exec(brief.sourceMaterial || "")?.[1]?.trim() || "";
+  const socialTitle = /^社媒標題：(.+)$/m.exec(brief.sourceMaterial || "")?.[1]?.trim() || "";
   const basePrompt = `你只輸出合法 JSON，不要加任何解釋或 markdown 圍欄。\n\n${buildGenerationPrompt(brief)}`;
-  let extra = "";
-  try {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const response = await postGemini({
-        model,
-        prompt: extra ? `${basePrompt}\n\n${extra}` : basePrompt,
-        temperature: 0.65,
-        maxOutputTokens: 8_192,
-        signal: controller.signal,
-        operation: "social_site_article",
-      });
-      if (!response.ok) {
-        throw new SocialLlmError(
-          `http_${response.status}`,
-          `Gemini 回應 ${response.status}：${response.raw.slice(0, 300)}`,
-        );
+  const started = Date.now();
+  let lastError: SocialLlmError | null = null;
+
+  for (let modelIndex = 0; modelIndex < models.length; modelIndex += 1) {
+    const model = models[modelIndex];
+    const remaining = timeoutMs - (Date.now() - started);
+    if (remaining < 8_000) break;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.min(remaining, 40_000));
+    let extra = "";
+    try {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const response = await postGemini({
+          model,
+          prompt: extra ? `${basePrompt}\n\n${extra}` : basePrompt,
+          temperature: 0.65,
+          maxOutputTokens: 8_192,
+          signal: controller.signal,
+          operation: "social_site_article",
+          thinking: model === grokModel(),
+        });
+        if (!response.ok) {
+          const error = new SocialLlmError(
+            `http_${response.status}`,
+            `Gemini 回應 ${response.status}：${response.raw.slice(0, 300)}`,
+          );
+          if (modelIsBusy(response.status) && modelIndex < models.length - 1) {
+            lastError = error;
+            break;
+          }
+          throw error;
+        }
+        const generated = parseGeneratedArticle(extractJson(response.text), { brief });
+        if (!isValidGeneratedArticle(generated)) {
+          throw new SocialLlmError("invalid_content", "Gemini 回傳的站內文章不完整");
+        }
+        const copied = sameHeadline(generated.title, brief.keyword)
+          || (sourceTitle ? sameHeadline(generated.title, sourceTitle) : false)
+          || (socialTitle ? sameHeadline(generated.title, socialTitle) : false);
+        if (!copied) return { generated };
+        if (attempt === 1) {
+          throw new SocialLlmError("title_not_rewritten", "站內標題未洗稿，仍然貼住原題");
+        }
+        extra = "上次標題同原題或關鍵字太接近。標題要洗稿：換角度、換句式，保留品牌同人名，唔好整句相同。";
       }
-      const generated = parseGeneratedArticle(extractJson(response.text), { brief });
-      if (!isValidGeneratedArticle(generated)) {
-        throw new SocialLlmError("invalid_content", "Gemini 回傳的站內文章不完整");
+    } catch (error) {
+      if (error instanceof SocialLlmError) {
+        if ((error.code === "title_not_rewritten" || error.code === "invalid_content") && modelIndex < models.length - 1) {
+          lastError = error;
+          continue;
+        }
+        throw error;
       }
-      const copied = sameHeadline(generated.title, brief.keyword)
-        || (sourceTitle ? sameHeadline(generated.title, sourceTitle) : false);
-      if (!copied) return { generated };
-      if (attempt === 1) {
-        throw new SocialLlmError("title_not_rewritten", "站內標題未洗稿，仍然貼住原題");
+      if (error instanceof DOMException && error.name === "AbortError") {
+        const timeout = new SocialLlmError("timeout", `Gemini 逾時（${model}）`);
+        if (modelIndex < models.length - 1) {
+          lastError = timeout;
+          continue;
+        }
+        throw timeout;
       }
-      extra = "上次標題同原題或關鍵字太接近。標題要洗稿：換角度、換句式，保留品牌同人名，唔好整句相同。";
+      throw new SocialLlmError(
+        "network",
+        error instanceof Error ? error.message : "Gemini 失敗",
+      );
+    } finally {
+      clearTimeout(timer);
     }
-    throw new SocialLlmError("invalid_content", "Gemini 沒有回傳站內文章");
-  } catch (error) {
-    if (error instanceof SocialLlmError) throw error;
-    if (error instanceof DOMException && error.name === "AbortError") {
-      throw new SocialLlmError("timeout", `Gemini 逾時（${timeoutMs}ms）`);
-    }
-    throw new SocialLlmError(
-      "network",
-      error instanceof Error ? error.message : "Gemini 失敗",
-    );
-  } finally {
-    clearTimeout(timer);
   }
+
+  throw lastError ?? new SocialLlmError("invalid_content", "Gemini 沒有回傳站內文章");
 }
 
 /**

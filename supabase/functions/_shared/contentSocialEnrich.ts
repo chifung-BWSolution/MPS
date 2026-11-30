@@ -448,7 +448,7 @@ export async function enrichSocialPost(
     };
 
     try {
-      const generated = await generateSocialSiteArticle(brief, 55_000);
+      const generated = await generateSocialSiteArticle(brief, 70_000);
       const nextBody = {
         title: generated.generated.title,
         excerpt: generated.generated.excerpt,

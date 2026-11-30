@@ -4346,7 +4346,7 @@ async function handleRewritePost(db: Db, body: Record<string, unknown>): Promise
       eventSummary: event.summary,
       eventUrl: event.url,
       platforms,
-      timeoutMs: 70_000,
+      timeoutMs: 90_000,
       maxTokens: 8_192,
     });
   } catch (error) {
