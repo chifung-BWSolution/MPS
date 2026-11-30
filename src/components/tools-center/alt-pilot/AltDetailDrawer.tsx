@@ -87,7 +87,9 @@ export function AltDetailDrawer({
 
               <div className="flex flex-wrap items-center gap-1.5">
                 <AltStatusPill status={generated ? suggestion?.status || 'empty' : 'empty'} />
-                {generated && suggestion ? <AltRiskBadge risk={suggestion.risk} /> : null}
+                {generated && suggestion && suggestion.status !== 'failed' ? (
+                  <AltRiskBadge risk={suggestion.risk} />
+                ) : null}
                 <AltLocationBadge location={row.image.location} />
                 {generated && suggestion ? (
                   <span className="rounded-full border border-border bg-white px-2 py-0.5 text-[10px] text-muted-foreground">

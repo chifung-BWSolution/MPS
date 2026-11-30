@@ -96,6 +96,7 @@ export function AltSuggestionRow({
 
   const savedAlt = displayAlt(suggestion);
   const generated = hasGeneratedAlt(suggestion);
+  const scored = generated && suggestion?.status !== 'failed';
   const charCount = countChars(draft);
   const overLimit = charCount > 125;
 
@@ -213,22 +214,29 @@ export function AltSuggestionRow({
         ) : null}
       </TableCell>
 
-      <TableCell className="w-[110px] align-top">
-        {suggestion ? (
-          <div className="flex min-h-[54px] flex-col items-start justify-center gap-1">
-            <div className="flex items-center gap-1">
-              <AltStatusPill status={generated ? suggestion.status : 'empty'} />
-              {generated && suggestion.issues.length > 0 ? <AltIssueHint issues={suggestion.issues} /> : null}
-            </div>
-            {generated ? <AltRiskBadge risk={suggestion.risk} /> : null}
+      <TableCell className="w-[110px]">
+        <div className="flex flex-col items-start gap-1">
+          <div className="flex h-6 items-center gap-1">
+            <AltStatusPill status={suggestion && generated ? suggestion.status : 'empty'} />
+            {generated && suggestion && suggestion.issues.length > 0 ? (
+              <AltIssueHint issues={suggestion.issues} />
+            ) : null}
           </div>
-        ) : (
-          <AltStatusPill status="empty" />
-        )}
+          {scored && suggestion ? (
+            <div className="flex h-6 items-center">
+              <AltRiskBadge risk={suggestion.risk} />
+            </div>
+          ) : null}
+        </div>
       </TableCell>
 
       <TableCell className="w-[70px] text-[11px] text-muted-foreground">
-        {generated && suggestion ? formatPercent(suggestion.confidence) : '—'}
+        <div className="flex flex-col items-start gap-1">
+          <div className="flex h-6 items-center">
+            {scored && suggestion ? formatPercent(suggestion.confidence) : '—'}
+          </div>
+          {scored && suggestion ? <div className="h-6" /> : null}
+        </div>
       </TableCell>
 
       <TableCell className="w-[150px] pr-3">

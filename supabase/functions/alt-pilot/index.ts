@@ -671,7 +671,7 @@ async function upsertFailedSuggestion(params: {
     rationale: "",
     keyword,
     confidence: 0,
-    risk: "high",
+    risk: "medium",
     issues: [{ id: code, severity: "hard", message: truncateText(message, 500) }],
     decorative: image.decorative,
     provider: "",
@@ -1026,7 +1026,7 @@ async function handleRegenerate(admin: DbClient, body: Record<string, unknown>) 
       .from("alt_suggestions")
       .update({
         status: "failed",
-        risk: "high",
+        risk: "medium",
         issues: [{ id: code, severity: "hard", message: truncateText(message, 500) }],
       })
       .eq("id", suggestionId);
