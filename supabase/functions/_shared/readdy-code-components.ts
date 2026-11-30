@@ -1,0 +1,1716 @@
+export type AccordionItem = {
+  question: string;
+  answer: string;
+};
+
+export type AccordionWidgetSpec = {
+  kind: "accordion";
+  items: AccordionItem[];
+  defaultOpenIndex: number;
+  allowMultiple?: boolean;
+  questionColor?: string;
+  activeQuestionColor?: string;
+  answerColor?: string;
+  borderColor?: string;
+  fontFamily?: string;
+  questionFontSize?: number;
+  answerFontSize?: number;
+};
+
+export type CarouselSlide = {
+  src: string;
+  alt?: string;
+};
+
+export type CarouselWidgetSpec = {
+  kind: "carousel";
+  slides: CarouselSlide[];
+  intervalSec?: number;
+  autoplay?: boolean;
+  showDots?: boolean;
+  dotColor?: string;
+  activeDotColor?: string;
+  objectFit?: string;
+};
+
+export type MobileMenuLink = {
+  label: string;
+  href: string;
+};
+
+export type MobileMenuWidgetSpec = {
+  kind: "mobile-menu";
+  links: MobileMenuLink[];
+  ctaLabel?: string;
+  ctaHref?: string;
+  iconColor?: string;
+  bgColor?: string;
+  textColor?: string;
+  accentColor?: string;
+  fontFamily?: string;
+};
+
+export type SafeBlock = {
+  tag: "div" | "span" | "p" | "h1" | "h2" | "h3" | "h4" | "ul" | "li" | "a" | "img";
+  text?: string;
+  href?: string;
+  src?: string;
+  alt?: string;
+  style?: Record<string, string | number>;
+  children?: SafeBlock[];
+};
+
+export type TabPanelItem = {
+  label: string;
+  blocks: SafeBlock[];
+};
+
+export type TabsWidgetSpec = {
+  kind: "tabs";
+  tabs: TabPanelItem[];
+  layout?: "horizontal" | "vertical";
+  align?: "left" | "center";
+  tabBg?: string;
+  activeTabBg?: string;
+  tabTextColor?: string;
+  activeTabTextColor?: string;
+  borderColor?: string;
+  panelBg?: string;
+  fontFamily?: string;
+};
+
+export type MarqueeItem = {
+  text?: string;
+  subtext?: string;
+  imageSrc?: string;
+  href?: string;
+};
+
+export type MarqueeWidgetSpec = {
+  kind: "marquee";
+  items: MarqueeItem[];
+  speedSec?: number;
+  gap?: number;
+  direction?: "left" | "right";
+  pauseOnHover?: boolean;
+  bgColor?: string;
+  textColor?: string;
+  accentColor?: string;
+  borderColor?: string;
+  fontFamily?: string;
+  itemHeight?: number;
+};
+
+export type StateSwitchState = {
+  label: string;
+  blocks: SafeBlock[];
+};
+
+export type StateSwitchWidgetSpec = {
+  kind: "state-switch";
+  states: StateSwitchState[];
+  triggerBg?: string;
+  activeTriggerBg?: string;
+  triggerTextColor?: string;
+  activeTriggerTextColor?: string;
+  borderColor?: string;
+  bgColor?: string;
+  fontFamily?: string;
+};
+
+export type FormFieldType =
+  | "text"
+  | "email"
+  | "tel"
+  | "number"
+  | "date"
+  | "url"
+  | "textarea"
+  | "select"
+  | "checkbox"
+  | "radio";
+
+export type FormFieldSpec = {
+  name: string;
+  label?: string;
+  type: FormFieldType;
+  placeholder?: string;
+  required?: boolean;
+  options?: string[];
+  rows?: number;
+  span?: 1 | 2;
+};
+
+export type FormWidgetSpec = {
+  kind: "form";
+  fields: FormFieldSpec[];
+  columns?: 1 | 2;
+  submitLabel?: string;
+  successMessage?: string;
+  actionUrl?: string;
+  mailtoEmail?: string;
+  bgColor?: string;
+  inputBgColor?: string;
+  textColor?: string;
+  labelColor?: string;
+  borderColor?: string;
+  buttonBgColor?: string;
+  buttonTextColor?: string;
+  borderRadius?: number;
+  fontFamily?: string;
+};
+
+export type WidgetSpec =
+  | AccordionWidgetSpec
+  | CarouselWidgetSpec
+  | MobileMenuWidgetSpec
+  | TabsWidgetSpec
+  | MarqueeWidgetSpec
+  | StateSwitchWidgetSpec
+  | FormWidgetSpec;
+
+export type CodeComponentBundle = {
+  filePath: string;
+  source: string;
+};
+
+const ACCORDION_SOURCE = `import * as React from "react"
+import { addPropertyControls, ControlType } from "framer"
+
+/**
+ * @framerSupportedLayoutWidth any-prefer-fixed
+ * @framerSupportedLayoutHeight auto
+ */
+export default function ReaddyAccordion(props: {
+    itemsJson: string
+    defaultOpenIndex: number
+    allowMultiple: boolean
+    questionColor: string
+    activeQuestionColor: string
+    answerColor: string
+    borderColor: string
+    fontFamily: string
+    questionFontSize: number
+    answerFontSize: number
+    style?: React.CSSProperties
+}) {
+    const items = React.useMemo(() => {
+        try {
+            const parsed = JSON.parse(props.itemsJson || "[]")
+            return Array.isArray(parsed)
+                ? parsed.filter((item) => item && typeof item.question === "string" && item.question.trim())
+                : []
+        } catch {
+            return []
+        }
+    }, [props.itemsJson])
+
+    const [openSet, setOpenSet] = React.useState<number[]>(() =>
+        props.defaultOpenIndex >= 0 && props.defaultOpenIndex < items.length ? [props.defaultOpenIndex] : []
+    )
+
+    React.useEffect(() => {
+        setOpenSet(props.defaultOpenIndex >= 0 && props.defaultOpenIndex < items.length ? [props.defaultOpenIndex] : [])
+    }, [props.defaultOpenIndex, items.length])
+
+    const toggle = (index: number) => {
+        setOpenSet((prev) => {
+            const isOpen = prev.includes(index)
+            if (isOpen) return prev.filter((item) => item !== index)
+            return props.allowMultiple ? [...prev, index] : [index]
+        })
+    }
+
+    return (
+        <div
+            style={{
+                width: "100%",
+                display: "flex",
+                flexDirection: "column",
+                fontFamily: props.fontFamily || "inherit",
+                ...props.style,
+            }}
+        >
+            {items.map((item, index) => {
+                const isOpen = openSet.includes(index)
+                const border = "1px solid " + (props.borderColor || "rgba(0, 0, 0, 0.1)")
+                return (
+                    <div
+                        key={index}
+                        style={{
+                            borderTop: index === 0 ? border : undefined,
+                            borderBottom: border,
+                        }}
+                    >
+                        <button
+                            type="button"
+                            aria-expanded={isOpen}
+                            onClick={() => toggle(index)}
+                            style={{
+                                width: "100%",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 16,
+                                padding: "20px 0",
+                                background: "transparent",
+                                border: "none",
+                                cursor: "pointer",
+                                textAlign: "left",
+                                fontFamily: "inherit",
+                            }}
+                        >
+                            <span
+                                style={{
+                                    color: isOpen ? props.activeQuestionColor : props.questionColor,
+                                    fontSize: props.questionFontSize || 16,
+                                    fontWeight: 500,
+                                    lineHeight: 1.5,
+                                    transition: "color 0.2s ease",
+                                }}
+                            >
+                                {item.question}
+                            </span>
+                            <span
+                                aria-hidden="true"
+                                style={{
+                                    width: 28,
+                                    height: 28,
+                                    minWidth: 28,
+                                    borderRadius: "9999px",
+                                    border: "1px solid " + (isOpen ? props.activeQuestionColor : props.borderColor),
+                                    color: isOpen ? props.activeQuestionColor : props.questionColor,
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    fontSize: 16,
+                                    lineHeight: 1,
+                                    transition: "all 0.2s ease",
+                                }}
+                            >
+                                {isOpen ? "×" : "+"}
+                            </span>
+                        </button>
+                        {isOpen && item.answer ? (
+                            <div
+                                style={{
+                                    paddingBottom: 20,
+                                    color: props.answerColor,
+                                    fontSize: props.answerFontSize || 14,
+                                    lineHeight: 1.75,
+                                    whiteSpace: "pre-line",
+                                }}
+                            >
+                                {item.answer}
+                            </div>
+                        ) : null}
+                    </div>
+                )
+            })}
+        </div>
+    )
+}
+
+ReaddyAccordion.defaultProps = {
+    itemsJson: JSON.stringify([
+        { question: "最少要幾耐前預約？", answer: "一般活動建議最少四至六星期前聯絡我們。" },
+        { question: "預算不多，可以只找一位司儀或模特兒嗎？", answer: "可以，我們支援單人及完整團隊配置。" },
+    ]),
+    defaultOpenIndex: 0,
+    allowMultiple: false,
+    questionColor: "#2d2725",
+    activeQuestionColor: "#ac2536",
+    answerColor: "#5c534f",
+    borderColor: "rgba(45, 39, 37, 0.14)",
+    fontFamily: "Noto Sans TC, sans-serif",
+    questionFontSize: 16,
+    answerFontSize: 14,
+}
+
+addPropertyControls(ReaddyAccordion, {
+    itemsJson: { type: ControlType.String, title: "Items JSON", displayTextArea: true },
+    defaultOpenIndex: { type: ControlType.Number, title: "Default Open", min: -1, max: 30, step: 1 },
+    allowMultiple: { type: ControlType.Boolean, title: "Allow Multiple" },
+    questionColor: { type: ControlType.Color, title: "Question Color" },
+    activeQuestionColor: { type: ControlType.Color, title: "Active Color" },
+    answerColor: { type: ControlType.Color, title: "Answer Color" },
+    borderColor: { type: ControlType.Color, title: "Border Color" },
+    fontFamily: { type: ControlType.String, title: "Font Family" },
+    questionFontSize: { type: ControlType.Number, title: "Question Size", min: 12, max: 32, step: 1 },
+    answerFontSize: { type: ControlType.Number, title: "Answer Size", min: 12, max: 24, step: 1 },
+})
+`;
+
+const CAROUSEL_SOURCE = `import * as React from "react"
+import { addPropertyControls, ControlType } from "framer"
+
+/**
+ * @framerSupportedLayoutWidth any-prefer-fixed
+ * @framerSupportedLayoutHeight any-prefer-fixed
+ */
+export default function ReaddyCarousel(props: {
+    slidesJson: string
+    intervalSec: number
+    autoplay: boolean
+    showDots: boolean
+    dotColor: string
+    activeDotColor: string
+    objectFit: "cover" | "contain"
+    style?: React.CSSProperties
+}) {
+    const slides = React.useMemo(() => {
+        try {
+            const parsed = JSON.parse(props.slidesJson || "[]")
+            return Array.isArray(parsed)
+                ? parsed.filter((item) => item && typeof item.src === "string" && /^https?:/i.test(item.src))
+                : []
+        } catch {
+            return []
+        }
+    }, [props.slidesJson])
+
+    const [active, setActive] = React.useState(0)
+
+    React.useEffect(() => {
+        setActive(0)
+    }, [slides.length])
+
+    React.useEffect(() => {
+        if (!props.autoplay || slides.length <= 1) return
+        const ms = Math.max(1500, (props.intervalSec || 5) * 1000)
+        const timer = setInterval(() => {
+            setActive((prev) => (prev + 1) % slides.length)
+        }, ms)
+        return () => clearInterval(timer)
+    }, [props.autoplay, props.intervalSec, slides.length])
+
+    return (
+        <div
+            style={{
+                position: "relative",
+                width: "100%",
+                height: "100%",
+                overflow: "hidden",
+                ...props.style,
+            }}
+        >
+            {slides.map((slide, index) => (
+                <img
+                    key={slide.src + "-" + index}
+                    src={slide.src}
+                    alt={slide.alt || ""}
+                    style={{
+                        position: "absolute",
+                        inset: 0,
+                        width: "100%",
+                        height: "100%",
+                        objectFit: props.objectFit || "cover",
+                        opacity: index === active ? 1 : 0,
+                        transition: "opacity 0.7s ease-in-out",
+                        pointerEvents: "none",
+                    }}
+                />
+            ))}
+            {props.showDots && slides.length > 1 ? (
+                <div
+                    style={{
+                        position: "absolute",
+                        right: 24,
+                        bottom: 24,
+                        zIndex: 10,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                    }}
+                >
+                    {slides.map((_, index) => {
+                        const isActive = index === active
+                        return (
+                            <button
+                                key={index}
+                                type="button"
+                                aria-label={"Slide " + (index + 1)}
+                                onClick={() => setActive(index)}
+                                style={{
+                                    width: isActive ? 24 : 8,
+                                    height: 6,
+                                    borderRadius: 9999,
+                                    border: "none",
+                                    padding: 0,
+                                    cursor: "pointer",
+                                    backgroundColor: isActive ? props.activeDotColor : props.dotColor,
+                                    transition: "all 0.25s ease",
+                                }}
+                            />
+                        )
+                    })}
+                </div>
+            ) : null}
+        </div>
+    )
+}
+
+ReaddyCarousel.defaultProps = {
+    slidesJson: JSON.stringify([]),
+    intervalSec: 5,
+    autoplay: true,
+    showDots: true,
+    dotColor: "rgba(255, 255, 255, 0.45)",
+    activeDotColor: "#ffffff",
+    objectFit: "cover",
+}
+
+addPropertyControls(ReaddyCarousel, {
+    slidesJson: { type: ControlType.String, title: "Slides JSON", displayTextArea: true },
+    intervalSec: { type: ControlType.Number, title: "Interval (s)", min: 1.5, max: 20, step: 0.5 },
+    autoplay: { type: ControlType.Boolean, title: "Autoplay" },
+    showDots: { type: ControlType.Boolean, title: "Show Dots" },
+    dotColor: { type: ControlType.Color, title: "Dot Color" },
+    activeDotColor: { type: ControlType.Color, title: "Active Dot" },
+    objectFit: {
+        type: ControlType.Enum,
+        title: "Fit",
+        options: ["cover", "contain"],
+        optionTitles: ["Cover", "Contain"],
+    },
+})
+`;
+
+const MOBILE_MENU_SOURCE = `import * as React from "react"
+import * as ReactDOM from "react-dom"
+import { addPropertyControls, ControlType } from "framer"
+
+/**
+ * @framerSupportedLayoutWidth auto
+ * @framerSupportedLayoutHeight auto
+ */
+export default function ReaddyMobileMenu(props: {
+    linksJson: string
+    ctaLabel: string
+    ctaHref: string
+    iconColor: string
+    bgColor: string
+    textColor: string
+    accentColor: string
+    fontFamily: string
+    style?: React.CSSProperties
+}) {
+    const [open, setOpen] = React.useState(false)
+
+    const links = React.useMemo(() => {
+        try {
+            const parsed = JSON.parse(props.linksJson || "[]")
+            return Array.isArray(parsed)
+                ? parsed.filter((item) => item && typeof item.label === "string" && typeof item.href === "string")
+                : []
+        } catch {
+            return []
+        }
+    }, [props.linksJson])
+
+    React.useEffect(() => {
+        if (!open) return
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setOpen(false)
+        }
+        window.addEventListener("keydown", onKey)
+        return () => window.removeEventListener("keydown", onKey)
+    }, [open])
+
+    const drawer = open && typeof document !== "undefined"
+        ? ReactDOM.createPortal(
+            <div
+                role="dialog"
+                aria-modal="true"
+                style={{
+                    position: "fixed",
+                    inset: 0,
+                    zIndex: 9999,
+                    backgroundColor: props.bgColor || "#fdf9f6",
+                    color: props.textColor || "#2d2725",
+                    fontFamily: props.fontFamily || "inherit",
+                    display: "flex",
+                    flexDirection: "column",
+                    padding: "20px 24px 32px",
+                    overflowY: "auto",
+                }}
+            >
+                <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 16 }}>
+                    <button
+                        type="button"
+                        aria-label="關閉選單"
+                        onClick={() => setOpen(false)}
+                        style={{
+                            width: 40,
+                            height: 40,
+                            border: "none",
+                            background: "transparent",
+                            color: props.textColor || "#2d2725",
+                            fontSize: 28,
+                            lineHeight: 1,
+                            cursor: "pointer",
+                        }}
+                    >
+                        ×
+                    </button>
+                </div>
+                <nav style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
+                    {links.map((item, index) => (
+                        <a
+                            key={item.href + "-" + index}
+                            href={item.href}
+                            onClick={() => setOpen(false)}
+                            style={{
+                                display: "block",
+                                padding: "12px 4px",
+                                color: props.textColor || "#2d2725",
+                                textDecoration: "none",
+                                fontSize: 16,
+                                fontWeight: 500,
+                                borderBottom: "1px solid rgba(0, 0, 0, 0.08)",
+                            }}
+                        >
+                            {item.label}
+                        </a>
+                    ))}
+                </nav>
+                {props.ctaLabel && props.ctaHref ? (
+                    <a
+                        href={props.ctaHref}
+                        onClick={() => setOpen(false)}
+                        style={{
+                            marginTop: 24,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            padding: "12px 24px",
+                            borderRadius: 9999,
+                            backgroundColor: props.accentColor || "#ac2536",
+                            color: "#ffffff",
+                            textDecoration: "none",
+                            fontSize: 15,
+                            fontWeight: 600,
+                        }}
+                    >
+                        {props.ctaLabel}
+                    </a>
+                ) : null}
+            </div>,
+            document.body
+        )
+        : null
+
+    return (
+        <>
+            <button
+                type="button"
+                aria-label="開啟選單"
+                aria-expanded={open}
+                onClick={() => setOpen((prev) => !prev)}
+                style={{
+                    width: 40,
+                    height: 40,
+                    padding: 0,
+                    border: "none",
+                    background: "transparent",
+                    color: props.iconColor || "#2d2725",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: "pointer",
+                    ...props.style,
+                }}
+            >
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                    <line x1="3" y1="6" x2="21" y2="6" />
+                    <line x1="3" y1="12" x2="21" y2="12" />
+                    <line x1="3" y1="18" x2="21" y2="18" />
+                </svg>
+            </button>
+            {drawer}
+        </>
+    )
+}
+
+ReaddyMobileMenu.defaultProps = {
+    linksJson: JSON.stringify([{ label: "主頁", href: "/" }]),
+    ctaLabel: "",
+    ctaHref: "",
+    iconColor: "#2d2725",
+    bgColor: "#fdf9f6",
+    textColor: "#2d2725",
+    accentColor: "#ac2536",
+    fontFamily: "Noto Sans TC, sans-serif",
+}
+
+addPropertyControls(ReaddyMobileMenu, {
+    linksJson: { type: ControlType.String, title: "Links JSON", displayTextArea: true },
+    ctaLabel: { type: ControlType.String, title: "CTA Label" },
+    ctaHref: { type: ControlType.String, title: "CTA Link" },
+    iconColor: { type: ControlType.Color, title: "Icon Color" },
+    bgColor: { type: ControlType.Color, title: "Drawer BG" },
+    textColor: { type: ControlType.Color, title: "Text Color" },
+    accentColor: { type: ControlType.Color, title: "Accent Color" },
+    fontFamily: { type: ControlType.String, title: "Font Family" },
+})
+`;
+
+const SAFE_BLOCK_RENDERER_SNIPPET = `
+const SAFE_TAGS = new Set(["div", "span", "p", "h1", "h2", "h3", "h4", "ul", "li", "a", "img"]);
+const SAFE_STYLE_KEYS = new Set([
+  "display", "flexDirection", "flexWrap", "alignItems", "justifyContent", "gridTemplateColumns",
+  "gap", "rowGap", "columnGap", "padding", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
+  "margin", "marginTop", "marginBottom", "backgroundColor", "color", "borderRadius", "border",
+  "borderColor", "borderWidth", "borderStyle", "fontSize", "fontWeight", "lineHeight", "letterSpacing",
+  "textAlign", "width", "maxWidth", "minWidth", "height", "maxHeight", "minHeight", "objectFit", "opacity",
+  "boxShadow", "listStyle",
+]);
+
+function safeUrl(raw) {
+  if (typeof raw !== "string") return undefined;
+  const s = raw.trim();
+  if (!s) return undefined;
+  if (/^(https?:|mailto:|tel:|#)/i.test(s)) return s;
+  if (s.startsWith("/") && !s.startsWith("//")) return s;
+  return undefined;
+}
+
+function sanitizeStyle(raw) {
+  if (!raw || typeof raw !== "object") return undefined;
+  const out = {};
+  for (const key of Object.keys(raw)) {
+    if (!SAFE_STYLE_KEYS.has(key)) continue;
+    const val = raw[key];
+    if (typeof val === "string" || typeof val === "number") {
+      out[key] = val;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function renderSafeBlock(block, key) {
+  if (!block || typeof block !== "object") return null;
+  const tag = SAFE_TAGS.has(block.tag) ? block.tag : "div";
+  const style = sanitizeStyle(block.style);
+  if (tag === "img") {
+    const src = safeUrl(block.src);
+    if (!src) return null;
+    return React.createElement("img", {
+      key,
+      src,
+      alt: typeof block.alt === "string" ? block.alt : "",
+      style: { maxWidth: "100%", display: "block", ...(style || {}) },
+    });
+  }
+  const props = { key, style };
+  if (tag === "a") {
+    const href = safeUrl(block.href);
+    if (href) props.href = href;
+  }
+  const kids = [];
+  if (typeof block.text === "string" && block.text.length > 0) {
+    kids.push(block.text);
+  }
+  if (Array.isArray(block.children)) {
+    block.children.forEach((child, i) => {
+      const rendered = renderSafeBlock(child, String(key) + "-" + i);
+      if (rendered !== null) kids.push(rendered);
+    });
+  }
+  return React.createElement(tag, props, ...kids);
+}
+`;
+
+const READDY_TABS_SOURCE = `import * as React from "react";
+import { useState } from "react";
+import { addPropertyControls, ControlType } from "framer";
+${SAFE_BLOCK_RENDERER_SNIPPET}
+/**
+ * @framerSupportedLayoutWidth any-prefer-fixed
+ * @framerSupportedLayoutHeight any
+ * @framerIntrinsicWidth 960
+ * @framerIntrinsicHeight 360
+ */
+export default function ReaddyTabs(props) {
+  const {
+    tabsJson = "[]",
+    layout = "horizontal",
+    align = "left",
+    tabBg = "transparent",
+    activeTabBg = "#2d2725",
+    tabTextColor = "#5c534e",
+    activeTabTextColor = "#ffffff",
+    borderColor = "rgba(45, 39, 37, 0.14)",
+    panelBg = "transparent",
+    fontFamily = "inherit",
+    style = {},
+  } = props;
+
+  let tabs = [];
+  try {
+    const parsed = JSON.parse(tabsJson);
+    if (Array.isArray(parsed)) tabs = parsed;
+  } catch {}
+
+  const [activeIdx, setActiveIdx] = useState(0);
+  if (tabs.length === 0) return null;
+  const current = tabs[activeIdx] || tabs[0];
+  const isVertical = layout === "vertical";
+
+  return (
+    <div
+      style={{
+        width: "100%",
+        fontFamily,
+        display: "flex",
+        flexDirection: isVertical ? "row" : "column",
+        gap: isVertical ? 24 : 20,
+        boxSizing: "border-box",
+        ...style,
+      }}
+    >
+      <div
+        role="tablist"
+        aria-orientation={isVertical ? "vertical" : "horizontal"}
+        style={{
+          display: "flex",
+          flexDirection: isVertical ? "column" : "row",
+          flexWrap: "wrap",
+          justifyContent: !isVertical && align === "center" ? "center" : "flex-start",
+          gap: 8,
+          flexShrink: 0,
+          minWidth: isVertical ? 180 : undefined,
+        }}
+      >
+        {tabs.map((tab, idx) => {
+          const isActive = idx === activeIdx;
+          return (
+            <button
+              key={idx}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setActiveIdx(idx)}
+              style={{
+                appearance: "none",
+                cursor: "pointer",
+                padding: "10px 18px",
+                borderRadius: 9999,
+                border: "1px solid " + (isActive ? activeTabBg : borderColor),
+                backgroundColor: isActive ? activeTabBg : tabBg,
+                color: isActive ? activeTabTextColor : tabTextColor,
+                fontFamily: "inherit",
+                fontSize: 14,
+                fontWeight: isActive ? 600 : 500,
+                lineHeight: 1.3,
+                textAlign: isVertical ? "left" : "center",
+                transition: "all 180ms ease",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+      <div
+        role="tabpanel"
+        style={{
+          flex: 1,
+          minWidth: 0,
+          backgroundColor: panelBg,
+          display: "flex",
+          flexDirection: "column",
+          gap: 12,
+        }}
+      >
+        {Array.isArray(current?.blocks)
+          ? current.blocks.map((block, idx) => renderSafeBlock(block, "tab-" + activeIdx + "-" + idx))
+          : null}
+      </div>
+    </div>
+  );
+}
+
+addPropertyControls(ReaddyTabs, {
+  tabsJson: { type: ControlType.String, title: "Tabs JSON", defaultValue: "[]" },
+  layout: {
+    type: ControlType.Enum,
+    title: "Layout",
+    options: ["horizontal", "vertical"],
+    optionTitles: ["Horizontal", "Vertical"],
+    defaultValue: "horizontal",
+  },
+  align: {
+    type: ControlType.Enum,
+    title: "Tab Align",
+    options: ["left", "center"],
+    optionTitles: ["Left", "Center"],
+    defaultValue: "left",
+  },
+  tabBg: { type: ControlType.Color, title: "Tab Background", defaultValue: "transparent" },
+  activeTabBg: { type: ControlType.Color, title: "Active Tab Background", defaultValue: "#2d2725" },
+  tabTextColor: { type: ControlType.Color, title: "Tab Text Color", defaultValue: "#5c534e" },
+  activeTabTextColor: { type: ControlType.Color, title: "Active Tab Text", defaultValue: "#ffffff" },
+  borderColor: { type: ControlType.Color, title: "Border Color", defaultValue: "rgba(45, 39, 37, 0.14)" },
+  panelBg: { type: ControlType.Color, title: "Panel Background", defaultValue: "transparent" },
+  fontFamily: { type: ControlType.String, title: "Font Family", defaultValue: "inherit" },
+});
+`;
+
+const READDY_MARQUEE_SOURCE = `import * as React from "react";
+import { useState } from "react";
+import { addPropertyControls, ControlType } from "framer";
+
+function safeUrl(raw) {
+  if (typeof raw !== "string") return undefined;
+  const s = raw.trim();
+  if (/^(https?:|mailto:|tel:|#)/i.test(s)) return s;
+  if (s.startsWith("/") && !s.startsWith("//")) return s;
+  return undefined;
+}
+
+/**
+ * @framerSupportedLayoutWidth any-prefer-fixed
+ * @framerSupportedLayoutHeight any-prefer-fixed
+ * @framerIntrinsicWidth 1200
+ * @framerIntrinsicHeight 88
+ */
+export default function ReaddyMarquee(props) {
+  const {
+    itemsJson = "[]",
+    speedSec = 28,
+    gap = 36,
+    direction = "left",
+    pauseOnHover = true,
+    bgColor = "transparent",
+    textColor = "#2d2725",
+    accentColor = "#7a706b",
+    borderColor = "transparent",
+    fontFamily = "inherit",
+    itemHeight = 40,
+    style = {},
+  } = props;
+
+  let items = [];
+  try {
+    const parsed = JSON.parse(itemsJson);
+    if (Array.isArray(parsed)) items = parsed;
+  } catch {}
+
+  const [paused, setPaused] = useState(false);
+  if (items.length === 0) return null;
+
+  const duration = Math.max(4, Number(speedSec) || 28);
+  const animName = direction === "right" ? "readdyMarqueeRight" : "readdyMarqueeLeft";
+
+  const renderGroup = (groupIdx) => (
+    <div
+      key={groupIdx}
+      aria-hidden={groupIdx === 1}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        flexShrink: 0,
+        gap,
+        paddingRight: gap,
+      }}
+    >
+      {items.map((item, idx) => {
+        const href = safeUrl(item.href);
+        const imgSrc = safeUrl(item.imageSrc);
+        const content = (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              whiteSpace: "nowrap",
+              color: textColor,
+            }}
+          >
+            {imgSrc ? (
+              <img
+                src={imgSrc}
+                alt={item.text || ""}
+                style={{ height: itemHeight, width: "auto", maxWidth: 180, objectFit: "contain", display: "block" }}
+              />
+            ) : null}
+            {item.text ? (
+              <span style={{ fontSize: 15, fontWeight: 500, color: textColor }}>{item.text}</span>
+            ) : null}
+            {item.subtext ? (
+              <span style={{ fontSize: 13, color: accentColor }}>{item.subtext}</span>
+            ) : null}
+          </div>
+        );
+        if (href) {
+          return (
+            <a key={idx} href={href} style={{ textDecoration: "none", color: "inherit", flexShrink: 0 }}>
+              {content}
+            </a>
+          );
+        }
+        return (
+          <div key={idx} style={{ flexShrink: 0 }}>
+            {content}
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  return (
+    <div
+      onMouseEnter={() => pauseOnHover && setPaused(true)}
+      onMouseLeave={() => pauseOnHover && setPaused(false)}
+      style={{
+        width: "100%",
+        overflow: "hidden",
+        backgroundColor: bgColor,
+        borderTop: borderColor !== "transparent" ? "1px solid " + borderColor : undefined,
+        borderBottom: borderColor !== "transparent" ? "1px solid " + borderColor : undefined,
+        fontFamily,
+        padding: "14px 0",
+        boxSizing: "border-box",
+        ...style,
+      }}
+    >
+      <style>{\`
+        @keyframes readdyMarqueeLeft {
+          0% { transform: translate3d(0, 0, 0); }
+          100% { transform: translate3d(-50%, 0, 0); }
+        }
+        @keyframes readdyMarqueeRight {
+          0% { transform: translate3d(-50%, 0, 0); }
+          100% { transform: translate3d(0, 0, 0); }
+        }
+      \`}</style>
+      <div
+        style={{
+          display: "flex",
+          width: "max-content",
+          animation: animName + " " + duration + "s linear infinite",
+          animationPlayState: paused ? "paused" : "running",
+        }}
+      >
+        {renderGroup(0)}
+        {renderGroup(1)}
+      </div>
+    </div>
+  );
+}
+
+addPropertyControls(ReaddyMarquee, {
+  itemsJson: { type: ControlType.String, title: "Items JSON", defaultValue: "[]" },
+  speedSec: { type: ControlType.Number, title: "Speed (sec)", defaultValue: 28, min: 4, max: 120 },
+  gap: { type: ControlType.Number, title: "Item Gap", defaultValue: 36, min: 8, max: 120 },
+  direction: {
+    type: ControlType.Enum,
+    title: "Direction",
+    options: ["left", "right"],
+    optionTitles: ["Left", "Right"],
+    defaultValue: "left",
+  },
+  pauseOnHover: { type: ControlType.Boolean, title: "Pause on Hover", defaultValue: true },
+  bgColor: { type: ControlType.Color, title: "Background", defaultValue: "transparent" },
+  textColor: { type: ControlType.Color, title: "Text Color", defaultValue: "#2d2725" },
+  accentColor: { type: ControlType.Color, title: "Accent Color", defaultValue: "#7a706b" },
+  borderColor: { type: ControlType.Color, title: "Border Color", defaultValue: "transparent" },
+  fontFamily: { type: ControlType.String, title: "Font Family", defaultValue: "inherit" },
+  itemHeight: { type: ControlType.Number, title: "Image Height", defaultValue: 40, min: 16, max: 200 },
+});
+`;
+
+const READDY_STATE_SWITCH_SOURCE = `import * as React from "react";
+import { useState } from "react";
+import { addPropertyControls, ControlType } from "framer";
+${SAFE_BLOCK_RENDERER_SNIPPET}
+/**
+ * @framerSupportedLayoutWidth any-prefer-fixed
+ * @framerSupportedLayoutHeight any
+ * @framerIntrinsicWidth 960
+ * @framerIntrinsicHeight 320
+ */
+export default function ReaddyStateSwitch(props) {
+  const {
+    statesJson = "[]",
+    triggerBg = "transparent",
+    activeTriggerBg = "#2d2725",
+    triggerTextColor = "#5c534e",
+    activeTriggerTextColor = "#ffffff",
+    borderColor = "rgba(45, 39, 37, 0.14)",
+    bgColor = "transparent",
+    fontFamily = "inherit",
+    style = {},
+  } = props;
+
+  let states = [];
+  try {
+    const parsed = JSON.parse(statesJson);
+    if (Array.isArray(parsed)) states = parsed;
+  } catch {}
+
+  const [activeIdx, setActiveIdx] = useState(0);
+  if (states.length === 0) return null;
+  const current = states[activeIdx] || states[0];
+
+  return (
+    <div
+      style={{
+        width: "100%",
+        backgroundColor: bgColor,
+        fontFamily,
+        display: "flex",
+        flexDirection: "column",
+        gap: 18,
+        boxSizing: "border-box",
+        ...style,
+      }}
+    >
+      <div
+        role="group"
+        style={{
+          display: "inline-flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          alignSelf: "flex-start",
+          gap: 6,
+          padding: 4,
+          borderRadius: 9999,
+          border: "1px solid " + borderColor,
+        }}
+      >
+        {states.map((st, idx) => {
+          const isActive = idx === activeIdx;
+          return (
+            <button
+              key={idx}
+              type="button"
+              aria-pressed={isActive}
+              onClick={() => setActiveIdx(idx)}
+              style={{
+                appearance: "none",
+                cursor: "pointer",
+                padding: "8px 16px",
+                borderRadius: 9999,
+                border: "none",
+                backgroundColor: isActive ? activeTriggerBg : triggerBg,
+                color: isActive ? activeTriggerTextColor : triggerTextColor,
+                fontFamily: "inherit",
+                fontSize: 14,
+                fontWeight: isActive ? 600 : 500,
+                lineHeight: 1.3,
+                transition: "all 180ms ease",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {st.label}
+            </button>
+          );
+        })}
+      </div>
+      <div
+        style={{
+          width: "100%",
+          display: "flex",
+          flexDirection: "column",
+          gap: 12,
+        }}
+      >
+        {Array.isArray(current?.blocks)
+          ? current.blocks.map((block, idx) => renderSafeBlock(block, "st-" + activeIdx + "-" + idx))
+          : null}
+      </div>
+    </div>
+  );
+}
+
+addPropertyControls(ReaddyStateSwitch, {
+  statesJson: { type: ControlType.String, title: "States JSON", defaultValue: "[]" },
+  triggerBg: { type: ControlType.Color, title: "Trigger Background", defaultValue: "transparent" },
+  activeTriggerBg: { type: ControlType.Color, title: "Active Trigger Background", defaultValue: "#2d2725" },
+  triggerTextColor: { type: ControlType.Color, title: "Trigger Text Color", defaultValue: "#5c534e" },
+  activeTriggerTextColor: { type: ControlType.Color, title: "Active Trigger Text", defaultValue: "#ffffff" },
+  borderColor: { type: ControlType.Color, title: "Border Color", defaultValue: "rgba(45, 39, 37, 0.14)" },
+  bgColor: { type: ControlType.Color, title: "Background", defaultValue: "transparent" },
+  fontFamily: { type: ControlType.String, title: "Font Family", defaultValue: "inherit" },
+});
+`;
+
+const READDY_FORM_SOURCE = `import * as React from "react";
+import { useState } from "react";
+import { addPropertyControls, ControlType } from "framer";
+
+/**
+ * @framerSupportedLayoutWidth any-prefer-fixed
+ * @framerSupportedLayoutHeight any
+ * @framerIntrinsicWidth 640
+ * @framerIntrinsicHeight 480
+ */
+export default function ReaddyForm(props) {
+  const {
+    fieldsJson = "[]",
+    columns = 1,
+    submitLabel = "送出表單",
+    successMessage = "感謝您的提交，我們會盡快與您聯絡。",
+    actionUrl = "",
+    mailtoEmail = "",
+    bgColor = "transparent",
+    inputBgColor = "#ffffff",
+    textColor = "#2d2725",
+    labelColor = "#5c534e",
+    borderColor = "rgba(45, 39, 37, 0.18)",
+    buttonBgColor = "#2d2725",
+    buttonTextColor = "#ffffff",
+    borderRadius = 8,
+    fontFamily = "inherit",
+    style = {},
+  } = props;
+
+  let fields = [];
+  try {
+    const parsed = JSON.parse(fieldsJson);
+    if (Array.isArray(parsed)) fields = parsed;
+  } catch {}
+
+  const [values, setValues] = useState({});
+  const [errorMsg, setErrorMsg] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+
+  const isTwoCol = Number(columns) === 2;
+  const radius = Math.max(0, Number(borderRadius) || 8);
+
+  const updateField = (name, val) => {
+    setValues((prev) => ({ ...prev, [name]: val }));
+    if (errorMsg) setErrorMsg("");
+  };
+
+  const resetForm = () => {
+    setValues({});
+    setErrorMsg("");
+    setSubmitted(false);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (submitting) return;
+
+    for (let i = 0; i < fields.length; i++) {
+      const f = fields[i];
+      if (!f || !f.name) continue;
+      const val = values[f.name];
+      if (f.required) {
+        if (f.type === "checkbox") {
+          if (val !== true) {
+            setErrorMsg("請勾選必填項目：" + (f.label || f.name));
+            return;
+          }
+        } else if (typeof val !== "string" || val.trim().length === 0) {
+          setErrorMsg("請填寫必填欄位：" + (f.label || f.placeholder || f.name));
+          return;
+        }
+      }
+      if (f.type === "email" && typeof val === "string" && val.trim().length > 0) {
+        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(val.trim())) {
+          setErrorMsg("請輸入有效的電子郵件地址");
+          return;
+        }
+      }
+    }
+
+    const payload = {};
+    fields.forEach((f) => {
+      if (f && f.name) {
+        payload[f.name] = f.type === "checkbox" ? Boolean(values[f.name]) : String(values[f.name] || "").trim();
+      }
+    });
+
+    const trimmedAction = typeof actionUrl === "string" ? actionUrl.trim() : "";
+    if (/^https?:\\/\\//i.test(trimmedAction)) {
+      setSubmitting(true);
+      setErrorMsg("");
+      try {
+        const res = await fetch(trimmedAction, {
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          setErrorMsg("提交失敗（HTTP " + res.status + "），請稍後再試。");
+          setSubmitting(false);
+          return;
+        }
+        setSubmitting(false);
+        setSubmitted(true);
+        return;
+      } catch {
+        setErrorMsg("網路連線異常，無法送出表單。");
+        setSubmitting(false);
+        return;
+      }
+    }
+
+    const trimmedMailto = typeof mailtoEmail === "string" ? mailtoEmail.trim() : "";
+    if (trimmedMailto.indexOf("@") > 0 && typeof window !== "undefined") {
+      const lines = fields.map((f) => {
+        const key = f.label || f.name;
+        const val = f.type === "checkbox" ? (values[f.name] ? "Yes" : "No") : String(values[f.name] || "");
+        return key + ": " + val;
+      });
+      const mailtoHref =
+        "mailto:" +
+        encodeURIComponent(trimmedMailto) +
+        "?subject=" +
+        encodeURIComponent("網站表單提交") +
+        "&body=" +
+        encodeURIComponent(lines.join("\\n"));
+      window.location.href = mailtoHref;
+    }
+
+    setSubmitted(true);
+  };
+
+  const baseInputStyle = {
+    width: "100%",
+    boxSizing: "border-box",
+    backgroundColor: inputBgColor,
+    color: textColor,
+    border: "1px solid " + borderColor,
+    borderRadius: radius,
+    padding: "10px 14px",
+    fontSize: 14,
+    lineHeight: 1.45,
+    fontFamily: "inherit",
+    outline: "none",
+  };
+
+  if (submitted) {
+    return (
+      <div
+        style={{
+          width: "100%",
+          backgroundColor: bgColor,
+          fontFamily,
+          padding: 24,
+          borderRadius: radius,
+          border: "1px solid " + borderColor,
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "flex-start",
+          gap: 14,
+          ...style,
+        }}
+      >
+        <div style={{ fontSize: 16, fontWeight: 600, color: textColor, lineHeight: 1.5 }}>
+          {successMessage}
+        </div>
+        <button
+          type="button"
+          onClick={resetForm}
+          style={{
+            appearance: "none",
+            cursor: "pointer",
+            padding: "9px 18px",
+            borderRadius: radius,
+            border: "1px solid " + borderColor,
+            backgroundColor: "transparent",
+            color: textColor,
+            fontSize: 14,
+            fontWeight: 500,
+            fontFamily: "inherit",
+          }}
+        >
+          重新填寫 / Submit another
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      noValidate
+      style={{
+        width: "100%",
+        backgroundColor: bgColor,
+        fontFamily,
+        containerType: "inline-size",
+        boxSizing: "border-box",
+        ...style,
+      }}
+    >
+      <style>{\`
+        .readdy-form-grid {
+          display: grid;
+          grid-template-columns: \${isTwoCol ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)"};
+          gap: 16px;
+        }
+        @container (max-width: 520px) {
+          .readdy-form-grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+          .readdy-form-field {
+            grid-column: 1 / -1 !important;
+          }
+        }
+      \`}</style>
+      <div className="readdy-form-grid">
+        {fields.map((field, idx) => {
+          if (!field || !field.name) return null;
+          const val = values[field.name];
+          const fullWidth =
+            !isTwoCol ||
+            field.span === 2 ||
+            field.type === "textarea" ||
+            field.type === "checkbox" ||
+            field.type === "radio";
+
+          if (field.type === "checkbox") {
+            return (
+              <label
+                key={field.name + "-" + idx}
+                className="readdy-form-field"
+                style={{
+                  gridColumn: fullWidth ? "1 / -1" : undefined,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  cursor: "pointer",
+                  fontSize: 14,
+                  color: textColor,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(val)}
+                  onChange={(e) => updateField(field.name, e.target.checked)}
+                  style={{ width: 16, height: 16, accentColor: buttonBgColor, cursor: "pointer" }}
+                />
+                <span>
+                  {field.label || field.placeholder || field.name}
+                  {field.required ? <span style={{ color: "#c92a2a" }}> *</span> : null}
+                </span>
+              </label>
+            );
+          }
+
+          return (
+            <div
+              key={field.name + "-" + idx}
+              className="readdy-form-field"
+              style={{
+                gridColumn: fullWidth ? "1 / -1" : undefined,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+                minWidth: 0,
+              }}
+            >
+              {field.label ? (
+                <label style={{ fontSize: 13, fontWeight: 500, color: labelColor }}>
+                  {field.label}
+                  {field.required ? <span style={{ color: "#c92a2a" }}> *</span> : null}
+                </label>
+              ) : null}
+
+              {field.type === "textarea" ? (
+                <textarea
+                  rows={field.rows || 4}
+                  placeholder={field.placeholder || ""}
+                  value={typeof val === "string" ? val : ""}
+                  onChange={(e) => updateField(field.name, e.target.value)}
+                  style={{ ...baseInputStyle, resize: "vertical", minHeight: 96 }}
+                />
+              ) : field.type === "select" ? (
+                <select
+                  value={typeof val === "string" ? val : ""}
+                  onChange={(e) => updateField(field.name, e.target.value)}
+                  style={baseInputStyle}
+                >
+                  <option value="">{field.placeholder || "請選擇"}</option>
+                  {(Array.isArray(field.options) ? field.options : []).map((opt, optIdx) => (
+                    <option key={optIdx} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              ) : field.type === "radio" ? (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 14, paddingTop: 2 }}>
+                  {(Array.isArray(field.options) ? field.options : []).map((opt, optIdx) => (
+                    <label
+                      key={optIdx}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        cursor: "pointer",
+                        fontSize: 14,
+                        color: textColor,
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name={field.name}
+                        value={opt}
+                        checked={val === opt}
+                        onChange={(e) => updateField(field.name, e.target.value)}
+                        style={{ accentColor: buttonBgColor, cursor: "pointer" }}
+                      />
+                      <span>{opt}</span>
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <input
+                  type={field.type || "text"}
+                  placeholder={field.placeholder || ""}
+                  value={typeof val === "string" ? val : ""}
+                  onChange={(e) => updateField(field.name, e.target.value)}
+                  style={baseInputStyle}
+                />
+              )}
+            </div>
+          );
+        })}
+
+        {errorMsg ? (
+          <div
+            role="alert"
+            style={{
+              gridColumn: "1 / -1",
+              fontSize: 13,
+              color: "#c92a2a",
+              lineHeight: 1.4,
+            }}
+          >
+            {errorMsg}
+          </div>
+        ) : null}
+
+        <div style={{ gridColumn: "1 / -1", paddingTop: 4 }}>
+          <button
+            type="submit"
+            disabled={submitting}
+            style={{
+              appearance: "none",
+              cursor: submitting ? "wait" : "pointer",
+              padding: "12px 24px",
+              borderRadius: radius,
+              border: "none",
+              backgroundColor: buttonBgColor,
+              color: buttonTextColor,
+              fontSize: 15,
+              fontWeight: 600,
+              fontFamily: "inherit",
+              opacity: submitting ? 0.72 : 1,
+              transition: "opacity 160ms ease",
+            }}
+          >
+            {submitting ? "送出中..." : submitLabel}
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+addPropertyControls(ReaddyForm, {
+  fieldsJson: { type: ControlType.String, title: "Fields JSON", defaultValue: "[]" },
+  columns: { type: ControlType.Number, title: "Columns", defaultValue: 1, min: 1, max: 2, step: 1 },
+  submitLabel: { type: ControlType.String, title: "Submit Label", defaultValue: "送出表單" },
+  successMessage: { type: ControlType.String, title: "Success Message", defaultValue: "感謝您的提交，我們會盡快與您聯絡。" },
+  actionUrl: { type: ControlType.String, title: "Webhook / Action URL", defaultValue: "" },
+  mailtoEmail: { type: ControlType.String, title: "Recipient Email", defaultValue: "" },
+  bgColor: { type: ControlType.Color, title: "Background", defaultValue: "transparent" },
+  inputBgColor: { type: ControlType.Color, title: "Input Background", defaultValue: "#ffffff" },
+  textColor: { type: ControlType.Color, title: "Text Color", defaultValue: "#2d2725" },
+  labelColor: { type: ControlType.Color, title: "Label Color", defaultValue: "#5c534e" },
+  borderColor: { type: ControlType.Color, title: "Border Color", defaultValue: "rgba(45, 39, 37, 0.18)" },
+  buttonBgColor: { type: ControlType.Color, title: "Button Background", defaultValue: "#2d2725" },
+  buttonTextColor: { type: ControlType.Color, title: "Button Text Color", defaultValue: "#ffffff" },
+  borderRadius: { type: ControlType.Number, title: "Border Radius", defaultValue: 8, min: 0, max: 32 },
+  fontFamily: { type: ControlType.String, title: "Font Family", defaultValue: "inherit" },
+});
+`;
+
+export const WIDGET_DISPLAY_NAMES: Record<WidgetSpec["kind"], string> = {
+  accordion: "FAQ Accordion",
+  carousel: "Hero Carousel",
+  "mobile-menu": "Mobile Menu",
+  tabs: "Interactive Tabs",
+  marquee: "Infinite Marquee",
+  "state-switch": "Interactive Switcher",
+  form: "Interactive Form",
+};
+
+export const WIDGET_CONTROL_TITLES: Record<string, string | string[]> = {
+  // Accordion
+  itemsJson: "Items JSON",
+  defaultOpenIndex: "Default Open",
+  allowMultiple: "Allow Multiple",
+  questionColor: "Question Color",
+  activeQuestionColor: "Active Color",
+  answerColor: "Answer Color",
+  borderColor: "Border Color",
+  fontFamily: "Font Family",
+  questionFontSize: "Question Size",
+  answerFontSize: "Answer Size",
+  // Carousel
+  slidesJson: "Slides JSON",
+  intervalSec: "Interval (s)",
+  autoplay: "Autoplay",
+  showDots: "Show Dots",
+  dotColor: "Dot Color",
+  activeDotColor: "Active Dot",
+  objectFit: "Fit",
+  // Mobile Menu
+  linksJson: "Links JSON",
+  ctaLabel: "CTA Label",
+  ctaHref: "CTA Link",
+  iconColor: "Icon Color",
+  bgColor: ["Drawer BG", "Background"],
+  textColor: "Text Color",
+  accentColor: "Accent Color",
+  // Tabs / Marquee / State-Switch
+  tabsJson: "Tabs JSON",
+  statesJson: "States JSON",
+  speedSec: "Speed (sec)",
+  gap: "Item Gap",
+  direction: "Direction",
+  pauseOnHover: "Pause on Hover",
+  itemHeight: "Image Height",
+  layout: "Layout",
+  align: "Tab Align",
+  tabBg: "Tab Background",
+  activeTabBg: "Active Tab Background",
+  tabTextColor: "Tab Text Color",
+  activeTabTextColor: "Active Tab Text",
+  panelBg: "Panel Background",
+  triggerBg: "Trigger Background",
+  activeTriggerBg: "Active Trigger Background",
+  triggerTextColor: "Trigger Text Color",
+  activeTriggerTextColor: "Active Trigger Text",
+  // Form
+  fieldsJson: "Fields JSON",
+  columns: "Columns",
+  submitLabel: "Submit Label",
+  successMessage: "Success Message",
+  actionUrl: "Webhook / Action URL",
+  mailtoEmail: "Recipient Email",
+  inputBgColor: "Input Background",
+  labelColor: "Label Color",
+  buttonBgColor: "Button Background",
+  buttonTextColor: "Button Text Color",
+  borderRadius: "Border Radius",
+};
+
+export const CODE_COMPONENTS: Record<WidgetSpec["kind"], CodeComponentBundle> = {
+  accordion: { filePath: "ReaddyAccordion.tsx", source: ACCORDION_SOURCE },
+  carousel: { filePath: "ReaddyCarousel.tsx", source: CAROUSEL_SOURCE },
+  "mobile-menu": { filePath: "ReaddyMobileMenu.tsx", source: MOBILE_MENU_SOURCE },
+  tabs: { filePath: "ReaddyTabs.tsx", source: READDY_TABS_SOURCE },
+  marquee: { filePath: "ReaddyMarquee.tsx", source: READDY_MARQUEE_SOURCE },
+  "state-switch": { filePath: "ReaddyStateSwitch.tsx", source: READDY_STATE_SWITCH_SOURCE },
+  form: { filePath: "ReaddyForm.tsx", source: READDY_FORM_SOURCE },
+};
+
+export function widgetControlProps(widget: WidgetSpec): Record<string, string | number | boolean> {
+  if (widget.kind === "accordion") {
+    return {
+      itemsJson: JSON.stringify(widget.items),
+      defaultOpenIndex: widget.defaultOpenIndex,
+      allowMultiple: widget.allowMultiple ?? false,
+      questionColor: widget.questionColor || "#2d2725",
+      activeQuestionColor: widget.activeQuestionColor || "#ac2536",
+      answerColor: widget.answerColor || "#5c534f",
+      borderColor: widget.borderColor || "rgba(45, 39, 37, 0.14)",
+      fontFamily: widget.fontFamily || "inherit",
+      questionFontSize: widget.questionFontSize || 16,
+      answerFontSize: widget.answerFontSize || 14,
+    };
+  }
+  if (widget.kind === "carousel") {
+    return {
+      slidesJson: JSON.stringify(widget.slides),
+      intervalSec: widget.intervalSec ?? 5,
+      autoplay: widget.autoplay ?? true,
+      showDots: widget.showDots ?? true,
+      dotColor: widget.dotColor || "rgba(255, 255, 255, 0.45)",
+      activeDotColor: widget.activeDotColor || "#ffffff",
+      objectFit: widget.objectFit === "contain" ? "contain" : "cover",
+    };
+  }
+  if (widget.kind === "tabs") {
+    return {
+      tabsJson: JSON.stringify(widget.tabs),
+      layout: widget.layout || "horizontal",
+      align: widget.align || "left",
+      tabBg: widget.tabBg || "transparent",
+      activeTabBg: widget.activeTabBg || "#2d2725",
+      tabTextColor: widget.tabTextColor || "#5c534e",
+      activeTabTextColor: widget.activeTabTextColor || "#ffffff",
+      borderColor: widget.borderColor || "rgba(45, 39, 37, 0.14)",
+      panelBg: widget.panelBg || "transparent",
+      fontFamily: widget.fontFamily || "inherit",
+    };
+  }
+  if (widget.kind === "marquee") {
+    return {
+      itemsJson: JSON.stringify(widget.items),
+      speedSec: widget.speedSec ?? 28,
+      gap: widget.gap ?? 36,
+      direction: widget.direction || "left",
+      pauseOnHover: widget.pauseOnHover ?? true,
+      bgColor: widget.bgColor || "transparent",
+      textColor: widget.textColor || "#2d2725",
+      accentColor: widget.accentColor || "#7a706b",
+      borderColor: widget.borderColor || "transparent",
+      fontFamily: widget.fontFamily || "inherit",
+      itemHeight: widget.itemHeight ?? 40,
+    };
+  }
+  if (widget.kind === "state-switch") {
+    return {
+      statesJson: JSON.stringify(widget.states),
+      triggerBg: widget.triggerBg || "transparent",
+      activeTriggerBg: widget.activeTriggerBg || "#2d2725",
+      triggerTextColor: widget.triggerTextColor || "#5c534e",
+      activeTriggerTextColor: widget.activeTriggerTextColor || "#ffffff",
+      borderColor: widget.borderColor || "rgba(45, 39, 37, 0.14)",
+      bgColor: widget.bgColor || "transparent",
+      fontFamily: widget.fontFamily || "inherit",
+    };
+  }
+  if (widget.kind === "form") {
+    return {
+      fieldsJson: JSON.stringify(widget.fields),
+      columns: widget.columns ?? 1,
+      submitLabel: widget.submitLabel || "送出表單",
+      successMessage: widget.successMessage || "感謝您的提交，我們會盡快與您聯絡。",
+      actionUrl: widget.actionUrl || "",
+      mailtoEmail: widget.mailtoEmail || "",
+      bgColor: widget.bgColor || "transparent",
+      inputBgColor: widget.inputBgColor || "#ffffff",
+      textColor: widget.textColor || "#2d2725",
+      labelColor: widget.labelColor || "#5c534e",
+      borderColor: widget.borderColor || "rgba(45, 39, 37, 0.18)",
+      buttonBgColor: widget.buttonBgColor || "#2d2725",
+      buttonTextColor: widget.buttonTextColor || "#ffffff",
+      borderRadius: widget.borderRadius ?? 8,
+      fontFamily: widget.fontFamily || "inherit",
+    };
+  }
+  return {
+    linksJson: JSON.stringify(widget.links),
+    ctaLabel: widget.ctaLabel || "",
+    ctaHref: widget.ctaHref || "",
+    iconColor: widget.iconColor || "#2d2725",
+    bgColor: widget.bgColor || "#fdf9f6",
+    textColor: widget.textColor || "#2d2725",
+    accentColor: widget.accentColor || "#ac2536",
+    fontFamily: widget.fontFamily || "inherit",
+  };
+}

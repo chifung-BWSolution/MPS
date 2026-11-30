@@ -32,6 +32,13 @@ import {
   shouldPublishAfterSync,
   type FramerPublishResult,
 } from "../../../src/lib/framerPublish.ts";
+import {
+  CODE_COMPONENTS,
+  WIDGET_CONTROL_TITLES,
+  widgetControlProps,
+  type CodeComponentBundle,
+  type WidgetSpec,
+} from "../_shared/readdy-code-components.ts";
 
 async function invokeFramer<T>(
   supabase: ReturnType<typeof supabaseAdmin>,
@@ -450,6 +457,7 @@ type FramerWriteOp = (
   | { op: "frame"; id: string; parent: string; attrs: Record<string, unknown>; responsive?: ResponsiveOverrides; appear?: AppearSpec }
   | { op: "text"; id: string; parent: string; attrs: Record<string, unknown>; responsive?: ResponsiveOverrides; appear?: AppearSpec }
   | { op: "image"; id: string; parent: string; url: string; attrs: Record<string, unknown>; responsive?: ResponsiveOverrides; appear?: AppearSpec }
+  | { op: "widget"; id: string; parent: string; widget: WidgetSpec; widgetProps: Record<string, string | number | boolean>; attrs: Record<string, unknown>; responsive?: ResponsiveOverrides; appear?: AppearSpec }
 ) & { backgroundUrl?: string; replicaImages?: Partial<Record<"tablet" | "phone", string>> };
 
 type FramerExecSpec = {
@@ -461,6 +469,8 @@ type FramerExecSpec = {
   primaryColor: string | null;
   rendered?: boolean;
   flowRoots?: boolean;
+  codeComponents?: Partial<Record<WidgetSpec["kind"], CodeComponentBundle>>;
+  controlTitles?: Record<string, string | string[]>;
   pageGeometry?: Record<"desktop" | "tablet" | "phone", { height: number; background?: string }>;
   expectedMarkers?: string[];
   redundantPageTitle?: string;
@@ -515,12 +525,13 @@ type SceneStyle = {
 
 type SceneNode = {
   id: string;
-  type: "section" | "stack" | "grid" | "text" | "image";
+  type: "section" | "stack" | "grid" | "text" | "image" | "widget";
   name?: string;
   text?: string;
   src?: string;
   htmlTag?: string;
   href?: string;
+  widget?: WidgetSpec;
   appear?: AppearSpec;
   layout?: SceneLayout;
   style?: SceneStyle;
@@ -531,7 +542,7 @@ function isSceneNode(value: unknown): value is SceneNode {
   if (!value || typeof value !== "object") return false;
   const node = value as SceneNode;
   return typeof node.id === "string" &&
-    (node.type === "section" || node.type === "stack" || node.type === "grid" || node.type === "text" || node.type === "image");
+    (node.type === "section" || node.type === "stack" || node.type === "grid" || node.type === "text" || node.type === "image" || node.type === "widget");
 }
 
 function sceneTextWidth(text: string, parentKind: "grid" | "row" | "stack"): string {
@@ -739,6 +750,7 @@ function isFlowLayout(node: SceneNode | undefined): boolean {
     node &&
       node.type !== "text" &&
       node.type !== "image" &&
+      node.type !== "widget" &&
       (node.layout?.mode === "stack" || node.layout?.mode === "grid"),
   );
 }
@@ -834,6 +846,9 @@ function buildRenderedOps(
       top: isAbsolute ? (isFixed ? layout?.top || "0px" : layout?.top) : undefined,
       right: isFixed && layout?.width === "100%" ? "0px" : undefined,
     };
+    if (node.type === "widget") {
+      return compactAttrs(geometry);
+    }
     if (node.type === "text") {
       const textLink = framerLink(node.href);
       return compactAttrs({
@@ -921,6 +936,19 @@ function buildRenderedOps(
       tablet: replica("tablet"),
       phone: replica("phone"),
     };
+    if (node.type === "widget" && node.widget) {
+      ops.push({
+        op: "widget",
+        id,
+        parent,
+        widget: node.widget,
+        widgetProps: widgetControlProps(node.widget),
+        attrs,
+        responsive,
+        ...(node.appear ? { appear: node.appear } : {}),
+      });
+      return;
+    }
     ops.push({
       op: node.type === "text" ? "text" : "frame",
       id, parent, attrs, responsive, backgroundUrl,
@@ -1018,6 +1046,18 @@ function buildRenderedOps(
   };
   visit(readVariants(scenes), "$bp", true);
   return ops;
+}
+
+function collectCodeComponents(opsList: FramerWriteOp[]): FramerExecSpec["codeComponents"] | undefined {
+  const result: Partial<Record<WidgetSpec["kind"], CodeComponentBundle>> = {};
+  let found = false;
+  for (const op of opsList) {
+    if (op.op === "widget" && !result[op.widget.kind]) {
+      result[op.widget.kind] = CODE_COMPONENTS[op.widget.kind];
+      found = true;
+    }
+  }
+  return found ? result : undefined;
 }
 
 function bundleSection(
@@ -1985,6 +2025,98 @@ if (spec.primaryColor) {
     tree.patch(token.id, { light: spec.primaryColor });
   }
 }
+const codeComponentCache = {};
+let cachedComponentCatalog = null;
+let cachedCodeCapability = null;
+async function ensureCodeComponent(kind) {
+  if (Object.prototype.hasOwnProperty.call(codeComponentCache, kind)) return codeComponentCache[kind];
+  const def = spec.codeComponents && spec.codeComponents[kind];
+  if (!def || !api.files || !api.components || !api.controls) {
+    codeComponentCache[kind] = null;
+    return null;
+  }
+  if (cachedCodeCapability === null) {
+    try {
+      const caps = typeof api.getCapabilities === "function" ? await api.getCapabilities() : null;
+      cachedCodeCapability = caps ? caps.canManageCodeFiles === true : false;
+    } catch {
+      cachedCodeCapability = false;
+    }
+  }
+  if (!cachedCodeCapability) {
+    warnings.push("目前的 Framer 授權未開放建立 Code Components，互動組件改以靜態預留框匯入");
+    codeComponentCache[kind] = null;
+    return null;
+  }
+  try {
+    if (!cachedComponentCatalog) cachedComponentCatalog = await api.components.list();
+    const existingList = cachedComponentCatalog?.project?.code?.[def.filePath];
+    let writeRes = null;
+    if (Array.isArray(existingList) && existingList.length > 0 && typeof api.files.write === "function") {
+      writeRes = await api.files.write(def.filePath, def.source);
+    } else if (typeof api.files.create === "function") {
+      try {
+        writeRes = await api.files.create(def.filePath, def.source);
+      } catch (err) {
+        if (typeof api.files.write === "function") {
+          writeRes = await api.files.write(def.filePath, def.source);
+        } else {
+          throw err;
+        }
+      }
+    }
+    const candidates = (writeRes && Array.isArray(writeRes.components) && writeRes.components.length)
+      ? writeRes.components
+      : (Array.isArray(existingList) ? existingList : []);
+    const comp = candidates.find((item) => item && item.type === "component") || candidates[0];
+    if (!comp || !comp.id) {
+      warnings.push("Code Component 建立後未偵測到匯出元件: " + def.filePath);
+      codeComponentCache[kind] = null;
+      return null;
+    }
+    const lookup = await api.controls.components([comp.id]);
+    const entry = lookup && lookup[comp.id];
+    const controls = entry && !entry.error ? entry.controls : null;
+    const resolved = { id: comp.id, controls };
+    codeComponentCache[kind] = resolved;
+    return resolved;
+  } catch (error) {
+    warnings.push("Code Component 寫入失敗 (" + def.filePath + "): " + error);
+    codeComponentCache[kind] = null;
+    return null;
+  }
+}
+function mapWidgetControls(controls, propValues) {
+  const mapped = {};
+  if (!controls || !propValues) return mapped;
+  const titleMap = spec.controlTitles || {};
+  const entries = Array.isArray(controls)
+    ? controls.map((c) => [c && (c.key || c.name || c.id), c])
+    : Object.entries(controls);
+  for (const [propName, rawValue] of Object.entries(propValues)) {
+    if (rawValue === undefined || rawValue === null) continue;
+    const expectedTitle = titleMap[propName];
+    let matchedId = null;
+    for (const [entryKey, def] of entries) {
+      if (!def || typeof def !== "object") continue;
+      const id = def.id || entryKey;
+      const titleMatch = Array.isArray(expectedTitle)
+        ? expectedTitle.includes(def.title)
+        : Boolean(expectedTitle && def.title === expectedTitle);
+      if (
+        entryKey === propName ||
+        def.key === propName ||
+        def.name === propName ||
+        titleMatch
+      ) {
+        matchedId = id;
+        break;
+      }
+    }
+    if (matchedId) mapped["$control__" + matchedId] = rawValue;
+  }
+  return mapped;
+}
 async function writeSection(sectionSpec) {
   const isFixedRoot = Boolean(
     !breakpoint.$layoutTemplateId &&
@@ -2043,7 +2175,21 @@ async function writeSection(sectionSpec) {
       const href = insertAttrs["link.href"];
       delete insertAttrs["link.href"];
       let node;
-      if (op.op === "image") {
+      if (op.op === "widget") {
+        const compInfo = op.widget ? await ensureCodeComponent(op.widget.kind) : null;
+        if (compInfo && compInfo.id) {
+          const controlAttrs = mapWidgetControls(compInfo.controls, op.widgetProps);
+          node = tree.insert("ComponentInstanceNode", wireId, {
+            ...insertAttrs,
+            ...controlAttrs,
+            parent: parentId,
+            component: compInfo.id,
+          });
+        } else {
+          warnings.push("互動組件改以預留框匯入: " + (op.attrs?.name || op.widget?.kind || "widget"));
+          node = tree.insert("FrameNode", wireId, { ...insertAttrs, parent: parentId });
+        }
+      } else if (op.op === "image") {
         const fill = assetFills[op.url];
         if (!fill) continue;
         node = tree.insert("FrameNode", wireId, { ...insertAttrs, parent: parentId, fill });
@@ -2822,6 +2968,8 @@ Deno.serve(async (req: Request) => {
               desktopWidth,
               rendered,
               flowRoots,
+              codeComponents: collectCodeComponents(batch.flatMap((item) => item.bundle.ops)),
+          controlTitles: WIDGET_CONTROL_TITLES,
               pageGeometry,
               primaryColor: null,
               ops: [],
@@ -2842,6 +2990,8 @@ Deno.serve(async (req: Request) => {
                 desktopWidth,
                 rendered,
                 flowRoots,
+                codeComponents: collectCodeComponents(item.bundle.ops),
+          controlTitles: WIDGET_CONTROL_TITLES,
                 pageGeometry,
                 primaryColor: null,
                 marker: item.bundle.marker,
@@ -3024,6 +3174,8 @@ Deno.serve(async (req: Request) => {
         desktopWidth,
         rendered,
         flowRoots,
+        codeComponents: collectCodeComponents(built.ops),
+        controlTitles: WIDGET_CONTROL_TITLES,
         pageGeometry,
         primaryColor: null,
         marker: `readdy-${section.id}`,

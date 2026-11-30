@@ -378,6 +378,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
   });
   function visit(el: Element, id: string, parent: DOMRect | null, depth: number, parentFlow: ParentFlow | null = null): unknown {
     if (el.matches("script,style,link,meta,noscript,template")) return null;
+    if (el.getAttribute("data-readdy-skip") === "1") return null;
     const css = getComputedStyle(el);
     if (css.display === "none" || css.visibility === "hidden" || css.opacity === "0") return null;
     const box = el.getBoundingClientRect();
@@ -389,8 +390,9 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
     if (isFloatingFixed) return null;
     if (++count > 1800 || depth > 35) throw new Error("頁面圖層超過單次擷取上限");
     const tag = el.tagName.toLowerCase();
-    const raster = rasterized.get(el);
-    if (!raster && (el.matches("svg,canvas,video,iframe,input,select,textarea") || el.matches("button:not([disabled])"))) {
+    const hasWidget = Boolean(el.getAttribute("data-readdy-widget"));
+    const raster = hasWidget ? undefined : rasterized.get(el);
+    if (!hasWidget && !raster && (el.matches("svg,canvas,video,iframe,input,select,textarea") || el.matches("button:not([disabled])"))) {
       limitations.add("互動控制項或媒體需要人工覆核");
       if (el.matches("svg,canvas,video,iframe")) return null;
     }
@@ -508,6 +510,54 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
       } catch { /* Ignore malformed appear hint. */ }
     }
     const href = el.matches("a[href]") ? safeUrl(el.getAttribute("href")) : undefined;
+    const widgetRaw = el.getAttribute("data-readdy-widget");
+    if (widgetRaw) {
+      try {
+        const widget = JSON.parse(widgetRaw) as { kind?: string };
+        if (widget && typeof widget.kind === "string") {
+          const widgetLayout: Record<string, unknown> = { ...layout };
+          if (widget.kind === "accordion" || widget.kind === "tabs" || widget.kind === "state-switch" || widget.kind === "form") {
+            widgetLayout.height = "auto";
+            widgetLayout.measuredHeight = round(box.height);
+            widgetLayout.minHeight = round(
+              widget.kind === "accordion"
+                ? box.height
+                : widget.kind === "form"
+                  ? Math.max(box.height, 140)
+                  : Math.max(box.height, 120),
+            );
+            widgetLayout.width = inFlow ? (parentFlow?.mode === "grid" ? "1fr" : "100%") : flowWidth;
+          } else if (widget.kind === "marquee") {
+            widgetLayout.width = fullViewport && fullParent ? "100%" : (inFlow ? (parentFlow?.mode === "grid" ? "1fr" : "100%") : flowWidth);
+            widgetLayout.height = round(Math.max(box.height, 56));
+          } else if (widget.kind === "mobile-menu") {
+            widgetLayout.width = round(Math.max(box.width, 36));
+            widgetLayout.height = round(Math.max(box.height, 36));
+          } else if (widget.kind === "carousel") {
+            widgetLayout.width = fullViewport && fullParent ? "100%" : flowWidth;
+            widgetLayout.height = round(box.height);
+          }
+          const widgetNames: Record<string, string> = {
+            accordion: "FAQ Accordion",
+            carousel: "Hero Carousel",
+            "mobile-menu": "Mobile Menu",
+            tabs: "Interactive Tabs",
+            marquee: "Infinite Marquee",
+            "state-switch": "Interactive Switcher",
+            form: "Interactive Form",
+          };
+          return {
+            id,
+            type: "widget",
+            name: widgetNames[widget.kind] || "Interactive Widget",
+            widget,
+            layout: widgetLayout,
+            style,
+            ...(appear ? { appear } : {}),
+          };
+        }
+      } catch { /* Fall back to standard DOM capture if widget payload is malformed. */ }
+    }
     if (!paintedBackground && css.backgroundImage !== "none") limitations.add("部分背景圖或漸層需要在 Framer 覆核");
     if (raster) return { id, type: "image", name: el.getAttribute("aria-label") || (el.tagName.toLowerCase() === "svg" ? "SVG" : "Icon"), src: raster, layout, style, ...(appear ? { appear } : {}) };
     if (el instanceof HTMLImageElement) {
@@ -557,7 +607,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
     const containerContentWidth = Math.max(0, containerContentRight - containerContentLeft);
     for (const child of directNodes) {
       if (child instanceof Element) {
-        if (child.matches("script,style,link,meta,noscript,template")) continue;
+        if (child.matches("script,style,link,meta,noscript,template") || child.getAttribute("data-readdy-skip") === "1") continue;
         const cCss = getComputedStyle(child);
         if (cCss.display === "none" || cCss.visibility === "hidden" || cCss.opacity === "0") continue;
         const cBox = child.getBoundingClientRect();
@@ -808,6 +858,1000 @@ async function prepareNavigationForImport() {
   }
 }
 
+// Detect and extract interactive UI widgets (FAQ accordions, background carousels,
+// and mobile hamburger drawers) before captureVisiblePage runs.
+async function extractInteractiveWidgets() {
+  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const safeHref = (raw: string | null): string | undefined => {
+    if (!raw) return undefined;
+    try {
+      const url = new URL(raw, location.href);
+      if (/^(https?:|mailto:|tel:)$/.test(url.protocol)) {
+        return url.origin === location.origin ? url.pathname + url.search + url.hash : url.href;
+      }
+    } catch { /* Ignore invalid href. */ }
+    return undefined;
+  };
+  const isVisibleEl = (el: Element): boolean => {
+    const css = getComputedStyle(el);
+    if (css.display === "none" || css.visibility === "hidden" || css.opacity === "0") return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  };
+  const cleanQuestion = (raw: string): string =>
+    raw.replace(/\s+/g, " ").replace(/\s*[+×✕−]\s*$/, "").trim();
+  const readQuestionText = (btn: Element): string => {
+    const pieces: string[] = [];
+    const walk = (node: Node) => {
+      if (node instanceof Element) {
+        if (node.matches("svg,i,script,style")) return;
+        const css = getComputedStyle(node);
+        if (css.display === "none" || css.visibility === "hidden") return;
+      }
+      if (node.nodeType === Node.TEXT_NODE) {
+        const txt = (node.textContent || "").trim();
+        if (txt && !/^[+×✕−]$/.test(txt)) pieces.push(txt);
+        return;
+      }
+      node.childNodes.forEach(walk);
+    };
+    walk(btn);
+    return cleanQuestion(pieces.join(" "));
+  };
+  const readAnswerText = (item: Element, btn: Element): { text: string; color?: string; fontSize?: number } => {
+    const blocks: string[] = [];
+    let color: string | undefined;
+    let fontSize: number | undefined;
+    const walk = (node: Node) => {
+      if (node === btn || btn.contains(node)) return;
+      if (node instanceof Element) {
+        const css = getComputedStyle(node);
+        if (css.display === "none" || css.visibility === "hidden" || css.opacity === "0") return;
+        const rect = node.getBoundingClientRect();
+        if (rect.height <= 0 || rect.width <= 0) return;
+        if (node.matches("p,div,li,span") && node.children.length === 0) {
+          const t = (node.textContent || "").replace(/\s+/g, " ").trim();
+          if (t) {
+            blocks.push(t);
+            if (!color) color = css.color;
+            if (!fontSize) fontSize = Math.round(Number.parseFloat(css.fontSize) || 14);
+          }
+          return;
+        }
+      } else if (node.nodeType === Node.TEXT_NODE) {
+        const t = (node.textContent || "").replace(/\s+/g, " ").trim();
+        if (t) blocks.push(t);
+        return;
+      }
+      node.childNodes.forEach(walk);
+    };
+    walk(item);
+    return { text: blocks.join("\n\n").trim(), color, fontSize };
+  };
+
+  // 1. FAQ / Accordion detection (outside header, nav, footer)
+  const containers = Array.from(document.querySelectorAll("div,section,ul,dl")).filter((el) => {
+    if (el.closest("header,nav,footer,[data-readdy-widget]")) return false;
+    return isVisibleEl(el);
+  });
+  for (const container of containers) {
+    if (container.closest("[data-readdy-widget]") || container.querySelector("[data-readdy-widget]")) continue;
+    const items = Array.from(container.children).filter(isVisibleEl);
+    if (items.length < 2 || items.length > 30) continue;
+    let verticalStack = true;
+    for (let i = 0; i < items.length - 1; i++) {
+      if (items[i + 1].getBoundingClientRect().top < items[i].getBoundingClientRect().bottom - 8) {
+        verticalStack = false;
+        break;
+      }
+    }
+    if (!verticalStack) continue;
+    const pairs = items.map((item) => {
+      const buttons = Array.from(item.querySelectorAll<HTMLElement>("button,[role='button']")).filter((b) =>
+        !b.hasAttribute("href") && isVisibleEl(b)
+      );
+      if (buttons.length !== 1) return null;
+      const btn = buttons[0];
+      const itemRect = item.getBoundingClientRect();
+      const btnRect = btn.getBoundingClientRect();
+      if (btnRect.width < itemRect.width * 0.72 || btnRect.height > 140) return null;
+      const hasSignal = btn.hasAttribute("aria-expanded") ||
+        /[+×✕−]$/.test((btn.textContent || "").trim()) ||
+        Boolean(btn.querySelector("svg,i,span"));
+      return hasSignal ? { item, btn } : null;
+    });
+    const matched = pairs.filter((p): p is { item: Element; btn: HTMLElement } => p !== null);
+    if (matched.length < 2 || matched.length < Math.ceil(items.length * 0.7)) continue;
+
+    let defaultOpenIndex = -1;
+    let questionColor: string | undefined;
+    let activeQuestionColor: string | undefined;
+    let answerColor: string | undefined;
+    let borderColor: string | undefined;
+    let fontFamily: string | undefined;
+    let questionFontSize: number | undefined;
+    let answerFontSize: number | undefined;
+    const collected: Array<{ question: string; answer: string }> = [];
+    let lastClickedIndex = -1;
+
+    for (let i = 0; i < matched.length; i++) {
+      const { item, btn } = matched[i];
+      const itemCss = getComputedStyle(item);
+      if (!borderColor) {
+        if (itemCss.borderBottomWidth !== "0px") borderColor = itemCss.borderBottomColor;
+        else if (itemCss.borderTopWidth !== "0px") borderColor = itemCss.borderTopColor;
+      }
+      const qTarget = btn.querySelector("span,p,h3,h4") || btn;
+      const qCss = getComputedStyle(qTarget);
+      if (!fontFamily) fontFamily = qCss.fontFamily;
+      if (!questionFontSize) questionFontSize = Math.round(Number.parseFloat(qCss.fontSize) || 16);
+
+      const q = readQuestionText(btn);
+      let ans = readAnswerText(item, btn);
+      const isInitOpen = btn.getAttribute("aria-expanded") === "true" || Boolean(ans.text);
+      if (isInitOpen && defaultOpenIndex === -1) {
+        defaultOpenIndex = i;
+        activeQuestionColor = qCss.color;
+      } else if (!isInitOpen && !questionColor) {
+        questionColor = qCss.color;
+      }
+      if (!ans.text) {
+        btn.click();
+        lastClickedIndex = i;
+        await wait(180);
+        ans = readAnswerText(item, btn);
+      }
+      if (ans.color && !answerColor) answerColor = ans.color;
+      if (ans.fontSize && !answerFontSize) answerFontSize = ans.fontSize;
+      if (q && ans.text) collected.push({ question: q, answer: ans.text });
+    }
+
+    if (defaultOpenIndex >= 0 && lastClickedIndex !== defaultOpenIndex) {
+      matched[defaultOpenIndex].btn.click();
+      await wait(120);
+    } else if (defaultOpenIndex === -1 && lastClickedIndex >= 0) {
+      const last = matched[lastClickedIndex];
+      if (last.btn.getAttribute("aria-expanded") === "true" || readAnswerText(last.item, last.btn).text) {
+        last.btn.click();
+        await wait(120);
+      }
+    }
+
+    if (collected.length >= 2) {
+      container.setAttribute("data-readdy-widget", JSON.stringify({
+        kind: "accordion",
+        items: collected,
+        defaultOpenIndex,
+        allowMultiple: false,
+        questionColor,
+        activeQuestionColor: activeQuestionColor || questionColor,
+        answerColor,
+        borderColor,
+        fontFamily,
+        questionFontSize,
+        answerFontSize,
+      }));
+    }
+  }
+
+  // 2. Background Carousel detection (outside header, nav, footer)
+  const sections = Array.from(document.querySelectorAll("section,div")).filter((el) => {
+    if (el.closest("header,nav,footer,[data-readdy-widget]")) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width >= 300 && rect.height >= 240 && isVisibleEl(el);
+  });
+  const readSlideSrc = (el: Element): string | undefined => {
+    if (el instanceof HTMLImageElement) {
+      const s = el.currentSrc || el.src;
+      return /^https:\/\//i.test(s || "") ? s : undefined;
+    }
+    const bg = getComputedStyle(el).backgroundImage;
+    const m = bg.match(/url\(["']?([^"')]+)["']?\)/)?.[1];
+    return /^https:\/\//i.test(m || "") ? m : undefined;
+  };
+  const findDotGroup = (root: Element): { group: Element; buttons: HTMLButtonElement[] } | null => {
+    for (const candidate of Array.from(root.querySelectorAll("div,ul,nav"))) {
+      if (candidate.closest("header,nav")) continue;
+      const btns = Array.from(candidate.children).filter((c): c is HTMLButtonElement =>
+        c instanceof HTMLButtonElement && isVisibleEl(c)
+      );
+      if (btns.length < 2 || btns.length > 8) continue;
+      const allDots = btns.every((b) => {
+        const r = b.getBoundingClientRect();
+        return r.width <= 48 && r.height <= 24 && !(b.textContent || "").trim() && !b.querySelector("svg");
+      });
+      if (allDots) return { group: candidate, buttons: btns };
+    }
+    return null;
+  };
+
+  for (const sec of sections) {
+    if (sec.closest("[data-readdy-widget]") || sec.querySelector("[data-readdy-widget]")) continue;
+    const secRect = sec.getBoundingClientRect();
+    // Pattern A: stacked overlapping <img> or background-image elements
+    const mediaLayers = Array.from(sec.querySelectorAll("img,div[style*='background-image']")).filter((layer) => {
+      const r = layer.getBoundingClientRect();
+      return Math.abs(r.width - secRect.width) <= 8 && Math.abs(r.height - secRect.height) <= 8 && Boolean(readSlideSrc(layer));
+    });
+    const uniqueStacked = Array.from(new Map(
+      mediaLayers.map((layer) => [readSlideSrc(layer)!, { layer, src: readSlideSrc(layer)!, hidden: getComputedStyle(layer).opacity === "0" || getComputedStyle(layer).visibility === "hidden" }])
+    ).values());
+    if (uniqueStacked.length >= 2 && uniqueStacked.some((item) => item.hidden)) {
+      const parentLayer = mediaLayers[0].parentElement || sec;
+      const dots = findDotGroup(sec);
+      if (dots) dots.group.setAttribute("data-readdy-skip", "1");
+      const firstImg = mediaLayers.find((m): m is HTMLImageElement => m instanceof HTMLImageElement);
+      parentLayer.setAttribute("data-readdy-widget", JSON.stringify({
+        kind: "carousel",
+        slides: uniqueStacked.map((item) => ({ src: item.src })),
+        intervalSec: 5,
+        autoplay: true,
+        showDots: true,
+        objectFit: firstImg && getComputedStyle(firstImg).objectFit === "contain" ? "contain" : "cover",
+      }));
+      continue;
+    }
+
+    // Pattern B: single visible cover image + 2..8 indicator dot buttons
+    const dots = findDotGroup(sec);
+    if (!dots) continue;
+    const coverLayer = Array.from(sec.querySelectorAll("img,div")).find((layer) => {
+      if (!isVisibleEl(layer) || dots.group.contains(layer)) return false;
+      const r = layer.getBoundingClientRect();
+      return r.width >= secRect.width * 0.8 && r.height >= 200 && Boolean(readSlideSrc(layer));
+    });
+    if (!coverLayer) continue;
+    const slideUrls: string[] = [];
+    const firstUrl = readSlideSrc(coverLayer);
+    if (firstUrl) slideUrls.push(firstUrl);
+    for (let i = 1; i < dots.buttons.length; i++) {
+      dots.buttons[i].click();
+      await wait(150);
+      const nextUrl = readSlideSrc(coverLayer);
+      if (nextUrl && !slideUrls.includes(nextUrl)) slideUrls.push(nextUrl);
+    }
+    dots.buttons[0].click();
+    await wait(100);
+    if (slideUrls.length >= 2) {
+      dots.group.setAttribute("data-readdy-skip", "1");
+      coverLayer.setAttribute("data-readdy-widget", JSON.stringify({
+        kind: "carousel",
+        slides: slideUrls.map((src) => ({ src })),
+        intervalSec: 5,
+        autoplay: true,
+        showDots: true,
+        activeDotColor: getComputedStyle(dots.buttons[0]).backgroundColor,
+        dotColor: getComputedStyle(dots.buttons[1]).backgroundColor,
+        objectFit: coverLayer instanceof HTMLImageElement && getComputedStyle(coverLayer).objectFit === "contain" ? "contain" : "cover",
+      }));
+    }
+  }
+
+  // 3. Mobile Hamburger Menu detection (< 1024px viewport)
+  if (document.documentElement.clientWidth < 1024) {
+    const headers = Array.from(document.querySelectorAll("header,nav")).filter((el) =>
+      !el.parentElement?.closest("header,nav") && isVisibleEl(el)
+    );
+    const collectNavAnchors = (anchors: HTMLAnchorElement[]) => {
+      const seen = new Set<string>();
+      const links: Array<{ label: string; href: string }> = [];
+      let ctaLabel: string | undefined;
+      let ctaHref: string | undefined;
+      for (const a of anchors) {
+        if (a.hasAttribute("data-lang-switch") || a.hasAttribute("hreflang")) continue;
+        const href = safeHref(a.getAttribute("href"));
+        const label = (a.textContent || "").replace(/\s+/g, " ").trim();
+        if (!href || !label || label.length > 32) continue;
+        if (a.querySelector("img") && label.length <= 4) continue;
+        const aCss = getComputedStyle(a);
+        const solidBg = aCss.backgroundColor !== "rgba(0, 0, 0, 0)" && aCss.backgroundColor !== "transparent" && aCss.borderRadius !== "0px";
+        if (solidBg && !ctaLabel) {
+          ctaLabel = label;
+          ctaHref = href;
+          continue;
+        }
+        const key = href + "|" + label;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        links.push({ label, href });
+      }
+      return { links, ctaLabel, ctaHref };
+    };
+
+    for (const header of headers) {
+      const menuBtn = Array.from(header.querySelectorAll<HTMLButtonElement>("button")).find((btn) => {
+        if (!isVisibleEl(btn)) return false;
+        const aria = btn.getAttribute("aria-label") || "";
+        if (/language|語言|语言/i.test(aria)) return false;
+        const r = btn.getBoundingClientRect();
+        if (r.width > 64 || r.height > 64) return false;
+        const cls = String(btn.className || "");
+        return /menu|選單|菜单|導覽|导航/i.test(`${aria} ${cls}`) ||
+          Boolean(btn.querySelector("svg,[class*='menu']")) ||
+          /[☰≡]/.test(btn.textContent || "");
+      });
+      if (!menuBtn || menuBtn.hasAttribute("data-readdy-widget")) continue;
+      menuBtn.click();
+      await wait(200);
+      const visibleAnchors = Array.from(document.querySelectorAll<HTMLAnchorElement>(
+        "header a[href], nav a[href], [role='dialog'] a[href], aside a[href], div[class*='fixed'] a[href]"
+      )).filter(isVisibleEl);
+      let collected = collectNavAnchors(visibleAnchors);
+      menuBtn.click();
+      await wait(120);
+      if (collected.links.length < 2) {
+        collected = collectNavAnchors(Array.from(header.querySelectorAll<HTMLAnchorElement>("a[href]")));
+      }
+      if (collected.links.length >= 2) {
+        const btnCss = getComputedStyle(menuBtn);
+        const headerCss = getComputedStyle(header);
+        menuBtn.setAttribute("data-readdy-widget", JSON.stringify({
+          kind: "mobile-menu",
+          links: collected.links,
+          ctaLabel: collected.ctaLabel,
+          ctaHref: collected.ctaHref,
+          iconColor: btnCss.color,
+          bgColor: headerCss.backgroundColor !== "rgba(0, 0, 0, 0)" ? headerCss.backgroundColor : "#fdf9f6",
+          textColor: btnCss.color,
+          fontFamily: headerCss.fontFamily,
+        }));
+      }
+    }
+  }
+
+  // --- Shared helpers for Tabs, Marquee & Generic State-Switch ---
+  const normText = (s: string | null | undefined) => String(s || "").replace(/\s+/g, " ").trim();
+  const isTransparent = (c: string | null | undefined) => !c || c === "transparent" || c === "rgba(0, 0, 0, 0)";
+  const markWidgetSkip = (root: HTMLElement) => {
+    for (const el of Array.from(root.querySelectorAll("*"))) {
+      (el as HTMLElement).setAttribute("data-readdy-skip", "1");
+    }
+  };
+  const isAlreadyWidget = (el: Element | null) =>
+    Boolean(el && (el.closest("[data-readdy-widget]") || el.querySelector("[data-readdy-widget]")));
+
+  // --- Interactive Form Detector (runs before Tabs/State-Switch to claim forms first) ---
+  const supportedInputTypes = new Set(["text", "email", "tel", "number", "date", "url", "textarea", "select", "checkbox", "radio"]);
+  const submitTextRe = /送出|提交|發送|預約|報價|查詢|訂閱|聯絡|submit|send|book|subscribe|contact|quote|inquire/i;
+  const pageMailtoEl = document.querySelector<HTMLAnchorElement>('a[href^="mailto:"]');
+  const pageMailto = pageMailtoEl ? (pageMailtoEl.getAttribute("href") || "").replace(/^mailto:/i, "").split("?")[0].trim() : "";
+
+  const formCandidates: HTMLElement[] = [];
+  const formSeen = new Set<HTMLElement>();
+  for (const formEl of Array.from(document.querySelectorAll("form"))) {
+    const htmlForm = formEl as HTMLElement;
+    if (isAlreadyWidget(htmlForm) || !isVisibleEl(htmlForm)) continue;
+    const rawInputs = Array.from(htmlForm.querySelectorAll("input, textarea, select")).filter((inp) => {
+      const t = (inp.getAttribute("type") || "").toLowerCase();
+      return t !== "hidden" && t !== "submit" && t !== "button" && t !== "reset" && t !== "file" && isVisibleEl(inp as HTMLElement);
+    });
+    if (htmlForm.closest("header, nav") && rawInputs.length <= 1) continue;
+    formSeen.add(htmlForm);
+    formCandidates.push(htmlForm);
+  }
+
+  for (const el of Array.from(document.querySelectorAll("div, section"))) {
+    const htmlEl = el as HTMLElement;
+    if (formSeen.has(htmlEl) || isAlreadyWidget(htmlEl) || htmlEl.closest("form, header, nav")) continue;
+    if (htmlEl.querySelector("form")) continue;
+    const r = htmlEl.getBoundingClientRect();
+    if (r.height < 80 || r.height > window.innerHeight * 1.8 || r.width < 220) continue;
+    const rawInputs = Array.from(htmlEl.querySelectorAll("input, textarea, select")).filter((inp) => {
+      const t = (inp.getAttribute("type") || "").toLowerCase();
+      return t !== "hidden" && t !== "submit" && t !== "button" && t !== "reset" && t !== "file" && isVisibleEl(inp as HTMLElement);
+    });
+    if (rawInputs.length < 2) continue;
+    const hasChildMatchingContainer = Array.from(htmlEl.querySelectorAll("div")).some((child) => {
+      if (child === htmlEl) return false;
+      const childInputs = Array.from(child.querySelectorAll("input, textarea, select")).filter((inp) => {
+        const t = (inp.getAttribute("type") || "").toLowerCase();
+        return t !== "hidden" && t !== "submit" && t !== "button" && t !== "reset" && t !== "file" && isVisibleEl(inp as HTMLElement);
+      });
+      const childBtn = Array.from(child.querySelectorAll("button, input[type='submit']")).find(
+        (b) => isVisibleEl(b as HTMLElement) && (b.getAttribute("type") === "submit" || submitTextRe.test(normText(b.textContent || (b as HTMLInputElement).value))),
+      );
+      return childInputs.length === rawInputs.length && Boolean(childBtn);
+    });
+    if (hasChildMatchingContainer) continue;
+    const submitBtn = Array.from(htmlEl.querySelectorAll("button, input[type='submit']")).find(
+      (b) => isVisibleEl(b as HTMLElement) && (b.getAttribute("type") === "submit" || submitTextRe.test(normText(b.textContent || (b as HTMLInputElement).value))),
+    );
+    if (!submitBtn) continue;
+    formSeen.add(htmlEl);
+    formCandidates.push(htmlEl);
+  }
+
+  const resolveFieldLabel = (inp: HTMLElement, formRoot: HTMLElement): string => {
+    const id = inp.getAttribute("id");
+    if (id) {
+      const escapedId = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : id.replace(/["\\]/g, "\\$&");
+      const explicitLabel = formRoot.querySelector(`label[for="${escapedId}"]`) || document.querySelector(`label[for="${escapedId}"]`);
+      if (explicitLabel) {
+        const txt = normText(explicitLabel.textContent).replace(/\s*\*\s*$/, "");
+        if (txt) return txt;
+      }
+    }
+    const closestLabel = inp.closest("label");
+    if (closestLabel) {
+      const clone = closestLabel.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll("input, textarea, select").forEach((n) => n.remove());
+      const txt = normText(clone.textContent).replace(/\s*\*\s*$/, "");
+      if (txt) return txt;
+    }
+    let parent: HTMLElement | null = inp.parentElement;
+    for (let step = 0; step < 2 && parent && parent !== formRoot; step++) {
+      const lbl = parent.querySelector("label, span, p, div");
+      if (lbl && lbl !== inp && !lbl.contains(inp)) {
+        const txt = normText(lbl.textContent).replace(/\s*\*\s*$/, "");
+        if (txt && txt.length <= 48) return txt;
+      }
+      parent = parent.parentElement;
+    }
+    const aria = normText(inp.getAttribute("aria-label"));
+    if (aria) return aria;
+    return normText(inp.getAttribute("placeholder"));
+  };
+
+  for (const formEl of formCandidates) {
+    if (isAlreadyWidget(formEl)) continue;
+    const controls = Array.from(formEl.querySelectorAll("input, textarea, select")).filter((el) => {
+      const t = (el.getAttribute("type") || "").toLowerCase();
+      return t !== "hidden" && t !== "submit" && t !== "button" && t !== "reset" && t !== "file" && isVisibleEl(el as HTMLElement);
+    }) as HTMLElement[];
+
+    const fields: Array<Record<string, unknown>> = [];
+    const fieldRects: DOMRect[] = [];
+    const seenRadioNames = new Set<string>();
+    let firstStyleEl: HTMLElement | null = null;
+
+    for (let idx = 0; idx < controls.length; idx++) {
+      const el = controls[idx];
+      const tag = el.tagName.toLowerCase();
+      const rawType = tag === "textarea" ? "textarea" : tag === "select" ? "select" : (el.getAttribute("type") || "text").toLowerCase();
+      if (rawType === "radio") {
+        const rName = el.getAttribute("name") || `radio_${idx}`;
+        if (seenRadioNames.has(rName)) continue;
+        seenRadioNames.add(rName);
+        const group = controls.filter((c) => (c.getAttribute("type") || "").toLowerCase() === "radio" && (c.getAttribute("name") || "") === rName);
+        const options = group
+          .map((g) => normText(g.closest("label")?.textContent || g.getAttribute("value")))
+          .filter(Boolean);
+        if (options.length === 0) continue;
+        fields.push({
+          name: rName,
+          label: resolveFieldLabel(el, formEl) || rName,
+          type: "radio",
+          required: group.some((g) => (g as HTMLInputElement).required || g.getAttribute("aria-required") === "true"),
+          options,
+        });
+        fieldRects.push(el.getBoundingClientRect());
+        continue;
+      }
+
+      if (!firstStyleEl && rawType !== "checkbox") firstStyleEl = el;
+      const mappedType = supportedInputTypes.has(rawType) ? rawType : "text";
+      const label = resolveFieldLabel(el, formEl);
+      const placeholder = normText(el.getAttribute("placeholder"));
+      const rawName = normText(el.getAttribute("name") || el.getAttribute("id") || label || `field_${idx + 1}`);
+      const required =
+        (el as HTMLInputElement).required ||
+        el.getAttribute("aria-required") === "true" ||
+        /\*/.test(el.closest("label")?.textContent || el.parentElement?.querySelector("label")?.textContent || "");
+
+      const fieldSpec: Record<string, unknown> = {
+        name: rawName,
+        type: mappedType,
+      };
+      if (label) fieldSpec.label = label;
+      if (placeholder) fieldSpec.placeholder = placeholder;
+      if (required) fieldSpec.required = true;
+
+      if (mappedType === "select") {
+        const opts = Array.from(el.querySelectorAll("option"));
+        const usableOpts: string[] = [];
+        opts.forEach((o, oIdx) => {
+          const optText = normText(o.textContent);
+          if (oIdx === 0 && (o.disabled || !o.getAttribute("value"))) {
+            if (!fieldSpec.placeholder && optText) fieldSpec.placeholder = optText;
+          } else if (optText) {
+            usableOpts.push(optText);
+          }
+        });
+        fieldSpec.options = usableOpts;
+      } else if (mappedType === "textarea") {
+        const rowsAttr = parseInt(el.getAttribute("rows") || "4", 10);
+        fieldSpec.rows = Number.isFinite(rowsAttr) && rowsAttr >= 2 ? Math.min(10, rowsAttr) : 4;
+      }
+
+      fields.push(fieldSpec);
+      fieldRects.push(el.getBoundingClientRect());
+    }
+
+    const submitButtons = Array.from(formEl.querySelectorAll("button, input[type='submit']")).filter((b) => isVisibleEl(b as HTMLElement)) as HTMLElement[];
+    const submitEl =
+      submitButtons.find((b) => b.getAttribute("type") === "submit" || submitTextRe.test(normText(b.textContent || (b as HTMLInputElement).value))) ||
+      submitButtons[submitButtons.length - 1];
+    if (!submitEl) continue;
+
+    const singleLeadOk = fields.length === 1 && (fields[0].type === "email" || fields[0].type === "tel");
+    if (fields.length < 2 && !singleLeadOk) continue;
+
+    const formRect = formEl.getBoundingClientRect();
+    let isTwoCol = false;
+    for (let i = 0; i < fieldRects.length; i++) {
+      for (let j = i + 1; j < fieldRects.length; j++) {
+        if (Math.abs(fieldRects[i].top - fieldRects[j].top) <= 20 && Math.abs(fieldRects[i].left - fieldRects[j].left) >= 60) {
+          isTwoCol = true;
+          break;
+        }
+      }
+      if (isTwoCol) break;
+    }
+    if (isTwoCol) {
+      fields.forEach((f, i) => {
+        const r = fieldRects[i];
+        const isFull =
+          f.type === "textarea" ||
+          f.type === "checkbox" ||
+          f.type === "radio" ||
+          (r && formRect.width > 0 && r.width >= formRect.width * 0.72);
+        f.span = isFull ? 2 : 1;
+      });
+    }
+
+    const cssForm = getComputedStyle(formEl);
+    const cssInput = firstStyleEl ? getComputedStyle(firstStyleEl) : cssForm;
+    const cssBtn = getComputedStyle(submitEl);
+    const firstLabelEl = formEl.querySelector("label") as HTMLElement | null;
+    const cssLabel = firstLabelEl ? getComputedStyle(firstLabelEl) : cssForm;
+    const rawAction = formEl.tagName === "FORM" ? normText(formEl.getAttribute("action")) : "";
+    let actionUrl = "";
+    let mailtoEmail = pageMailto;
+    if (/^mailto:/i.test(rawAction)) {
+      mailtoEmail = rawAction.replace(/^mailto:/i, "").split("?")[0].trim() || mailtoEmail;
+    } else if (/^https?:\/\//i.test(rawAction) && rawAction !== location.href) {
+      actionUrl = rawAction;
+    }
+
+    const submitLabel = normText(
+      submitEl.tagName === "INPUT" ? (submitEl as HTMLInputElement).value : submitEl.textContent,
+    ) || "送出表單";
+    const radiusVal = parseFloat(cssInput.borderRadius || cssBtn.borderRadius || "8");
+
+    formEl.setAttribute("data-readdy-widget", JSON.stringify({
+      kind: "form",
+      fields,
+      columns: isTwoCol ? 2 : 1,
+      submitLabel,
+      successMessage: "感謝您的提交，我們會盡快與您聯絡。",
+      actionUrl,
+      mailtoEmail,
+      bgColor: !isTransparent(cssForm.backgroundColor) ? cssForm.backgroundColor : "transparent",
+      inputBgColor: !isTransparent(cssInput.backgroundColor) ? cssInput.backgroundColor : "#ffffff",
+      textColor: cssInput.color || cssForm.color || "#2d2725",
+      labelColor: cssLabel.color || "#5c534e",
+      borderColor:
+        parseFloat(cssInput.borderTopWidth || "0") > 0 && !isTransparent(cssInput.borderTopColor)
+          ? cssInput.borderTopColor
+          : "rgba(45, 39, 37, 0.18)",
+      buttonBgColor: !isTransparent(cssBtn.backgroundColor) ? cssBtn.backgroundColor : "#2d2725",
+      buttonTextColor: cssBtn.color || "#ffffff",
+      borderRadius: Number.isFinite(radiusVal) ? Math.min(32, Math.max(0, Math.round(radiusVal))) : 8,
+      fontFamily: cssForm.fontFamily || cssInput.fontFamily,
+    }));
+    markWidgetSkip(formEl);
+  }
+
+  const snapshotSafeTree = (
+    root: HTMLElement,
+    maxDepth = 8,
+    budget: { left: number } = { left: 120 },
+  ): Array<Record<string, unknown>> => {
+    const tagMap: Record<string, string> = {
+      h1: "h1", h2: "h2", h3: "h3", h4: "h4",
+      p: "p", blockquote: "p",
+      ul: "ul", ol: "ul", li: "li",
+      a: "a", img: "img",
+      span: "span", strong: "span", em: "span", b: "span", i: "span", small: "span", label: "span",
+    };
+
+    const visitSafe = (el: Element, depth: number): Record<string, unknown> | null => {
+      if (budget.left <= 0 || depth > maxDepth) return null;
+      const htmlEl = el as HTMLElement;
+      const rawTag = el.tagName.toLowerCase();
+      if (rawTag === "script" || rawTag === "style" || rawTag === "noscript" || rawTag === "svg" || rawTag === "button") {
+        return null;
+      }
+      if (!isVisibleEl(htmlEl)) return null;
+      budget.left -= 1;
+
+      const css = getComputedStyle(htmlEl);
+      const style: Record<string, string | number> = {};
+      if (css.display === "flex" || css.display === "inline-flex" || css.display === "grid") {
+        style.display = css.display === "inline-flex" ? "flex" : css.display;
+        if (css.display !== "grid") {
+          style.flexDirection = css.flexDirection;
+          if (css.flexWrap && css.flexWrap !== "nowrap") style.flexWrap = css.flexWrap;
+        } else if (css.gridTemplateColumns && css.gridTemplateColumns !== "none") {
+          const rect = htmlEl.getBoundingClientRect();
+          const cols = css.gridTemplateColumns.split(" ").filter(Boolean).length;
+          if (cols > 1 && rect.width > 200) {
+            style.gridTemplateColumns = `repeat(${Math.min(cols, 4)}, minmax(0, 1fr))`;
+          }
+        }
+        if (css.gap && css.gap !== "normal" && css.gap !== "0px") style.gap = css.gap;
+        if (css.alignItems && css.alignItems !== "normal") style.alignItems = css.alignItems;
+        if (css.justifyContent && css.justifyContent !== "normal") style.justifyContent = css.justifyContent;
+      }
+      if (!isTransparent(css.backgroundColor)) style.backgroundColor = css.backgroundColor;
+      if (css.padding && css.padding !== "0px") style.padding = css.padding;
+      if (css.borderRadius && css.borderRadius !== "0px") style.borderRadius = css.borderRadius;
+      if (parseFloat(css.borderTopWidth || "0") > 0 && !isTransparent(css.borderTopColor)) {
+        style.border = `${css.borderTopWidth} ${css.borderTopStyle || "solid"} ${css.borderTopColor}`;
+      }
+      if (css.color) style.color = css.color;
+      if (css.fontSize) style.fontSize = css.fontSize;
+      if (css.fontWeight && css.fontWeight !== "400") style.fontWeight = css.fontWeight;
+      if (css.lineHeight && css.lineHeight !== "normal") style.lineHeight = css.lineHeight;
+      if (css.textAlign && css.textAlign !== "start" && css.textAlign !== "left") style.textAlign = css.textAlign;
+
+      if (rawTag === "img") {
+        const img = el as HTMLImageElement;
+        const src = img.currentSrc || img.getAttribute("src") || "";
+        if (!src || src.startsWith("data:image/svg")) return null;
+        const rect = img.getBoundingClientRect();
+        if (rect.width > 0) style.width = `${Math.round(rect.width)}px`;
+        if (rect.height > 0) style.height = `${Math.round(rect.height)}px`;
+        if (css.objectFit) style.objectFit = css.objectFit;
+        return {
+          tag: "img",
+          src,
+          alt: img.alt || "",
+          style,
+        };
+      }
+
+      const safeTag = tagMap[rawTag] || "div";
+      const children: Array<Record<string, unknown>> = [];
+      let directText = "";
+      for (const node of Array.from(el.childNodes)) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          const t = normText(node.textContent);
+          if (t) directText = directText ? `${directText} ${t}` : t;
+        } else if (node.nodeType === Node.ELEMENT_NODE) {
+          const childBlock = visitSafe(node as Element, depth + 1);
+          if (childBlock) children.push(childBlock);
+        }
+      }
+
+      if (children.length === 0 && !directText) return null;
+      const out: Record<string, unknown> = { tag: safeTag, style };
+      if (safeTag === "a") {
+        const href = safeHref((el as HTMLAnchorElement).getAttribute("href"));
+        if (href) out.href = href;
+      }
+      if (directText && children.length === 0) {
+        out.text = directText;
+      } else {
+        if (directText) children.unshift({ tag: "span", text: directText });
+        if (children.length > 0) out.children = children;
+      }
+      return out;
+    };
+
+    const topBlocks: Array<Record<string, unknown>> = [];
+    for (const child of Array.from(root.children)) {
+      const b = visitSafe(child, 0);
+      if (b) topBlocks.push(b);
+    }
+    if (topBlocks.length === 0) {
+      const single = visitSafe(root, 0);
+      if (single) topBlocks.push(single);
+    }
+    return topBlocks;
+  };
+
+  const panelSignature = (el: HTMLElement) => {
+    const imgs = Array.from(el.querySelectorAll("img"))
+      .map((i) => (i as HTMLImageElement).currentSrc || i.getAttribute("src") || "")
+      .join(",");
+    return `${normText(el.textContent).slice(0, 600)}||${imgs}`;
+  };
+
+  const isTriggerButton = (el: Element): el is HTMLElement => {
+    const htmlEl = el as HTMLElement;
+    if (htmlEl.closest("[data-readdy-widget]") || htmlEl.getAttribute("data-readdy-skip") === "1") return false;
+    const tag = htmlEl.tagName;
+    if (tag !== "BUTTON" && htmlEl.getAttribute("role") !== "tab") return false;
+    if ((htmlEl as HTMLButtonElement).type === "submit") return false;
+    if (!isVisibleEl(htmlEl)) return false;
+    const r = htmlEl.getBoundingClientRect();
+    if (r.width < 28 || r.height < 20 || r.height > 96) return false;
+    const txt = normText(htmlEl.textContent);
+    return txt.length >= 1 && txt.length <= 36;
+  };
+
+  // --- 4. Tabs / Category Filter ---
+  const findTabsPanel = (bar: HTMLElement, triggers: HTMLElement[]): { root: HTMLElement; panel: HTMLElement } | null => {
+    for (const t of triggers) {
+      const cid = t.getAttribute("aria-controls");
+      if (cid) {
+        const controlled = document.getElementById(cid);
+        if (controlled && controlled.parentElement) {
+          let ancestor: HTMLElement | null = bar.parentElement;
+          for (let step = 0; step < 3 && ancestor && ancestor !== document.body; step++) {
+            if (ancestor.contains(controlled)) {
+              const panelWrap = controlled.parentElement === ancestor ? controlled : controlled.parentElement;
+              if (panelWrap) return { root: ancestor, panel: panelWrap };
+            }
+            ancestor = ancestor.parentElement;
+          }
+        }
+      }
+    }
+    let cur: HTMLElement | null = bar;
+    for (let step = 0; step < 3 && cur && cur.parentElement && cur.parentElement !== document.body; step++) {
+      const parent = cur.parentElement;
+      if (parent.closest("header, nav, footer, form")) break;
+      const siblings = Array.from(parent.children).filter(
+        (c) => c !== cur && isVisibleEl(c as HTMLElement) && c.tagName !== "STYLE" && c.tagName !== "SCRIPT",
+      ) as HTMLElement[];
+      const candidatePanel = siblings
+        .map((s) => ({ el: s, r: s.getBoundingClientRect(), txt: normText(s.textContent) }))
+        .filter((x) => x.r.height >= 48 && x.r.width >= 180 && (x.txt.length >= 20 || x.el.querySelector("img")))
+        .sort((a, b) => b.r.height * b.r.width - a.r.height * a.r.width)[0];
+      if (candidatePanel) {
+        return { root: parent, panel: candidatePanel.el };
+      }
+      cur = parent;
+    }
+    return null;
+  };
+
+  const tabBarCandidates: Array<{ bar: HTMLElement; triggers: HTMLElement[]; vertical: boolean }> = [];
+  const seenBars = new Set<HTMLElement>();
+  for (const list of Array.from(document.querySelectorAll('[role="tablist"]'))) {
+    const bar = list as HTMLElement;
+    if (isAlreadyWidget(bar) || bar.closest("header, nav, footer, form")) continue;
+    const triggers = Array.from(bar.querySelectorAll('[role="tab"], button')).filter(isTriggerButton);
+    if (triggers.length >= 2 && triggers.length <= 12) {
+      seenBars.add(bar);
+      const r0 = triggers[0].getBoundingClientRect();
+      const r1 = triggers[1].getBoundingClientRect();
+      tabBarCandidates.push({ bar, triggers, vertical: Math.abs(r1.top - r0.top) > Math.abs(r1.left - r0.left) });
+    }
+  }
+  for (const container of Array.from(document.querySelectorAll("div, section, nav"))) {
+    const bar = container as HTMLElement;
+    if (seenBars.has(bar) || isAlreadyWidget(bar) || bar.closest("header, nav, footer, form")) continue;
+    const directBtns = Array.from(bar.children).filter(isTriggerButton);
+    if (directBtns.length < 2 || directBtns.length > 12) continue;
+    const rects = directBtns.map((b) => b.getBoundingClientRect());
+    const sameRow = rects.every((r) => Math.abs(r.top - rects[0].top) <= 18);
+    const sameCol = rects.every((r) => Math.abs(r.left - rects[0].left) <= 24 && r.width >= 100);
+    if (!sameRow && !sameCol) continue;
+    seenBars.add(bar);
+    tabBarCandidates.push({ bar, triggers: directBtns, vertical: sameCol && !sameRow });
+  }
+
+  for (const cand of tabBarCandidates) {
+    if (isAlreadyWidget(cand.bar)) continue;
+    const resolved = findTabsPanel(cand.bar, cand.triggers);
+    if (!resolved || isAlreadyWidget(resolved.root)) continue;
+    const rootRect = resolved.root.getBoundingClientRect();
+    if (rootRect.height > window.innerHeight * 2.2) continue;
+
+    const startUrl = location.href;
+    const sig0 = panelSignature(resolved.panel);
+    cand.triggers[1].click();
+    await wait(160);
+    if (location.href !== startUrl) continue;
+    const sig1 = panelSignature(resolved.panel);
+    if (sig1 === sig0) {
+      cand.triggers[0].click();
+      await wait(120);
+      continue;
+    }
+
+    cand.triggers[0].click();
+    await wait(140);
+    const cssActive = getComputedStyle(cand.triggers[0]);
+    const cssInactive = getComputedStyle(cand.triggers[1]);
+    const cssPanel = getComputedStyle(resolved.panel);
+    const cssBar = getComputedStyle(cand.bar);
+
+    const tabs: Array<{ label: string; blocks: Array<Record<string, unknown>> }> = [];
+    for (let i = 0; i < cand.triggers.length; i++) {
+      if (i > 0) {
+        cand.triggers[i].click();
+        await wait(140);
+        if (location.href !== startUrl) break;
+      }
+      tabs.push({
+        label: normText(cand.triggers[i].textContent) || `Tab ${i + 1}`,
+        blocks: snapshotSafeTree(resolved.panel),
+      });
+    }
+    cand.triggers[0].click();
+    await wait(120);
+    if (tabs.length < 2) continue;
+
+    resolved.root.setAttribute("data-readdy-widget", JSON.stringify({
+      kind: "tabs",
+      tabs,
+      layout: cand.vertical ? "vertical" : "horizontal",
+      align: cssBar.justifyContent === "center" ? "center" : "left",
+      tabBg: !isTransparent(cssInactive.backgroundColor) ? cssInactive.backgroundColor : "transparent",
+      activeTabBg: !isTransparent(cssActive.backgroundColor) ? cssActive.backgroundColor : "#2d2725",
+      tabTextColor: cssInactive.color || "#5c534e",
+      activeTabTextColor: cssActive.color || "#ffffff",
+      borderColor: !isTransparent(cssInactive.borderTopColor) ? cssInactive.borderTopColor : "rgba(45, 39, 37, 0.14)",
+      panelBg: !isTransparent(cssPanel.backgroundColor) ? cssPanel.backgroundColor : "transparent",
+      fontFamily: cssActive.fontFamily || getComputedStyle(resolved.root).fontFamily,
+    }));
+    markWidgetSkip(resolved.root);
+  }
+
+  // --- 5. Infinite Marquee / Ticker ---
+  const marqueeTargets = new Set<HTMLElement>();
+  if (typeof document.getAnimations === "function") {
+    for (const anim of document.getAnimations()) {
+      const effect = anim.effect as KeyframeEffect | null;
+      const timing = effect?.getTiming?.();
+      if (!timing || timing.iterations !== Infinity) continue;
+      const target = effect?.target as HTMLElement | null;
+      if (!target || isAlreadyWidget(target)) continue;
+      const animName = (anim as CSSAnimation).animationName || "";
+      const cls = `${target.className || ""} ${target.parentElement?.className || ""}`;
+      if (/marquee|ticker|scroll|slide|loop/i.test(animName) || /marquee|ticker/i.test(cls)) {
+        marqueeTargets.add(target);
+      }
+    }
+  }
+  for (const el of Array.from(document.querySelectorAll('[class*="marquee" i], [class*="ticker" i]'))) {
+    const htmlEl = el as HTMLElement;
+    if (!isAlreadyWidget(htmlEl) && htmlEl.scrollWidth > htmlEl.clientWidth * 1.4 && htmlEl.children.length >= 2) {
+      marqueeTargets.add(htmlEl);
+    }
+  }
+
+  for (const target of marqueeTargets) {
+    if (isAlreadyWidget(target)) continue;
+    // Choose the outer viewport wrapper if target is the scrolling inner track
+    const parent = target.parentElement;
+    const isTrack = parent && getComputedStyle(parent).overflowX === "hidden" && target.scrollWidth > parent.clientWidth * 1.3;
+    const rootEl = isTrack ? parent : target;
+    const trackEl = isTrack ? target : (Array.from(target.children).find((c) => c.children.length >= 4) as HTMLElement | undefined) || target;
+    if (isAlreadyWidget(rootEl) || rootEl.closest("header, nav, footer")) continue;
+
+    // Flatten immediate strip items
+    let rawItems = Array.from(trackEl.children) as HTMLElement[];
+    if (rawItems.length === 2 && rawItems[0].children.length >= 3 && rawItems[1].children.length >= 3) {
+      rawItems = Array.from(rawItems[0].children) as HTMLElement[];
+    }
+    const items: Array<Record<string, unknown>> = [];
+    const seenKeys = new Set<string>();
+    let maxImgHeight = 0;
+
+    for (const raw of rawItems) {
+      const img = raw.tagName === "IMG" ? (raw as HTMLImageElement) : (raw.querySelector("img") as HTMLImageElement | null);
+      const imgSrc = img ? (img.currentSrc || img.getAttribute("src") || "") : "";
+      if (img) {
+        const ir = img.getBoundingClientRect();
+        if (ir.height > maxImgHeight) maxImgHeight = ir.height;
+      }
+      const txt = normText(raw.textContent);
+      const key = `${imgSrc}|${txt}`;
+      if ((!imgSrc && !txt) || seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      const a = raw.tagName === "A" ? (raw as HTMLAnchorElement) : (raw.querySelector("a") as HTMLAnchorElement | null);
+      const href = a ? safeHref(a.getAttribute("href")) : undefined;
+      const item: Record<string, unknown> = {};
+      if (txt) item.text = txt;
+      if (imgSrc && !imgSrc.startsWith("data:image/svg")) item.imageSrc = imgSrc;
+      if (href) item.href = href;
+      if (item.text || item.imageSrc) items.push(item);
+    }
+
+    if (items.length < 3) continue;
+    const cssTrack = getComputedStyle(trackEl);
+    const cssRoot = getComputedStyle(rootEl);
+    const gapVal = parseFloat(cssTrack.columnGap || cssTrack.gap || "36");
+    let speedSec = 28;
+    let direction: "left" | "right" = "left";
+    const durMs = parseFloat(cssTrack.animationDuration || "0") * 1000;
+    if (durMs >= 4000) speedSec = Math.min(120, Math.max(8, Math.round(durMs / 1000)));
+    if (cssTrack.animationDirection === "reverse") direction = "right";
+
+    rootEl.setAttribute("data-readdy-widget", JSON.stringify({
+      kind: "marquee",
+      items,
+      speedSec,
+      gap: Number.isFinite(gapVal) && gapVal > 0 ? Math.round(gapVal) : 36,
+      direction,
+      pauseOnHover: true,
+      bgColor: !isTransparent(cssRoot.backgroundColor) ? cssRoot.backgroundColor : "transparent",
+      textColor: cssRoot.color || "#2d2725",
+      borderColor: parseFloat(cssRoot.borderTopWidth || "0") > 0 && !isTransparent(cssRoot.borderTopColor) ? cssRoot.borderTopColor : "transparent",
+      fontFamily: cssRoot.fontFamily,
+      itemHeight: maxImgHeight > 16 ? Math.min(120, Math.max(20, Math.round(maxImgHeight))) : 40,
+    }));
+    markWidgetSkip(rootEl);
+  }
+
+  // --- 6. Generic Catch-All State Switcher ---
+  for (const box of Array.from(document.querySelectorAll("section, div"))) {
+    const container = box as HTMLElement;
+    if (isAlreadyWidget(container) || container.closest("header, nav, footer, form")) continue;
+    const rect = container.getBoundingClientRect();
+    if (rect.height < 100 || rect.height > window.innerHeight * 1.6 || rect.width < 220) continue;
+
+    // Find a small direct/nested button trigger group inside this container
+    const btns = Array.from(container.querySelectorAll("button")).filter(isTriggerButton);
+    if (btns.length < 2 || btns.length > 8) continue;
+    const firstParent = btns[0].parentElement;
+    if (!firstParent || !btns.every((b) => b.parentElement === firstParent)) continue;
+
+    // Pick a sibling content element under container (outside the trigger bar)
+    const triggerWrap = firstParent.parentElement === container ? firstParent : firstParent;
+    const contentEl = Array.from(container.children).find(
+      (c) =>
+        c !== triggerWrap &&
+        !c.contains(firstParent) &&
+        isVisibleEl(c as HTMLElement) &&
+        c.getBoundingClientRect().height >= 48 &&
+        (normText(c.textContent).length >= 16 || Boolean(c.querySelector("img"))),
+    ) as HTMLElement | undefined;
+    if (!contentEl) continue;
+
+    const startUrl = location.href;
+    const sig0 = panelSignature(contentEl);
+    btns[1].click();
+    await wait(160);
+    if (location.href !== startUrl) continue;
+    if (panelSignature(contentEl) === sig0) {
+      btns[0].click();
+      await wait(120);
+      continue;
+    }
+
+    btns[0].click();
+    await wait(140);
+    const cssActive = getComputedStyle(btns[0]);
+    const cssInactive = getComputedStyle(btns[1]);
+    const cssContainer = getComputedStyle(container);
+
+    const states: Array<{ label: string; blocks: Array<Record<string, unknown>> }> = [];
+    for (let i = 0; i < btns.length; i++) {
+      if (i > 0) {
+        btns[i].click();
+        await wait(140);
+        if (location.href !== startUrl) break;
+      }
+      states.push({
+        label: normText(btns[i].textContent) || `Option ${i + 1}`,
+        blocks: snapshotSafeTree(contentEl),
+      });
+    }
+    btns[0].click();
+    await wait(120);
+    if (states.length < 2) continue;
+
+    container.setAttribute("data-readdy-widget", JSON.stringify({
+      kind: "state-switch",
+      states,
+      triggerBg: !isTransparent(cssInactive.backgroundColor) ? cssInactive.backgroundColor : "transparent",
+      activeTriggerBg: !isTransparent(cssActive.backgroundColor) ? cssActive.backgroundColor : "#2d2725",
+      triggerTextColor: cssInactive.color || "#5c534e",
+      activeTriggerTextColor: cssActive.color || "#ffffff",
+      borderColor: !isTransparent(cssInactive.borderTopColor) ? cssInactive.borderTopColor : "rgba(45, 39, 37, 0.14)",
+      bgColor: !isTransparent(cssContainer.backgroundColor) ? cssContainer.backgroundColor : "transparent",
+      fontFamily: cssActive.fontFamily || cssContainer.fontFamily,
+    }));
+    markWidgetSkip(container);
+  }
+}
+
 export type RenderedPage = {
   url: string;
   images: { desktop: string; tablet: string; phone: string };
@@ -910,6 +1954,7 @@ export async function captureRenderedPage(
     const capture = ${captureVisiblePage.toString()};
     const measure = ${measurePageLayout.toString()};
     const prepareNavigation = ${prepareNavigationForImport.toString()};
+    const extractWidgets = ${extractInteractiveWidgets.toString()};
     const images = {}, scenes = {}, geometry = {}, limitations = new Set();
     let unwrappedIds = null;
     await page.setRequestInterception(true);
@@ -989,6 +2034,7 @@ export async function captureRenderedPage(
       images[device] = await page.screenshot({ type: "jpeg", encoding: "base64", quality: 65, fullPage: true });
       if (!context.screenshotsOnly) {
         await page.evaluate(prepareNavigation);
+        await page.evaluate(extractWidgets);
         const result = await page.evaluate(capture, unwrappedIds);
         if (!result.scenes.length) throw new Error("No visible sections");
         if (unwrappedIds === null && Array.isArray(result.unwrapped)) unwrappedIds = result.unwrapped;

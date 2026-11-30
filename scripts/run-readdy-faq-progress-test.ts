@@ -611,7 +611,8 @@ assert.ok(syncServeIdx > 0, 'Found Deno.serve in framer-mcp-sync/index.ts');
 const pureSyncTs = syncTs
   .slice(0, syncServeIdx)
   .replace(/import\s+"jsr:[^"]+";\s*/g, '')
-  .replace(/import\s+\{[\s\S]*?\}\s+from\s+"\.\.\/_shared\/framer-mcp\.ts";\s*/g, '');
+  .replace(/import\s+\{[\s\S]*?\}\s+from\s+"\.\.\/_shared\/framer-mcp\.ts";\s*/g, '')
+  .replace(/import\s+\{[\s\S]*?\}\s+from\s+"\.\.\/_shared\/readdy-code-components\.ts";\s*/g, '');
 
 const compiledSync = ts.transpileModule(
   `${pureSyncTs}\nmodule.exports = { buildSectionOps, buildNodeOps };`,

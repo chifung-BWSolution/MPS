@@ -6,6 +6,7 @@ import { captureRenderedPage, captureVisiblePage, formatBrowserlessError, publis
 import { fitCapturedImage, splitCssLayers } from '../supabase/functions/_shared/readdy-image-layout.ts';
 import { CAPTURE_DEVICES, comparePageLayouts, LAYOUT_MEASUREMENT_VERSION, type PageLayout } from '../supabase/functions/_shared/readdy-layout-score.ts';
 import { inferContainerStackLayout } from '../supabase/functions/_shared/readdy-stack-layout.ts';
+import { CODE_COMPONENTS, WIDGET_CONTROL_TITLES } from '../supabase/functions/_shared/readdy-code-components.ts';
 import { applyPaintedTextCase, mergePaintedText, readPaintedTextLines } from '../supabase/functions/_shared/readdy-text-layout.ts';
 import { analyzeReaddyFileMap } from '../src/lib/readdyProjectAnalyzer.ts';
 
@@ -36,6 +37,7 @@ const phone = {
 };
 const devices = { desktop: 1440, tablet: 834, phone: 390 };
 const navigationCaptures: number[] = [];
+const widgetCaptures: number[] = [];
 const provider: typeof fetch = async (input, init) => {
   assert.equal(new URL(String(input)).pathname, '/function');
   const { code, context } = JSON.parse(String(init?.body));
@@ -44,6 +46,7 @@ const provider: typeof fetch = async (input, init) => {
   assert.ok(code.includes('globalThis.readPaintedTextLines ='), 'Browserless script must inject readPaintedTextLines into page context');
   assert.ok(code.includes('globalThis.fitCapturedImage ='), 'Browserless script must inject fitCapturedImage into page context');
   assert.ok(code.includes('globalThis.inferContainerStackLayout ='), 'Browserless script must inject inferContainerStackLayout into page context');
+  assert.ok(code.includes('extractInteractiveWidgets'), 'Browserless script must include extractInteractiveWidgets');
   const moduleUrl = 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
   const program = await import(moduleUrl);
   let width = 0;
@@ -58,6 +61,10 @@ const provider: typeof fetch = async (input, init) => {
       evaluate: async (fn: () => unknown) => {
         if (fn.name === 'prepareNavigationForImport') {
           navigationCaptures.push(width);
+          return;
+        }
+        if (fn.name === 'extractInteractiveWidgets') {
+          widgetCaptures.push(width);
           return;
         }
         if (fn.name === 'captureVisiblePage') return { scenes: [width === devices.phone ? phone : root], limitations: [] };
@@ -75,6 +82,7 @@ assert.deepEqual(capture.scenes.phone, [phone]);
 const preview = await captureRenderedPage(url, 1440, 'fixture-token', provider, true);
 assert.deepEqual(preview.scenes, {});
 assert.deepEqual(navigationCaptures, Object.values(devices), 'Prepare navigation for every imported viewport only');
+assert.deepEqual(widgetCaptures, Object.values(devices), 'Extract interactive widgets for every imported viewport only');
 const iconSource = 'data:image/png;base64,YQ==';
 const iconInHeader = { src: iconSource };
 const iconOnPhone = { src: iconSource };
@@ -131,13 +139,17 @@ await assert.rejects(() => captureRenderedPage(url, 1440, 'fixture-token', async
 // Load the production Edge functions without serving HTTP or loading remote dependencies.
 const file = 'supabase/functions/framer-mcp-sync/index.ts';
 const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
-const mapper = source.statements
-  .filter((statement) => !ts.isImportDeclaration(statement) && !statement.getText(source).startsWith('Deno.serve('))
-  .map((statement) => statement.getText(source)).join('\n');
-const output = ts.transpileModule(mapper + '\nexport { buildRenderedOps, buildFramerProgram, canUseFlowRoots };', {
+const codeCompSource = readFileSync('supabase/functions/_shared/readdy-code-components.ts', 'utf8');
+const mapper = [
+  codeCompSource.replace(/\bexport\s+/g, ''),
+  ...source.statements
+    .filter((statement) => !ts.isImportDeclaration(statement) && !statement.getText(source).startsWith('Deno.serve('))
+    .map((statement) => statement.getText(source)),
+].join('\n');
+const output = ts.transpileModule(mapper + '\nexport { buildRenderedOps, buildFramerProgram, canUseFlowRoots, collectCodeComponents };', {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 }).outputText;
-const { buildRenderedOps, buildFramerProgram, canUseFlowRoots } = await import('data:text/javascript;base64,' + Buffer.from(output).toString('base64'));
+const { buildRenderedOps, buildFramerProgram, canUseFlowRoots, collectCodeComponents } = await import('data:text/javascript;base64,' + Buffer.from(output).toString('base64'));
 const ops = buildRenderedOps({ id: 'dom-0', renderedScenes: { desktop: root, tablet: root, phone } });
 assert.equal(ops[0].attrs.elementId, 'readdy-dom-0');
 assert.equal(ops[0].responsive.phone.height, '600px');
@@ -1478,6 +1490,406 @@ assert.equal(
       else (globalThis as Record<string, unknown>)[k] = v;
     }
   }
+}
+
+// --- Interactive Code Components (Accordion, Carousel, Mobile Menu, Tabs, Marquee, State-Switch, Form) ---
+{
+  for (const kind of ['accordion', 'carousel', 'mobile-menu', 'tabs', 'marquee', 'state-switch', 'form'] as const) {
+    const bundle = CODE_COMPONENTS[kind];
+    assert.ok(bundle, `CODE_COMPONENTS has ${kind}`);
+    assert.ok(bundle.filePath.endsWith('.tsx'), `${kind} filePath ends with .tsx`);
+    assert.match(bundle.source, /export default function /, `${kind} exports default component`);
+    assert.match(bundle.source, /addPropertyControls\(/, `${kind} registers Framer property controls`);
+    assert.match(bundle.source, /@framerSupportedLayoutHeight/, `${kind} declares Framer layout height annotation`);
+    assert.ok(!/dangerouslySetInnerHTML/.test(bundle.source), `${kind} has zero dangerouslySetInnerHTML`);
+  }
+  assert.match(CODE_COMPONENTS['mobile-menu'].source, /createPortal\(/, 'Mobile menu drawer portals to document.body');
+
+  // Verify captureVisiblePage converts data-readdy-widget into widget nodes and skips data-readdy-skip
+  type MockWidgetStyle = Record<string, string>;
+  interface MockWidgetEl {
+    tagName: string;
+    styleMap: MockWidgetStyle;
+    rect: { left: number; top: number; right: number; bottom: number; width: number; height: number };
+    children: MockWidgetEl[];
+    childNodes: Array<MockWidgetEl | { nodeType: number; textContent: string }>;
+    matches: (sel: string) => boolean;
+    closest: (sel: string) => MockWidgetEl | null;
+    querySelector: (sel: string) => MockWidgetEl | null;
+    querySelectorAll: () => MockWidgetEl[];
+    getAttribute: (attr: string) => string | null;
+    hasAttribute: (attr: string) => boolean;
+    getBoundingClientRect: () => MockWidgetEl['rect'];
+  }
+  const makeWEl = (
+    tag: string,
+    r: { left: number; top: number; width: number; height: number },
+    styleOverrides: MockWidgetStyle,
+    children: MockWidgetEl[] = [],
+    attrs: Record<string, string> = {},
+  ): MockWidgetEl => ({
+    tagName: tag.toUpperCase(),
+    styleMap: {
+      display: 'block',
+      visibility: 'visible',
+      opacity: '1',
+      position: 'static',
+      backgroundColor: 'rgba(0, 0, 0, 0)',
+      backgroundImage: 'none',
+      borderRadius: '0px',
+      borderWidth: '0px',
+      borderTopWidth: '0px',
+      padding: '0px',
+      margin: '0px',
+      maxWidth: 'none',
+      minHeight: '0px',
+      overflow: 'visible',
+      color: 'rgb(45, 39, 37)',
+      fontFamily: 'Noto Sans TC',
+      fontSize: '16px',
+      fontWeight: '400',
+      lineHeight: '24px',
+      letterSpacing: '0px',
+      textAlign: 'left',
+      textTransform: 'none',
+      flexGrow: '0',
+      ...styleOverrides,
+    },
+    rect: { ...r, right: r.left + r.width, bottom: r.top + r.height },
+    children,
+    childNodes: children,
+    matches: (sel: string) => sel.split(',').map((s) => s.trim().toLowerCase()).includes(tag.toLowerCase()),
+    closest: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getAttribute: (attr: string) => attrs[attr] ?? null,
+    hasAttribute: (attr: string) => Object.prototype.hasOwnProperty.call(attrs, attr),
+    getBoundingClientRect() { return this.rect; },
+  });
+
+  const faqWidgetJson = JSON.stringify({
+    kind: 'accordion',
+    items: [
+      { question: '最少要幾耐前預約？', answer: '一般活動建議最少四至六星期前聯絡我們。' },
+      { question: '預算不多，可以只找一位司儀或模特兒嗎？', answer: '可以。' },
+    ],
+    defaultOpenIndex: 0,
+  });
+  const carouselWidgetJson = JSON.stringify({
+    kind: 'carousel',
+    slides: [{ src: origin + '/s1.jpg' }, { src: origin + '/s2.jpg' }],
+    autoplay: true,
+    showDots: true,
+  });
+  const menuWidgetJson = JSON.stringify({
+    kind: 'mobile-menu',
+    links: [{ label: '主頁', href: '/' }, { label: '關於我們', href: '/about' }],
+    ctaLabel: '網上報價',
+    ctaHref: '/contact',
+  });
+  const tabsWidgetJson = JSON.stringify({
+    kind: 'tabs',
+    tabs: [
+      { label: 'Models', blocks: [{ tag: 'p', text: 'Runway & editorial models' }] },
+      { label: 'MCs', blocks: [{ tag: 'p', text: 'Bilingual event hosts' }] },
+    ],
+    layout: 'horizontal',
+    activeTabBg: '#ac2536',
+  });
+  const marqueeWidgetJson = JSON.stringify({
+    kind: 'marquee',
+    items: [
+      { text: 'Brand A', imageSrc: origin + '/a.png' },
+      { text: 'Brand B', imageSrc: origin + '/b.png' },
+      { text: 'Brand C', imageSrc: origin + '/c.png' },
+    ],
+    speedSec: 24,
+    gap: 40,
+  });
+  const stateSwitchWidgetJson = JSON.stringify({
+    kind: 'state-switch',
+    states: [
+      { label: 'Monthly', blocks: [{ tag: 'h3', text: '$99 / mo' }] },
+      { label: 'Yearly', blocks: [{ tag: 'h3', text: '$890 / yr' }] },
+    ],
+    activeTriggerBg: '#2d2725',
+  });
+  const formWidgetJson = JSON.stringify({
+    kind: 'form',
+    columns: 2,
+    fields: [
+      { name: 'name', label: '姓名', type: 'text', placeholder: '您的稱呼', required: true, span: 1 },
+      { name: 'email', label: '電郵', type: 'email', placeholder: 'name@company.com', required: true, span: 1 },
+      { name: 'service', label: '服務類型', type: 'select', options: ['司儀', '模特兒', '舞台設計'], span: 2 },
+      { name: 'notes', label: '備註', type: 'textarea', rows: 4, span: 2 },
+    ],
+    submitLabel: '立即預約',
+    actionUrl: 'https://example.com/api/lead',
+  });
+
+  const wHeader = makeWEl(
+    'header',
+    { left: 0, top: 0, width: 390, height: 64 },
+    { position: 'fixed', backgroundColor: 'rgb(253, 249, 246)' },
+    [makeWEl('button', { left: 334, top: 12, width: 40, height: 40 }, { display: 'inline-flex' }, [], { 'data-readdy-widget': menuWidgetJson })],
+  );
+  const wHero = makeWEl(
+    'section',
+    { left: 0, top: 0, width: 390, height: 500 },
+    { position: 'relative' },
+    [
+      makeWEl('div', { left: 0, top: 0, width: 390, height: 500 }, { position: 'absolute' }, [], { 'data-readdy-widget': carouselWidgetJson }),
+      makeWEl('div', { left: 300, top: 460, width: 60, height: 12 }, { position: 'absolute' }, [], { 'data-readdy-skip': '1' }),
+    ],
+  );
+  const wFaq = makeWEl(
+    'section',
+    { left: 0, top: 500, width: 390, height: 420 },
+    { display: 'block', padding: '32px 16px' },
+    [makeWEl('div', { left: 16, top: 532, width: 358, height: 356 }, {}, [], { 'data-readdy-widget': faqWidgetJson })],
+  );
+  const wTabs = makeWEl(
+    'section',
+    { left: 0, top: 920, width: 390, height: 380 },
+    { display: 'block', padding: '32px 16px' },
+    [makeWEl('div', { left: 16, top: 952, width: 358, height: 316 }, {}, [], { 'data-readdy-widget': tabsWidgetJson })],
+  );
+  const wMarquee = makeWEl(
+    'section',
+    { left: 0, top: 1300, width: 390, height: 110 },
+    { display: 'block', padding: '16px 0' },
+    [makeWEl('div', { left: 0, top: 1316, width: 390, height: 78 }, {}, [], { 'data-readdy-widget': marqueeWidgetJson })],
+  );
+  const wSwitch = makeWEl(
+    'section',
+    { left: 0, top: 1410, width: 390, height: 320 },
+    { display: 'block', padding: '24px 16px' },
+    [makeWEl('div', { left: 16, top: 1434, width: 358, height: 272 }, {}, [], { 'data-readdy-widget': stateSwitchWidgetJson })],
+  );
+  const wForm = makeWEl(
+    'section',
+    { left: 0, top: 1730, width: 390, height: 460 },
+    { display: 'block', padding: '24px 16px' },
+    [makeWEl('form', { left: 16, top: 1754, width: 358, height: 412 }, {}, [], { 'data-readdy-widget': formWidgetJson })],
+  );
+  const wRoot = makeWEl('div', { left: 0, top: 0, width: 390, height: 2190 }, {}, [wHeader, wHero, wFaq, wTabs, wMarquee, wSwitch, wForm]);
+
+  const prevWGlobals = {
+    document: (globalThis as Record<string, unknown>).document,
+    getComputedStyle: (globalThis as Record<string, unknown>).getComputedStyle,
+    Node: (globalThis as Record<string, unknown>).Node,
+    Element: (globalThis as Record<string, unknown>).Element,
+    HTMLImageElement: (globalThis as Record<string, unknown>).HTMLImageElement,
+  };
+  class DummyWEl {}
+  class DummyWImg extends DummyWEl {}
+  const attachW = (el: MockWidgetEl) => {
+    Object.setPrototypeOf(el, DummyWEl.prototype);
+    el.children.forEach(attachW);
+  };
+  attachW(wRoot);
+  let capturedWidgets: Array<Record<string, unknown>> = [];
+  try {
+    (globalThis as Record<string, unknown>).Element = DummyWEl;
+    (globalThis as Record<string, unknown>).HTMLImageElement = DummyWImg;
+    (globalThis as Record<string, unknown>).Node = { TEXT_NODE: 3 };
+    (globalThis as Record<string, unknown>).getComputedStyle = (el: MockWidgetEl) => ({
+      ...el.styleMap,
+      getPropertyValue: (k: string) => el.styleMap[k] || '',
+    });
+    (globalThis as Record<string, unknown>).document = {
+      documentElement: { clientWidth: 390, scrollHeight: 920 },
+      body: wRoot,
+      querySelector: () => wRoot,
+      createElement: () => ({ width: 1, height: 1, getContext: () => null }),
+      createRange: () => ({ setStart: () => {}, setEnd: () => {}, getClientRects: () => [] }),
+    };
+    const wCap = await captureVisiblePage(null);
+    capturedWidgets = wCap.scenes as Array<Record<string, unknown>>;
+    assert.equal(wCap.limitations.length, 0, 'Converted widget buttons do not emit static-control limitations');
+    const [capWHeader, capWHero, capWFaq, capWTabs, capWMarquee, capWSwitch, capWForm] = capturedWidgets;
+    assert.equal(((capWHeader.children as Array<Record<string, unknown>>)[0]).type, 'widget');
+    assert.equal(((capWHero.children as Array<Record<string, unknown>>).length), 1, 'data-readdy-skip static dots are omitted');
+    assert.equal(((capWHero.children as Array<Record<string, unknown>>)[0]).type, 'widget');
+    const capFaqNode = (capWFaq.children as Array<Record<string, unknown>>)[0];
+    assert.equal(capFaqNode.type, 'widget');
+    assert.equal((capFaqNode.layout as Record<string, unknown>).height, 'auto');
+    const capTabsNode = (capWTabs.children as Array<Record<string, unknown>>)[0];
+    assert.equal(capTabsNode.type, 'widget');
+    assert.equal((capTabsNode.layout as Record<string, unknown>).height, 'auto');
+    assert.equal(capTabsNode.name, 'Interactive Tabs');
+    const capMarqueeNode = (capWMarquee.children as Array<Record<string, unknown>>)[0];
+    assert.equal(capMarqueeNode.type, 'widget');
+    assert.equal(capMarqueeNode.name, 'Infinite Marquee');
+    const capSwitchNode = (capWSwitch.children as Array<Record<string, unknown>>)[0];
+    assert.equal(capSwitchNode.type, 'widget');
+    assert.equal((capSwitchNode.layout as Record<string, unknown>).height, 'auto');
+    assert.equal(capSwitchNode.name, 'Interactive Switcher');
+    const capFormNode = (capWForm.children as Array<Record<string, unknown>>)[0];
+    assert.equal(capFormNode.type, 'widget');
+    assert.equal((capFormNode.layout as Record<string, unknown>).height, 'auto');
+    assert.equal(capFormNode.name, 'Interactive Form');
+  } finally {
+    for (const [k, v] of Object.entries(prevWGlobals)) {
+      if (v === undefined) delete (globalThis as Record<string, unknown>)[k];
+      else (globalThis as Record<string, unknown>)[k] = v;
+    }
+  }
+
+  // Test buildRenderedOps + collectCodeComponents + buildFramerProgram with ComponentInstanceNode
+  const [capWHeader, capWHero, capWFaq, capWTabs, capWMarquee, capWSwitch, capWForm] = capturedWidgets;
+  const desktopNoMenuHeader = {
+    id: 'dom-0',
+    type: 'section',
+    htmlTag: 'header',
+    layout: { position: 'fixed', width: '100%', height: '80px', left: '0px', top: '0px' },
+    children: [],
+  };
+  const headerWidgetOps = buildRenderedOps({
+    id: 'dom-0',
+    renderedScenes: { desktop: desktopNoMenuHeader, phone: capWHeader },
+  });
+  const menuOp = headerWidgetOps.find((op: { op: string }) => op.op === 'widget');
+  assert.ok(menuOp, 'Phone-only mobile menu emits widget op');
+  assert.equal(menuOp.attrs.visible, false, 'Mobile menu hidden on desktop');
+  assert.equal(menuOp.responsive.phone.visible, true, 'Mobile menu visible on phone');
+
+  const heroWidgetOps = buildRenderedOps({ id: 'dom-1', renderedScenes: { desktop: capWHero, phone: capWHero } });
+  const faqWidgetOps = buildRenderedOps({ id: 'dom-2', renderedScenes: { desktop: capWFaq, phone: capWFaq } });
+  const tabsWidgetOps = buildRenderedOps({ id: 'dom-3', renderedScenes: { desktop: capWTabs, phone: capWTabs } });
+  const marqueeWidgetOps = buildRenderedOps({ id: 'dom-4', renderedScenes: { desktop: capWMarquee, phone: capWMarquee } });
+  const switchWidgetOps = buildRenderedOps({ id: 'dom-5', renderedScenes: { desktop: capWSwitch, phone: capWSwitch } });
+  const formWidgetOps = buildRenderedOps({ id: 'dom-6', renderedScenes: { desktop: capWForm, phone: capWForm } });
+  const allWidgetOps = [...headerWidgetOps, ...heroWidgetOps, ...faqWidgetOps, ...tabsWidgetOps, ...marqueeWidgetOps, ...switchWidgetOps, ...formWidgetOps];
+  const codeBundle = collectCodeComponents(allWidgetOps);
+  assert.deepEqual(
+    Object.keys(codeBundle || {}).sort(),
+    ['accordion', 'carousel', 'form', 'marquee', 'mobile-menu', 'state-switch', 'tabs'],
+  );
+
+  const createdFiles: string[] = [];
+  const insertedNodes: Array<{ type: string; id: string; attrs: Record<string, unknown> }> = [];
+  const wBpDesktop = { id: 'wbp-d', name: 'Desktop', type: 'FrameNode', layout: 'stack', width: '1440px', children: [] as Array<{ id: string; elementId: string }> };
+  const wBpTablet = { id: 'wbp-t', name: 'Tablet', type: 'FrameNode', width: '834px', left: '1520px' };
+  const wBpPhone = { id: 'wbp-p', name: 'Phone', type: 'FrameNode', width: '390px', left: '2434px' };
+  const wPage = { id: 'wpg', path: '/widgets', type: 'WebPageNode', children: [wBpDesktop, wBpTablet, wBpPhone] };
+  const wNodeMap = new Map<string, Record<string, unknown>>([['wpg', wPage], ['wbp-d', wBpDesktop]]);
+  const makeMockWidgetApi = (canManageCodeFiles: boolean) => ({
+    getCapabilities: async () => ({ canManageCodeFiles }),
+    components: { list: async () => ({ project: { canvas: [], code: {} }, external: [], additional: [] }) },
+    files: {
+      create: async (filePath: string) => {
+        createdFiles.push(filePath);
+        const id = 'code_' + filePath.replace(/\W+/g, '_');
+        return { components: [{ id, displayName: filePath, type: 'component' }], diagnostics: [] };
+      },
+      write: async (filePath: string) => {
+        const id = 'code_' + filePath.replace(/\W+/g, '_');
+        return { components: [{ id, displayName: filePath, type: 'component' }], diagnostics: [] };
+      },
+    },
+    controls: {
+      components: async (ids: string[]) => Object.fromEntries(ids.map((id) => {
+        if (id.includes('ReaddyAccordion')) {
+          return [id, { controls: { ctrl_items: { id: 'ctrl_items', title: 'Items JSON' }, ctrl_open: { id: 'ctrl_open', title: 'Default Open' } } }];
+        }
+        if (id.includes('ReaddyCarousel')) {
+          return [id, { controls: { ctrl_slides: { id: 'ctrl_slides', title: 'Slides JSON' }, ctrl_auto: { id: 'ctrl_auto', title: 'Autoplay' } } }];
+        }
+        if (id.includes('ReaddyTabs')) {
+          return [id, { controls: { ctrl_tabs: { id: 'ctrl_tabs', title: 'Tabs JSON' }, ctrl_layout: { id: 'ctrl_layout', title: 'Layout' } } }];
+        }
+        if (id.includes('ReaddyMarquee')) {
+          return [id, { controls: { ctrl_m_items: { id: 'ctrl_m_items', title: 'Items JSON' }, ctrl_speed: { id: 'ctrl_speed', title: 'Speed (sec)' } } }];
+        }
+        if (id.includes('ReaddyStateSwitch')) {
+          return [id, { controls: { ctrl_states: { id: 'ctrl_states', title: 'States JSON' }, ctrl_trig_bg: { id: 'ctrl_trig_bg', title: 'Active Trigger Background' } } }];
+        }
+        if (id.includes('ReaddyForm')) {
+          return [id, { controls: { ctrl_fields: { id: 'ctrl_fields', title: 'Fields JSON' }, ctrl_submit: { id: 'ctrl_submit', title: 'Submit Label' }, ctrl_action: { id: 'ctrl_action', title: 'Webhook / Action URL' }, ctrl_cols: { id: 'ctrl_cols', title: 'Columns' } } }];
+        }
+        return [id, { controls: { ctrl_links: { id: 'ctrl_links', title: 'Links JSON' }, ctrl_cta: { id: 'ctrl_cta', title: 'CTA Label' } } }];
+      })),
+    },
+    tree: {
+      get: (id: string) => wNodeMap.get(id),
+      getNodesOfTypes: () => [wPage],
+      insert: (type: string, id: string, attrs: Record<string, unknown>) => {
+        insertedNodes.push({ type, id, attrs });
+        const n = { id, type, ...attrs, children: [] };
+        wNodeMap.set(id, n);
+        const p = wNodeMap.get(String(attrs.parent || '')) as { children?: Array<{ id: string; elementId: string }> } | undefined;
+        if (p && Array.isArray(p.children)) p.children.push({ id, elementId: String(attrs.elementId || '') });
+        return n;
+      },
+      remove: () => {},
+      setParent: () => {},
+      patch: () => {},
+      assetReference: async (u: string) => ({ url: u }),
+    },
+  });
+
+  const widgetProgram = buildFramerProgram({
+    stamp: 'wtest',
+    pagePath: '/widgets',
+    pageTitle: 'Widgets',
+    pageNodeId: 'wpg',
+    desktopWidth: '1440px',
+    rendered: true,
+    flowRoots: true,
+    codeComponents: codeBundle,
+    controlTitles: WIDGET_CONTROL_TITLES,
+    pageGeometry: { desktop: { height: 2190 }, tablet: { height: 2190 }, phone: { height: 2190 } },
+    sections: [
+      { marker: 'readdy-dom-0', ops: headerWidgetOps },
+      { marker: 'readdy-dom-1', ops: heroWidgetOps },
+      { marker: 'readdy-dom-2', ops: faqWidgetOps },
+      { marker: 'readdy-dom-3', ops: tabsWidgetOps },
+      { marker: 'readdy-dom-4', ops: marqueeWidgetOps },
+      { marker: 'readdy-dom-5', ops: switchWidgetOps },
+      { marker: 'readdy-dom-6', ops: formWidgetOps },
+    ],
+    expectedMarkers: ['readdy-dom-0', 'readdy-dom-1', 'readdy-dom-2', 'readdy-dom-3', 'readdy-dom-4', 'readdy-dom-5', 'readdy-dom-6'],
+  });
+  assert.match(widgetProgram, /const titleMap = spec\.controlTitles \|\| \{\};/, 'Generated program resolves control titles dynamically');
+  const widgetRes = await new Function('api', `return (async () => { ${widgetProgram} })();`)(makeMockWidgetApi(true));
+  assert.deepEqual(widgetRes.missingMarkers, []);
+  assert.deepEqual(
+    createdFiles.sort(),
+    ['ReaddyAccordion.tsx', 'ReaddyCarousel.tsx', 'ReaddyForm.tsx', 'ReaddyMarquee.tsx', 'ReaddyMobileMenu.tsx', 'ReaddyStateSwitch.tsx', 'ReaddyTabs.tsx'],
+  );
+  const instances = insertedNodes.filter((n) => n.type === 'ComponentInstanceNode');
+  assert.equal(instances.length, 7, 'All 7 interactive widgets insert as ComponentInstanceNode');
+  const faqInstance = instances.find((n) => String(n.attrs.component).includes('ReaddyAccordion'));
+  assert.ok(faqInstance, 'Accordion ComponentInstanceNode inserted');
+  assert.ok(typeof faqInstance!.attrs.$control__ctrl_items === 'string' && String(faqInstance!.attrs.$control__ctrl_items).includes('最少要幾耐前預約？'));
+  assert.equal(faqInstance!.attrs.$control__ctrl_open, 0);
+  assert.equal(faqInstance!.attrs.itemsJson, undefined, 'Raw prop names must not be written instead of $control__<id>');
+
+  const carouselInstance = instances.find((n) => String(n.attrs.component).includes('ReaddyCarousel'));
+  assert.ok(carouselInstance && String(carouselInstance.attrs.$control__ctrl_slides).includes('/s2.jpg'));
+  const menuInstance = instances.find((n) => String(n.attrs.component).includes('ReaddyMobileMenu'));
+  assert.ok(menuInstance && String(menuInstance.attrs.$control__ctrl_links).includes('/about'));
+  const tabsInstance = instances.find((n) => String(n.attrs.component).includes('ReaddyTabs'));
+  assert.ok(tabsInstance && String(tabsInstance.attrs.$control__ctrl_tabs).includes('Runway & editorial models'));
+  assert.equal(tabsInstance!.attrs.$control__ctrl_layout, 'horizontal');
+  const marqueeInstance = instances.find((n) => String(n.attrs.component).includes('ReaddyMarquee'));
+  assert.ok(marqueeInstance && String(marqueeInstance.attrs.$control__ctrl_m_items).includes('Brand C'));
+  assert.equal(marqueeInstance!.attrs.$control__ctrl_speed, 24);
+  const switchInstance = instances.find((n) => String(n.attrs.component).includes('ReaddyStateSwitch'));
+  assert.ok(switchInstance && String(switchInstance.attrs.$control__ctrl_states).includes('$890 / yr'));
+  assert.equal(switchInstance!.attrs.$control__ctrl_trig_bg, '#2d2725');
+  const formInstance = instances.find((n) => String(n.attrs.component).includes('ReaddyForm'));
+  assert.ok(formInstance && String(formInstance.attrs.$control__ctrl_fields).includes('"service"'));
+  assert.equal(formInstance!.attrs.$control__ctrl_submit, '立即預約');
+  assert.equal(formInstance!.attrs.$control__ctrl_action, 'https://example.com/api/lead');
+  assert.equal(formInstance!.attrs.$control__ctrl_cols, 2);
+
+  // Verify graceful fallback when canManageCodeFiles is false
+  insertedNodes.length = 0;
+  const noCodeRes = await new Function('api', `return (async () => { ${widgetProgram} })();`)(makeMockWidgetApi(false));
+  assert.equal(insertedNodes.some((n) => n.type === 'ComponentInstanceNode'), false);
+  assert.ok((noCodeRes.warnings as string[]).some((w) => w.includes('Code Components')));
 }
 
 console.log('Readdy rendered source and Framer breakpoint tests passed');
