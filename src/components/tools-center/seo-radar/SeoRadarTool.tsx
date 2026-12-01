@@ -605,9 +605,9 @@ export function SeoRadarTool() {
 
       {/* 指標列 */}
       <div className="flex flex-wrap gap-2">
-        <MetricItem label="抓取詞" value={counts.all} />
-        <MetricItem label="GSC" value={counts.gsc} tone="teal" />
-        <MetricItem label="建議詞" value={counts.suggest} />
+        <MetricItem label="仍在第 2 頁" value={counts.hold} tone="teal" />
+        <MetricItem label="剛掉出第 2 頁" value={counts.recover} tone="amber" />
+        <MetricItem label="已在首頁" value={counts.page1} />
         <MetricItem label="已採納" value={counts.adopted} tone="emerald" />
       </div>
 
