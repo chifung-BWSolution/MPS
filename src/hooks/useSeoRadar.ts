@@ -30,7 +30,7 @@ import type {
 
 const SITE_COLUMNS = 'id,website_name,domain_url,brand,status,gsc_site_url,level';
 const IDEA_COLUMNS =
-  'id,website_profile_id,keyword,normalized_keyword,source,market_code,language_code,impressions,clicks,ctr,avg_position,seed_keyword,score,status,adopted_keyword_id,run_id,first_seen_at,last_seen_at';
+  'id,website_profile_id,keyword,normalized_keyword,source,market_code,language_code,impressions,clicks,ctr,avg_position,seed_keyword,score,action,parent_keyword,is_primary,score_reason,target_url,landing_checked,status,adopted_keyword_id,run_id,first_seen_at,last_seen_at';
 const RUN_COLUMNS =
   'id,trigger,status,sites_scanned,ideas_upserted,gsc_terms,suggest_terms,error_message,meta,started_at,finished_at';
 
@@ -63,6 +63,18 @@ function mapIdea(row: Record<string, unknown>): SeoRadarIdeaRow {
     avg_position: toNullableNumber(row.avg_position),
     seed_keyword: row.seed_keyword == null ? null : String(row.seed_keyword),
     score: toNumber(row.score),
+    action:
+      row.action === 'hold' ||
+      row.action === 'recover' ||
+      row.action === 'page1' ||
+      row.action === 'discard'
+        ? row.action
+        : null,
+    parent_keyword: row.parent_keyword == null ? null : String(row.parent_keyword),
+    is_primary: row.is_primary !== false,
+    score_reason: row.score_reason == null ? null : String(row.score_reason),
+    target_url: row.target_url == null ? null : String(row.target_url),
+    landing_checked: row.landing_checked === true,
     status:
       row.status === 'adopted' || row.status === 'ignored'
         ? (row.status as SeoRadarIdeaRow['status'])

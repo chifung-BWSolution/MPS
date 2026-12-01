@@ -12,22 +12,24 @@ import {
   type ContentActor,
 } from "../_shared/contentAuth.ts";
 import { fetchSuggestions } from "../_shared/google-suggest.ts";
+import { fetchSearchAnalytics, getGscAccessToken } from "../_shared/google-gsc.ts";
 import { loadGscMetrics } from "./gsc-aggregate.ts";
 import {
-  RADAR_GSC_BUDGET,
   RADAR_MANUAL_BUDGET_MS,
   RADAR_MANUAL_SITE_LIMIT,
   RADAR_MAX_IDEAS,
   RADAR_SCAN_BUDGET_MS,
   RADAR_SITE_LIMIT,
-  RADAR_SUGGEST_LOW_CONFIDENCE_LIMIT,
   RADAR_WINDOW_DAYS,
-  buildSuggestIdeas,
-  buildSuggestSeeds,
+  attachSuggestChildren,
+  canEnqueueRadarIdea,
+  classifyRadarRows,
   clampLimit,
-  mergeScanResults,
+  isSiteImpressionDrop,
+  periodImpressionTotals,
+  radarSplitDate,
+  radarSuggestSeeds,
   radarWindowStart,
-  selectGscIdeas,
 } from "../../../src/lib/seoRadar.ts";
 import type { RadarIdeaDraft } from "../../../src/lib/seoRadar.ts";
 import {
@@ -77,6 +79,10 @@ interface IdeaRow {
   impressions: number | string | null;
   avg_position: number | string | null;
   status: "new" | "adopted" | "ignored";
+  action: "hold" | "recover" | "page1" | "discard" | null;
+  is_primary: boolean | null;
+  target_url: string | null;
+  landing_checked: boolean | null;
 }
 
 interface ScanSiteResult {
@@ -241,6 +247,53 @@ async function finishRun(
   }
 }
 
+async function attachLandingPages(
+  db: Db,
+  siteUrls: readonly string[],
+  ideas: RadarIdeaDraft[],
+  warnings: string[],
+): Promise<void> {
+  const heads = ideas.filter(
+    (idea) => idea.is_primary && (idea.action === "hold" || idea.action === "recover"),
+  ).slice(0, 12);
+  if (heads.length === 0 || siteUrls.length === 0) return;
+
+  let token = "";
+  try {
+    token = await getGscAccessToken(db);
+  } catch (error) {
+    console.error("[seo-radar] landing token:", error);
+    warnings.push("landing_page_unavailable");
+    return;
+  }
+
+  const startDate = radarWindowStart(RADAR_WINDOW_DAYS);
+  const endDate = new Date().toISOString().slice(0, 10);
+  for (const idea of heads) {
+    try {
+      const rows = await fetchSearchAnalytics(
+        token,
+        siteUrls[0],
+        startDate,
+        endDate,
+        ["page"],
+        "final",
+        [{ dimension: "query", operator: "equals", expression: idea.keyword }],
+      );
+      idea.landing_checked = true;
+      const best = [...rows].sort((a, b) => b.impressions - a.impressions)[0];
+      idea.target_url = best?.keys[0] ?? null;
+      if (idea.target_url) {
+        idea.score_reason = [idea.score_reason, "已有落地頁，先檢查該頁"].filter(Boolean).join("。");
+      }
+    } catch (error) {
+      console.error("[seo-radar] landing page:", error);
+      warnings.push("landing_page_unavailable");
+      return;
+    }
+  }
+}
+
 async function scanSite(
   db: Db,
   site: SiteRow,
@@ -259,42 +312,25 @@ async function scanSite(
     warnings.push("gsc_not_linked");
   } else {
     const rows = await loadGscMetrics(db, siteUrls, radarWindowStart(RADAR_WINDOW_DAYS));
-    gscIdeas = selectGscIdeas(rows, Math.min(RADAR_GSC_BUDGET, limit));
+    const totals = periodImpressionTotals(rows, radarSplitDate());
+    if (isSiteImpressionDrop(totals.early, totals.late)) warnings.push("site_impression_drop");
+    gscIdeas = classifyRadarRows(rows).ideas;
     if (gscIdeas.length === 0) warnings.push("gsc_no_terms");
+    await attachLandingPages(db, siteUrls, gscIdeas, warnings);
   }
 
-  const seeds = buildSuggestSeeds({
-    gscTop: gscIdeas.map((idea) => idea.keyword),
-    websiteName: site.website_name,
-    brand: site.brand,
-    domainUrl: site.domain_url,
-  });
-
-  const suggest = await fetchSuggestions(
-    seeds.map((seed) => seed.phrase),
-    {
+  const seeds = radarSuggestSeeds(gscIdeas);
+  const suggest = seeds.length === 0
+    ? { terms: [], errors: [] as string[] }
+    : await fetchSuggestions(seeds, {
       hl: market.hl,
       gl: market.gl,
       deadline: Date.now() + RADAR_SCAN_BUDGET_MS,
-    },
-  );
+    });
   if (suggest.errors.length > 0) warnings.push("suggest_unavailable");
 
-  const seedImpressions = new Map<string, number>(
-    gscIdeas.map((idea) => [idea.normalized_keyword, idea.impressions] as [string, number]),
-  );
-  const suggestIdeas = buildSuggestIdeas({
-    suggestions: suggest.terms,
-    seeds,
-    seedImpressions,
-  });
-
-  // 低信度模式：GSC 完全沒有資料時只靠站名／域名／品牌推測，寧可少取
-  const effectiveLimit =
-    gscIdeas.length === 0
-      ? Math.min(limit, RADAR_SUGGEST_LOW_CONFIDENCE_LIMIT)
-      : limit;
-  const ideas = mergeScanResults({ gscIdeas, suggestIdeas, limit: effectiveLimit });
+  const suggestIdeas = attachSuggestChildren(suggest.terms, gscIdeas);
+  const ideas = [...gscIdeas, ...suggestIdeas].slice(0, limit);
   if (ideas.length === 0) warnings.push("ideas_empty");
 
   return {
@@ -345,6 +381,12 @@ async function persistIdeas(
     avg_position: idea.avg_position,
     seed_keyword: idea.seed_keyword,
     score: idea.score,
+    action: idea.action ?? null,
+    parent_keyword: idea.parent_keyword ?? null,
+    is_primary: idea.is_primary !== false,
+    score_reason: idea.score_reason ?? null,
+    target_url: idea.target_url ?? null,
+    landing_checked: idea.landing_checked === true,
     run_id: runId,
     last_seen_at: seenAt,
   }));
@@ -427,7 +469,7 @@ async function handleAdopt(body: Record<string, unknown>) {
 
   const { data, error } = await db
     .from("seo_keyword_ideas")
-    .select("id, website_profile_id, keyword, normalized_keyword, source, impressions, avg_position, status")
+    .select("id, website_profile_id, keyword, normalized_keyword, source, impressions, avg_position, status, action, is_primary, target_url, landing_checked")
     .eq("website_profile_id", siteId)
     .in("id", ideaIds);
   throwDb(error, "讀取候選詞失敗");
@@ -448,10 +490,10 @@ async function handleAdopt(body: Record<string, unknown>) {
     keyword: idea.keyword,
     normalized_keyword: idea.normalized_keyword,
     level: "level_3",
-    search_volume: Math.round(Number(idea.impressions) || 0),
+    search_volume: null,
     current_ranking: idea.avg_position == null ? null : Number(idea.avg_position),
     target_ranking: null,
-    target_page: null,
+    target_page: idea.target_url,
     difficulty_score: null,
     status: "monitoring",
     ai_generated: false,
@@ -504,11 +546,17 @@ async function handleAdopt(body: Record<string, unknown>) {
   }
 
   const keywordIds = [...ideaIdsByKeyword.keys()];
+  const enqueueIds = adoptable.flatMap((idea) => {
+    if (!canEnqueueRadarIdea(idea)) return [];
+    const keywordId = keywordIdByNormalized.get(idea.normalized_keyword);
+    return keywordId ? [keywordId] : [];
+  });
   let enqueued = 0;
 
-  if (enqueue && keywordIds.length > 0) {
-    // H2：只補 NULL / 已是 backlog 的列，已 in_progress / published 的一律不動
-    for (const chunk of chunkArray(keywordIds, CHUNK_SIZE)) {
+  if (enqueue && enqueueIds.length > 0) {
+    // H2：只補 NULL / 已是 backlog 的列，已 in_progress / published 的一律不動。
+    // 首頁詞、剛掉出第 2 頁的詞、已有落地頁的詞不排進自動 blog。
+    for (const chunk of chunkArray(enqueueIds, CHUNK_SIZE)) {
       const { data: updatedRows, error: enqueueError } = await db
         .from("seo_keywords")
         .update({ pipeline_status: "backlog", updated_at: adoptedAt })

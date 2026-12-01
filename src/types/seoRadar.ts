@@ -10,6 +10,8 @@ export type SeoRadarIdeaSource = 'gsc' | 'suggest';
 
 export type SeoRadarIdeaStatus = 'new' | 'adopted' | 'ignored';
 
+export type SeoRadarAction = 'hold' | 'recover' | 'page1' | 'discard';
+
 /** `public.seo_keyword_ideas` 的一列 */
 export interface SeoRadarIdeaRow {
   id: string;
@@ -25,6 +27,12 @@ export interface SeoRadarIdeaRow {
   avg_position: number | null;
   seed_keyword: string | null;
   score: number;
+  action: SeoRadarAction | null;
+  parent_keyword: string | null;
+  is_primary: boolean;
+  score_reason: string | null;
+  target_url: string | null;
+  landing_checked: boolean;
   status: SeoRadarIdeaStatus;
   adopted_keyword_id: string | null;
   run_id: string | null;

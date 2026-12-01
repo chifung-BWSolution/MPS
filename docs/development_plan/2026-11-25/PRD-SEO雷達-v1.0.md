@@ -46,7 +46,7 @@
 
 **做**：菜單/路由、頁面（選站、市場覆寫、抓取、結果表、採納/刪除、deep link）、2 張表、1 支 Edge Function（5 actions）、每日 cron、共用純函式與自測、回滾腳本、文件。
 
-**不做**：Google Trends、付費關鍵詞 API、真實月搜尋量、難度真值、文章生成（沿用 content worker）、成效追蹤頁、舊 `ai-keyword` 改動、`seo_keywords` 結構與 CHECK 改動。
+**不做**：Google Trends、付費關鍵詞 API、真實月搜尋量、難度真值、文章生成（沿用 content worker）、成效追蹤頁、舊 `ai-keyword` 改動、`seo_keywords` 結構與 CHECK 改動。每日抓取不做點擊或排名預測；只比較前後 14 天，標出仍在第 8–20 名的詞，以及剛掉出這個範圍的詞。Serper、Keyword Planner、Open PageRank 不在每日抓取裡。
 
 ---
 

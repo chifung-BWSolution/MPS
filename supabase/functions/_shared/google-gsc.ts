@@ -309,6 +309,7 @@ export async function fetchSearchAnalytics(
   endDate: string,
   dimensions: string[],
   dataState: "final" | "all" = "final",
+  filters?: Array<{ dimension: string; operator: string; expression: string }>,
 ): Promise<GscSearchAnalyticsRow[]> {
   const encoded = encodeURIComponent(siteUrl);
   const url =
@@ -332,6 +333,9 @@ export async function fetchSearchAnalytics(
         rowLimit: pageSize,
         startRow,
         dataState,
+        ...(filters && filters.length > 0
+          ? { dimensionFilterGroups: [{ filters }] }
+          : {}),
       }),
       signal: AbortSignal.timeout(45_000),
     });

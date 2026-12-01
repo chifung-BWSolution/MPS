@@ -234,9 +234,22 @@ export function SeoRadarTable({
                   </td>
                   <td className="px-3 py-2">
                     <div className="text-[13px] font-medium text-foreground">{idea.keyword}</div>
+                    {idea.score_reason && (
+                      <div className="text-[11px] text-muted-foreground">{idea.score_reason}</div>
+                    )}
                     {idea.seed_keyword && (
                       <div className="text-[11px] text-muted-foreground">
                         來源：{idea.seed_keyword}
+                      </div>
+                    )}
+                    {idea.parent_keyword && idea.parent_keyword !== idea.seed_keyword && (
+                      <div className="text-[11px] text-muted-foreground">
+                        屬於：{idea.parent_keyword}
+                      </div>
+                    )}
+                    {idea.target_url && (
+                      <div className="max-w-[280px] truncate text-[11px] text-muted-foreground">
+                        {idea.target_url}
                       </div>
                     )}
                   </td>

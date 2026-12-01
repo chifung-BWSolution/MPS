@@ -28,6 +28,11 @@ import {
   scoreSuggestIdea,
   selectGscIdeas,
   SuggestFormatError,
+  attachSuggestChildren,
+  canEnqueueRadarIdea,
+  classifyRadarRows,
+  isEnglishParent,
+  isSiteImpressionDrop,
   type RadarIdeaDraft,
 } from '../src/lib/seoRadar.ts';
 import {
@@ -490,8 +495,17 @@ function ideaPayloadKeys(source: string): string[] {
 
 console.log('\nDB 契約（前端欄位 ↔ migration ↔ 寫庫 payload）');
 
+function addedColumns(sql: string): string[] {
+  return [...sql.matchAll(/ADD COLUMN IF NOT EXISTS ([a-z][a-z0-9_]*)/g)].map((match) => match[1]);
+}
+
 check('IDEA_COLUMNS 全部存在於 seo_keyword_ideas', () => {
   const columns = tableColumns('seo_keyword_ideas');
+  const actionSql = readFileSync(
+    join(root, 'supabase/migrations/20261201180000_seo_radar_period_actions.sql'),
+    'utf8',
+  );
+  for (const column of addedColumns(actionSql)) columns.add(column);
   const wanted = stringListConst(hookSource, 'IDEA_COLUMNS');
   assert.ok(wanted.length >= 15, `IDEA_COLUMNS 只解析到 ${wanted.length} 個`);
   for (const column of wanted) {
@@ -510,6 +524,11 @@ check('RUN_COLUMNS 全部存在於 seo_radar_runs', () => {
 
 check('寫庫 payload 不含不存在的欄位，且不得帶 status', () => {
   const columns = tableColumns('seo_keyword_ideas');
+  const actionSql = readFileSync(
+    join(root, 'supabase/migrations/20261201180000_seo_radar_period_actions.sql'),
+    'utf8',
+  );
+  for (const column of addedColumns(actionSql)) columns.add(column);
   const keys = ideaPayloadKeys(functionSource);
   assert.ok(keys.length >= 12, `payload 只解析到 ${keys.length} 個鍵`);
   for (const key of keys) {
@@ -875,6 +894,95 @@ check('關鍵字庫分頁可直接換站點，換站會清空選取', () => {
   assert.match(panelSource, /useEffect\(\(\) => \{[\s\S]{0,80}?setSelectedIds\(new Set\(\)\)[\s\S]{0,40}?\}, \[siteId\]\)/);
   assert.match(toolSource, /sites=\{sites\}/);
   assert.match(toolSource, /onChangeSite=\{changeSite\}/);
+});
+
+console.log('\n前後 14 天比較');
+
+const periodNow = new Date('2026-12-01T00:00:00Z');
+function periodRow(
+  query: string,
+  date: string,
+  position: number,
+  impressions: number,
+): RadarIdeaDraft['source'] extends string ? {
+  query: string;
+  metric_date: string;
+  position: number;
+  impressions: number;
+  clicks: number;
+} : never {
+  return { query, metric_date: date, position, impressions, clicks: 0 };
+}
+
+check('兩期都在第 6 名的高曝光詞是 page1', () => {
+  const { ideas } = classifyRadarRows([
+    periodRow('生日祝福語', '2026-11-05', 6, 10000),
+    periodRow('生日祝福語', '2026-11-20', 6.2, 10000),
+  ], { now: periodNow });
+  assert.equal(ideas[0]?.action, 'page1');
+  assert.equal(ideas.some((idea) => idea.score_reason?.includes('預測')), false);
+});
+
+check('11.4 退到 33 且全站沒有腰斬時是 recover', () => {
+  const { ideas, siteDrop } = classifyRadarRows([
+    periodRow('辦公室裝修', '2026-11-05', 11.4, 1000),
+    periodRow('辦公室裝修', '2026-11-20', 33, 994),
+  ], { now: periodNow });
+  assert.equal(siteDrop, false);
+  assert.equal(ideas[0]?.action, 'recover');
+  assert.equal(ideas[0]?.score, 1994);
+});
+
+check('11.8 到 19.9 是 hold', () => {
+  const { ideas } = classifyRadarRows([
+    periodRow('屯門到會', '2026-11-05', 11.8, 80),
+    periodRow('屯門到會', '2026-11-20', 19.9, 94),
+  ], { now: periodNow });
+  assert.equal(ideas[0]?.action, 'hold');
+});
+
+check('全站曝光跌超過 40% 時不標 recover', () => {
+  const rows = [
+    periodRow('辦公室裝修', '2026-11-05', 11.4, 1000),
+    periodRow('辦公室裝修', '2026-11-20', 33, 100),
+    periodRow('其他', '2026-11-05', 5, 5000),
+    periodRow('其他', '2026-11-20', 5, 100),
+  ];
+  const { ideas, siteDrop } = classifyRadarRows(rows, { now: periodNow });
+  assert.equal(siteDrop, true);
+  assert.equal(isSiteImpressionDrop(6000, 200), true);
+  assert.equal(ideas.some((idea) => idea.action === 'recover'), false);
+});
+
+check('sauvignon blan 不是 sauvignon blanc 的父詞，辦公室設計公司是子詞', () => {
+  assert.equal(isEnglishParent('sauvignon blan', 'sauvignon blanc'), false);
+  const { ideas } = classifyRadarRows([
+    periodRow('辦公室設計', '2026-11-05', 12, 400),
+    periodRow('辦公室設計', '2026-11-20', 28, 400),
+    periodRow('辦公室設計公司', '2026-11-05', 14, 200),
+    periodRow('辦公室設計公司', '2026-11-20', 30, 200),
+  ], { now: periodNow });
+  const child = ideas.find((idea) => idea.keyword === '辦公室設計公司');
+  assert.equal(child?.parent_keyword, '辦公室設計');
+  assert.equal(child?.is_primary, false);
+});
+
+check('外地城市建議詞不掛上，hold 主詞才可在沒有落地頁時進 blog', () => {
+  const parents = classifyRadarRows([
+    periodRow('office interior design', '2026-11-05', 12, 200),
+    periodRow('office interior design', '2026-11-20', 16, 200),
+  ], { now: periodNow }).ideas;
+  const children = attachSuggestChildren([
+    { seed: 'office interior design', keyword: 'office interior designers in delhi' },
+    { seed: 'office interior design', keyword: 'office interior design hk' },
+  ], parents);
+  assert.equal(children.some((idea) => /delhi/i.test(idea.keyword)), false);
+  assert.equal(children[0]?.is_primary, false);
+  assert.equal(children[0]?.score, 0);
+  assert.equal(canEnqueueRadarIdea({ ...parents[0], landing_checked: true, target_url: null }), true);
+  assert.equal(canEnqueueRadarIdea({ ...parents[0], landing_checked: true, target_url: 'https://example.com' }), false);
+  assert.equal(canEnqueueRadarIdea({ action: 'recover', is_primary: true, landing_checked: true }), false);
+  assert.equal(canEnqueueRadarIdea({ action: 'hold', is_primary: true, landing_checked: false }), false);
 });
 
 console.log(`\nSEO 雷達自測：${passed} 項全部通過\n`);

@@ -1,7 +1,7 @@
 /**
  * SEO 雷達 · 頁面（PRD §8）
  *
- * 資料來源：GSC 近 28 天查詢（真實曝光／點擊／排名）＋ Google 搜尋建議（新長尾詞）。
+ * 資料來源：GSC 前後各 14 天。仍在第 8–20 名的詞，以及剛從這個範圍掉出去的詞。
  * 抓取結果落在 seo_keyword_ideas（候選池），人工勾選後才寫入 seo_keywords。
  *
  * 安全規則：
@@ -46,19 +46,22 @@ import { SeoRadarTable } from './SeoRadarTable';
 
 const SITE_STORAGE_KEY = 'mps.seo-radar.site';
 
-type FilterKey = 'all' | 'gsc' | 'suggest' | 'adopted';
+type FilterKey = 'hold' | 'recover' | 'page1' | 'all' | 'adopted';
 
 const WARNING_LABEL: Record<string, string> = {
-  gsc_not_linked: '此站點尚未綁定 GSC，本次只有搜尋建議詞（沒有曝光數據）。',
-  gsc_no_terms: 'GSC 近 28 天沒有可用的查詢詞，建議先同步 GSC。',
+  gsc_not_linked: '此站點尚未綁定 GSC，這次沒有可比較的查詢。',
+  gsc_no_terms: '前後 14 天沒有仍在第 8–20 名、或剛掉出這個範圍的詞。',
   suggest_unavailable: '部分 Google 搜尋建議抓取失敗，結果可能比預期少。',
   ideas_empty: '這次沒有抓到任何詞，請確認站點是否已同步 GSC。',
+  site_impression_drop: '後 14 天全站曝光少了四成以上，這次不把個別詞標成「剛掉出第 2 頁」。',
+  landing_page_unavailable: '沒能向 GSC 核對落地頁。未核對的詞不會排進自動 blog。',
 };
 
 const FILTER_LABEL: Record<FilterKey, string> = {
+  hold: '仍在第 2 頁',
+  recover: '剛掉出第 2 頁',
+  page1: '已在首頁',
   all: '全部',
-  gsc: 'GSC',
-  suggest: '建議詞',
   adopted: '已採納',
 };
 
@@ -102,10 +105,12 @@ function isStaleRunning(run: SeoRadarRunRow | null): boolean {
 
 function matchesFilter(idea: SeoRadarIdeaRow, filter: FilterKey): boolean {
   switch (filter) {
-    case 'gsc':
-      return idea.source === 'gsc';
-    case 'suggest':
-      return idea.source === 'suggest';
+    case 'hold':
+      return idea.action === 'hold';
+    case 'recover':
+      return idea.action === 'recover';
+    case 'page1':
+      return idea.action === 'page1';
     case 'adopted':
       return idea.status === 'adopted';
     case 'all':
@@ -151,7 +156,7 @@ export function SeoRadarTool() {
   );
   const [siteId, setSiteId] = useState<string | null>(() => route.site ?? readStoredSite());
   const [marketOverride, setMarketOverride] = useState<'auto' | RadarMarketCode>('auto');
-  const [filter, setFilter] = useState<FilterKey>('all');
+  const [filter, setFilter] = useState<FilterKey>('hold');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [adoptOpen, setAdoptOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -198,7 +203,7 @@ export function SeoRadarTool() {
 
   useEffect(() => {
     setSelected(new Set());
-    setFilter('all');
+    setFilter('hold');
     setScanNotes([]);
   }, [siteId]);
 
@@ -226,10 +231,11 @@ export function SeoRadarTool() {
   );
 
   const counts = useMemo(() => {
-    const result = { all: ideas.length, gsc: 0, suggest: 0, adopted: 0 };
+    const result = { hold: 0, recover: 0, page1: 0, all: ideas.length, adopted: 0 };
     for (const idea of ideas) {
-      if (idea.source === 'gsc') result.gsc += 1;
-      if (idea.source === 'suggest') result.suggest += 1;
+      if (idea.action === 'hold') result.hold += 1;
+      if (idea.action === 'recover') result.recover += 1;
+      if (idea.action === 'page1') result.page1 += 1;
       if (idea.status === 'adopted') result.adopted += 1;
     }
     return result;
@@ -377,7 +383,7 @@ export function SeoRadarTool() {
         <div>
           <h1 className="text-[32px] font-bold tracking-tight">SEO 雷達</h1>
           <p className="mt-1 text-[14px] text-muted-foreground">
-            抓取真實熱門關鍵詞：GSC 28 天曝光＋Google 搜尋建議。
+            比較前後 14 天：仍在第 2 頁的詞，以及剛掉出去、要先看現有頁面的詞。
           </p>
         </div>
         <SeoRadarTabs
@@ -424,7 +430,7 @@ export function SeoRadarTool() {
         <div>
           <h1 className="text-[32px] font-bold tracking-tight">SEO 雷達</h1>
           <p className="mt-1 text-[14px] text-muted-foreground">
-            抓取真實熱門關鍵詞：GSC 28 天曝光＋Google 搜尋建議，勾選後一鍵採納進關鍵字庫。
+            比較前後 14 天。已在首頁的詞不會排進自動 blog。剛掉出第 2 頁的詞先看現有頁面。
           </p>
         </div>
         <div className="flex flex-col items-end gap-1.5">
@@ -436,7 +442,7 @@ export function SeoRadarTool() {
               className="h-8 gap-1.5 px-3 text-[12px] font-medium"
               onClick={() => setScanAllOpen(true)}
               disabled={!canWrite || scanningAll}
-              title={canWrite ? '立即為所有站點更新熱門關鍵詞（一次性）' : '需要管理層／文案／市場推廣等角色'}
+              title={canWrite ? '立即為所有站點重跑前後 14 天比較（一次性）' : '需要管理層／文案／市場推廣等角色'}
             >
               {scanningAll && <Loader2 size={13} className="animate-spin" />}
               全站抓取
@@ -573,7 +579,7 @@ export function SeoRadarTool() {
               className="h-9 bg-teal-600 text-white hover:bg-teal-700"
             >
               {scanning ? <Loader2 size={14} className="animate-spin" /> : <Radar size={14} />}
-              {scanning ? '抓取中…' : '抓取熱門關鍵詞'}
+              {scanning ? '抓取中…' : '比較前後 14 天'}
             </Button>
             <Button
               variant="outline"
@@ -589,10 +595,10 @@ export function SeoRadarTool() {
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-          <span>曝光＝GSC 近 28 天曝光次數，不是月搜尋量。</span>
+          <span>預設是前後 14 天都還在第 8–20 名的詞。曝光是這 28 天的合計，不是月搜尋量，也不是預測能多幾次點擊。</span>
           <span>每次抓取最多 100 個詞；舊候選會保留，不會自動清掉。</span>
           {selectedSite && !selectedSite.gscConnected && (
-            <span className="text-amber-700">此站點未綁定 GSC，只能抓到搜尋建議詞。</span>
+            <span className="text-amber-700">此站點未綁定 GSC，沒有前後 14 天可以比較。</span>
           )}
         </div>
       </div>
@@ -711,7 +717,7 @@ export function SeoRadarTool() {
           canWrite={canWrite}
           emptyMessage={
             ideas.length === 0
-              ? '尚無候選詞。選好站點後按「抓取熱門關鍵詞」，系統會用 GSC 近 28 天數據＋Google 搜尋建議產生 100 個詞。'
+              ? '尚無候選詞。選好站點後按「比較前後 14 天」。預設只看仍在第 8–20 名的詞。'
               : '這個篩選下沒有詞，換個條件看看。'
           }
         />

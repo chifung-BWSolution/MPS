@@ -119,6 +119,8 @@ export interface RadarGscAggregate {
 }
 
 /** 候選詞（尚未寫庫） */
+export type RadarAction = 'hold' | 'recover' | 'page1' | 'discard';
+
 export interface RadarIdeaDraft {
   keyword: string;
   normalized_keyword: string;
@@ -129,6 +131,14 @@ export interface RadarIdeaDraft {
   avg_position: number | null;
   seed_keyword: string | null;
   score: number;
+  /** 前後 14 天比較後的動作。舊的曝光排序路徑可以不填。 */
+  action?: RadarAction | null;
+  parent_keyword?: string | null;
+  is_primary?: boolean;
+  score_reason?: string | null;
+  target_url?: string | null;
+  /** 已向 GSC 查過 query×page。沒查過時不能把「沒有 URL」當成新頁。 */
+  landing_checked?: boolean;
 }
 
 interface AggregateAccumulator {
@@ -521,4 +531,363 @@ export function marketColumns(market: { code: RadarMarketCode; hl: string }): {
   language_code: string;
 } {
   return { market_code: market.code, language_code: market.hl };
+}
+
+// ============================================================
+// 前後 14 天比較（不預測點擊）
+// ============================================================
+
+/** 28 天窗口切成兩個 14 天的分界日（含當日算後期） */
+export function radarSplitDate(now: Date = new Date()): string {
+  const startMs = Date.parse(`${radarWindowStart(RADAR_WINDOW_DAYS, now)}T00:00:00Z`);
+  return new Date(startMs + 14 * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** 後 14 天曝光少於前 14 天的六成，視為全站波動，不逐詞標 recover */
+export function isSiteImpressionDrop(earlyImpressions: number, lateImpressions: number): boolean {
+  if (earlyImpressions <= 0) return false;
+  return lateImpressions < earlyImpressions * 0.6;
+}
+
+/** 繁簡與空白折成同一個比較鍵。不取代 normalizeKeywordPhrase。 */
+export function foldKeyword(raw: string): string {
+  return normalizeKeywordPhrase(raw)
+    .replace(/语/g, '語')
+    .replace(/价/g, '價')
+    .replace(/[\s\-_·・,，。.!！?？'"“”‘’()（）[\]【】/\\]+/g, '');
+}
+
+function latinTokens(raw: string): string[] {
+  return normalizeKeywordPhrase(raw)
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length >= 3);
+}
+
+function cjkCount(folded: string): number {
+  return folded.match(/[\u3400-\u9fff]/g)?.length ?? 0;
+}
+
+/** 中文父詞至少 4 字，而且被子詞整段包含 */
+export function isChineseParent(parent: string, child: string): boolean {
+  const parentFold = foldKeyword(parent);
+  const childFold = foldKeyword(child);
+  if (cjkCount(parentFold) < 4) return false;
+  return childFold.length > parentFold.length && childFold.includes(parentFold);
+}
+
+/**
+ * 英文父詞至少兩個完整 token，按順序出現在子詞裡。
+ * `sauvignon blan` 不是 `sauvignon blanc` 的父詞。
+ */
+export function isEnglishParent(parent: string, child: string): boolean {
+  const parentTokens = latinTokens(parent);
+  const childTokens = latinTokens(child);
+  if (parentTokens.length < 2 || parentTokens.length >= childTokens.length) return false;
+  let index = 0;
+  for (const token of childTokens) {
+    if (token === parentTokens[index]) index += 1;
+    if (index === parentTokens.length) return true;
+  }
+  return false;
+}
+
+export function isRadarParent(parent: string, child: string): boolean {
+  if (foldKeyword(parent) === foldKeyword(child)) return false;
+  return isChineseParent(parent, child) || isEnglishParent(parent, child);
+}
+
+const NAVIGATIONAL = /登入|登錄|login|官網|官方網站|客服電話/i;
+
+/** 實測裡跑出印度城市的建議詞。不擋香港地名。 */
+const FOREIGN_CITY = /\b(delhi|chennai|noida|gurgaon|gurugram)\b/i;
+
+export function isForeignSuggest(keyword: string): boolean {
+  return FOREIGN_CITY.test(keyword);
+}
+
+interface HalfTotals {
+  impressions: number;
+  clicks: number;
+  positionWeighted: number;
+}
+
+interface ClassifiedQuery {
+  keyword: string;
+  fold: string;
+  earlyImpressions: number;
+  earlyClicks: number;
+  earlyPosition: number | null;
+  lateImpressions: number;
+  lateClicks: number;
+  latePosition: number | null;
+}
+
+function emptyHalf(): HalfTotals {
+  return { impressions: 0, clicks: 0, positionWeighted: 0 };
+}
+
+function halfPosition(half: HalfTotals): number | null {
+  if (half.impressions <= 0) return null;
+  return half.positionWeighted / half.impressions;
+}
+
+function inStrikingBand(position: number | null): boolean {
+  return position != null && position >= 8 && position <= 20;
+}
+
+/** 全站前後期曝光，用來判斷是不是站點級下跌 */
+export function periodImpressionTotals(
+  rows: readonly GscMetricRow[],
+  splitDate: string,
+): { early: number; late: number } {
+  let early = 0;
+  let late = 0;
+  for (const row of rows) {
+    const impressions = toFiniteNumber(row.impressions);
+    const metricDate = String(row.metric_date ?? '');
+    if (metricDate && metricDate < splitDate) early += impressions;
+    else late += impressions;
+  }
+  return { early, late };
+}
+
+function classifyAction(query: ClassifiedQuery, siteDrop: boolean): RadarAction | null {
+  if (NAVIGATIONAL.test(query.keyword)) return null;
+  const early = query.earlyPosition;
+  const late = query.latePosition;
+  const bothReady = query.earlyImpressions >= 30 && query.lateImpressions >= 30;
+  if (
+    bothReady &&
+    early != null &&
+    late != null &&
+    early <= 10 &&
+    late <= 10
+  ) {
+    return 'page1';
+  }
+  if (bothReady && inStrikingBand(early) && inStrikingBand(late)) return 'hold';
+  const total = query.earlyImpressions + query.lateImpressions;
+  if (
+    inStrikingBand(early) &&
+    late != null &&
+    early != null &&
+    late >= early + 8 &&
+    total >= 200 &&
+    !siteDrop
+  ) {
+    return 'recover';
+  }
+  return null;
+}
+
+function relatedTopThree(query: ClassifiedQuery, peers: readonly ClassifiedQuery[]): string | null {
+  for (const peer of peers) {
+    const position = peer.latePosition ?? peer.earlyPosition;
+    if (position == null || position > 3 || peer.fold === query.fold) continue;
+    if (query.fold.length >= 4 && peer.fold.includes(query.fold)) return peer.keyword;
+    const headTokens = latinTokens(query.keyword).filter((token) => token.length >= 4);
+    const peerTokens = latinTokens(peer.keyword);
+    if (headTokens.length > 0 && headTokens.every((token) => peerTokens.includes(token))) {
+      return peer.keyword;
+    }
+  }
+  return null;
+}
+
+/**
+ * 把 28 天逐日列分成前後 14 天，只留下 hold / recover / page1。
+ * score 是兩期曝光合計，不是預測點擊。
+ */
+export function classifyRadarRows(
+  rows: readonly GscMetricRow[],
+  options?: { now?: Date; siteDrop?: boolean },
+): { ideas: RadarIdeaDraft[]; siteDrop: boolean; splitDate: string } {
+  const splitDate = radarSplitDate(options?.now ?? new Date());
+  const totals = periodImpressionTotals(rows, splitDate);
+  const siteDrop = options?.siteDrop ?? isSiteImpressionDrop(totals.early, totals.late);
+  const buckets = new Map<
+    string,
+    ClassifiedQuery & { early: HalfTotals; late: HalfTotals; lastDate: string }
+  >();
+
+  for (const row of rows) {
+    const display = toDisplayKeyword(row.query);
+    if (!isUsableKeywordPhrase(display)) continue;
+    const fold = foldKeyword(display);
+    if (!fold) continue;
+    const impressions = toFiniteNumber(row.impressions);
+    const clicks = toFiniteNumber(row.clicks);
+    const position = toFiniteNumber(row.position);
+    const metricDate = String(row.metric_date ?? '');
+    const current = buckets.get(fold) ?? {
+      keyword: display,
+      fold,
+      earlyImpressions: 0,
+      earlyClicks: 0,
+      earlyPosition: null,
+      lateImpressions: 0,
+      lateClicks: 0,
+      latePosition: null,
+      early: emptyHalf(),
+      late: emptyHalf(),
+      lastDate: '',
+    };
+    const half = metricDate && metricDate < splitDate ? current.early : current.late;
+    half.impressions += impressions;
+    half.clicks += clicks;
+    half.positionWeighted += position * impressions;
+    if (metricDate >= current.lastDate) {
+      current.keyword = display;
+      current.lastDate = metricDate;
+    }
+    buckets.set(fold, current);
+  }
+
+  const queries: ClassifiedQuery[] = [...buckets.values()].map((bucket) => ({
+    keyword: bucket.keyword,
+    fold: bucket.fold,
+    earlyImpressions: bucket.early.impressions,
+    earlyClicks: bucket.early.clicks,
+    earlyPosition: halfPosition(bucket.early),
+    lateImpressions: bucket.late.impressions,
+    lateClicks: bucket.late.clicks,
+    latePosition: halfPosition(bucket.late),
+  }));
+
+  const drafts: RadarIdeaDraft[] = [];
+  for (const query of queries) {
+    const action = classifyAction(query, siteDrop);
+    if (!action) continue;
+    const impressions = query.earlyImpressions + query.lateImpressions;
+    const clicks = query.earlyClicks + query.lateClicks;
+    const position = query.latePosition ?? query.earlyPosition;
+    const related = relatedTopThree(query, queries);
+    const reason = [
+      action === 'hold' ? '前後 14 天都在第 8–20 名' : '',
+      action === 'recover' ? '前 14 天在第 8–20 名，後 14 天至少後退 8 名' : '',
+      action === 'page1' ? '前後 14 天都在前 10 名' : '',
+      related ? `同站已有排名前 3 的相關詞：${related}` : '',
+    ].filter(Boolean).join('。');
+    drafts.push({
+      keyword: query.keyword,
+      normalized_keyword: normalizeKeywordPhrase(query.keyword),
+      source: 'gsc',
+      impressions,
+      clicks,
+      ctr: impressions > 0 ? roundTo(clicks / impressions, 4) : null,
+      avg_position: position == null ? null : roundTo(position, 1),
+      seed_keyword: null,
+      score: roundTo(impressions, 2),
+      action,
+      parent_keyword: null,
+      is_primary: true,
+      score_reason: reason,
+      target_url: null,
+      landing_checked: false,
+    });
+  }
+
+  for (const idea of drafts) {
+    let parent: RadarIdeaDraft | null = null;
+    let parentLength = 0;
+    for (const other of drafts) {
+      if (other === idea || !isRadarParent(other.keyword, idea.keyword)) continue;
+      const length = foldKeyword(other.keyword).length;
+      if (length > parentLength) {
+        parent = other;
+        parentLength = length;
+      }
+    }
+    if (parent) {
+      idea.parent_keyword = parent.keyword;
+      idea.is_primary = false;
+    }
+  }
+
+  const rank: Record<RadarAction, number> = { hold: 0, recover: 1, page1: 2, discard: 3 };
+  drafts.sort((a, b) => {
+    const actionDelta = rank[a.action ?? 'discard'] - rank[b.action ?? 'discard'];
+    if (actionDelta !== 0) return actionDelta;
+    if (a.is_primary !== b.is_primary) return a.is_primary ? -1 : 1;
+    return b.score - a.score;
+  });
+
+  return { ideas: drafts, siteDrop, splitDate };
+}
+
+/** hold / recover 的主詞才拿去問搜尋建議，最多 8 個 */
+export function radarSuggestSeeds(
+  ideas: readonly RadarIdeaDraft[],
+  maxSeeds = RADAR_MAX_SEEDS,
+): string[] {
+  const seeds: string[] = [];
+  const seen = new Set<string>();
+  for (const idea of ideas) {
+    if (seeds.length >= maxSeeds) break;
+    if (!idea.is_primary) continue;
+    if (idea.action !== 'hold' && idea.action !== 'recover') continue;
+    const phrase = toDisplayKeyword(idea.keyword);
+    const key = foldKeyword(phrase);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    seeds.push(phrase);
+  }
+  return seeds;
+}
+
+/** 建議詞只掛在主詞下。分數是 0，不跟曝光競爭。 */
+export function attachSuggestChildren(
+  suggestions: readonly SuggestTermPair[],
+  parents: readonly RadarIdeaDraft[],
+): RadarIdeaDraft[] {
+  const parentByFold = new Map<string, RadarIdeaDraft>();
+  for (const parent of parents) {
+    if (parent.is_primary && (parent.action === 'hold' || parent.action === 'recover')) {
+      parentByFold.set(foldKeyword(parent.keyword), parent);
+    }
+  }
+  const children: RadarIdeaDraft[] = [];
+  const seen = new Set<string>();
+  for (const pair of suggestions) {
+    const display = toDisplayKeyword(pair.keyword);
+    if (!isUsableKeywordPhrase(display) || isForeignSuggest(display)) continue;
+    const parent = parentByFold.get(foldKeyword(pair.seed));
+    if (!parent || !passesSeedGate(display, pair.seed)) continue;
+    const key = foldKeyword(display);
+    if (!key || seen.has(key) || key === foldKeyword(parent.keyword)) continue;
+    seen.add(key);
+    children.push({
+      keyword: display,
+      normalized_keyword: normalizeKeywordPhrase(display),
+      source: 'suggest',
+      impressions: 0,
+      clicks: 0,
+      ctr: null,
+      avg_position: null,
+      seed_keyword: parent.keyword,
+      score: 0,
+      action: parent.action,
+      parent_keyword: parent.keyword,
+      is_primary: false,
+      score_reason: `搜尋建議，掛在「${parent.keyword}」下`,
+      target_url: null,
+      landing_checked: false,
+    });
+  }
+  return children;
+}
+
+/** 只有查過落地頁、確認沒有 URL 的 hold 主詞可以排進自動 blog */
+export function canEnqueueRadarIdea(idea: {
+  action?: RadarAction | null;
+  is_primary?: boolean | null;
+  target_url?: string | null;
+  landing_checked?: boolean | null;
+  source?: RadarIdeaSource | null;
+}): boolean {
+  if (idea.source === 'suggest') return false;
+  if (idea.is_primary === false) return false;
+  if (idea.action !== 'hold') return false;
+  if (!idea.landing_checked) return false;
+  return !idea.target_url;
 }
