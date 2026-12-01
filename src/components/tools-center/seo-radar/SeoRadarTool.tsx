@@ -1,7 +1,7 @@
 /**
  * SEO 雷達 · 頁面（PRD §8）
  *
- * 資料來源：最近一個月的 Google 搜尋記錄。分出值得先改的詞、最近變少的詞，以及先不用動的詞。
+ * 資料來源：近 28 日 Google 搜尋數據。區分優先優化、表現下滑與表現穩定的搜尋詞。
  * 抓取結果落在 seo_keyword_ideas（候選池），人工勾選後才寫入 seo_keywords。
  *
  * 安全規則：
@@ -49,19 +49,19 @@ const SITE_STORAGE_KEY = 'mps.seo-radar.site';
 type FilterKey = 'hold' | 'recover' | 'page1' | 'all' | 'adopted';
 
 const WARNING_LABEL: Record<string, string> = {
-  gsc_not_linked: '這個網站還沒接上 Google 搜尋記錄，所以沒有可看的詞。',
-  gsc_no_recent_data: '這個網站最近一個月沒有新的搜尋記錄。請換一個最近有人搜過的網站。',
-  gsc_no_terms: '最近一個月有搜尋記錄，但沒有需要特別處理的詞。',
-  suggest_unavailable: '有一部分相關搜尋沒取到，清單可能少幾個。',
-  ideas_empty: '這次沒有找到需要處理的詞。',
-  site_impression_drop: '這個網站最近被搜到的次數少了很多，所以這次不把個別詞標成「最近變少」。',
-  landing_page_unavailable: '沒能確認這些詞對應哪個頁面。還沒確認的詞不會自動拿去寫新文章。',
+  gsc_not_linked: '此站點尚未連接 Google 搜尋數據，本次無法取得搜尋詞。',
+  gsc_no_recent_data: '此站點近 28 日沒有新的搜尋數據，請改選已有近期數據的站點。',
+  gsc_no_terms: '近 28 日有搜尋數據，但沒有符合本次條件的搜尋詞。',
+  suggest_unavailable: '部分相關搜尋詞未能取得，結果可能不完整。',
+  ideas_empty: '本次未產生可處理的搜尋詞。',
+  site_impression_drop: '此站點近月曝光明顯下降，本次不將個別搜尋詞標為「表現下滑」。',
+  landing_page_unavailable: '未能核對搜尋詞對應頁面。未核對的搜尋詞不會排入自動生成。',
 };
 
 const FILTER_LABEL: Record<FilterKey, string> = {
-  hold: '值得先改',
-  recover: '最近變少',
-  page1: '先不用動',
+  hold: '優先優化',
+  recover: '表現下滑',
+  page1: '表現穩定',
   all: '全部',
   adopted: '已採納',
 };
@@ -283,9 +283,9 @@ export function SeoRadarTool() {
 
     const total = (result.inserted ?? 0) + (result.updated ?? 0);
     if (total === 0) {
-      toast.message(notes[0] ?? '這次沒有找到需要處理的詞');
+      toast.message(notes[0] ?? '本次未產生可處理的搜尋詞');
     } else {
-      toast.success(`已整理 ${total} 個搜尋詞`);
+      toast.success(`已更新 ${total} 個搜尋詞`);
     }
   }, [scan, marketOverride]);
 
@@ -386,7 +386,7 @@ export function SeoRadarTool() {
         <div>
           <h1 className="text-[32px] font-bold tracking-tight">SEO 雷達</h1>
           <p className="mt-1 text-[14px] text-muted-foreground">
-            看看最近有人搜過的詞。有的值得先改現有內容，有的最近變少、要先看舊頁面。
+            依據近 28 日搜尋數據，區分優先優化與表現下滑的搜尋詞。兩類均建議先檢視現有頁面。
           </p>
         </div>
         <SeoRadarTabs
@@ -433,7 +433,7 @@ export function SeoRadarTool() {
         <div>
           <h1 className="text-[32px] font-bold tracking-tight">SEO 雷達</h1>
           <p className="mt-1 text-[14px] text-muted-foreground">
-            看看最近有人搜過的詞。值得先改的，改現有內容；最近變少的，先看舊頁面；已經不錯的，不必另寫一篇。
+            依據近 28 日搜尋數據區分三類：優先優化與表現下滑者建議先檢視現有頁面；表現穩定者暫不建議新增內容。
           </p>
         </div>
         <div className="flex flex-col items-end gap-1.5">
@@ -445,7 +445,7 @@ export function SeoRadarTool() {
               className="h-8 gap-1.5 px-3 text-[12px] font-medium"
               onClick={() => setScanAllOpen(true)}
               disabled={!canWrite || scanningAll}
-              title={canWrite ? '現在為所有網站更新一次搜尋詞' : '需要管理層／文案／市場推廣等角色'}
+              title={canWrite ? '立即為所有站點更新搜尋詞（一次性）' : '需要管理層／文案／市場推廣等角色'}
             >
               {scanningAll && <Loader2 size={13} className="animate-spin" />}
               全站抓取
@@ -541,7 +541,7 @@ export function SeoRadarTool() {
                       />
                       {site.websiteName}
                       <span className="text-[11px] text-muted-foreground">
-                        {site.gscConnected ? '有搜尋記錄' : '尚未接上搜尋'}
+                        {site.gscConnected ? '已連接搜尋數據' : '未連接搜尋數據'}
                       </span>
                     </span>
                   </SelectItem>
@@ -582,7 +582,7 @@ export function SeoRadarTool() {
               className="h-9 bg-teal-600 text-white hover:bg-teal-700"
             >
               {scanning ? <Loader2 size={14} className="animate-spin" /> : <Radar size={14} />}
-              {scanning ? '更新中…' : '看看最近的搜尋詞'}
+              {scanning ? '更新中…' : '更新搜尋詞'}
             </Button>
             <Button
               variant="outline"
@@ -598,19 +598,19 @@ export function SeoRadarTool() {
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-          <span>預設顯示「值得先改」：最近都有人搜、適合先改現有內容。「最近變少」要先看舊頁面。「先不用動」是搜尋還穩定的詞，不必另寫一篇。</span>
-          <span>數字是最近一個月被搜到的次數，不是預估還能多幾次。</span>
+          <span>預設顯示「優先優化」。曝光為近 28 日實際曝光次數，並非預估增量。</span>
+          <span>「表現下滑」建議先檢視現有頁面；「表現穩定」暫不建議新增內容。</span>
           {selectedSite && !selectedSite.gscConnected && (
-            <span className="text-amber-700">這個網站還沒接上 Google 搜尋記錄。</span>
+            <span className="text-amber-700">此站點尚未連接 Google 搜尋數據。</span>
           )}
         </div>
       </div>
 
       {/* 指標列 */}
       <div className="flex flex-wrap gap-2">
-        <MetricItem label="值得先改" value={counts.hold} tone="teal" />
-        <MetricItem label="最近變少" value={counts.recover} tone="amber" />
-        <MetricItem label="先不用動" value={counts.page1} />
+        <MetricItem label="優先優化" value={counts.hold} tone="teal" />
+        <MetricItem label="表現下滑" value={counts.recover} tone="amber" />
+        <MetricItem label="表現穩定" value={counts.page1} />
         <MetricItem label="已採納" value={counts.adopted} tone="emerald" />
       </div>
 
@@ -720,8 +720,8 @@ export function SeoRadarTool() {
           canWrite={canWrite}
           emptyMessage={
             ideas.length === 0
-              ? '還沒有清單。選好網站後按「看看最近的搜尋詞」。'
-              : '這一類目前沒有詞。可以改看上面的其他分類。'
+              ? '尚無搜尋詞。請選擇站點後按「更新搜尋詞」。'
+              : '此分類暫無搜尋詞，請切換其他分類查看。'
           }
         />
       )}
@@ -747,7 +747,7 @@ export function SeoRadarTool() {
       <ConfirmActionDialog
         open={scanAllOpen}
         title="現在更新所有站點？"
-        description="系統會逐個查看這些網站最近一個月有人搜過的詞，整理成可以先看的清單。"
+        description="系統將依各站點近 28 日搜尋數據，更新可處理的搜尋詞清單。"
         confirmLabel="開始更新"
         busy={scanningAll}
         onClose={() => setScanAllOpen(false)}

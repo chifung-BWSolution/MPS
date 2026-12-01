@@ -284,7 +284,7 @@ async function attachLandingPages(
       const best = [...rows].sort((a, b) => b.impressions - a.impressions)[0];
       idea.target_url = best?.keys[0] ?? null;
       if (idea.target_url) {
-        idea.score_reason = [idea.score_reason, "已經有對應頁面，先改這一頁"].filter(Boolean).join("。");
+        idea.score_reason = [idea.score_reason, "已有對應頁面，建議先檢視該頁"].filter(Boolean).join("。");
       }
     } catch (error) {
       console.error("[seo-radar] landing page:", error);

@@ -763,10 +763,10 @@ export function classifyRadarRows(
     const position = query.latePosition ?? query.earlyPosition;
     const related = relatedTopThree(query, queries);
     const reason = [
-      action === 'hold' ? '最近兩週都有人搜到，適合先改現有內容' : '',
-      action === 'recover' ? '前兩週有人搜到，最近明顯變少。先看已有頁面，不必先寫新文章' : '',
-      action === 'page1' ? '搜尋還穩定，先不要另寫一篇' : '',
-      related ? `網站上已有很接近、而且排得更前的內容：${related}` : '',
+      action === 'hold' ? '近兩週均有曝光，建議優先優化現有頁面' : '',
+      action === 'recover' ? '前兩週有曝光，近兩週明顯下降。建議先檢視現有頁面，暫不新增內容' : '',
+      action === 'page1' ? '近月搜尋表現穩定，暫不建議新增內容' : '',
+      related ? `同站已有排名更前的相近內容：${related}` : '',
     ].filter(Boolean).join('。');
     drafts.push({
       keyword: query.keyword,
@@ -869,7 +869,7 @@ export function attachSuggestChildren(
       action: parent.action,
       parent_keyword: parent.keyword,
       is_primary: false,
-      score_reason: `和「${parent.keyword}」相關、別人還會一起搜的詞`,
+      score_reason: `由「${parent.keyword}」延伸的相關搜尋詞`,
       target_url: null,
       landing_checked: false,
     });
