@@ -284,7 +284,7 @@ async function attachLandingPages(
       const best = [...rows].sort((a, b) => b.impressions - a.impressions)[0];
       idea.target_url = best?.keys[0] ?? null;
       if (idea.target_url) {
-        idea.score_reason = [idea.score_reason, "已有落地頁，先檢查該頁"].filter(Boolean).join("。");
+        idea.score_reason = [idea.score_reason, "已經有對應頁面，先改這一頁"].filter(Boolean).join("。");
       }
     } catch (error) {
       console.error("[seo-radar] landing page:", error);
@@ -312,11 +312,15 @@ async function scanSite(
     warnings.push("gsc_not_linked");
   } else {
     const rows = await loadGscMetrics(db, siteUrls, radarWindowStart(RADAR_WINDOW_DAYS));
-    const totals = periodImpressionTotals(rows, radarSplitDate());
-    if (isSiteImpressionDrop(totals.early, totals.late)) warnings.push("site_impression_drop");
-    gscIdeas = classifyRadarRows(rows).ideas;
-    if (gscIdeas.length === 0) warnings.push("gsc_no_terms");
-    await attachLandingPages(db, siteUrls, gscIdeas, warnings);
+    if (rows.length === 0) {
+      warnings.push("gsc_no_recent_data");
+    } else {
+      const totals = periodImpressionTotals(rows, radarSplitDate());
+      if (isSiteImpressionDrop(totals.early, totals.late)) warnings.push("site_impression_drop");
+      gscIdeas = classifyRadarRows(rows).ideas;
+      if (gscIdeas.length === 0) warnings.push("gsc_no_terms");
+      await attachLandingPages(db, siteUrls, gscIdeas, warnings);
+    }
   }
 
   const seeds = radarSuggestSeeds(gscIdeas);

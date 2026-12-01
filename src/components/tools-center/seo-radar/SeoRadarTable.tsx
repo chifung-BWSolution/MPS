@@ -23,8 +23,8 @@ type SortDir = 'asc' | 'desc';
 const PAGE_SIZE = 20;
 
 const SOURCE_LABEL: Record<SeoRadarIdeaRow['source'], string> = {
-  gsc: 'GSC',
-  suggest: '建議詞',
+  gsc: '搜尋記錄',
+  suggest: '相關搜尋',
 };
 
 const SOURCE_CLASS: Record<SeoRadarIdeaRow['source'], string> = {
@@ -101,7 +101,7 @@ export function SeoRadarTable({
   onToggle,
   onToggleMany,
   canWrite,
-  emptyMessage = '尚無候選詞，先按「抓取熱門關鍵詞」。',
+  emptyMessage = '還沒有清單。先按「看看最近的搜尋詞」。',
 }: SeoRadarTableProps) {
   const [sortKey, setSortKey] = useState<SortKey>('score');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
@@ -198,7 +198,7 @@ export function SeoRadarTable({
               {header('clicks', '點擊', 'right')}
               {header('ctr', 'CTR', 'right')}
               {header('avg_position', '平均排名', 'right')}
-              {header('score', '分數', 'right')}
+              {header('score', '看到次數', 'right')}
               <th className="px-3 py-2 text-left text-[12px] font-medium text-muted-foreground">
                 狀態
               </th>
