@@ -40,7 +40,7 @@ export function InquiryPublicPage() {
 
   const unavailable = form?.availability !== 'available'
     ? {
-        not_published: '這份表格暫時未公開。',
+        not_published: '這份表格已停用。',
         not_open: '這份表格尚未開始接受回覆。',
         closed: '這份表格已停止接受回覆。',
         full: '這份表格已收滿回覆。',

@@ -1039,21 +1039,26 @@ export function FormSettingsPage() {
     toast.success('已儲存');
   }
 
-  async function deleteForm(form: FormDraft) {
-    if (!window.confirm(`刪除「${form.name.trim() || '未命名表格'}」？欄位、連結和已收到的回覆會一併刪除。`)) return;
-    if (!form.isNew) {
-      const { data, error } = await supabase.functions.invoke('submit-inquiry-form', {
-        method: 'DELETE',
-        body: { formId: form.id },
-      });
-      if (error || data?.error) {
-        toast.error('刪除失敗', { description: String(data?.error || error?.message || '') });
-        return;
-      }
+  async function setFormActive(form: FormDraft, active: boolean) {
+    if (form.published === active) return;
+    updateForm(form.id, { published: active });
+    if (form.isNew) return;
+    const { error } = await supabase
+      .from('inquiry_forms')
+      .update({ published: active, updated_at: new Date().toISOString() })
+      .eq('id', form.id);
+    if (error) {
+      updateForm(form.id, { published: form.published });
+      toast.error('未能更新狀態', { description: error.message });
+      return;
     }
+    toast.success(active ? '已啟用' : '已停用');
+  }
+
+  function discardUnsavedForm(form: FormDraft) {
+    if (!form.isNew) return;
     setForms((current) => current.filter((item) => item.id !== form.id));
     setSelectedId((current) => (current === form.id ? null : current));
-    toast.success('已刪除');
   }
 
   const selectedForm = visibleForms.find((form) => form.id === selectedId) ?? visibleForms[0] ?? null;
@@ -1104,6 +1109,7 @@ export function FormSettingsPage() {
                     <span>{item.fields.length} 欄</span>
                     <span>{item.links.length} 連結</span>
                     <span>{replies} 回覆</span>
+                    {!item.published && <span>停用</span>}
                     {item.isNew && <span>未儲存</span>}
                   </span>
                 </button>
@@ -1127,13 +1133,33 @@ export function FormSettingsPage() {
                 placeholder="表格名稱"
                 onChange={(event) => updateForm(form.id, { name: event.target.value })}
               />
-              <button
-                type="button"
-                className="inline-flex min-h-11 items-center rounded-md px-3 text-[14px] text-rose-800 hover:bg-rose-50"
-                onClick={() => void deleteForm(form)}
-              >
-                刪除
-              </button>
+              <div className="inline-flex min-h-11 overflow-hidden rounded-md border border-slate-300" role="group" aria-label="表格狀態">
+                <button
+                  type="button"
+                  aria-pressed={form.published}
+                  className={`px-3 text-[14px] font-medium ${form.published ? 'bg-sky-700 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`}
+                  onClick={() => void setFormActive(form, true)}
+                >
+                  啟用
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!form.published}
+                  className={`border-l border-slate-300 px-3 text-[14px] font-medium ${form.published ? 'bg-white text-slate-700 hover:bg-slate-50' : 'bg-slate-800 text-white'}`}
+                  onClick={() => void setFormActive(form, false)}
+                >
+                  停用
+                </button>
+              </div>
+              {form.isNew && (
+                <button
+                  type="button"
+                  className="inline-flex min-h-11 items-center rounded-md px-3 text-[14px] text-slate-700 hover:bg-slate-100"
+                  onClick={() => discardUnsavedForm(form)}
+                >
+                  捨棄
+                </button>
+              )}
               <button
                 type="button"
                 className="inline-flex min-h-11 items-center rounded-md bg-slate-900 px-4 text-[14px] font-medium text-white hover:bg-slate-800 disabled:opacity-60"
@@ -1353,12 +1379,8 @@ export function FormSettingsPage() {
                   <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <h3 className="text-[15px] font-semibold text-slate-950">基本資料</h3>
-                      <p className="mt-1 text-[13px] text-slate-600">設定客人看到的說明、語言和公開狀態。</p>
+                      <p className="mt-1 text-[13px] text-slate-600">設定客人看到的說明和語言。</p>
                     </div>
-                    <label className="flex min-h-11 items-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-[14px] text-slate-900">
-                      <input type="checkbox" className="h-4 w-4" checked={form.published} onChange={(event) => updateForm(form.id, { published: event.target.checked })} />
-                      公開接受回覆
-                    </label>
                   </div>
                   <label className={fieldLabelClass}>
                     表格說明

@@ -308,39 +308,6 @@ Deno.serve(async (req: Request) => {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return json(500, { error: "Server is not configured" });
 
   const db = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-  if (req.method === "DELETE") {
-    try {
-      const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-      const { data: authData, error: authError } = await db.auth.getUser(token);
-      if (authError || !authData.user) return json(401, { error: "請先登入" });
-      const body = await req.json() as { formId?: string };
-      const formId = cleanText(body.formId, 64);
-      if (!/^[0-9a-f-]{36}$/i.test(formId)) return json(400, { error: "表格不正確" });
-      const { data: submissions, error: submissionsError } = await db
-        .from("inquiry_form_submissions")
-        .select("answers")
-        .eq("form_id", formId);
-      if (submissionsError) throw submissionsError;
-      const paths = (submissions || []).flatMap((submission) => {
-        const answers = Array.isArray(submission.answers) ? submission.answers : [];
-        return answers.flatMap((answer) => {
-          if (!answer || typeof answer !== "object" || !Array.isArray(answer.files)) return [];
-          return answer.files
-            .map((file: { path?: unknown }) => cleanText(file?.path, 1000))
-            .filter((path: string) => path.startsWith(`${formId}/`));
-        });
-      });
-      for (let index = 0; index < paths.length; index += 100) {
-        const { error: removeError } = await db.storage.from(FILE_BUCKET).remove(paths.slice(index, index + 100));
-        if (removeError) throw removeError;
-      }
-      const { error: deleteError } = await db.from("inquiry_forms").delete().eq("id", formId);
-      if (deleteError) throw deleteError;
-      return json(200, { success: true });
-    } catch (error) {
-      return json(500, { error: error instanceof Error ? error.message : "刪除失敗" });
-    }
-  }
   if (req.method !== "POST") return json(405, { error: "Method not allowed" });
 
   const uploadedPaths: string[] = [];
@@ -409,7 +376,7 @@ Deno.serve(async (req: Request) => {
     if (formError) throw formError;
     const form = formData as FormRow;
     const now = new Date();
-    if (!form.published) return json(409, { error: "這份表格暫時未公開" });
+    if (!form.published) return json(409, { error: "這份表格已停用" });
     if (form.opens_at && now < new Date(form.opens_at)) return json(409, { error: "這份表格尚未開始接受回覆" });
     if (form.closes_at && now >= new Date(form.closes_at)) return json(409, { error: "這份表格已停止接受回覆" });
 
