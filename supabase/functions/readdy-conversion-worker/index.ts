@@ -9,6 +9,7 @@ import {
   supabaseAdmin,
 } from "../_shared/framer-mcp.ts";
 import { assembleReaddyPageCode } from "../_shared/readdy-analyzer.ts";
+import { normalizeChromeLocale, type SharedChromePresets } from "../_shared/readdy-code-components.ts";
 import { sendResendEmail } from "../_shared/resend.ts";
 import {
   buildReaddyConversionResultEmail,
@@ -45,6 +46,7 @@ type RunProgress = {
   writeSessions?: Record<number, SessionHint | null>;
   pageCheckpoints?: Record<number, PageCheckpoint>;
   pageRetryAfter?: Record<number, string>;
+  sharedChrome?: SharedChromePresets;
   singleWriter?: boolean;
   retryAfter?: string | null;
   leaseToken?: string | null;
@@ -72,6 +74,7 @@ type RunRow = {
       assetUrlMap?: Record<string, string>;
       cssTokens?: Record<string, unknown>;
       tailwindConfig?: string | null;
+      sharedChrome?: SharedChromePresets;
       pages?: unknown[];
     };
     fileMap?: Record<string, string>;
@@ -92,6 +95,21 @@ type RunRow = {
   updated_at: string;
   error: string | null;
 };
+
+function mergeWorkerSharedChrome(
+  base: SharedChromePresets | undefined,
+  incoming: SharedChromePresets | undefined,
+): SharedChromePresets | undefined {
+  if (!incoming) return base;
+  const navbar = { ...(base?.navbar || {}), ...(incoming.navbar || {}) };
+  const footer = { ...(base?.footer || {}), ...(incoming.footer || {}) };
+  if (Object.keys(navbar).length === 0 && Object.keys(footer).length === 0) return base;
+  return {
+    ...(Object.keys(navbar).length > 0 ? { navbar } : {}),
+    ...(Object.keys(footer).length > 0 ? { footer } : {}),
+    updatedAt: incoming.updatedAt || base?.updatedAt || new Date().toISOString(),
+  };
+}
 
 function edgeWaitUntil(work: Promise<unknown>) {
   const runtime = (globalThis as { EdgeRuntime?: { waitUntil?: (promise: Promise<unknown>) => void } }).EdgeRuntime;
@@ -183,6 +201,24 @@ async function finishRun(row: RunRow, progress: RunProgress, cancelled: boolean)
   const failed = cancelled || unstarted > 0 || pages.some((page) => page.status === "failed");
   let publishNote: string | undefined;
   if (!cancelled && pages.some((page) => page.status === "migrated")) {
+    const hasChrome = Boolean(
+      (progress.sharedChrome?.navbar && Object.keys(progress.sharedChrome.navbar).length > 0) ||
+      (progress.sharedChrome?.footer && Object.keys(progress.sharedChrome.footer).length > 0),
+    );
+    if (hasChrome && progress.sharedChrome) {
+      try {
+        await callFunction("framer-mcp-sync", {
+          action: "sync_shared_chrome",
+          framer_project_url: row.payload.framerProjectUrl,
+          shared_chrome: progress.sharedChrome,
+          session_slot: 1,
+          mcp_session: progress.writeSessions?.[1] ?? progress.mcpSession ?? null,
+          publish: false,
+        });
+      } catch {
+        // Best-effort final sync of merged multi-locale presets before publish
+      }
+    }
     try {
       const published = await callFunction("framer-mcp-sync", {
         action: "publish_project",
@@ -248,7 +284,11 @@ async function finishRun(row: RunRow, progress: RunProgress, cancelled: boolean)
   });
 }
 
-async function parsePage(row: RunRow, page: RunRow["payload"]["pages"][number]): Promise<PageCheckpoint> {
+async function parsePage(
+  row: RunRow,
+  page: RunRow["payload"]["pages"][number],
+  sharedChrome?: SharedChromePresets,
+): Promise<PageCheckpoint & { extractedSharedChrome?: SharedChromePresets }> {
   const sourceOrigin = (row.payload.analysis as { sourceOrigin?: string }).sourceOrigin?.trim() || "";
   let loaded: { code: string; includedFiles: string[]; repoMeta: Record<string, unknown> | null };
   if (sourceOrigin) {
@@ -297,6 +337,8 @@ async function parsePage(row: RunRow, page: RunRow["payload"]["pages"][number]):
     throw new Error("這個頁面沒有可解析的代碼");
   }
 
+  const chromeLocale = normalizeChromeLocale(page.locale);
+  const reuseSharedChrome = Boolean(sharedChrome?.navbar?.[chromeLocale] || sharedChrome?.footer?.[chromeLocale]);
   const parsed = await callFunction("readdy-parse-ir", {
     user_id: row.user_id,
     framer_project_url: row.payload.framerProjectUrl,
@@ -318,6 +360,8 @@ async function parsePage(row: RunRow, page: RunRow["payload"]["pages"][number]):
     css_tokens: row.payload.analysis.cssTokens,
     project_name: row.payload.siteName,
     source_origin: sourceOrigin || undefined,
+    shared_chrome: sharedChrome,
+    reuse_shared_chrome: reuseSharedChrome,
   });
   const sectionCount = Array.isArray((parsed.ir_payload as { sections?: unknown[] } | undefined)?.sections)
     ? ((parsed.ir_payload as { sections: unknown[] }).sections.length)
@@ -326,7 +370,11 @@ async function parsePage(row: RunRow, page: RunRow["payload"]["pages"][number]):
   if (typeof parsed.job_id !== "string" || !parsed.job_id) {
     throw new Error("解析未回傳工作 ID");
   }
-  return { jobId: parsed.job_id, sectionCount };
+  return {
+    jobId: parsed.job_id,
+    sectionCount,
+    extractedSharedChrome: parsed.extracted_shared_chrome as SharedChromePresets | undefined,
+  };
 }
 
 function normalizedPagePath(path: string): string {
@@ -353,6 +401,7 @@ async function processRun(id: string, token?: string) {
   const sessions = progress.writeSessions ??= { 1: progress.mcpSession ?? null };
   const checkpoints = progress.pageCheckpoints ??= {};
   const retryAfter = progress.pageRetryAfter ??= {};
+  progress.sharedChrome = mergeWorkerSharedChrome(row.payload.analysis.sharedChrome, progress.sharedChrome);
   const total = row.payload.pages.length;
   if (progress.retryAfter && row.page_index < total) {
     retryAfter[row.page_index] ??= progress.retryAfter;
@@ -419,6 +468,7 @@ async function processRun(id: string, token?: string) {
       page_title: page.title,
       session_slot: slot,
       mcp_session: sessions[slot] ?? null,
+      shared_chrome: progress.sharedChrome,
       publish: false,
     };
   }
@@ -467,7 +517,11 @@ async function processRun(id: string, token?: string) {
 
       if (!checkpoints[index]) {
         try {
-          checkpoints[index] = await parsePage(row, page);
+          const parsedPage = await parsePage(row, page, progress.sharedChrome);
+          checkpoints[index] = { jobId: parsedPage.jobId, sectionCount: parsedPage.sectionCount };
+          if (parsedPage.extractedSharedChrome) {
+            progress.sharedChrome = mergeWorkerSharedChrome(progress.sharedChrome, parsedPage.extractedSharedChrome);
+          }
         } catch (error) {
           recordFailure(index, slot, error);
           if (!(await checkpoint())) break;

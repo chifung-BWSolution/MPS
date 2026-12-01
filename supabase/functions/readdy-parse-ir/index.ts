@@ -1,7 +1,13 @@
 import { fetchWithAiUsage } from "../_shared/ai-usage.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { captureRenderedPage, publishCapturedImages, resolveRenderUrl, type RenderedPage } from "../_shared/readdy-render.ts";
+import { captureRenderedPage, extractSharedChromeFromScenes, publishCapturedImages, resolveRenderUrl, type RenderedPage } from "../_shared/readdy-render.ts";
 import { CAPTURE_DEVICES, comparePageLayouts, LAYOUT_MEASUREMENT_VERSION } from "../_shared/readdy-layout-score.ts";
+import {
+  normalizeChromeLocale,
+  type FooterWidgetSpec,
+  type NavbarWidgetSpec,
+  type SharedChromePresets,
+} from "../_shared/readdy-code-components.ts";
 import {
   corsHeaders,
   jsonResponse,
@@ -124,6 +130,7 @@ type CssTokensInput = {
 type FramerIrPayload = {
   version: "1.2";
   renderedPage?: Omit<RenderedPage, "scenes" | "geometry"> & { scenePath: string };
+  sharedChrome?: SharedChromePresets;
   pageMeta?: FramerIrPageMeta;
   sourceSummary: {
     framework: string;
@@ -1523,6 +1530,111 @@ function normalizeIrPayload(
   };
 }
 
+function mergeSharedChromePresets(
+  existing: SharedChromePresets | undefined,
+  extracted: { navbar?: NavbarWidgetSpec; footer?: FooterWidgetSpec } | undefined,
+  locale: string,
+): SharedChromePresets | undefined {
+  const nextNavbar: Record<string, NavbarWidgetSpec> = { ...(existing?.navbar || {}) };
+  const nextFooter: Record<string, FooterWidgetSpec> = { ...(existing?.footer || {}) };
+  if (extracted?.navbar) {
+    const prev = nextNavbar[locale];
+    nextNavbar[locale] = {
+      ...extracted.navbar,
+      locale,
+      ...(prev?.customCss ? { customCss: prev.customCss } : {}),
+    };
+  }
+  if (extracted?.footer) {
+    const prev = nextFooter[locale];
+    nextFooter[locale] = {
+      ...extracted.footer,
+      locale,
+      ...(prev?.customCss ? { customCss: prev.customCss } : {}),
+    };
+  }
+  if (Object.keys(nextNavbar).length === 0 && Object.keys(nextFooter).length === 0) return undefined;
+  return {
+    ...(Object.keys(nextNavbar).length > 0 ? { navbar: nextNavbar } : {}),
+    ...(Object.keys(nextFooter).length > 0 ? { footer: nextFooter } : {}),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function irSectionToNavbarSpec(section: IrSection, ir: FramerIrPayload, locale: string): NavbarWidgetSpec {
+  const el = section.elements || {};
+  const items = (el.navLinks || []).map((raw) =>
+    typeof raw === "string" ? { label: raw, href: "#" } : { label: raw.label, href: raw.href || "#" },
+  );
+  const primaryBtn = el.buttons?.[0];
+  const secondaryBtn = el.buttons?.[1];
+  return {
+    kind: "navbar",
+    locale,
+    brandName: el.heading || ir.pageMeta?.title || "Brand",
+    brandSubtitle: el.brandSubtitle,
+    brandHref: "/",
+    items,
+    ctaLabel: primaryBtn?.label,
+    ctaHref: primaryBtn?.href,
+    secondaryCtaLabel: secondaryBtn?.label,
+    secondaryCtaHref: secondaryBtn?.href,
+    showDropdowns: false,
+    showMobileMenu: items.length > 0,
+    showCta: Boolean(primaryBtn?.label),
+    showLangSwitcher: false,
+    bgColor: section.background || ir.designTokens?.colors?.background || "#ffffff",
+    textColor: section.textColor || ir.designTokens?.colors?.textPrimary || "#1f1b18",
+    accentColor: section.accentColor || ir.designTokens?.colors?.primary || "#b37900",
+    fontFamily: ir.designTokens?.typography?.bodyFont || ir.designTokens?.typography?.fontFamily,
+    brandFontFamily: ir.designTokens?.typography?.fontFamily,
+    maxWidth: ir.gridConfig?.container_max_width || 1280,
+    height: 76,
+    positionMode: "fixed",
+  };
+}
+
+function irSectionToFooterSpec(section: IrSection, ir: FramerIrPayload, locale: string): FooterWidgetSpec {
+  const el = section.elements || {};
+  const lead = el.footerLead;
+  const columns = (el.footerColumns && el.footerColumns.length > 0)
+    ? el.footerColumns
+    : (Array.isArray(el.navLinks) && el.navLinks.length > 0
+        ? [{
+            title: "Links",
+            links: el.navLinks.map((raw) =>
+              typeof raw === "string" ? { label: raw, href: "#" } : { label: raw.label, href: raw.href },
+            ),
+          }]
+        : []);
+  return {
+    kind: "footer",
+    locale,
+    brandName: el.heading,
+    brandHref: "/",
+    tagline: lead?.tagline,
+    contactTitle: lead?.contactTitle,
+    contactLines: lead?.contactLines,
+    quickTitle: lead?.quickTitle,
+    quickLinks: lead?.quickLinks,
+    columns,
+    buttons: el.buttons,
+    copyright: el.subheading,
+    company: lead?.company,
+    showBrand: Boolean(el.heading || lead?.tagline),
+    showContact: Boolean(lead?.contactLines?.length),
+    showColumns: Boolean(columns.length || lead?.quickLinks?.length),
+    showCta: Boolean(el.buttons?.length),
+    showBottomBar: Boolean(el.subheading || lead?.company),
+    bgColor: section.background || ir.designTokens?.colors?.background || "#101620",
+    textColor: section.textColor || "#f8f4ee",
+    accentColor: section.accentColor || ir.designTokens?.colors?.primary || "#b37900",
+    fontFamily: ir.designTokens?.typography?.bodyFont || ir.designTokens?.typography?.fontFamily,
+    headingFontFamily: ir.designTokens?.typography?.fontFamily,
+    maxWidth: ir.gridConfig?.container_max_width || 1280,
+  };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -1555,6 +1667,8 @@ Deno.serve(async (req: Request) => {
       css_tokens?: CssTokensInput;
       project_name?: string;
       source_origin?: string;
+      shared_chrome?: SharedChromePresets;
+      reuse_shared_chrome?: boolean;
       action?: string;
       job_id?: string;
       framer_preview_origin?: string;
@@ -1623,6 +1737,8 @@ Deno.serve(async (req: Request) => {
 
     let parserEngine: "gemini" | "grok" | "ast-fallback" | "rendered-dom" = "ast-fallback";
     let irPayload: FramerIrPayload;
+    const chromeLocale = normalizeChromeLocale(pageMeta?.locale);
+    let extractedSharedChrome: SharedChromePresets | undefined = body.shared_chrome;
     if (sourceOrigin) {
       const token = Deno.env.get("BROWSERLESS_TOKEN")?.trim();
       if (!token) return jsonResponse({ error: "來源畫面擷取尚未設定 BROWSERLESS_TOKEN。" }, 503);
@@ -1632,8 +1748,20 @@ Deno.serve(async (req: Request) => {
       } catch (error) {
         return jsonResponse({ error: error instanceof Error ? error.message : "來源網址無效" }, 400);
       }
+      const skipChromeCapture = {
+        navbar: Boolean(body.reuse_shared_chrome && body.shared_chrome?.navbar?.[chromeLocale]),
+        footer: Boolean(body.reuse_shared_chrome && body.shared_chrome?.footer?.[chromeLocale]),
+      };
       pushLog("info", "ast", `擷取來源網站 ${url.href} 的桌面、平板和手機畫面`);
-      const { scenes, geometry, ...renderedPage } = await captureRenderedPage(url, gridConfig.desktop_width, token);
+      const { scenes, geometry, ...renderedPage } = await captureRenderedPage(
+        url,
+        gridConfig.desktop_width,
+        token,
+        fetch,
+        false,
+        1200,
+        { locale: chromeLocale, skipChromeCapture },
+      );
       const storage = supabaseAdmin().storage.from("readdy-framer-assets");
       const prefix = `assets/rendered/${crypto.randomUUID()}`;
       const scenePath = `${prefix}/scenes.json`;
@@ -1661,8 +1789,13 @@ Deno.serve(async (req: Request) => {
         await storage.remove([scenePath, ...visualPaths, ...Object.keys(renderedPage.images).map((device) => `${prefix}/${device}.jpg`)]);
         throw new Error("無法儲存來源畫面");
       }
+      const capturedChrome = extractSharedChromeFromScenes(scenes) as {
+        navbar?: NavbarWidgetSpec;
+        footer?: FooterWidgetSpec;
+      };
+      extractedSharedChrome = mergeSharedChromePresets(body.shared_chrome, capturedChrome, chromeLocale);
       const base = deterministicParseCode("", gridConfig, {}, cssTokens, pageMeta);
-      type Block = { id: string; name: string; htmlTag: string; style?: { background?: string; color?: string } };
+      type Block = { id: string; name: string; htmlTag: string; widget?: { kind?: string }; style?: { background?: string; color?: string } };
       const grouped = new Map<string, Block>();
       for (const [device, blocks] of Object.entries(scenes)) {
         for (const block of blocks as Block[]) {
@@ -1672,14 +1805,17 @@ Deno.serve(async (req: Request) => {
       const sections = [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }))
         .map(([id, block], index): IrSection => {
           const heading = findRenderedHeading(block);
-          const landmarkName = ({ nav: "導覽", header: "頁首", footer: "頁尾" } as Record<string, string>)[block.htmlTag];
+          const widgetKind = block.widget?.kind;
+          const isNavbarBlock = widgetKind === "navbar" || block.htmlTag === "nav" || block.htmlTag === "header";
+          const isFooterBlock = widgetKind === "footer" || block.htmlTag === "footer";
+          const landmarkName = isNavbarBlock ? "導覽" : isFooterBlock ? "頁尾" : undefined;
           const ariaName = block.name && block.name !== block.htmlTag ? block.name : undefined;
           const name = landmarkName || heading || ariaName || ({ main: "主要內容" } as Record<string, string>)[block.htmlTag] || `區塊 ${index + 1}`;
           const background = block.style?.background || "transparent";
           const textColor = block.style?.color || base.designTokens.colors.text || "#181818";
           return {
             id, step: index + 1, name,
-            sectionKind: block.htmlTag === "nav" || block.htmlTag === "header" ? "navbar" : block.htmlTag === "footer" ? "footer" : "content",
+            sectionKind: isNavbarBlock ? "navbar" : isFooterBlock ? "footer" : "content",
             framerType: "Frame", direction: "vertical", gridSpan: `${gridConfig.desktop_width}px`,
             columns: 1, gap: 0, padding: "0px", background, textColor,
             accentColor: base.designTokens.colors.primary,
@@ -1694,6 +1830,7 @@ Deno.serve(async (req: Request) => {
         });
       irPayload = {
         ...base, sections, renderedPage: { ...renderedPage, scenePath },
+        ...(extractedSharedChrome ? { sharedChrome: extractedSharedChrome } : {}),
         sourceSummary: { framework: "Rendered DOM", styling: "Computed CSS", sectionCount: sections.length },
       };
       parserEngine = "rendered-dom";
@@ -1767,6 +1904,19 @@ Deno.serve(async (req: Request) => {
         cssTokens,
         isAssembledMultiComponent,
       );
+      const navSec = irPayload.sections.find((s) => s.sectionKind === "navbar");
+      const footerSec = irPayload.sections.find((s) => s.sectionKind === "footer");
+      extractedSharedChrome = mergeSharedChromePresets(
+        body.shared_chrome,
+        {
+          navbar: navSec ? irSectionToNavbarSpec(navSec, irPayload, chromeLocale) : undefined,
+          footer: footerSec ? irSectionToFooterSpec(footerSec, irPayload, chromeLocale) : undefined,
+        },
+        chromeLocale,
+      );
+      if (extractedSharedChrome) {
+        irPayload.sharedChrome = extractedSharedChrome;
+      }
     }
     if (pageMeta) {
       irPayload.pageMeta = pageMeta;
@@ -1861,6 +2011,7 @@ Deno.serve(async (req: Request) => {
       created_at: jobRow.created_at,
       parser_engine: parserEngine,
       ir_payload: irPayload,
+      extracted_shared_chrome: extractedSharedChrome,
       logs,
     });
   } catch (err) {

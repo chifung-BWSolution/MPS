@@ -553,6 +553,14 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
           } else if (widget.kind === "carousel") {
             widgetLayout.width = fullViewport && fullParent ? "100%" : flowWidth;
             widgetLayout.height = round(box.height);
+          } else if (widget.kind === "navbar") {
+            widgetLayout.width = "100%";
+            widgetLayout.height = round(box.height);
+            widgetLayout.measuredHeight = round(box.height);
+          } else if (widget.kind === "footer") {
+            widgetLayout.width = "100%";
+            widgetLayout.height = "auto";
+            widgetLayout.measuredHeight = round(box.height);
           }
           const widgetNames: Record<string, string> = {
             accordion: "FAQ Accordion",
@@ -565,6 +573,8 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
             form: "Interactive Form",
             "card-slider": "Card Slider",
             embed: "Interactive Embed",
+            navbar: "Site Navbar",
+            footer: "Site Footer",
           };
           const widgetName = widget.kind === "embed" && typeof widget.title === "string" && widget.title.trim()
             ? widget.title.trim()
@@ -573,6 +583,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
             id,
             type: "widget",
             name: widgetName,
+            ...(el.matches("header,nav,footer") ? { htmlTag: el.tagName.toLowerCase() } : {}),
             widget,
             layout: widgetLayout,
             style,
@@ -1231,25 +1242,45 @@ async function discardProbeOverlays(probe: () => Promise<void>): Promise<void> {
 // Freeze the readable state for fixed headers that change their palette on scroll.
 // This runs after the source screenshot so the comparison still uses the original page.
 async function prepareNavigationForImport() {
+  const chromeOpts = (globalThis as { __readdyChromeOpts?: { skipChromeCapture?: { navbar?: boolean } } }).__readdyChromeOpts;
+  if (chromeOpts?.skipChromeCapture?.navbar) return;
+
   const headers = Array.from(document.querySelectorAll("header, nav"));
   const fixedHeaders = headers.filter((header) =>
     getComputedStyle(header).position === "fixed" && header.getBoundingClientRect().top <= 4
   );
   const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 350));
   if (fixedHeaders.length && window.scrollY === 0) {
-    const backgrounds = fixedHeaders.map((header) => getComputedStyle(header).backgroundColor);
+    const initialStates = fixedHeaders.map((header) => {
+      const style = getComputedStyle(header);
+      const textEl = header.querySelector("a, span, button") || header;
+      const textColor = getComputedStyle(textEl).color || style.color;
+      header.setAttribute("data-readdy-nav-initial", JSON.stringify({
+        bg: style.backgroundColor,
+        text: textColor,
+        shadow: style.boxShadow,
+      }));
+      return { bg: style.backgroundColor, text: textColor };
+    });
     window.scrollTo({ top: 96, behavior: "instant" });
     await settle();
     const palettes = fixedHeaders.flatMap((header, index) => {
       const style = getComputedStyle(header);
-      if (style.backgroundColor === backgrounds[index] || style.backgroundColor === "rgba(0, 0, 0, 0)") return [];
+      const textEl = header.querySelector("a, span, button") || header;
+      const scrolledText = getComputedStyle(textEl).color || style.color;
+      header.setAttribute("data-readdy-nav-scrolled", JSON.stringify({
+        bg: style.backgroundColor,
+        text: scrolledText,
+        shadow: style.boxShadow,
+      }));
+      if (style.backgroundColor === initialStates[index].bg || style.backgroundColor === "rgba(0, 0, 0, 0)") return [];
       return [{
         header,
         background: style.backgroundColor,
         shadow: style.boxShadow,
         colors: [header, ...header.querySelectorAll("*")].map((element) => {
-          const style = getComputedStyle(element);
-          return { element, color: style.color, border: style.borderColor };
+          const elementStyle = getComputedStyle(element);
+          return { element, color: elementStyle.color, border: elementStyle.borderColor };
         }),
       }];
     });
@@ -1281,6 +1312,18 @@ async function prepareNavigationForImport() {
         .filter((link) => /^https?:/i.test(link.href) && link.label && link.label.length <= 32);
       if (button.getAttribute("aria-expanded") === "true") button.click();
       if (links.length < 2 || links.length > 5) continue;
+      const mappedLinks = links.map(({ href, label }) => {
+        let nextHref = href;
+        try {
+          const parsed = new URL(href, location.href);
+          nextHref = parsed.origin === location.origin ? parsed.pathname + parsed.search + parsed.hash : parsed.href;
+        } catch { /* keep href */ }
+        return {
+          href: nextHref,
+          label: ({ "繁體中文": "繁體", "简体中文": "简体", "English": "EN" } as Record<string, string>)[label] || label,
+        };
+      });
+      header.setAttribute("data-readdy-lang-links", JSON.stringify(mappedLinks));
       const wrapper = document.createElement("span");
       const style = getComputedStyle(button);
       wrapper.style.cssText = `display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font:${style.font};color:${style.color}`;
@@ -1619,79 +1662,7 @@ async function extractInteractiveWidgets() {
     }
   }
 
-  // 3. Mobile Hamburger Menu detection (< 1024px viewport)
-  if (document.documentElement.clientWidth < 1024) {
-    const headers = Array.from(document.querySelectorAll("header,nav")).filter((el) =>
-      !el.parentElement?.closest("header,nav") && isVisibleEl(el)
-    );
-    const collectNavAnchors = (anchors: HTMLAnchorElement[]) => {
-      const seen = new Set<string>();
-      const links: Array<{ label: string; href: string }> = [];
-      let ctaLabel: string | undefined;
-      let ctaHref: string | undefined;
-      for (const a of anchors) {
-        if (a.hasAttribute("data-lang-switch") || a.hasAttribute("hreflang")) continue;
-        const href = safeHref(a.getAttribute("href"));
-        const label = (a.textContent || "").replace(/\s+/g, " ").trim();
-        if (!href || !label || label.length > 32) continue;
-        if (a.querySelector("img") && label.length <= 4) continue;
-        const aCss = getComputedStyle(a);
-        const solidBg = aCss.backgroundColor !== "rgba(0, 0, 0, 0)" && aCss.backgroundColor !== "transparent" && aCss.borderRadius !== "0px";
-        if (solidBg && !ctaLabel) {
-          ctaLabel = label;
-          ctaHref = href;
-          continue;
-        }
-        const key = href + "|" + label;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        links.push({ label, href });
-      }
-      return { links, ctaLabel, ctaHref };
-    };
-
-    for (const header of headers) {
-      const menuBtn = Array.from(header.querySelectorAll<HTMLButtonElement>("button")).find((btn) => {
-        if (!isVisibleEl(btn)) return false;
-        const aria = btn.getAttribute("aria-label") || "";
-        if (/language|語言|语言/i.test(aria)) return false;
-        const r = btn.getBoundingClientRect();
-        if (r.width > 64 || r.height > 64) return false;
-        const cls = String(btn.className || "");
-        return /menu|選單|菜单|導覽|导航/i.test(`${aria} ${cls}`) ||
-          Boolean(btn.querySelector("svg,[class*='menu']")) ||
-          /[☰≡]/.test(btn.textContent || "");
-      });
-      if (!menuBtn || menuBtn.hasAttribute("data-readdy-widget")) continue;
-      menuBtn.click();
-      await wait(200);
-      const visibleAnchors = Array.from(document.querySelectorAll<HTMLAnchorElement>(
-        "header a[href], nav a[href], [role='dialog'] a[href], aside a[href], div[class*='fixed'] a[href]"
-      )).filter(isVisibleEl);
-      let collected = collectNavAnchors(visibleAnchors);
-      menuBtn.click();
-      await wait(120);
-      if (collected.links.length < 2) {
-        collected = collectNavAnchors(Array.from(header.querySelectorAll<HTMLAnchorElement>("a[href]")));
-      }
-      if (collected.links.length >= 2) {
-        const btnCss = getComputedStyle(menuBtn);
-        const headerCss = getComputedStyle(header);
-        menuBtn.setAttribute("data-readdy-widget", JSON.stringify({
-          kind: "mobile-menu",
-          links: collected.links,
-          ctaLabel: collected.ctaLabel,
-          ctaHref: collected.ctaHref,
-          iconColor: btnCss.color,
-          bgColor: headerCss.backgroundColor !== "rgba(0, 0, 0, 0)" ? headerCss.backgroundColor : "#fdf9f6",
-          textColor: btnCss.color,
-          fontFamily: headerCss.fontFamily,
-        }));
-      }
-    }
-  }
-
-  // --- Shared helpers for Tabs, Marquee & Generic State-Switch ---
+  // --- Shared helpers for Navbar, Footer, Tabs, Marquee & State-Switch ---
   const normText = (s: string | null | undefined) => String(s || "").replace(/\s+/g, " ").trim();
   const isTransparent = (c: string | null | undefined) => !c || c === "transparent" || c === "rgba(0, 0, 0, 0)";
   const markWidgetSkip = (root: HTMLElement) => {
@@ -1701,120 +1672,592 @@ async function extractInteractiveWidgets() {
   };
   const isAlreadyWidget = (el: Element | null) =>
     Boolean(el && (el.closest("[data-readdy-widget]") || el.querySelector("[data-readdy-widget]")));
+  const chromeOpts = (globalThis as {
+    __readdyChromeOpts?: { locale?: string; skipChromeCapture?: { navbar?: boolean; footer?: boolean } };
+  }).__readdyChromeOpts || {};
+  const chromeLocale = String(chromeOpts.locale || "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "default";
 
-  // Desktop header dropdowns: each nav item that owns hidden submenu links
-  // becomes one trigger. The whole bar stays in place.
-  if (document.documentElement.clientWidth >= 1024) {
-    const navRoots = Array.from(document.querySelectorAll("header, nav")).filter((el) =>
-      !el.parentElement?.closest("header, nav") && isVisibleEl(el)
-    );
-    const collectMenuLinks = (root: ParentNode) => {
-      const seen = new Set<string>();
-      const items: Array<{ label: string; href: string }> = [];
-      for (const anchor of Array.from(root.querySelectorAll("a[href]"))) {
-        if (isVisibleEl(anchor) || anchor.hasAttribute("data-lang-switch") || anchor.hasAttribute("hreflang")) continue;
-        const href = safeHref(anchor.getAttribute("href"));
-        const label = normText(anchor.textContent);
-        if (!href || !label || label.length > 40) continue;
-        const key = href + "|" + label;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        items.push({ label, href });
+  // 3. Unified Site Navbar detection (<header> or top-level <nav>)
+  {
+    const vpWidth = document.documentElement.clientWidth || 1440;
+    const navRoots = Array.from(document.querySelectorAll("header, nav")).filter((el) => {
+      if (el.parentElement?.closest("header, nav") || !isVisibleEl(el) || isAlreadyWidget(el)) return false;
+      const r = el.getBoundingClientRect();
+      return r.top <= 120 && r.width >= vpWidth * 0.6;
+    });
+
+    for (const headerEl of navRoots) {
+      const header = headerEl as HTMLElement;
+      if (chromeOpts.skipChromeCapture?.navbar) {
+        header.setAttribute("data-readdy-widget", JSON.stringify({
+          kind: "navbar",
+          locale: chromeLocale,
+          useSharedPreset: true,
+        }));
+        markWidgetSkip(header);
+        continue;
       }
-      return items;
-    };
-    for (const root of navRoots) {
-      const candidates = Array.from(root.querySelectorAll("li, div"))
-        .map((el) => el as HTMLElement)
-        .filter((el) => isVisibleEl(el) && !isAlreadyWidget(el));
-      candidates.sort((a, b) => a.querySelectorAll("*").length - b.querySelectorAll("*").length);
-      for (const item of candidates) {
-        if (isAlreadyWidget(item)) continue;
-        const trigger = (item.matches("button, a, summary")
-          ? item
-          : item.querySelector("button, a, summary")) as HTMLElement | null;
-        if (!trigger || !isVisibleEl(trigger)) continue;
-        const rect = trigger.getBoundingClientRect();
-        const itemRect = item.getBoundingClientRect();
-        if (rect.width < 36 || rect.width > 280 || rect.height < 18 || rect.height > 80) continue;
-        if (itemRect.width > 360) continue;
-        const triggerHint = `${trigger.getAttribute("aria-label") || ""} ${String(trigger.className || "")}`;
-        if (/language|語言|语言|hamburger|選單|菜单/i.test(triggerHint)) continue;
-        let items = collectMenuLinks(item);
-        const controlsId = trigger.getAttribute("aria-controls");
-        const externalPanel = controlsId ? document.getElementById(controlsId) : null;
-        if (items.length < 1 && externalPanel) items = collectMenuLinks(externalPanel);
-        if (items.length < 1 && trigger.matches("button, summary")) {
-          const hasPopup = Boolean(
-            trigger.getAttribute("aria-haspopup") ||
-            trigger.getAttribute("aria-expanded") !== null ||
-            trigger.querySelector("svg")
-          );
-          if (hasPopup) {
-            const before = new Set(Array.from(document.querySelectorAll("a[href]")).filter(isVisibleEl));
-            trigger.click();
-            await wait(160);
-            const opened = Array.from(document.querySelectorAll("a[href]")).filter((anchor) => {
-              if (!isVisibleEl(anchor) || before.has(anchor)) return false;
-              const box = anchor.getBoundingClientRect();
-              return box.top >= rect.bottom - 8 && box.top < rect.bottom + 420 && Math.abs(box.left - rect.left) < 280;
-            });
-            const seen = new Set<string>();
-            items = [];
-            for (const anchor of opened) {
-              const href = safeHref(anchor.getAttribute("href"));
-              const label = normText(anchor.textContent);
-              if (!href || !label || label.length > 40 || anchor.hasAttribute("data-lang-switch")) continue;
-              const key = href + "|" + label;
-              if (seen.has(key)) continue;
-              seen.add(key);
-              items.push({ label, href });
+
+      const headerRect = header.getBoundingClientRect();
+      const headerCss = getComputedStyle(header);
+      let initialPalette: { bg?: string; text?: string; shadow?: string } | null = null;
+      let scrolledPalette: { bg?: string; text?: string; shadow?: string } | null = null;
+      try {
+        const rawInit = header.getAttribute("data-readdy-nav-initial");
+        if (rawInit) initialPalette = JSON.parse(rawInit);
+      } catch { /* ignore */ }
+      try {
+        const rawScrolled = header.getAttribute("data-readdy-nav-scrolled");
+        if (rawScrolled) scrolledPalette = JSON.parse(rawScrolled);
+      } catch { /* ignore */ }
+
+      // Language links
+      let langLinks: Array<{ label: string; href: string }> = [];
+      try {
+        const rawLangs = header.getAttribute("data-readdy-lang-links");
+        if (rawLangs) langLinks = JSON.parse(rawLangs);
+      } catch { /* ignore */ }
+      if (langLinks.length === 0) {
+        const seenLang = new Set<string>();
+        for (const a of Array.from(header.querySelectorAll<HTMLAnchorElement>("a[data-lang-switch], a[hreflang]"))) {
+          const href = safeHref(a.getAttribute("href"));
+          const label = normText(a.textContent);
+          if (!href || !label || seenLang.has(href + "|" + label)) continue;
+          seenLang.add(href + "|" + label);
+          langLinks.push({ label, href });
+        }
+      }
+
+      // Brand detection (first anchor near left edge or carrying logo image)
+      const allHeaderLinks = Array.from(header.querySelectorAll<HTMLAnchorElement>("a[href]")).filter(isVisibleEl);
+      const brandAnchor = allHeaderLinks.find((a) => {
+        if (a.hasAttribute("data-lang-switch") || a.hasAttribute("hreflang")) return false;
+        const r = a.getBoundingClientRect();
+        return Boolean(a.querySelector("img, svg")) || r.left <= headerRect.left + 260;
+      }) || allHeaderLinks[0];
+      const brandImg = brandAnchor?.querySelector<HTMLImageElement>("img");
+      const brandLogoSrc = brandImg && /^https:\/\//i.test(brandImg.currentSrc || brandImg.src)
+        ? (brandImg.currentSrc || brandImg.src)
+        : undefined;
+      const brandLogoHeight = brandImg ? Math.round(brandImg.getBoundingClientRect().height || 34) : undefined;
+      const brandHref = brandAnchor ? safeHref(brandAnchor.getAttribute("href")) || "/" : "/";
+      const brandSubEl = brandAnchor?.querySelector("small, [class*='sub']");
+      const brandSubtitle = brandSubEl ? normText(brandSubEl.textContent) : undefined;
+      let brandName = "";
+      if (brandAnchor) {
+        const rawBrand = normText(brandAnchor.textContent);
+        brandName = brandSubtitle && rawBrand.endsWith(brandSubtitle)
+          ? rawBrand.slice(0, rawBrand.length - brandSubtitle.length).trim()
+          : rawBrand;
+      }
+      if (!brandName && brandImg?.alt) brandName = normText(brandImg.alt);
+      const brandFontEl = brandAnchor?.querySelector("span, strong, div") || brandAnchor;
+      const brandFontFamily = brandFontEl ? getComputedStyle(brandFontEl).fontFamily : headerCss.fontFamily;
+
+      // Mobile menu probing (< 1024px)
+      let mobileLinks: Array<{ label: string; href: string }> = [];
+      let drawerBg: string | undefined;
+      let drawerTextColor: string | undefined;
+      let ctaLabel: string | undefined;
+      let ctaHref: string | undefined;
+      let ctaBgColor: string | undefined;
+      let ctaTextColor: string | undefined;
+      let ctaBorderColor: string | undefined;
+      let ctaBorderRadius: number | undefined;
+      let secondaryCtaLabel: string | undefined;
+      let secondaryCtaHref: string | undefined;
+
+      if (vpWidth < 1024) {
+        const collectNavAnchors = (anchors: HTMLAnchorElement[]) => {
+          const seen = new Set<string>();
+          const links: Array<{ label: string; href: string }> = [];
+          let mobileCtaLabel: string | undefined;
+          let mobileCtaHref: string | undefined;
+          for (const a of anchors) {
+            if (a === brandAnchor || a.hasAttribute("data-lang-switch") || a.hasAttribute("hreflang")) continue;
+            const href = safeHref(a.getAttribute("href"));
+            const label = normText(a.textContent);
+            if (!href || !label || label.length > 32) continue;
+            if (a.querySelector("img") && label.length <= 4) continue;
+            const aCss = getComputedStyle(a);
+            const solidBg = !isTransparent(aCss.backgroundColor) && aCss.borderRadius !== "0px";
+            if (solidBg && !mobileCtaLabel) {
+              mobileCtaLabel = label;
+              mobileCtaHref = href;
+              continue;
             }
-            trigger.click();
-            await wait(80);
-            if (trigger.getAttribute("aria-expanded") === "true") trigger.click();
+            const key = href + "|" + label;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            links.push({ label, href });
+          }
+          return { links, ctaLabel: mobileCtaLabel, ctaHref: mobileCtaHref };
+        };
+        const menuBtn = Array.from(header.querySelectorAll<HTMLButtonElement>("button")).find((btn) => {
+          if (!isVisibleEl(btn)) return false;
+          const aria = btn.getAttribute("aria-label") || "";
+          if (/language|語言|语言/i.test(aria)) return false;
+          const r = btn.getBoundingClientRect();
+          if (r.width > 64 || r.height > 64) return false;
+          const cls = String(btn.className || "");
+          return /menu|選單|菜单|導覽|导航/i.test(`${aria} ${cls}`) ||
+            Boolean(btn.querySelector("svg,[class*='menu']")) ||
+            /[☰≡]/.test(btn.textContent || "");
+        });
+        if (menuBtn) {
+          menuBtn.click();
+          await wait(200);
+          const dialogContainer = document.querySelector<HTMLElement>("[role='dialog'], aside, div[class*='fixed']");
+          if (dialogContainer && isVisibleEl(dialogContainer)) {
+            const dCss = getComputedStyle(dialogContainer);
+            if (!isTransparent(dCss.backgroundColor)) drawerBg = dCss.backgroundColor;
+            drawerTextColor = dCss.color;
+          }
+          const visibleAnchors = Array.from(document.querySelectorAll<HTMLAnchorElement>(
+            "header a[href], nav a[href], [role='dialog'] a[href], aside a[href], div[class*='fixed'] a[href]"
+          )).filter(isVisibleEl);
+          let collected = collectNavAnchors(visibleAnchors);
+          menuBtn.click();
+          await wait(120);
+          if (collected.links.length < 2) {
+            collected = collectNavAnchors(Array.from(header.querySelectorAll<HTMLAnchorElement>("a[href]")));
+          }
+          mobileLinks = collected.links;
+          if (collected.ctaLabel) {
+            ctaLabel = collected.ctaLabel;
+            ctaHref = collected.ctaHref;
           }
         }
-        if (items.length < 1) continue;
-        const label = normText(trigger.textContent).replace(/[▾▼▽⌄˅]\s*$/, "").trim();
-        if (!label || label.length > 24) continue;
-        const css = getComputedStyle(trigger);
-        const itemCss = getComputedStyle(item);
-        const hiddenLink = Array.from(item.querySelectorAll("a[href]")).find((anchor) => !isVisibleEl(anchor)) as HTMLElement | undefined;
-        const panel = (externalPanel ||
-          item.querySelector("ul, [role='menu'], [class*='dropdown'], [class*='submenu']")) as HTMLElement | null;
-        const panelCss = panel ? getComputedStyle(panel) : null;
-        const linkCss = hiddenLink ? getComputedStyle(hiddenLink) : null;
-        const radius = Math.min(999, Math.round(Number.parseFloat(css.borderRadius) || 0));
-        const host = itemRect.height > rect.height * 1.6 || itemRect.width > rect.width * 1.8 ? trigger : item;
-        host.setAttribute("data-readdy-widget", JSON.stringify({
-          kind: "nav-dropdown",
-          label,
-          items,
-          textColor: css.color,
-          triggerBg: isTransparent(itemCss.backgroundColor)
-            ? (isTransparent(css.backgroundColor) ? "transparent" : css.backgroundColor)
-            : itemCss.backgroundColor,
-          panelBg: panelCss && !isTransparent(panelCss.backgroundColor)
-            ? panelCss.backgroundColor
-            : (linkCss && !isTransparent(linkCss.backgroundColor) ? linkCss.backgroundColor : "#161616"),
-          panelTextColor: linkCss?.color || panelCss?.color || "#ffffff",
-          fontFamily: css.fontFamily,
-          fontSize: Math.round(Number.parseFloat(css.fontSize) || 15),
-          fontWeight: Number.parseInt(css.fontWeight, 10) || 500,
-          borderRadius: radius,
-        }));
-        markWidgetSkip(host);
-        const panels = [
-          ...Array.from(item.querySelectorAll("ul, [role='menu'], [class*='dropdown'], [class*='submenu']")),
-          externalPanel,
-        ];
-        for (const panel of panels) {
-          if (!panel || panel === host || host.contains(panel)) continue;
-          panel.setAttribute("data-readdy-skip", "1");
-          markWidgetSkip(panel);
+      }
+
+      // Desktop nav items + dropdowns (>= 1024px)
+      const items: Array<{ label: string; href?: string; children?: Array<{ label: string; href: string }> }> = [];
+      let navGap = 24;
+      let navFontFamily = headerCss.fontFamily;
+      let navFontSize = 15;
+      let navFontWeight = 500;
+      let navTextColor = initialPalette?.text || headerCss.color;
+      let accentColor = "#b37900";
+      let dropdownBg = "#161616";
+      let dropdownTextColor = "#ffffff";
+      let dropdownRadius = 12;
+
+      if (vpWidth >= 1024) {
+        const collectMenuLinks = (rootNode: ParentNode) => {
+          const seen = new Set<string>();
+          const subItems: Array<{ label: string; href: string }> = [];
+          for (const anchor of Array.from(rootNode.querySelectorAll("a[href]"))) {
+            if (isVisibleEl(anchor) || anchor.hasAttribute("data-lang-switch") || anchor.hasAttribute("hreflang")) continue;
+            const href = safeHref(anchor.getAttribute("href"));
+            const label = normText(anchor.textContent);
+            if (!href || !label || label.length > 40) continue;
+            const key = href + "|" + label;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            subItems.push({ label, href });
+          }
+          return subItems;
+        };
+
+        const dropdownByTrigger = new Map<HTMLElement, { label: string; children: Array<{ label: string; href: string }> }>();
+        const candidates = Array.from(header.querySelectorAll("li, div"))
+          .map((el) => el as HTMLElement)
+          .filter((el) => isVisibleEl(el));
+        candidates.sort((a, b) => a.querySelectorAll("*").length - b.querySelectorAll("*").length);
+
+        for (const item of candidates) {
+          const trigger = (item.matches("button, a, summary")
+            ? item
+            : item.querySelector("button, a, summary")) as HTMLElement | null;
+          if (!trigger || !isVisibleEl(trigger) || dropdownByTrigger.has(trigger)) continue;
+          const rect = trigger.getBoundingClientRect();
+          const itemRect = item.getBoundingClientRect();
+          if (rect.width < 36 || rect.width > 280 || rect.height < 18 || rect.height > 80) continue;
+          if (itemRect.width > 360) continue;
+          const triggerHint = `${trigger.getAttribute("aria-label") || ""} ${String(trigger.className || "")}`;
+          if (/language|語言|语言|hamburger|選單|菜单/i.test(triggerHint)) continue;
+          let subItems = collectMenuLinks(item);
+          const controlsId = trigger.getAttribute("aria-controls");
+          const externalPanel = controlsId ? document.getElementById(controlsId) : null;
+          if (subItems.length < 1 && externalPanel) subItems = collectMenuLinks(externalPanel);
+          if (subItems.length < 1 && trigger.matches("button, summary")) {
+            const hasPopup = Boolean(
+              trigger.getAttribute("aria-haspopup") ||
+              trigger.getAttribute("aria-expanded") !== null ||
+              trigger.querySelector("svg")
+            );
+            if (hasPopup) {
+              const before = new Set(Array.from(document.querySelectorAll("a[href]")).filter(isVisibleEl));
+              trigger.click();
+              await wait(160);
+              const opened = Array.from(document.querySelectorAll("a[href]")).filter((anchor) => {
+                if (!isVisibleEl(anchor) || before.has(anchor)) return false;
+                const box = anchor.getBoundingClientRect();
+                return box.top >= rect.bottom - 8 && box.top < rect.bottom + 420 && Math.abs(box.left - rect.left) < 280;
+              });
+              const seen = new Set<string>();
+              subItems = [];
+              for (const anchor of opened) {
+                const href = safeHref(anchor.getAttribute("href"));
+                const label = normText(anchor.textContent);
+                if (!href || !label || label.length > 40 || anchor.hasAttribute("data-lang-switch")) continue;
+                const key = href + "|" + label;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                subItems.push({ label, href });
+              }
+              trigger.click();
+              await wait(80);
+              if (trigger.getAttribute("aria-expanded") === "true") trigger.click();
+            }
+          }
+          if (subItems.length < 1) continue;
+          const label = normText(trigger.textContent).replace(/[▾▼▽⌄˅]\s*$/, "").trim();
+          if (!label || label.length > 24) continue;
+          dropdownByTrigger.set(trigger, { label, children: subItems });
+
+          const hiddenLink = Array.from(item.querySelectorAll("a[href]")).find((anchor) => !isVisibleEl(anchor)) as HTMLElement | undefined;
+          const panel = (externalPanel ||
+            item.querySelector("ul, [role='menu'], [class*='dropdown'], [class*='submenu']")) as HTMLElement | null;
+          const panelCss = panel ? getComputedStyle(panel) : null;
+          const linkCss = hiddenLink ? getComputedStyle(hiddenLink) : null;
+          if (panelCss && !isTransparent(panelCss.backgroundColor)) dropdownBg = panelCss.backgroundColor;
+          else if (linkCss && !isTransparent(linkCss.backgroundColor)) dropdownBg = linkCss.backgroundColor;
+          if (linkCss?.color || panelCss?.color) dropdownTextColor = linkCss?.color || panelCss?.color || dropdownTextColor;
+          if (panelCss?.borderRadius) {
+            const parsedR = Math.round(Number.parseFloat(panelCss.borderRadius) || 0);
+            if (parsedR > 0) dropdownRadius = Math.min(24, parsedR);
+          }
+        }
+
+        // Collect CTAs (solid/bordered action buttons/links)
+        const actionCandidates = Array.from(header.querySelectorAll<HTMLElement>("a[href], button")).filter((el) => {
+          if (!isVisibleEl(el) || el === brandAnchor || dropdownByTrigger.has(el)) return false;
+          if (el.hasAttribute("data-lang-switch") || el.hasAttribute("hreflang")) return false;
+          if (brandAnchor && brandAnchor.contains(el)) return false;
+          const txt = normText(el.textContent);
+          if (!txt || txt.length > 24) return false;
+          const c = getComputedStyle(el);
+          const hasBg = !isTransparent(c.backgroundColor);
+          const hasBorder = (Number.parseFloat(c.borderTopWidth) || 0) > 0 && !isTransparent(c.borderTopColor);
+          return hasBg || hasBorder;
+        });
+        for (const actionEl of actionCandidates) {
+          const txt = normText(actionEl.textContent);
+          const href = actionEl.matches("a[href]") ? safeHref(actionEl.getAttribute("href")) : undefined;
+          const c = getComputedStyle(actionEl);
+          if (!ctaLabel) {
+            ctaLabel = txt;
+            ctaHref = href || "/contact";
+            if (!isTransparent(c.backgroundColor)) {
+              ctaBgColor = c.backgroundColor;
+              accentColor = c.backgroundColor;
+            }
+            ctaTextColor = c.color;
+            if ((Number.parseFloat(c.borderTopWidth) || 0) > 0 && !isTransparent(c.borderTopColor)) {
+              ctaBorderColor = c.borderTopColor;
+            }
+            ctaBorderRadius = Math.min(999, Math.round(Number.parseFloat(c.borderRadius) || 8));
+          } else if (!secondaryCtaLabel && txt !== ctaLabel) {
+            secondaryCtaLabel = txt;
+            secondaryCtaHref = href || "#";
+          }
+        }
+        const ctaSet = new Set(actionCandidates.slice(0, 2));
+
+        // Walk visible nav links & dropdown triggers in DOM order
+        const navContainer = (header.querySelector("nav") || header) as HTMLElement;
+        const navItemsEls = Array.from(navContainer.querySelectorAll<HTMLElement>("a[href], button")).filter((el) => {
+          if (!isVisibleEl(el) || el === brandAnchor || ctaSet.has(el)) return false;
+          if (brandAnchor && brandAnchor.contains(el)) return false;
+          if (el.hasAttribute("data-lang-switch") || el.hasAttribute("hreflang")) return false;
+          if (el.closest("[data-readdy-lang-links]") || el.parentElement?.querySelector("a[data-lang-switch]")) return false;
+          const r = el.getBoundingClientRect();
+          if (r.height > 80 || r.width > 300) return false;
+          return true;
+        });
+
+        const seenItemKeys = new Set<string>();
+        const linkLefts: number[] = [];
+        let capturedNavStyle = false;
+        for (const el of navItemsEls) {
+          const dd = dropdownByTrigger.get(el);
+          if (dd) {
+            const key = "dd|" + dd.label;
+            if (!seenItemKeys.has(key)) {
+              seenItemKeys.add(key);
+              items.push({
+                label: dd.label,
+                href: el.matches("a[href]") ? safeHref(el.getAttribute("href")) : undefined,
+                children: dd.children,
+              });
+              linkLefts.push(el.getBoundingClientRect().left);
+            }
+            if (!capturedNavStyle) {
+              const c = getComputedStyle(el);
+              navFontFamily = c.fontFamily;
+              navFontSize = Math.round(Number.parseFloat(c.fontSize) || 15);
+              navFontWeight = Number.parseInt(c.fontWeight, 10) || 500;
+              navTextColor = initialPalette?.text || c.color;
+              capturedNavStyle = true;
+            }
+            continue;
+          }
+          if (el.matches("a[href]")) {
+            const label = normText(el.textContent);
+            const href = safeHref(el.getAttribute("href"));
+            if (!label || !href || label.length > 32) continue;
+            if (langLinks.some((l) => l.label === label && l.href === href)) continue;
+            const key = label + "|" + href;
+            if (seenItemKeys.has(key)) continue;
+            seenItemKeys.add(key);
+            items.push({ label, href });
+            linkLefts.push(el.getBoundingClientRect().left);
+            if (!capturedNavStyle) {
+              const c = getComputedStyle(el);
+              navFontFamily = c.fontFamily;
+              navFontSize = Math.round(Number.parseFloat(c.fontSize) || 15);
+              navFontWeight = Number.parseInt(c.fontWeight, 10) || 500;
+              navTextColor = initialPalette?.text || c.color;
+              capturedNavStyle = true;
+            }
+          }
+        }
+        const navContainerStyle = getComputedStyle(navContainer);
+        const parsedGap = Number.parseFloat(navContainerStyle.columnGap || navContainerStyle.gap || "");
+        if (Number.isFinite(parsedGap) && parsedGap > 0 && parsedGap <= 64) {
+          navGap = Math.round(parsedGap);
+        } else if (linkLefts.length >= 2) {
+          navGap = 24;
         }
       }
+
+      if (items.length === 0 && mobileLinks.length === 0 && !brandName && !brandLogoSrc && !ctaLabel) continue;
+
+      const innerContainer = Array.from(header.children).find((c) => {
+        const mw = Number.parseFloat(getComputedStyle(c).maxWidth || "");
+        return Number.isFinite(mw) && mw >= 800 && mw <= 1920;
+      }) as HTMLElement | undefined;
+      const innerCss = innerContainer ? getComputedStyle(innerContainer) : headerCss;
+      const maxWidthVal = Number.parseFloat(innerCss.maxWidth || "");
+      const maxWidth = Number.isFinite(maxWidthVal) && maxWidthVal >= 800 && maxWidthVal <= 1920
+        ? Math.round(maxWidthVal)
+        : 1280;
+      const padLeft = Math.round(Number.parseFloat(innerCss.paddingLeft || headerCss.paddingLeft || "24") || 24);
+      const blurMatch = (headerCss.backdropFilter || "").match(/blur\(([0-9.]+)px\)/i);
+      const backdropBlur = blurMatch ? Math.round(Number.parseFloat(blurMatch[1])) : 0;
+      const posMode = headerCss.position === "fixed" ? "fixed" : headerCss.position === "sticky" ? "sticky" : "relative";
+      const borderColor = (Number.parseFloat(headerCss.borderBottomWidth || "0") || 0) > 0 && !isTransparent(headerCss.borderBottomColor)
+        ? headerCss.borderBottomColor
+        : "transparent";
+
+      header.setAttribute("data-readdy-widget", JSON.stringify({
+        kind: "navbar",
+        locale: chromeLocale,
+        brandName: brandName || undefined,
+        brandSubtitle: brandSubtitle || undefined,
+        brandLogoSrc,
+        brandLogoHeight,
+        brandHref,
+        items,
+        mobileLinks: mobileLinks.length > 0 ? mobileLinks : undefined,
+        ctaLabel,
+        ctaHref,
+        secondaryCtaLabel,
+        secondaryCtaHref,
+        langLinks: langLinks.length > 0 ? langLinks : undefined,
+        showDropdowns: items.some((it) => Array.isArray(it.children) && it.children.length > 0),
+        showMobileMenu: items.length > 0 || mobileLinks.length > 0,
+        showCta: Boolean(ctaLabel),
+        showLangSwitcher: langLinks.length >= 2,
+        layoutStyle: "split",
+        positionMode: posMode,
+        mobileBreakpoint: 1024,
+        height: Math.max(48, Math.min(160, Math.round(headerRect.height || 76))),
+        maxWidth,
+        paddingX: Math.max(8, Math.min(80, padLeft)),
+        navGap,
+        bgColor: initialPalette?.bg && !isTransparent(initialPalette.bg)
+          ? initialPalette.bg
+          : (!isTransparent(headerCss.backgroundColor) ? headerCss.backgroundColor : "transparent"),
+        scrolledBgColor: scrolledPalette?.bg && !isTransparent(scrolledPalette.bg)
+          ? scrolledPalette.bg
+          : (!isTransparent(headerCss.backgroundColor) ? headerCss.backgroundColor : "rgba(255, 255, 255, 0.96)"),
+        textColor: navTextColor,
+        scrolledTextColor: scrolledPalette?.text || navTextColor,
+        accentColor,
+        borderColor,
+        shadow: initialPalette?.shadow && initialPalette.shadow !== "none" ? initialPalette.shadow : "none",
+        scrolledShadow: scrolledPalette?.shadow && scrolledPalette.shadow !== "none" ? scrolledPalette.shadow : headerCss.boxShadow,
+        backdropBlur,
+        fontFamily: navFontFamily,
+        brandFontFamily,
+        fontSize: navFontSize,
+        fontWeight: navFontWeight,
+        ctaBgColor,
+        ctaTextColor,
+        ctaBorderColor,
+        ctaBorderRadius,
+        dropdownBg,
+        dropdownTextColor,
+        dropdownRadius,
+        drawerBg,
+        drawerTextColor,
+      }));
+      markWidgetSkip(header);
+    }
+  }
+
+  // 3b. Unified Site Footer detection (<footer>)
+  {
+    const footers = Array.from(document.querySelectorAll("footer")).filter(
+      (el) => !el.parentElement?.closest("footer") && isVisibleEl(el) && !isAlreadyWidget(el),
+    );
+    for (const footerEl of footers) {
+      const footer = footerEl as HTMLElement;
+      if (chromeOpts.skipChromeCapture?.footer) {
+        footer.setAttribute("data-readdy-widget", JSON.stringify({
+          kind: "footer",
+          locale: chromeLocale,
+          useSharedPreset: true,
+        }));
+        markWidgetSkip(footer);
+        continue;
+      }
+
+      const footerCss = getComputedStyle(footer);
+      const footerRect = footer.getBoundingClientRect();
+      const brandImg = footer.querySelector<HTMLImageElement>("img");
+      const brandLogoSrc = brandImg && /^https:\/\//i.test(brandImg.currentSrc || brandImg.src)
+        ? (brandImg.currentSrc || brandImg.src)
+        : undefined;
+      const brandLogoHeight = brandImg ? Math.round(brandImg.getBoundingClientRect().height || 34) : undefined;
+
+      const columns: Array<{ title: string; links: Array<{ label: string; href?: string }> }> = [];
+      const claimedAnchors = new Set<HTMLAnchorElement>();
+      const headingEls = Array.from(footer.querySelectorAll<HTMLElement>("h2, h3, h4, h5")).filter(isVisibleEl);
+      for (const hEl of headingEls) {
+        const title = normText(hEl.textContent);
+        if (!title || title.length > 48) continue;
+        const container = hEl.parentElement;
+        if (!container) continue;
+        const colAnchors = Array.from(container.querySelectorAll<HTMLAnchorElement>("a[href]")).filter(isVisibleEl);
+        const links: Array<{ label: string; href?: string }> = [];
+        const seenCol = new Set<string>();
+        for (const a of colAnchors) {
+          const href = safeHref(a.getAttribute("href"));
+          const label = normText(a.textContent);
+          if (!label || label.length > 60) continue;
+          const key = (href || "") + "|" + label;
+          if (seenCol.has(key)) continue;
+          seenCol.add(key);
+          claimedAnchors.add(a);
+          links.push({ label, href });
+        }
+        if (links.length > 0) columns.push({ title, links });
+      }
+
+      const contactLines: Array<{ label: string; href?: string }> = [];
+      const seenContact = new Set<string>();
+      for (const a of Array.from(footer.querySelectorAll<HTMLAnchorElement>("a[href^='tel:'], a[href^='mailto:']")).filter(isVisibleEl)) {
+        const href = safeHref(a.getAttribute("href"));
+        const label = normText(a.textContent);
+        if (!label || seenContact.has(label)) continue;
+        seenContact.add(label);
+        claimedAnchors.add(a);
+        contactLines.push({ label, href });
+      }
+
+      const footerButtons: Array<{ label: string; href?: string; variant?: "primary" | "secondary" }> = [];
+      let ctaBgColor: string | undefined;
+      let ctaTextColor: string | undefined;
+      for (const btn of Array.from(footer.querySelectorAll<HTMLElement>("a[href], button")).filter(isVisibleEl)) {
+        if (footerButtons.length >= 2) break;
+        const c = getComputedStyle(btn);
+        if (isTransparent(c.backgroundColor) || c.borderRadius === "0px") continue;
+        const label = normText(btn.textContent);
+        if (!label || label.length > 28) continue;
+        const href = btn.matches("a[href]") ? safeHref(btn.getAttribute("href")) : undefined;
+        if (!ctaBgColor) {
+          ctaBgColor = c.backgroundColor;
+          ctaTextColor = c.color;
+        }
+        if (btn instanceof HTMLAnchorElement) claimedAnchors.add(btn);
+        footerButtons.push({ label, href, variant: footerButtons.length === 0 ? "primary" : "secondary" });
+      }
+
+      let copyright: string | undefined;
+      for (const p of Array.from(footer.querySelectorAll<HTMLElement>("p, span, div")).filter(isVisibleEl)) {
+        if (p.children.length > 0) continue;
+        const t = normText(p.textContent);
+        if (t && /(©|copyright|all rights reserved|版權所有)/i.test(t) && t.length <= 160) {
+          copyright = t;
+          break;
+        }
+      }
+
+      const firstHeading = headingEls[0];
+      const headingCss = firstHeading ? getComputedStyle(firstHeading) : footerCss;
+      const firstBrandTextEl = footer.querySelector<HTMLElement>("a span, a strong, strong, b");
+      const brandName = (firstBrandTextEl && normText(firstBrandTextEl.textContent)) || brandImg?.alt || undefined;
+      const firstPara = Array.from(footer.querySelectorAll<HTMLElement>("p")).find((p) => {
+        if (!isVisibleEl(p)) return false;
+        const t = normText(p.textContent);
+        return t && t !== copyright && t.length >= 12 && t.length <= 240;
+      });
+      const tagline = firstPara ? normText(firstPara.textContent) : undefined;
+
+      if (columns.length === 0 && contactLines.length === 0 && !brandName && !tagline && !copyright) continue;
+
+      const innerContainer = Array.from(footer.children).find((c) => {
+        const mw = Number.parseFloat(getComputedStyle(c).maxWidth || "");
+        return Number.isFinite(mw) && mw >= 800 && mw <= 1920;
+      }) as HTMLElement | undefined;
+      const innerCss = innerContainer ? getComputedStyle(innerContainer) : footerCss;
+      const maxWidthVal = Number.parseFloat(innerCss.maxWidth || "");
+      const maxWidth = Number.isFinite(maxWidthVal) && maxWidthVal >= 800 && maxWidthVal <= 1920
+        ? Math.round(maxWidthVal)
+        : 1280;
+      const paddingY = Math.max(20, Math.min(120, Math.round(Number.parseFloat(footerCss.paddingTop || "48") || 48)));
+      const paddingX = Math.max(12, Math.min(80, Math.round(Number.parseFloat(footerCss.paddingLeft || "24") || 24)));
+      const sampleLink = footer.querySelector<HTMLElement>("a[href]");
+      const linkCss = sampleLink ? getComputedStyle(sampleLink) : footerCss;
+
+      footer.setAttribute("data-readdy-widget", JSON.stringify({
+        kind: "footer",
+        locale: chromeLocale,
+        brandName,
+        brandLogoSrc,
+        brandLogoHeight,
+        brandHref: "/",
+        tagline,
+        contactTitle: contactLines.length > 0 ? "聯絡我們" : undefined,
+        contactLines: contactLines.length > 0 ? contactLines : undefined,
+        columns: columns.length > 0 ? columns : undefined,
+        buttons: footerButtons.length > 0 ? footerButtons : undefined,
+        copyright,
+        showBrand: Boolean(brandName || brandLogoSrc || tagline),
+        showContact: contactLines.length > 0,
+        showColumns: columns.length > 0,
+        showCta: footerButtons.length > 0,
+        showBottomBar: Boolean(copyright),
+        bgColor: !isTransparent(footerCss.backgroundColor) ? footerCss.backgroundColor : "#101620",
+        textColor: footerCss.color || "#f8f4ee",
+        mutedTextColor: linkCss.color || footerCss.color,
+        headingColor: headingCss.color || footerCss.color,
+        accentColor: ctaBgColor || "#b37900",
+        borderColor: "rgba(255, 255, 255, 0.12)",
+        ctaBgColor,
+        ctaTextColor,
+        fontFamily: footerCss.fontFamily,
+        headingFontFamily: headingCss.fontFamily || footerCss.fontFamily,
+        fontSize: Math.round(Number.parseFloat(footerCss.fontSize || "14") || 14),
+        maxWidth,
+        paddingY,
+        paddingX,
+        columnGap: footerRect.width >= 960 ? 32 : 24,
+      }));
+      markWidgetSkip(footer);
     }
   }
 
@@ -2741,27 +3184,88 @@ export async function publishCapturedImages(
   scenes: RenderedPage["scenes"],
   publish: (name: string, png: Uint8Array<ArrayBuffer>) => Promise<string>,
 ): Promise<void> {
-  const images = new Map<string, { src: string }[]>();
+  const images = new Map<string, Array<{ get: () => string | undefined; set: (url: string) => void }>>();
+  const track = (raw: string | undefined, setter: (url: string) => void, getter: () => string | undefined) => {
+    if (typeof raw === "string" && raw.startsWith("data:image/png;base64,") && raw.length <= 65536) {
+      const matches = images.get(raw) || [];
+      matches.push({ get: getter, set: setter });
+      images.set(raw, matches);
+    }
+  };
   const visit = (value: unknown) => {
     if (!value || typeof value !== "object") return;
-    const node = value as { src?: string; children?: unknown[] };
-    if (typeof node.src === "string" && node.src.startsWith("data:image/png;base64,") && node.src.length <= 65536) {
-      const matches = images.get(node.src) || [];
-      matches.push(node as { src: string });
-      images.set(node.src, matches);
+    const node = value as { src?: string; widget?: { brandLogoSrc?: string }; children?: unknown[] };
+    track(node.src, (url) => { node.src = url; }, () => node.src);
+    if (node.widget && typeof node.widget === "object") {
+      const w = node.widget;
+      track(w.brandLogoSrc, (url) => { w.brandLogoSrc = url; }, () => w.brandLogoSrc);
     }
     for (const child of node.children || []) visit(child);
   };
   Object.values(scenes).forEach((blocks) => blocks.forEach(visit));
   const entries = Array.from(images.entries());
   for (let start = 0; start < entries.length; start += 8) {
-    const batch = await Promise.allSettled(entries.slice(start, start + 8).map(async ([data, nodes], index) => {
+    const batch = await Promise.allSettled(entries.slice(start, start + 8).map(async ([data, targets], index) => {
       const bytes = Uint8Array.from(atob(data.slice("data:image/png;base64,".length)), (char) => char.charCodeAt(0));
       const url = await publish(`visual-${start + index}.png`, bytes);
-      nodes.forEach((node) => { node.src = url; });
+      targets.forEach((target) => target.set(url));
     }));
     const failed = batch.find((item) => item.status === "rejected");
     if (failed) throw failed.reason;
+  }
+}
+
+export function extractSharedChromeFromScenes(scenes: RenderedPage["scenes"]): {
+  navbar?: Record<string, unknown>;
+  footer?: Record<string, unknown>;
+} {
+  let navbar: Record<string, unknown> | undefined;
+  let footer: Record<string, unknown> | undefined;
+  const visit = (node: unknown) => {
+    if (!node || typeof node !== "object") return;
+    const rec = node as { type?: string; widget?: Record<string, unknown>; children?: unknown[] };
+    if (rec.type === "widget" && rec.widget && typeof rec.widget === "object" && !rec.widget.useSharedPreset) {
+      if (rec.widget.kind === "navbar" && !navbar) navbar = { ...rec.widget };
+      else if (rec.widget.kind === "footer" && !footer) footer = { ...rec.widget };
+    }
+    for (const child of rec.children || []) visit(child);
+  };
+  for (const device of ["desktop", "tablet", "phone"] as const) {
+    for (const block of scenes[device] || []) visit(block);
+  }
+  return { navbar, footer };
+}
+
+function mergeNavbarAcrossViewports(scenes: RenderedPage["scenes"]): void {
+  const navNodes: Array<{ device: string; node: { widget?: Record<string, unknown> } }> = [];
+  const visit = (device: string, node: unknown) => {
+    if (!node || typeof node !== "object") return;
+    const rec = node as { type?: string; widget?: Record<string, unknown>; children?: unknown[] };
+    if (rec.type === "widget" && rec.widget?.kind === "navbar" && !rec.widget.useSharedPreset) {
+      navNodes.push({ device, node: rec });
+    }
+    for (const child of rec.children || []) visit(device, child);
+  };
+  for (const device of ["desktop", "tablet", "phone"] as const) {
+    for (const block of scenes[device] || []) visit(device, block);
+  }
+  if (navNodes.length <= 1) return;
+  const desktopSpec = navNodes.find((n) => n.device === "desktop")?.node.widget || navNodes[0].node.widget || {};
+  const phoneSpec = navNodes.find((n) => n.device === "phone")?.node.widget;
+  const tabletSpec = navNodes.find((n) => n.device === "tablet")?.node.widget;
+  const merged: Record<string, unknown> = {
+    ...desktopSpec,
+    mobileLinks: phoneSpec?.mobileLinks || tabletSpec?.mobileLinks || desktopSpec.mobileLinks,
+    drawerBg: phoneSpec?.drawerBg || tabletSpec?.drawerBg || desktopSpec.drawerBg,
+    drawerTextColor: phoneSpec?.drawerTextColor || tabletSpec?.drawerTextColor || desktopSpec.drawerTextColor,
+    ctaLabel: desktopSpec.ctaLabel || phoneSpec?.ctaLabel || tabletSpec?.ctaLabel,
+    ctaHref: desktopSpec.ctaHref || phoneSpec?.ctaHref || tabletSpec?.ctaHref,
+    brandName: desktopSpec.brandName || phoneSpec?.brandName || tabletSpec?.brandName,
+    brandLogoSrc: desktopSpec.brandLogoSrc || phoneSpec?.brandLogoSrc || tabletSpec?.brandLogoSrc,
+    showMobileMenu: Boolean(desktopSpec.showMobileMenu || phoneSpec?.showMobileMenu || (Array.isArray(phoneSpec?.mobileLinks) && phoneSpec.mobileLinks.length > 0)),
+  };
+  for (const entry of navNodes) {
+    entry.node.widget = { ...merged };
   }
 }
 
@@ -2823,6 +3327,7 @@ export async function captureRenderedPage(
   request: typeof fetch = fetch,
   screenshotsOnly = false,
   retryDelayMs = 1200,
+  chromeOpts?: { locale?: string; skipChromeCapture?: { navbar?: boolean; footer?: boolean } },
 ): Promise<RenderedPage> {
   const endpoint = new URL("https://production-sfo.browserless.io/function");
   endpoint.searchParams.set("token", token);
@@ -2908,6 +3413,9 @@ export async function captureRenderedPage(
       geometry[device] = await page.evaluate(measure, context.measurementVersion);
       images[device] = await page.screenshot({ type: "jpeg", encoding: "base64", quality: 65, fullPage: true });
       if (!context.screenshotsOnly) {
+        if (context.chromeOpts) {
+          await page.evaluate((opts) => { globalThis.__readdyChromeOpts = opts; }, context.chromeOpts);
+        }
         await page.evaluate(async function prepareImportWidgets() {
           const discardOverlays = ${discardProbeOverlays.toString()};
           const prepareNavigation = ${prepareNavigationForImport.toString()};
@@ -2933,6 +3441,7 @@ export async function captureRenderedPage(
       widths: { desktop: desktopWidth, ...VIEWPORTS },
       screenshotsOnly,
       measurementVersion: LAYOUT_MEASUREMENT_VERSION,
+      ...(chromeOpts ? { chromeOpts } : {}),
     },
   });
   let res: Response | null = null;
@@ -2978,7 +3487,10 @@ export async function captureRenderedPage(
       result.geometry?.[key]?.version === LAYOUT_MEASUREMENT_VERSION &&
       Array.isArray(result.geometry[key].regions) && result.geometry[key].regions.length > 0;
   })) throw new Error("來源畫面擷取結果不完整");
+  if (!screenshotsOnly) {
+    mergeNavbarAcrossViewports(result.scenes);
+  }
   return { ...result, url: url.href };
 }
 
-export { captureVisiblePage, discardProbeOverlays, measurePageLayout };
+export { captureVisiblePage, discardProbeOverlays, extractInteractiveWidgets, measurePageLayout, prepareNavigationForImport };

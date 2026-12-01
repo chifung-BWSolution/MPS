@@ -83,6 +83,7 @@ export interface ReaddyProjectAnalysis {
   storageBundlePath?: string | null;
   assetUrlMap?: Record<string, string>;
   uploadedAssetCount?: number;
+  sharedChrome?: ReaddySharedChrome;
 }
 
 export interface FramerIrPageMeta {
@@ -237,9 +238,131 @@ export interface FramerIrDesignTokens {
   };
 }
 
+export interface ReaddyNavbarNavChild {
+  label: string;
+  href: string;
+}
+
+export interface ReaddyNavbarNavItem {
+  label: string;
+  href?: string;
+  children?: ReaddyNavbarNavChild[];
+}
+
+export interface ReaddyNavbarConfig {
+  kind: 'navbar';
+  locale?: string;
+  useSharedPreset?: boolean;
+  brandName?: string;
+  brandSubtitle?: string;
+  brandLogoSrc?: string;
+  brandLogoHeight?: number;
+  brandHref?: string;
+  items?: ReaddyNavbarNavItem[];
+  mobileLinks?: ReaddyNavbarNavChild[];
+  ctaLabel?: string;
+  ctaHref?: string;
+  secondaryCtaLabel?: string;
+  secondaryCtaHref?: string;
+  langLinks?: ReaddyNavbarNavChild[];
+  showDropdowns?: boolean;
+  showMobileMenu?: boolean;
+  showCta?: boolean;
+  showLangSwitcher?: boolean;
+  layoutStyle?: 'split' | 'centered' | 'left';
+  positionMode?: 'fixed' | 'sticky' | 'relative';
+  mobileBreakpoint?: number;
+  height?: number;
+  maxWidth?: number;
+  paddingX?: number;
+  navGap?: number;
+  bgColor?: string;
+  scrolledBgColor?: string;
+  textColor?: string;
+  scrolledTextColor?: string;
+  accentColor?: string;
+  borderColor?: string;
+  shadow?: string;
+  scrolledShadow?: string;
+  backdropBlur?: number;
+  fontFamily?: string;
+  brandFontFamily?: string;
+  fontSize?: number;
+  fontWeight?: number;
+  ctaBgColor?: string;
+  ctaTextColor?: string;
+  ctaBorderColor?: string;
+  ctaBorderRadius?: number;
+  dropdownBg?: string;
+  dropdownTextColor?: string;
+  dropdownRadius?: number;
+  dropdownShadow?: string;
+  drawerBg?: string;
+  drawerTextColor?: string;
+  customCss?: string;
+}
+
+export interface ReaddyFooterLink {
+  label: string;
+  href?: string;
+}
+
+export interface ReaddyFooterColumn {
+  title: string;
+  links: ReaddyFooterLink[];
+}
+
+export interface ReaddyFooterConfig {
+  kind: 'footer';
+  locale?: string;
+  useSharedPreset?: boolean;
+  brandName?: string;
+  brandLogoSrc?: string;
+  brandLogoHeight?: number;
+  brandHref?: string;
+  tagline?: string;
+  contactTitle?: string;
+  contactLines?: ReaddyFooterLink[];
+  quickTitle?: string;
+  quickLinks?: ReaddyFooterLink[];
+  columns?: ReaddyFooterColumn[];
+  buttons?: Array<{ label: string; href?: string; variant?: 'primary' | 'secondary' }>;
+  copyright?: string;
+  company?: string;
+  legalLinks?: ReaddyFooterLink[];
+  showBrand?: boolean;
+  showContact?: boolean;
+  showColumns?: boolean;
+  showCta?: boolean;
+  showBottomBar?: boolean;
+  bgColor?: string;
+  textColor?: string;
+  mutedTextColor?: string;
+  headingColor?: string;
+  accentColor?: string;
+  borderColor?: string;
+  ctaBgColor?: string;
+  ctaTextColor?: string;
+  fontFamily?: string;
+  headingFontFamily?: string;
+  fontSize?: number;
+  maxWidth?: number;
+  paddingY?: number;
+  paddingX?: number;
+  columnGap?: number;
+  customCss?: string;
+}
+
+export interface ReaddySharedChrome {
+  navbar?: Record<string, ReaddyNavbarConfig>;
+  footer?: Record<string, ReaddyFooterConfig>;
+  updatedAt?: string;
+}
+
 export interface FramerIrPayload {
   version: '1.2';
   renderedPage?: { url: string; images: Record<'desktop' | 'tablet' | 'phone', string>; limitations: string[] };
+  sharedChrome?: ReaddySharedChrome;
   pageMeta?: FramerIrPageMeta;
   sourceSummary: {
     framework: string;

@@ -35,8 +35,13 @@ import {
 import {
   CODE_COMPONENTS,
   WIDGET_CONTROL_TITLES,
+  buildCodeComponentForKind,
+  normalizeChromeLocale,
   widgetControlProps,
   type CodeComponentBundle,
+  type FooterWidgetSpec,
+  type NavbarWidgetSpec,
+  type SharedChromePresets,
   type WidgetSpec,
 } from "../_shared/readdy-code-components.ts";
 
@@ -131,6 +136,7 @@ type IrSection = {
 
 type IrPayload = {
   renderedPage?: { scenePath: string };
+  sharedChrome?: SharedChromePresets;
   pageMeta?: {
     path: string;
     title: string;
@@ -1029,6 +1035,58 @@ function buildRenderedOps(
       phone: replica("phone"),
     };
     if (node.type === "widget" && node.widget) {
+      if (root && (node.widget.kind === "navbar" || node.widget.kind === "footer")) {
+        const isNavbar = node.widget.kind === "navbar";
+        const chromeAttrs = (variant: SceneNode | undefined, device: typeof devices[number]) => {
+          if (!variant) return { visible: false, height: "0px" };
+          const base = attributes(variant, true, Boolean(parentFlows[device] ?? parentFlows.desktop), device);
+          return compactAttrs({
+            ...base,
+            layout: "stack",
+            stackDirection: "vertical",
+            width: "100%",
+            height: isNavbar ? (base.height || "auto") : "auto",
+            overflow: isNavbar ? "visible" : "clip",
+            htmlTag: isNavbar ? "header" : "footer",
+          });
+        };
+        const primaryChrome = chromeAttrs(primaryNode, variants.desktop ? "desktop" : variants.tablet ? "tablet" : "phone");
+        ops.push({
+          op: "frame",
+          id,
+          parent,
+          attrs: {
+            ...primaryChrome,
+            ...(!variants.desktop ? { visible: false, height: "0px" } : {}),
+            name: (node.name || (isNavbar ? "Site Navbar" : "Site Footer")).slice(0, 60),
+            elementId: `readdy-${section.id}`,
+          },
+          responsive: {
+            tablet: chromeAttrs(variants.tablet, "tablet"),
+            phone: chromeAttrs(variants.phone, "phone"),
+          },
+        });
+        ops.push({
+          op: "widget",
+          id: `${id}-inst`,
+          parent: id,
+          widget: node.widget,
+          widgetProps: widgetControlProps(node.widget),
+          attrs: {
+            visible: true,
+            position: "relative",
+            width: "100%",
+            height: isNavbar ? "100%" : "auto",
+            name: isNavbar ? "ReaddyNavbar" : "ReaddyFooter",
+          },
+          responsive: {
+            tablet: { visible: Boolean(variants.tablet) },
+            phone: { visible: Boolean(variants.phone) },
+          },
+          ...(node.appear ? { appear: node.appear } : {}),
+        });
+        return;
+      }
       ops.push({
         op: "widget",
         id,
@@ -1150,12 +1208,60 @@ function buildRenderedOps(
   return ops;
 }
 
-function collectCodeComponents(opsList: FramerWriteOp[]): FramerExecSpec["codeComponents"] | undefined {
+function mergeSharedChromeForSync(
+  opsList: FramerWriteOp[],
+  baseChrome?: SharedChromePresets,
+): SharedChromePresets {
+  const navbar: Record<string, NavbarWidgetSpec> = { ...(baseChrome?.navbar || {}) };
+  const footer: Record<string, FooterWidgetSpec> = { ...(baseChrome?.footer || {}) };
+  for (const op of opsList) {
+    if (op.op !== "widget") continue;
+    if (op.widget.kind === "navbar" && !op.widget.useSharedPreset) {
+      const locale = normalizeChromeLocale(op.widget.locale);
+      const existing = navbar[locale];
+      navbar[locale] = {
+        ...op.widget,
+        locale,
+        ...(existing?.customCss ? { customCss: existing.customCss } : {}),
+      };
+    } else if (op.widget.kind === "footer" && !op.widget.useSharedPreset) {
+      const locale = normalizeChromeLocale(op.widget.locale);
+      const existing = footer[locale];
+      footer[locale] = {
+        ...op.widget,
+        locale,
+        ...(existing?.customCss ? { customCss: existing.customCss } : {}),
+      };
+    }
+  }
+  return {
+    ...(Object.keys(navbar).length > 0 ? { navbar } : {}),
+    ...(Object.keys(footer).length > 0 ? { footer } : {}),
+  };
+}
+
+function collectCodeComponents(
+  opsList: FramerWriteOp[],
+  sharedChrome?: SharedChromePresets,
+): FramerExecSpec["codeComponents"] | undefined {
+  const merged = mergeSharedChromeForSync(opsList, sharedChrome);
   const result: Partial<Record<WidgetSpec["kind"], CodeComponentBundle>> = {};
   let found = false;
   for (const op of opsList) {
-    if (op.op === "widget" && !result[op.widget.kind]) {
-      result[op.widget.kind] = CODE_COMPONENTS[op.widget.kind];
+    if (op.op !== "widget") continue;
+    if (op.widget.kind === "navbar" || op.widget.kind === "footer") {
+      const locale = normalizeChromeLocale(op.widget.locale);
+      const hasPreset = Boolean(merged[op.widget.kind]?.[locale] || merged[op.widget.kind]?.default);
+      if (hasPreset) {
+        op.widgetProps = widgetControlProps({
+          kind: op.widget.kind,
+          locale,
+          useSharedPreset: true,
+        } as WidgetSpec);
+      }
+    }
+    if (!result[op.widget.kind]) {
+      result[op.widget.kind] = buildCodeComponentForKind(op.widget.kind, merged);
       found = true;
     }
   }
@@ -1170,17 +1276,20 @@ function bundleSection(
   renderedScenes?: IrSection["renderedScenes"],
   absoluteRoots = false,
   useStageWidths = absoluteRoots,
+  sharedChrome?: SharedChromePresets,
 ): { marker: string; ops: FramerWriteOp[]; backgroundImage: string | null } {
   const palette = paletteFromTokens(ir.designTokens?.colors);
   const font = usableFont(ir.designTokens?.typography?.fontFamily) || usableFont(ir.designTokens?.typography?.bodyFont);
   const stageWidths = useStageWidths
     ? { desktop: `${ir.gridConfig?.desktop_width || 1440}px`, tablet: "834px", phone: "390px" }
     : undefined;
+  const effectiveChrome = sharedChrome || ir.sharedChrome;
+  const locale = normalizeChromeLocale(ir.pageMeta?.locale);
   const built = renderedScenes
     ? { ops: buildRenderedOps({ ...section, renderedScenes }, absoluteRoots, stageWidths), backgroundImage: null }
     : legacyScene
       ? buildNodeOps(legacyScene, section.id)
-      : buildSectionOps(section, ir.gridConfig, font, usableFont(ir.designTokens?.typography?.bodyFont), palette);
+      : buildSectionOps(section, ir.gridConfig, font, usableFont(ir.designTokens?.typography?.bodyFont), palette, effectiveChrome, locale);
   const prefix = `b${index}`;
   for (const op of built.ops) {
     op.id = prefix + op.id;
@@ -1199,6 +1308,8 @@ function buildSectionOps(
   fontName: string | undefined,
   bodyFontName?: string,
   palette: ColorPalette = paletteFromTokens(),
+  sharedChrome?: SharedChromePresets,
+  locale = "default",
 ): { ops: FramerWriteOp[]; backgroundImage: string | null } {
   const stamp = Date.now().toString(36);
   const root = `sec${stamp}`;
@@ -1209,6 +1320,7 @@ function buildSectionOps(
   const horizontal = section.direction === "horizontal";
   const isNavbar = section.sectionKind === "navbar";
   const isHero = section.sectionKind === "hero";
+  const isFooter = section.sectionKind === "footer";
   const isTransparentBg = String(section.background || "").trim().toLowerCase() === "transparent";
   const cardHeavy = Array.isArray(el.cards) && el.cards.length >= 3;
   const brandFill =
@@ -1243,6 +1355,109 @@ function buildSectionOps(
   const headingFontAttr = headingFont ? { fontName: headingFont } : {};
   const lightSurface = isLightHex(effectiveBg) || effectiveBg === "transparent";
   const cardFill = lightSurface ? palette.muted : "rgba(255, 255, 255, 0.08)";
+
+  if ((isNavbar || isFooter) && sharedChrome) {
+    const chromeLocale = normalizeChromeLocale(locale);
+    const existingPreset = isNavbar
+      ? sharedChrome?.navbar?.[chromeLocale] || sharedChrome?.navbar?.default
+      : sharedChrome?.footer?.[chromeLocale] || sharedChrome?.footer?.default;
+    const inlineSpec: NavbarWidgetSpec | FooterWidgetSpec = isNavbar
+      ? {
+          kind: "navbar",
+          locale: chromeLocale,
+          brandName: el.heading || "Brand",
+          brandSubtitle: el.brandSubtitle,
+          brandHref: "/",
+          items: (el.navLinks || []).map((raw) => {
+            const parsed = readNavLink(raw);
+            return { label: parsed.label, href: parsed.href || "#" };
+          }),
+          ctaLabel: el.buttons?.[0]?.label,
+          ctaHref: el.buttons?.[0]?.href,
+          secondaryCtaLabel: el.buttons?.[1]?.label,
+          secondaryCtaHref: el.buttons?.[1]?.href,
+          showDropdowns: false,
+          showMobileMenu: Array.isArray(el.navLinks) && el.navLinks.length > 0,
+          showCta: Boolean(el.buttons?.[0]?.label),
+          showLangSwitcher: false,
+          bgColor: effectiveBg,
+          textColor: effectiveText,
+          accentColor: section.accentColor,
+          fontFamily: bodyFontName || fontName,
+          brandFontFamily: headingFont,
+          maxWidth: containerMaxWidth,
+          height: 76,
+          positionMode: "fixed",
+        }
+      : {
+          kind: "footer",
+          locale: chromeLocale,
+          brandName: el.heading,
+          brandHref: "/",
+          tagline: el.footerLead?.tagline,
+          contactTitle: el.footerLead?.contactTitle,
+          contactLines: el.footerLead?.contactLines,
+          quickTitle: el.footerLead?.quickTitle,
+          quickLinks: el.footerLead?.quickLinks,
+          columns: el.footerColumns && el.footerColumns.length > 0
+            ? el.footerColumns
+            : (Array.isArray(el.navLinks) && el.navLinks.length > 0
+                ? [{ title: "Links", links: el.navLinks.map(readNavLink) }]
+                : []),
+          buttons: el.buttons,
+          copyright: el.subheading,
+          company: el.footerLead?.company,
+          showBrand: Boolean(el.heading || el.footerLead?.tagline),
+          showContact: Boolean(el.footerLead?.contactLines?.length),
+          showColumns: Boolean(el.footerColumns?.length || el.footerLead?.quickLinks?.length || el.navLinks?.length),
+          showCta: Boolean(el.buttons?.length),
+          showBottomBar: Boolean(el.subheading || el.footerLead?.company),
+          bgColor: effectiveBg,
+          textColor: effectiveText,
+          accentColor: section.accentColor,
+          fontFamily: bodyFontName || fontName,
+          headingFontFamily: headingFont,
+          maxWidth: containerMaxWidth,
+        };
+    const widgetSpec: WidgetSpec = existingPreset
+      ? ({ kind: isNavbar ? "navbar" : "footer", locale: chromeLocale, useSharedPreset: true } as WidgetSpec)
+      : inlineSpec;
+    ops.push({
+      op: "frame",
+      id: root,
+      parent: "$bp",
+      attrs: compactAttrs({
+        name: section.name || (isNavbar ? "Site Navbar" : "Site Footer"),
+        elementId: `readdy-${section.id}`,
+        htmlTag: htmlTagForSection(section.sectionKind),
+        layout: "stack",
+        stackDirection: "vertical",
+        width: "100%",
+        height: isNavbar ? `${existingPreset?.height || 76}px` : "auto",
+        overflow: isNavbar ? "visible" : "clip",
+        position: isNavbar ? "fixed" : undefined,
+        top: isNavbar ? "0px" : undefined,
+        left: isNavbar ? "0px" : undefined,
+        right: isNavbar ? "0px" : undefined,
+        zIndex: isNavbar ? 5 : undefined,
+      }),
+    });
+    ops.push({
+      op: "widget",
+      id: `${root}-inst`,
+      parent: root,
+      widget: widgetSpec,
+      widgetProps: widgetControlProps(widgetSpec),
+      attrs: {
+        visible: true,
+        position: "relative",
+        width: "100%",
+        height: isNavbar ? "100%" : "auto",
+        name: isNavbar ? "ReaddyNavbar" : "ReaddyFooter",
+      },
+    });
+    return { ops, backgroundImage: null };
+  }
 
   ops.push({
     op: "frame",
@@ -1985,6 +2200,40 @@ function matchPageForLink(rawLink) {
   const matched = pageByPath.get(normalized) || pageByPath.get(normalized.toLowerCase()) || null;
   return matched ? normPath(matched.path) + (match[2] || "") : null;
 }
+function normalizeWidgetLink(rawLink) {
+  if (typeof rawLink !== "string" || !rawLink.startsWith("/") || rawLink.startsWith("//")) return rawLink;
+  const matched = matchPageForLink(rawLink);
+  if (matched) return matched;
+  const q = rawLink.indexOf("?");
+  const h = rawLink.indexOf("#");
+  const cut = q >= 0 && h >= 0 ? Math.min(q, h) : Math.max(q, h);
+  const pathPart = cut >= 0 ? rawLink.slice(0, cut) : rawLink;
+  const suffix = cut >= 0 ? rawLink.slice(cut) : "";
+  return normPath(pathPart) + suffix;
+}
+function normalizeWidgetProps(props) {
+  if (!props || typeof props !== "object") return props;
+  const next = { ...props };
+  if (typeof next.ctaHref === "string" && next.ctaHref) {
+    next.ctaHref = normalizeWidgetLink(next.ctaHref);
+  }
+  for (const key of ["itemsJson", "linksJson", "cardsJson"]) {
+    if (typeof next[key] !== "string") continue;
+    try {
+      const arr = JSON.parse(next[key]);
+      if (Array.isArray(arr)) {
+        next[key] = JSON.stringify(
+          arr.map((item) => (
+            item && typeof item === "object" && typeof item.href === "string"
+              ? { ...item, href: normalizeWidgetLink(item.href) }
+              : item
+          )),
+        );
+      }
+    } catch { /* Keep raw JSON when malformed. */ }
+  }
+  return next;
+}
 function normalizeInsertAttrs(opType, attrs) {
   const next = { ...attrs };
   if (typeof next.link === "string" && next.link) {
@@ -2336,9 +2585,10 @@ async function writeSection(sectionSpec) {
       delete insertAttrs["link.href"];
       let node;
       if (op.op === "widget") {
+        const widgetProps = normalizeWidgetProps(op.widgetProps);
         const compInfo = op.widget ? await ensureCodeComponent(op.widget.kind) : null;
         if (compInfo && compInfo.id) {
-          const controlAttrs = mapWidgetControls(compInfo.controls, op.widgetProps, null);
+          const controlAttrs = mapWidgetControls(compInfo.controls, widgetProps, null);
           node = tree.insert("ComponentInstanceNode", wireId, {
             ...insertAttrs,
             ...controlAttrs,
@@ -2346,7 +2596,7 @@ async function writeSection(sectionSpec) {
             component: compInfo.id,
           });
           let instSnap = tree.get(node.id);
-          const desiredControls = mapWidgetControls(compInfo.controls, op.widgetProps, instSnap);
+          const desiredControls = mapWidgetControls(compInfo.controls, widgetProps, instSnap);
           const missingPatch = {};
           for (const [ck, cv] of Object.entries(desiredControls)) {
             if (!instSnap || instSnap[ck] !== cv) missingPatch[ck] = cv;
@@ -2356,15 +2606,15 @@ async function writeSection(sectionSpec) {
             instSnap = tree.get(node.id);
           }
           const primaryKey = ["slidesJson", "cardsJson", "itemsJson", "linksJson", "tabsJson", "statesJson", "fieldsJson", "src"]
-            .find((k) => op.widgetProps && op.widgetProps[k] !== undefined);
+            .find((k) => widgetProps && widgetProps[k] !== undefined);
           const hasPrimaryValue = (snap, expected) => Boolean(
             snap && Object.keys(snap).some((k) => (k.startsWith("$control__") || k === primaryKey) && snap[k] === expected),
           );
-          if (primaryKey && !hasPrimaryValue(instSnap, op.widgetProps[primaryKey]) && typeof tree.patch === "function") {
-            try { tree.patch(node.id, op.widgetProps); } catch { /* Best-effort raw prop fallback */ }
+          if (primaryKey && !hasPrimaryValue(instSnap, widgetProps[primaryKey]) && typeof tree.patch === "function") {
+            try { tree.patch(node.id, widgetProps); } catch { /* Best-effort raw prop fallback */ }
             instSnap = tree.get(node.id);
           }
-          if (primaryKey && !hasPrimaryValue(instSnap, op.widgetProps[primaryKey])) {
+          if (primaryKey && !hasPrimaryValue(instSnap, widgetProps[primaryKey])) {
             const ctrlKeys = compInfo.controls && typeof compInfo.controls === "object" ? Object.keys(compInfo.controls) : [];
             const nodeControlKeys = instSnap ? Object.keys(instSnap).filter((k) => k.startsWith("$control__") || k.endsWith("Json")) : [];
             warnings.push(
@@ -2544,6 +2794,65 @@ return {
 };`;
 }
 
+function buildSharedChromeSyncProgram(sharedChrome: SharedChromePresets): string {
+  const bundles: CodeComponentBundle[] = [];
+  if (sharedChrome.navbar && Object.keys(sharedChrome.navbar).length > 0) {
+    bundles.push(buildCodeComponentForKind("navbar", sharedChrome));
+  }
+  if (sharedChrome.footer && Object.keys(sharedChrome.footer).length > 0) {
+    bundles.push(buildCodeComponentForKind("footer", sharedChrome));
+  }
+  return `const bundles = ${JSON.stringify(bundles)};
+const warnings = [];
+const updatedFiles = [];
+if (!api.files || !api.components) {
+  throw new Error("目前的 Framer 工作階段未開放 Code Files API，無法同步共用頁首頁尾");
+}
+const caps = typeof api.getCapabilities === "function" ? await api.getCapabilities() : null;
+if (caps && caps.canManageCodeFiles !== true) {
+  throw new Error("目前的 Framer 授權未開放建立 Code Components，無法同步共用頁首頁尾");
+}
+const catalog = await api.components.list();
+const isNoChangeErr = (e) => /matches the current source|nothing changed/i.test(String(e || ""));
+for (const def of bundles) {
+  const existingList = catalog?.project?.code?.[def.filePath];
+  if (Array.isArray(existingList) && existingList.length > 0 && typeof api.files.write === "function") {
+    try {
+      await api.files.write(def.filePath, def.source);
+      updatedFiles.push(def.filePath);
+    } catch (writeErr) {
+      if (!isNoChangeErr(writeErr)) throw writeErr;
+      warnings.push(def.filePath + " 內容未變更，略過覆寫");
+    }
+  } else if (typeof api.files.create === "function") {
+    try {
+      await api.files.create(def.filePath, def.source);
+      updatedFiles.push(def.filePath);
+    } catch (createErr) {
+      if (typeof api.files.write === "function") {
+        try {
+          await api.files.write(def.filePath, def.source);
+          updatedFiles.push(def.filePath);
+        } catch (writeErr) {
+          if (!isNoChangeErr(writeErr)) throw writeErr;
+          warnings.push(def.filePath + " 內容未變更，略過覆寫");
+        }
+      } else {
+        throw createErr;
+      }
+    }
+  } else if (typeof api.files.write === "function") {
+    try {
+      await api.files.write(def.filePath, def.source);
+      updatedFiles.push(def.filePath);
+    } catch (writeErr) {
+      if (!isNoChangeErr(writeErr)) throw writeErr;
+    }
+  }
+}
+return { ok: true, updatedFiles, warnings };`;
+}
+
 async function execOnFramerProject(input: {
   supabase: ReturnType<typeof supabaseAdmin>;
   accessToken: string;
@@ -2662,6 +2971,7 @@ Deno.serve(async (req: Request) => {
         project_session?: string;
       } | null;
       scene?: unknown;
+      shared_chrome?: SharedChromePresets;
       sync_page?: boolean;
       prepare_page?: boolean;
       reuse_page_setup?: boolean;
@@ -2801,6 +3111,80 @@ Deno.serve(async (req: Request) => {
       }, { retryTransport: false });
       await upsertFramerConnection(supabase, { last_used_at: new Date().toISOString() });
       return jsonResponse({ ok: true, project: created });
+    }
+
+    if (body.action === "sync_shared_chrome") {
+      const projectUrl = String(body.framer_project_url || "").trim();
+      const projectId = extractProjectId(projectUrl);
+      if (!projectId) return jsonResponse({ error: "請先選擇 Framer 專案。" }, 400);
+      const sharedChrome = body.shared_chrome;
+      if (!sharedChrome || ((!sharedChrome.navbar || Object.keys(sharedChrome.navbar).length === 0) &&
+          (!sharedChrome.footer || Object.keys(sharedChrome.footer).length === 0))) {
+        return jsonResponse({ error: "目前沒有可同步的共用 Navbar 或 Footer 設定。" }, 400);
+      }
+      const supabase = supabaseAdmin();
+      const { accessToken, row } = await getValidFramerAccessToken(supabase);
+      const rowHolder: { row: FramerConnectionRow | null } = { row };
+      const sessionSlot = normalizeFramerSessionSlot(body.session_slot);
+      try {
+        const executed = await execOnFramerProject({
+          supabase,
+          accessToken,
+          rowHolder,
+          projectId,
+          projectUrl,
+          sessionSlot,
+          hintedSession: body.mcp_session,
+          program: buildSharedChromeSyncProgram(sharedChrome),
+        });
+        const requested = typeof body.publish === "boolean" ? body.publish : undefined;
+        let publish: FramerPublishResult = { ok: true, skipped: true };
+        if (shouldPublishAfterSync(rowHolder.row?.auto_publish, requested)) {
+          try {
+            const published = await execOnFramerProject({
+              supabase,
+              accessToken,
+              rowHolder,
+              projectId,
+              projectUrl,
+              sessionSlot,
+              hintedSession: executed.session
+                ? { project_id: executed.session.project_id, project_session: executed.session.project_session }
+                : body.mcp_session,
+              program: buildFramerPublishProgram(),
+            });
+            publish = readFramerPublishPayload(published.payload);
+          } catch (pubErr) {
+            publish = { ok: false, error: pubErr instanceof Error ? pubErr.message : String(pubErr) };
+          }
+        }
+        return jsonResponse({
+          ok: true,
+          updated_files: Array.isArray(executed.payload.updatedFiles) ? executed.payload.updatedFiles : [],
+          warnings: Array.isArray(executed.payload.warnings) ? executed.payload.warnings : [],
+          duration_ms: Date.now() - startedAt,
+          publish,
+          mcp_session: executed.session
+            ? {
+                project_id: executed.session.project_id,
+                mcp_session_id: executed.session.mcp_session_id,
+                project_session: executed.session.project_session,
+              }
+            : null,
+        });
+      } catch (error) {
+        const rawMsg = error instanceof Error ? error.message : String(error);
+        const isSessionLimit = isFramerSessionLimitError(rawMsg);
+        const displayMsg = isSessionLimit ? formatFramerSessionLimitError(rawMsg) : rawMsg;
+        if (isSessionLimit) {
+          return jsonResponse({
+            error: displayMsg,
+            error_code: "framer_session_limit",
+            retry_after_seconds: 360,
+          }, 429);
+        }
+        return jsonResponse({ error: displayMsg }, 400);
+      }
     }
 
     if (body.action === "publish_project") {
@@ -3181,10 +3565,12 @@ Deno.serve(async (req: Request) => {
       }
     };
 
+    const effectiveSharedChrome = body.shared_chrome || irPayload.sharedChrome;
+
     if (preparePage || body.sync_page) {
       const hasUnsynced = irPayload.sections.some((section) => section.syncStatus !== "synced");
       const pending = preparePage ? [] : irPayload.sections.flatMap((section, index) => (hasUnsynced && section.syncStatus === "synced") ? [] : [{
-        section, index, bundle: bundleSection(section, irPayload, index, null, scenesById.get(section.id), absoluteRoots, Boolean(pageGeometry)),
+        section, index, bundle: bundleSection(section, irPayload, index, null, scenesById.get(section.id), absoluteRoots, Boolean(pageGeometry), effectiveSharedChrome),
       }]).map((item) => ({ ...item, chars: JSON.stringify(item.bundle).length }));
       const batches: typeof pending[] = [];
       let current: typeof pending = [];
@@ -3250,7 +3636,7 @@ Deno.serve(async (req: Request) => {
               desktopWidth,
               rendered,
               flowRoots,
-              codeComponents: collectCodeComponents(batch.flatMap((item) => item.bundle.ops)),
+              codeComponents: collectCodeComponents(batch.flatMap((item) => item.bundle.ops), effectiveSharedChrome),
               controlTitles: WIDGET_CONTROL_TITLES,
               pageGeometry,
               primaryColor: needsSetup ? primaryColor : null,
@@ -3281,7 +3667,7 @@ Deno.serve(async (req: Request) => {
                 desktopWidth,
                 rendered,
                 flowRoots,
-                codeComponents: collectCodeComponents(item.bundle.ops),
+                codeComponents: collectCodeComponents(item.bundle.ops, effectiveSharedChrome),
                 controlTitles: WIDGET_CONTROL_TITLES,
                 pageGeometry,
                 primaryColor: null,
@@ -3454,7 +3840,7 @@ Deno.serve(async (req: Request) => {
     let targetNodeId: string | null = irPayload.pageMeta?.framerPageNodeId || null;
     const toolCalled = "exec";
 
-    const built = bundleSection(section, irPayload, sectionIdx, isSceneNode(body.scene) ? body.scene : null, scenesById.get(section.id), absoluteRoots, Boolean(pageGeometry));
+    const built = bundleSection(section, irPayload, sectionIdx, isSceneNode(body.scene) ? body.scene : null, scenesById.get(section.id), absoluteRoots, Boolean(pageGeometry), effectiveSharedChrome);
     addLog("info", `區塊 [${section.name}] 由伺服器場景寫入（${built.ops.length} 個節點）`);
     try {
       const payload = await runFramerProgram({
@@ -3465,7 +3851,7 @@ Deno.serve(async (req: Request) => {
         desktopWidth,
         rendered,
         flowRoots,
-        codeComponents: collectCodeComponents(built.ops),
+        codeComponents: collectCodeComponents(built.ops, effectiveSharedChrome),
         controlTitles: WIDGET_CONTROL_TITLES,
         pageGeometry,
         primaryColor: null,

@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Buffer } from 'node:buffer';
 import ts from 'typescript';
-import { captureRenderedPage, captureVisiblePage, discardProbeOverlays, formatBrowserlessError, publishCapturedImages, resolveRenderUrl } from '../supabase/functions/_shared/readdy-render.ts';
+import { captureRenderedPage, captureVisiblePage, discardProbeOverlays, extractInteractiveWidgets, extractSharedChromeFromScenes, formatBrowserlessError, publishCapturedImages, resolveRenderUrl } from '../supabase/functions/_shared/readdy-render.ts';
 import { fitCapturedImage, splitCssLayers } from '../supabase/functions/_shared/readdy-image-layout.ts';
 import { CAPTURE_DEVICES, comparePageLayouts, LAYOUT_MEASUREMENT_VERSION, type PageLayout } from '../supabase/functions/_shared/readdy-layout-score.ts';
 import { inferContainerStackLayout } from '../supabase/functions/_shared/readdy-stack-layout.ts';
-import { CODE_COMPONENTS, WIDGET_CONTROL_TITLES } from '../supabase/functions/_shared/readdy-code-components.ts';
+import { CODE_COMPONENTS, WIDGET_CONTROL_TITLES, buildCodeComponentForKind, buildFooterCodeComponent, buildNavbarCodeComponent } from '../supabase/functions/_shared/readdy-code-components.ts';
 import { applyPaintedTextCase, mergePaintedText, readPaintedTextLines } from '../supabase/functions/_shared/readdy-text-layout.ts';
 import { analyzeReaddyFileMap } from '../src/lib/readdyProjectAnalyzer.ts';
 
@@ -207,10 +207,10 @@ const mapper = [
     .filter((statement) => !ts.isImportDeclaration(statement) && !statement.getText(source).startsWith('Deno.serve('))
     .map((statement) => statement.getText(source)),
 ].join('\n');
-const output = ts.transpileModule(mapper + '\nexport { buildRenderedOps, buildFramerProgram, canUseFlowRoots, collectCodeComponents };', {
+const output = ts.transpileModule(mapper + '\nexport { buildRenderedOps, buildSectionOps, buildFramerProgram, buildSharedChromeSyncProgram, canUseFlowRoots, collectCodeComponents };', {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 }).outputText;
-const { buildRenderedOps, buildFramerProgram, canUseFlowRoots, collectCodeComponents } = await import('data:text/javascript;base64,' + Buffer.from(output).toString('base64'));
+const { buildRenderedOps, buildSectionOps, buildFramerProgram, buildSharedChromeSyncProgram, canUseFlowRoots, collectCodeComponents } = await import('data:text/javascript;base64,' + Buffer.from(output).toString('base64'));
 const ops = buildRenderedOps({ id: 'dom-0', renderedScenes: { desktop: root, tablet: root, phone } });
 {
   const vertical = { position: 'relative', mode: 'stack', direction: 'vertical', height: 'auto' } as const;
@@ -2377,6 +2377,76 @@ assert.equal(
   assert.equal(embedInstance?.attrs.$control__ctrl_src, 'https://www.google.com/maps/embed?pb=demo');
   assert.equal(embedInstance?.attrs.$control__ctrl_title, 'Google Maps');
 
+  // Verify nav-dropdown itemsJson normalizes internal links (strips trailing slash & matches pageByPath casing)
+  const navDropdownOps = buildRenderedOps({
+    id: 'dom-nav-dd',
+    renderedScenes: {
+      desktop: {
+        id: 'dom-nav-dd',
+        type: 'section',
+        htmlTag: 'header',
+        layout: { position: 'fixed', width: '100%', height: '80px', left: '0px', top: '0px' },
+        children: [{
+          id: 'dd-1',
+          type: 'widget',
+          name: 'Nav Dropdown',
+          layout: { position: 'relative', width: 120, height: 40 },
+          widget: {
+            kind: 'nav-dropdown',
+            label: '辦公室設計',
+            items: [
+              { label: '商業室內設計', href: '/Design-Center/Commercial-Interior-Design/' },
+              { label: '企業品牌升級', href: '/design-center/enterprise-brand-upgrade/' },
+              { label: '外部報價', href: 'https://example.com/quote/' },
+            ],
+          },
+        }],
+      },
+      phone: desktopNoMenuHeader,
+    },
+  });
+  const navTargetPages = [
+    wPage,
+    { id: 'pg-commercial', path: '/design-center/commercial-interior-design', type: 'WebPageNode', children: [] },
+  ];
+  const navDropdownProgram = buildFramerProgram({
+    stamp: 'ndtest',
+    pagePath: '/widgets',
+    pageTitle: 'Widgets',
+    pageNodeId: 'wpg',
+    desktopWidth: '1440px',
+    rendered: true,
+    flowRoots: true,
+    codeComponents: collectCodeComponents(navDropdownOps),
+    controlTitles: WIDGET_CONTROL_TITLES,
+    pageGeometry: { desktop: { height: 800 }, tablet: { height: 800 }, phone: { height: 800 } },
+    sections: [{ marker: 'readdy-dom-nav-dd', ops: navDropdownOps }],
+    expectedMarkers: ['readdy-dom-nav-dd'],
+  });
+  insertedNodes.length = 0;
+  const navMockApi = {
+    ...makeMockWidgetApi(true),
+    controls: {
+      components: async (ids: string[]) => Object.fromEntries(ids.map((id) => [
+        id,
+        { controls: { ctrl_dd_items: { id: 'ctrl_dd_items', title: 'Menu Items JSON' }, ctrl_dd_label: { id: 'ctrl_dd_label', title: 'Menu Label' } } },
+      ])),
+    },
+    tree: {
+      ...makeMockWidgetApi(true).tree,
+      getNodesOfTypes: () => navTargetPages,
+    },
+  };
+  await new Function('api', `return (async () => { ${navDropdownProgram} })();`)(navMockApi);
+  const ddInstance = insertedNodes.find((n) => String(n.attrs.component).includes('ReaddyNavDropdown'));
+  assert.ok(ddInstance, 'ReaddyNavDropdown ComponentInstanceNode inserted');
+  const parsedDdItems = JSON.parse(String(ddInstance!.attrs.$control__ctrl_dd_items || '[]')) as Array<{ label: string; href: string }>;
+  assert.deepEqual(parsedDdItems, [
+    { label: '商業室內設計', href: '/design-center/commercial-interior-design' },
+    { label: '企業品牌升級', href: '/design-center/enterprise-brand-upgrade' },
+    { label: '外部報價', href: 'https://example.com/quote/' },
+  ]);
+
   // Verify existing unchanged Code Components (api.files.write throws "matches the current source; nothing changed") still insert as ComponentInstanceNode
   insertedNodes.length = 0;
   const existingCatalogApi = {
@@ -2820,6 +2890,479 @@ assert.equal(
     assert.ok(downgradedRow);
     assert.equal(downgradedRow.attrs.layout, undefined, 'All-absolute stack must not emit Framer layout=stack');
     assert.equal(downgradedRow.attrs.height, '28px', 'All-absolute stack falls back to measuredHeight instead of auto (100px)');
+  }
+}
+
+// --- Unified Site Navbar & Footer Code Components + Shared Chrome Sync ---
+{
+  const sharedChrome = {
+    navbar: {
+      zh: {
+        kind: 'navbar' as const,
+        locale: 'zh',
+        brandName: 'BW Event Music',
+        brandHref: '/',
+        items: [
+          { label: '主頁', href: '/' },
+          { label: '服務', href: '/services', children: [{ label: '婚禮演出', href: '/wedding' }] },
+        ],
+        ctaLabel: '立即報價',
+        ctaHref: '/quote',
+        langLinks: [{ label: '繁體', href: '/' }, { label: 'EN', href: '/en/' }],
+        showDropdowns: true,
+        showMobileMenu: true,
+        showCta: true,
+        showLangSwitcher: true,
+        mobileBreakpoint: 1024,
+        bgColor: 'rgba(16, 27, 45, 0.9)',
+        textColor: '#ffffff',
+        accentColor: '#b37900',
+        customCss: '.readdy-navbar { letter-spacing: 0.02em; }</style><script>alert(1)</script>',
+      },
+    },
+    footer: {
+      zh: {
+        kind: 'footer' as const,
+        locale: 'zh',
+        brandName: 'BW Event Music',
+        tagline: '香港現場音樂策劃團隊',
+        contactTitle: '聯絡我們',
+        contactLines: [{ label: 'hello@bwevent.hk', href: 'mailto:hello@bwevent.hk' }],
+        columns: [{ title: '服務項目', links: [{ label: '婚禮音樂', href: '/wedding' }] }],
+        buttons: [{ label: '預約諮詢', href: '/quote', variant: 'primary' as const }],
+        copyright: '© 2026 BW Event Music',
+        showBrand: true,
+        showContact: true,
+        showColumns: true,
+        showCta: true,
+        showBottomBar: true,
+        bgColor: '#101620',
+        textColor: '#f8f4ee',
+        accentColor: '#b37900',
+        customCss: '.readdy-footer { border-top: 2px solid #b37900; }</style>',
+      },
+    },
+  };
+
+  const navBundle = buildNavbarCodeComponent(sharedChrome.navbar);
+  const footerBundle = buildFooterCodeComponent(sharedChrome.footer);
+  assert.equal(navBundle.filePath, 'ReaddyNavbar.tsx');
+  assert.equal(footerBundle.filePath, 'ReaddyFooter.tsx');
+
+  for (const bundle of [navBundle, footerBundle]) {
+    const compiled = ts.transpileModule(bundle.source, {
+      fileName: bundle.filePath,
+      reportDiagnostics: true,
+      compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    });
+    const tsxErrors = (compiled.diagnostics || []).filter((d) => d.category === ts.DiagnosticCategory.Error);
+    assert.equal(tsxErrors.length, 0, `${bundle.filePath} compiles cleanly without diagnostics`);
+  }
+
+  // Runtime harness for ReaddyNavbar & ReaddyFooter
+  type VNode = { type: unknown; props: Record<string, unknown> };
+  const findAll = (node: unknown, pred: (n: VNode) => boolean, acc: VNode[] = []): VNode[] => {
+    if (!node || typeof node !== 'object') return acc;
+    if (Array.isArray(node)) {
+      node.forEach((c) => findAll(c, pred, acc));
+      return acc;
+    }
+    const v = node as VNode;
+    if (v.props) {
+      if (pred(v)) acc.push(v);
+      findAll(v.props.children, pred, acc);
+    }
+    return acc;
+  };
+  const runComponent = (bundle: { filePath: string; source: string }, innerWidth: number, props: Record<string, unknown>) => {
+    const { outputText } = ts.transpileModule(bundle.source, {
+      fileName: bundle.filePath,
+      compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    });
+    let stateIdx = 0;
+    const states: unknown[] = [];
+    const listeners = new Map<string, (e: Record<string, unknown>) => void>();
+    const effects: Array<() => void> = [];
+    class MockNode {
+      parent?: MockNode;
+      constructor(parent?: MockNode) { this.parent = parent; }
+      contains(target: MockNode): boolean { return this === target || Boolean(target.parent && this.contains(target.parent)); }
+      getBoundingClientRect() { return { left: 20, bottom: 56, width: innerWidth }; }
+    }
+    const bodyNode = new MockNode();
+    const renderTree = (compProps: Record<string, unknown>) => {
+      stateIdx = 0;
+      listeners.clear();
+      effects.length = 0;
+      const react = {
+        Fragment: Symbol('Fragment'),
+        createElement: (type: unknown, elProps: Record<string, unknown> | null, ...children: unknown[]) => {
+          if (typeof elProps?.ref === 'function') elProps.ref(new MockNode());
+          return {
+            type,
+            props: { ...(elProps || {}), children: children.flat() },
+          };
+        },
+        useState: (init: unknown) => {
+          const i = stateIdx++;
+          if (!(i in states)) states[i] = typeof init === 'function' ? (init as () => unknown)() : init;
+          return [states[i], (val: unknown) => { states[i] = typeof val === 'function' ? (val as (p: unknown) => unknown)(states[i]) : val; }];
+        },
+        useRef: (init: unknown) => ({ current: init }),
+        useMemo: (fn: () => unknown) => fn(),
+        useEffect: (fn: () => void) => effects.push(fn),
+      };
+      const modules: Record<string, unknown> = {
+        react,
+        'react-dom': { createPortal: (node: unknown) => node },
+        framer: { addPropertyControls: () => {}, ControlType: {} },
+      };
+      const exportsObj: { default?: ((p: Record<string, unknown>) => VNode) & { defaultProps?: Record<string, unknown> } } = {};
+      new Function('require', 'exports', 'document', 'window', 'Node', 'ResizeObserver', outputText)(
+        (id: string) => modules[id],
+        exportsObj,
+        { body: bodyNode },
+        {
+          innerWidth,
+          scrollY: 0,
+          addEventListener: (name: string, fn: (e: Record<string, unknown>) => void) => listeners.set(name, fn),
+          removeEventListener: () => {},
+        },
+        MockNode,
+        undefined,
+      );
+      assert.ok(exportsObj.default);
+      const mergedProps = { ...(exportsObj.default.defaultProps || {}), ...compProps };
+      const pass = () => {
+        stateIdx = 0;
+        listeners.clear();
+        effects.length = 0;
+        const tree = exportsObj.default!(mergedProps);
+        effects.forEach((e) => e());
+        return tree;
+      };
+      const vnode = pass();
+      return { vnode, listeners, MockNode, rerender: () => { pass(); return pass(); } };
+    };
+    return renderTree(props);
+  };
+
+  // Desktop navbar: inherits preset, mounts dropdown trigger + portal, respects showDropdowns="hide"
+  const desktopNav = runComponent(navBundle, 1440, { locale: 'zh', customCss: '.extra { color: red; }</style>' });
+  const styleEl = findAll(desktopNav.vnode, (n) => n.type === 'style')[0];
+  const styleText = Array.isArray(styleEl?.props.children) ? styleEl.props.children.join('') : String(styleEl?.props.children || '');
+  assert.match(styleText, /\.readdy-navbar \{ letter-spacing: 0\.02em; \}/, 'Injects preset customCss');
+  assert.match(styleText, /\.extra \{ color: red; \}/, 'Injects instance customCss');
+  assert.doesNotMatch(styleText, /<\/style/i, 'Sanitizes </style> from customCss');
+  assert.equal((desktopNav.vnode.props.style as Record<string, unknown>)['--rn-accent'], '#b37900');
+
+  const ddTrigger = findAll(desktopNav.vnode, (n) => n.props.className === 'readdy-navbar-dropdown-trigger')[0];
+  assert.ok(ddTrigger, 'Desktop navbar renders dropdown trigger from SITE_PRESETS');
+  (ddTrigger.props.onClick as () => void)();
+  const openDesktopTree = desktopNav.rerender();
+  const ddLinks = findAll(openDesktopTree, (n) => n.props.className === 'readdy-navbar-dropdown-link');
+  assert.equal(ddLinks.length, 1);
+  assert.equal(ddLinks[0].props.href, '/wedding');
+  // Pointerdown inside dropdown panel keeps it mounted; outside pointerdown or Escape closes it
+  const panelDiv = findAll(openDesktopTree, (n) => n.props.className === 'readdy-navbar-dropdown-panel')[0];
+  assert.ok(panelDiv);
+  const panelNode = new desktopNav.MockNode();
+  const linkChildNode = new desktopNav.MockNode(panelNode);
+  if (typeof panelDiv.props.ref === 'object' && panelDiv.props.ref) {
+    (panelDiv.props.ref as { current: unknown }).current = panelNode;
+  }
+  desktopNav.listeners.get('pointerdown')?.({ target: linkChildNode });
+  assert.equal(findAll(desktopNav.rerender(), (n) => n.props.className === 'readdy-navbar-dropdown-link').length, 1, 'Pointerdown inside portal keeps link mounted');
+  desktopNav.listeners.get('pointerdown')?.({ target: new desktopNav.MockNode() });
+  assert.equal(findAll(desktopNav.rerender(), (n) => n.props.className === 'readdy-navbar-dropdown-link').length, 0, 'Pointerdown outside portal closes dropdown');
+  (ddTrigger.props.onClick as () => void)();
+  assert.equal(findAll(desktopNav.rerender(), (n) => n.props.className === 'readdy-navbar-dropdown-link').length, 1);
+  desktopNav.listeners.get('keydown')?.({ key: 'Escape' });
+  assert.equal(findAll(desktopNav.rerender(), (n) => n.props.className === 'readdy-navbar-dropdown-link').length, 0, 'Escape closes dropdown');
+
+  const noDropdownNav = runComponent(navBundle, 1440, { locale: 'zh', showDropdowns: 'hide', showCta: 'hide', showLangSwitcher: 'hide' });
+  assert.equal(findAll(noDropdownNav.vnode, (n) => n.props.className === 'readdy-navbar-dropdown-trigger').length, 0, 'showDropdowns=hide suppresses dropdown trigger');
+  assert.equal(findAll(noDropdownNav.vnode, (n) => n.props.className === 'readdy-navbar-cta').length, 0, 'showCta=hide hides CTA');
+  assert.equal(findAll(noDropdownNav.vnode, (n) => n.props.className === 'readdy-navbar-lang').length, 0, 'showLangSwitcher=hide hides lang switcher');
+
+  // Mobile navbar: renders hamburger button + drawer portal, respects showMobileMenu="hide"
+  const mobileNav = runComponent(navBundle, 390, { locale: 'zh' });
+  const burgerBtn = findAll(mobileNav.vnode, (n) => n.props.className === 'readdy-navbar-mobile-trigger')[0];
+  assert.ok(burgerBtn, 'Mobile viewport renders hamburger menu trigger');
+  (burgerBtn.props.onClick as () => void)();
+  const openMobileTree = mobileNav.rerender();
+  assert.equal(findAll(openMobileTree, (n) => n.props.className === 'readdy-navbar-drawer').length, 1, 'Clicking hamburger opens drawer portal');
+  assert.equal(findAll(openMobileTree, (n) => n.props.className === 'readdy-navbar-drawer-sublink').length, 1, 'Drawer renders submenu links');
+
+  const hiddenMobileNav = runComponent(navBundle, 390, { locale: 'zh', showMobileMenu: 'hide' });
+  assert.equal(findAll(hiddenMobileNav.vnode, (n) => n.props.className === 'readdy-navbar-mobile-trigger').length, 0, 'showMobileMenu=hide hides mobile menu trigger');
+
+  // ReaddyFooter runtime: renders preset & respects visibility toggles
+  const footerRun = runComponent(footerBundle, 1440, { locale: 'zh' });
+  assert.equal(findAll(footerRun.vnode, (n) => n.props.className === 'readdy-footer-columns').length, 1);
+  assert.equal(findAll(footerRun.vnode, (n) => n.props.className === 'readdy-footer-bottom').length, 1);
+  const hiddenFooterRun = runComponent(footerBundle, 1440, { locale: 'zh', showColumns: 'hide', showBottomBar: 'hide', showBrand: 'hide', showContact: 'hide' });
+  assert.equal(findAll(hiddenFooterRun.vnode, (n) => n.props.className === 'readdy-footer-columns').length, 0);
+  assert.equal(findAll(hiddenFooterRun.vnode, (n) => n.props.className === 'readdy-footer-bottom').length, 0);
+
+  // buildRenderedOps + collectCodeComponents + buildSectionOps wrap navbar/footer widgets with root FrameNode
+  const navWidgetNode = {
+    id: 'dom-0',
+    type: 'widget' as const,
+    name: 'Site Navbar',
+    htmlTag: 'header',
+    widget: sharedChrome.navbar.zh,
+    layout: { position: 'fixed' as const, width: '100%', height: '76px', measuredHeight: '76px', top: '0px', left: '0px', zIndex: 50 },
+  };
+  const footerWidgetNode = {
+    id: 'dom-9',
+    type: 'widget' as const,
+    name: 'Site Footer',
+    htmlTag: 'footer',
+    widget: sharedChrome.footer.zh,
+    layout: { position: 'relative' as const, width: '100%', height: 'auto', measuredHeight: '320px', top: '800px', left: '0px' },
+  };
+  const renderedNavOps = buildRenderedOps({
+    id: 'dom-0',
+    renderedScenes: { desktop: navWidgetNode, tablet: navWidgetNode, phone: navWidgetNode },
+  });
+  assert.equal(renderedNavOps[0].op, 'frame');
+  assert.equal(renderedNavOps[0].attrs.elementId, 'readdy-dom-0');
+  assert.equal(renderedNavOps[0].attrs.htmlTag, 'header');
+  assert.equal(renderedNavOps[0].attrs.position, 'fixed');
+  assert.equal(renderedNavOps[1].op, 'widget');
+  assert.equal(renderedNavOps[1].parent, renderedNavOps[0].id);
+
+  const renderedFooterOps = buildRenderedOps({
+    id: 'dom-9',
+    renderedScenes: { desktop: footerWidgetNode, tablet: footerWidgetNode, phone: footerWidgetNode },
+  });
+  assert.equal(renderedFooterOps[0].op, 'frame');
+  assert.equal(renderedFooterOps[0].attrs.elementId, 'readdy-dom-9');
+  assert.equal(renderedFooterOps[0].attrs.htmlTag, 'footer');
+
+  const collectedChrome = collectCodeComponents([...renderedNavOps, ...renderedFooterOps], sharedChrome);
+  assert.ok(collectedChrome?.navbar?.source.includes('BW Event Music'));
+  assert.ok(collectedChrome?.footer?.source.includes('香港現場音樂策劃團隊'));
+  assert.equal(renderedNavOps[1].widgetProps.showDropdowns, 'inherit');
+  assert.equal(renderedNavOps[1].widgetProps.configJson, '', 'Shared instance inherits SITE_PRESETS instead of duplicating JSON');
+
+  const staticNav = buildSectionOps(
+    {
+      id: 'sec-1',
+      step: 1,
+      name: 'Top Navigation',
+      sectionKind: 'navbar',
+      framerType: 'Stack',
+      direction: 'horizontal',
+      gridSpan: '12 Cols',
+      columns: 1,
+      gap: 16,
+      padding: '16px 24px',
+      background: '#101B2D',
+      textColor: '#FFFFFF',
+      accentColor: '#B37900',
+      elements: { heading: 'BW Event Music', navLinks: [{ label: '主頁', href: '/' }] },
+      interactivePlaceholders: [],
+      framerNodeSpec: { component: 'Framer.Stack', width: '1440px', maxWidth: 1280, layout: 'horizontal-stack', distribution: 'space-between', alignment: 'center', gap: 16, borderRadius: 0, fills: [] },
+      syncStatus: 'pending',
+    },
+    { desktop_width: 1440, container_max_width: 1280, columns: 12, gutter: 24 },
+    undefined,
+    undefined,
+    undefined,
+    sharedChrome,
+    'zh',
+  );
+  assert.equal(staticNav.ops[0].op, 'frame');
+  assert.equal(staticNav.ops[0].attrs.elementId, 'readdy-sec-1');
+  assert.equal(staticNav.ops[1].op, 'widget');
+  assert.equal(staticNav.ops[1].widgetProps.locale, 'zh');
+  assert.equal(staticNav.ops[1].widgetProps.configJson, '');
+
+  // buildSharedChromeSyncProgram writes ReaddyNavbar.tsx & ReaddyFooter.tsx without touching WebPageNodes
+  const syncChromeProg = buildSharedChromeSyncProgram(sharedChrome);
+  const writtenChromeFiles: string[] = [];
+  const chromeMockApi = {
+    getCapabilities: async () => ({ canManageCodeFiles: true }),
+    components: { list: async () => ({ project: { code: { 'ReaddyNavbar.tsx': [{ id: 'c1', type: 'component' }] } } }) },
+    files: {
+      write: async (filePath: string, content: string) => {
+        writtenChromeFiles.push(`write:${filePath}:${content.includes('BW Event Music')}`);
+      },
+      create: async (filePath: string, content: string) => {
+        writtenChromeFiles.push(`create:${filePath}:${content.includes('BW Event Music')}`);
+      },
+    },
+  };
+  const chromeSyncRes = await new Function('api', `return (async () => { ${syncChromeProg} })();`)(chromeMockApi);
+  assert.equal(chromeSyncRes.ok, true);
+  assert.deepEqual(writtenChromeFiles, ['write:ReaddyNavbar.tsx:true', 'create:ReaddyFooter.tsx:true']);
+
+  // publishCapturedImages uploads widget.brandLogoSrc data URLs & extractSharedChromeFromScenes skips useSharedPreset placeholders
+  const logoDataUrl = 'data:image/png;base64,YQ==';
+  const navNodeWithLogo = {
+    id: 'dom-0',
+    type: 'widget',
+    widget: { kind: 'navbar', locale: 'zh', brandLogoSrc: logoDataUrl, items: [{ label: 'Home', href: '/' }] },
+  };
+  await publishCapturedImages({ desktop: [navNodeWithLogo], tablet: [], phone: [] }, async (name) => `https://cdn.example/${name}`);
+  assert.match(navNodeWithLogo.widget.brandLogoSrc, /^https:\/\/cdn\.example\/visual-0\.png$/);
+
+  const extractedChrome = extractSharedChromeFromScenes({
+    desktop: [
+      navNodeWithLogo,
+      { id: 'dom-9', type: 'widget', widget: { kind: 'footer', locale: 'zh', useSharedPreset: true } },
+    ],
+    tablet: [],
+    phone: [],
+  });
+  assert.ok(extractedChrome.navbar);
+  assert.equal(extractedChrome.footer, undefined, 'Placeholder useSharedPreset=true must not overwrite cached footer preset');
+
+  // extractInteractiveWidgets unifies <header> and <footer> into navbar/footer widgets and supports skipChromeCapture
+  {
+    const mkDom = (tag: string, rect: { left: number; top: number; width: number; height: number }, style: Record<string, string>, children: unknown[] = [], text = '', attrs: Record<string, string> = {}) => {
+      const attrMap = new Map<string, string>(Object.entries(attrs));
+      const el: Record<string, unknown> = {
+        tagName: tag.toUpperCase(),
+        textContent: text,
+        children,
+        parentElement: null as unknown,
+        styleMap: {
+          display: 'block', visibility: 'visible', opacity: '1', position: 'static',
+          backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(255, 255, 255)', borderRadius: '0px',
+          borderTopWidth: '0px', borderTopColor: 'transparent', borderBottomWidth: '0px', borderBottomColor: 'transparent',
+          fontFamily: 'Inter', fontSize: '15px', fontWeight: '500', paddingLeft: '24px', paddingTop: '40px',
+          maxWidth: 'none', backdropFilter: 'none', boxShadow: 'none', gap: '20px', columnGap: '20px',
+          ...style,
+        },
+        getAttribute: (k: string) => attrMap.get(k) ?? null,
+        setAttribute: (k: string, v: string) => { attrMap.set(k, v); },
+        hasAttribute: (k: string) => attrMap.has(k),
+        getBoundingClientRect: () => ({ ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height }),
+        matches: (sel: string) => sel.split(',').some((s) => {
+          const t = s.trim().toLowerCase();
+          if (t === tag.toLowerCase()) return true;
+          if (t === 'a[href]') return tag.toLowerCase() === 'a' && attrMap.has('href');
+          return false;
+        }),
+        closest: (sel: string): unknown => {
+          if (sel.includes('[data-readdy-widget]') && attrMap.has('data-readdy-widget')) return el;
+          return el.parentElement ? (el.parentElement as { closest: (s: string) => unknown }).closest(sel) : null;
+        },
+        contains: (target: unknown): boolean => {
+          if (target === el) return true;
+          return (children as Array<Record<string, unknown>>).some((c) =>
+            (c.contains as (t: unknown) => boolean)(target),
+          );
+        },
+        querySelector: (sel: string): unknown => {
+          const list = (el.querySelectorAll as (s: string) => unknown[])(sel);
+          return list[0] ?? null;
+        },
+        querySelectorAll: (sel: string): unknown[] => {
+          const out: unknown[] = [];
+          const sels = sel.split(',').map((s) => s.trim().toLowerCase());
+          const walk = (node: Record<string, unknown>) => {
+            for (const c of (node.children as Array<Record<string, unknown>>)) {
+              const t = String(c.tagName || '').toLowerCase();
+              const hasAttr = (a: string) => (c.hasAttribute as (k: string) => boolean)(a);
+              const hit = sels.some((s) =>
+                s === '*' ||
+                s === t ||
+                (s === 'a[href]' && t === 'a' && hasAttr('href')) ||
+                (s === "a[href^='mailto:']" && t === 'a' && String((c.getAttribute as (k: string) => string | null)('href') || '').startsWith('mailto:')) ||
+                (s === 'a[data-lang-switch]' && t === 'a' && hasAttr('data-lang-switch')) ||
+                (s === 'a[hreflang]' && t === 'a' && hasAttr('hreflang')) ||
+                (s === '[data-readdy-widget]' && hasAttr('data-readdy-widget')),
+              );
+              if (hit) out.push(c);
+              walk(c);
+            }
+          };
+          walk(el);
+          return out;
+        },
+      };
+      for (const c of children as Array<Record<string, unknown>>) c.parentElement = el;
+      return el;
+    };
+
+    const brandA = mkDom('a', { left: 24, top: 20, width: 140, height: 32 }, {}, [], 'BW Brand', { href: '/' });
+    const navHomeA = mkDom('a', { left: 320, top: 20, width: 60, height: 32 }, {}, [], '主頁', { href: '/' });
+    const navCtaA = mkDom('a', { left: 1280, top: 18, width: 110, height: 38 }, { backgroundColor: 'rgb(179, 121, 0)', borderRadius: '999px' }, [], '立即報價', { href: '/quote' });
+    const navEl = mkDom('nav', { left: 280, top: 12, width: 700, height: 48 }, { display: 'flex' }, [navHomeA]);
+    const headerEl = mkDom('header', { left: 0, top: 0, width: 1440, height: 76 }, { position: 'fixed', backgroundColor: 'rgb(16, 27, 45)' }, [brandA, navEl, navCtaA]);
+
+    const colHeading = mkDom('h3', { left: 40, top: 820, width: 120, height: 24 }, {}, [], '服務項目');
+    const colLink = mkDom('a', { left: 40, top: 854, width: 120, height: 20 }, {}, [], '婚禮演出', { href: '/wedding' });
+    const colDiv = mkDom('div', { left: 40, top: 820, width: 200, height: 80 }, {}, [colHeading, colLink]);
+    const copyP = mkDom('p', { left: 40, top: 920, width: 300, height: 20 }, {}, [], '© 2026 BW Event Music');
+    const footerEl = mkDom('footer', { left: 0, top: 800, width: 1440, height: 240 }, { backgroundColor: 'rgb(16, 22, 32)' }, [colDiv, copyP]);
+
+    const bodyEl = mkDom('body', { left: 0, top: 0, width: 1440, height: 1040 }, {}, [headerEl, footerEl]);
+    const prevDoc = (globalThis as Record<string, unknown>).document;
+    const prevCss = (globalThis as Record<string, unknown>).getComputedStyle;
+    const prevLoc = (globalThis as Record<string, unknown>).location;
+    const prevOpts = (globalThis as Record<string, unknown>).__readdyChromeOpts;
+    try {
+      (globalThis as Record<string, unknown>).document = {
+        documentElement: { clientWidth: 1440, scrollHeight: 1040 },
+        body: bodyEl,
+        querySelector: (s: string) => (bodyEl.querySelector as (sel: string) => unknown)(s),
+        querySelectorAll: (s: string) => (bodyEl.querySelectorAll as (sel: string) => unknown[])(s),
+        getElementById: () => null,
+      };
+      (globalThis as Record<string, unknown>).getComputedStyle = (el: { styleMap: Record<string, string> }) => el.styleMap;
+      (globalThis as Record<string, unknown>).location = { href: 'https://example.com/' };
+      (globalThis as Record<string, unknown>).__readdyChromeOpts = { locale: 'zh' };
+
+      await extractInteractiveWidgets();
+      const parsedHeaderWidget = JSON.parse(String((headerEl.getAttribute as (k: string) => string)('data-readdy-widget')));
+      assert.equal(parsedHeaderWidget.kind, 'navbar');
+      assert.equal(parsedHeaderWidget.locale, 'zh');
+      assert.equal(parsedHeaderWidget.brandName, 'BW Brand');
+      assert.equal(parsedHeaderWidget.ctaLabel, '立即報價');
+      assert.equal(parsedHeaderWidget.items[0].label, '主頁');
+
+      const parsedFooterWidget = JSON.parse(String((footerEl.getAttribute as (k: string) => string)('data-readdy-widget')));
+      assert.equal(parsedFooterWidget.kind, 'footer');
+      assert.equal(parsedFooterWidget.columns[0].title, '服務項目');
+      assert.equal(parsedFooterWidget.copyright, '© 2026 BW Event Music');
+
+      // Re-run with skipChromeCapture: produces slim useSharedPreset placeholders
+      headerEl.setAttribute('data-readdy-widget', '');
+      footerEl.setAttribute('data-readdy-widget', '');
+      const headerEl2 = mkDom('header', { left: 0, top: 0, width: 1440, height: 76 }, { position: 'fixed' }, [brandA, navEl]);
+      const footerEl2 = mkDom('footer', { left: 0, top: 800, width: 1440, height: 240 }, {}, [colDiv]);
+      const body2 = mkDom('body', { left: 0, top: 0, width: 1440, height: 1040 }, {}, [headerEl2, footerEl2]);
+      (globalThis as Record<string, unknown>).document = {
+        documentElement: { clientWidth: 1440, scrollHeight: 1040 },
+        body: body2,
+        querySelector: (s: string) => (body2.querySelector as (sel: string) => unknown)(s),
+        querySelectorAll: (s: string) => (body2.querySelectorAll as (sel: string) => unknown[])(s),
+        getElementById: () => null,
+      };
+      (globalThis as Record<string, unknown>).__readdyChromeOpts = {
+        locale: 'en',
+        skipChromeCapture: { navbar: true, footer: true },
+      };
+      await extractInteractiveWidgets();
+      const skipNav = JSON.parse(String((headerEl2.getAttribute as (k: string) => string)('data-readdy-widget')));
+      const skipFooter = JSON.parse(String((footerEl2.getAttribute as (k: string) => string)('data-readdy-widget')));
+      assert.deepEqual(skipNav, { kind: 'navbar', locale: 'en', useSharedPreset: true });
+      assert.deepEqual(skipFooter, { kind: 'footer', locale: 'en', useSharedPreset: true });
+    } finally {
+      if (prevDoc === undefined) delete (globalThis as Record<string, unknown>).document;
+      else (globalThis as Record<string, unknown>).document = prevDoc;
+      if (prevCss === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+      else (globalThis as Record<string, unknown>).getComputedStyle = prevCss;
+      if (prevLoc === undefined) delete (globalThis as Record<string, unknown>).location;
+      else (globalThis as Record<string, unknown>).location = prevLoc;
+      if (prevOpts === undefined) delete (globalThis as Record<string, unknown>).__readdyChromeOpts;
+      else (globalThis as Record<string, unknown>).__readdyChromeOpts = prevOpts;
+    }
   }
 }
 

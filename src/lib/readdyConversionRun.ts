@@ -7,6 +7,7 @@ import {
   parseReaddyToIr,
   publishFramerProject,
   syncFramerPage,
+  syncFramerSharedChrome,
   type FramerMcpSessionHint,
 } from '@/lib/readdyFramerApi';
 import { formatFramerPublishNote } from '@/lib/framerPublish';
@@ -16,6 +17,7 @@ import type {
   GridConfig,
   ReaddyDiscoveredPage,
   ReaddyProjectAnalysis,
+  ReaddySharedChrome,
   SourceType,
 } from '@/types/readdyFramer';
 
@@ -106,7 +108,20 @@ export async function runReaddyConversion(
   const slotState = Array.from({ length: workerCount }, () => ({
     session: null as FramerMcpSessionHint | null,
   }));
+  let sharedChrome: ReaddySharedChrome | undefined = input.analysis.sharedChrome;
   let cancelled = false;
+
+  const mergeRunChrome = (incoming?: ReaddySharedChrome) => {
+    if (!incoming) return;
+    const navbar = { ...(sharedChrome?.navbar || {}), ...(incoming.navbar || {}) };
+    const footer = { ...(sharedChrome?.footer || {}), ...(incoming.footer || {}) };
+    if (Object.keys(navbar).length === 0 && Object.keys(footer).length === 0) return;
+    sharedChrome = {
+      ...(Object.keys(navbar).length > 0 ? { navbar } : {}),
+      ...(Object.keys(footer).length > 0 ? { footer } : {}),
+      updatedAt: incoming.updatedAt || new Date().toISOString(),
+    };
+  };
 
   function wakeWaiters() {
     const pending = waiters.splice(0);
@@ -169,6 +184,10 @@ export async function runReaddyConversion(
         throw new Error('已中止');
       }
 
+      const chromeLocale = String(page.locale || '').trim().toLowerCase() || 'default';
+      const reuseSharedChrome = Boolean(
+        sharedChrome?.navbar?.[chromeLocale] || sharedChrome?.footer?.[chromeLocale],
+      );
       const parsed = await parseReaddyToIr({
         framer_project_url: input.framerProjectUrl.trim(),
         source_type: input.sourceType,
@@ -189,7 +208,12 @@ export async function runReaddyConversion(
         css_tokens: input.analysis.cssTokens,
         project_name: input.siteName,
         source_origin: input.analysis.sourceOrigin,
+        shared_chrome: sharedChrome,
+        reuse_shared_chrome: reuseSharedChrome,
       });
+      if (parsed.extracted_shared_chrome) {
+        mergeRunChrome(parsed.extracted_shared_chrome);
+      }
 
       const sectionCount = parsed.ir_payload.sections.length;
       report({
@@ -231,6 +255,7 @@ export async function runReaddyConversion(
         page_title: page.title,
         session_slot: slot,
         mcp_session: activeMcpSession,
+        shared_chrome: sharedChrome,
         publish: false,
       });
       activeMcpSession = synced.mcp_session ?? activeMcpSession;
@@ -369,6 +394,23 @@ export async function runReaddyConversion(
 
   let publishNote: string | undefined;
   if (!cancelled && pages.some((page) => page.status === 'migrated')) {
+    const hasChrome = Boolean(
+      (sharedChrome?.navbar && Object.keys(sharedChrome.navbar).length > 0) ||
+      (sharedChrome?.footer && Object.keys(sharedChrome.footer).length > 0),
+    );
+    if (hasChrome && sharedChrome && typeof syncFramerSharedChrome === 'function') {
+      try {
+        await syncFramerSharedChrome({
+          framer_project_url: input.framerProjectUrl.trim(),
+          shared_chrome: sharedChrome,
+          session_slot: 1,
+          mcp_session: slotState[0]?.session ?? null,
+          publish: false,
+        });
+      } catch {
+        // Best-effort final sync of merged multi-locale presets before publish
+      }
+    }
     try {
       const published = await publishFramerProject({
         framer_project_url: input.framerProjectUrl.trim(),

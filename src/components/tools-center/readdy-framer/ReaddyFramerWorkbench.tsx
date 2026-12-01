@@ -9,6 +9,7 @@ import {
   Code2,
   Grid3X3,
   Loader2,
+  PanelTop,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -42,6 +43,7 @@ import {
   saveFramerSiteSnapshot,
   startFramerOAuth,
   syncFramerPage,
+  syncFramerSharedChrome,
   syncFramerStep,
   type FramerMcpSessionHint,
 } from '@/lib/readdyFramerApi';
@@ -74,6 +76,7 @@ import type {
   ReaddyDiscoveredPage,
   ReaddyPageMigrationStatus,
   ReaddyProjectAnalysis,
+  ReaddySharedChrome,
   SourceType,
   WorkbenchLogEntry,
 } from '@/types/readdyFramer';
@@ -85,6 +88,49 @@ import { GridAnchorPanel } from './GridAnchorPanel';
 import { LayersPanel } from './LayersPanel';
 import { GridCanvasPreview } from './GridCanvasPreview';
 import { ExecutionProgressModal } from './ExecutionProgressModal';
+import { SharedChromePanel } from './SharedChromePanel';
+
+function mergeWorkbenchSharedChrome(
+  existing: ReaddySharedChrome | undefined,
+  incoming: ReaddySharedChrome | undefined,
+): ReaddySharedChrome | undefined {
+  if (!incoming) return existing;
+  const nextNavbar = { ...(existing?.navbar || {}) };
+  for (const [loc, spec] of Object.entries(incoming.navbar || {})) {
+    const prev = nextNavbar[loc];
+    nextNavbar[loc] = prev
+      ? {
+          ...spec,
+          ...(prev.customCss ? { customCss: prev.customCss } : {}),
+          ...(typeof prev.showDropdowns === 'boolean' ? { showDropdowns: prev.showDropdowns } : {}),
+          ...(typeof prev.showMobileMenu === 'boolean' ? { showMobileMenu: prev.showMobileMenu } : {}),
+          ...(typeof prev.showCta === 'boolean' ? { showCta: prev.showCta } : {}),
+          ...(typeof prev.showLangSwitcher === 'boolean' ? { showLangSwitcher: prev.showLangSwitcher } : {}),
+        }
+      : spec;
+  }
+  const nextFooter = { ...(existing?.footer || {}) };
+  for (const [loc, spec] of Object.entries(incoming.footer || {})) {
+    const prev = nextFooter[loc];
+    nextFooter[loc] = prev
+      ? {
+          ...spec,
+          ...(prev.customCss ? { customCss: prev.customCss } : {}),
+          ...(typeof prev.showBrand === 'boolean' ? { showBrand: prev.showBrand } : {}),
+          ...(typeof prev.showContact === 'boolean' ? { showContact: prev.showContact } : {}),
+          ...(typeof prev.showColumns === 'boolean' ? { showColumns: prev.showColumns } : {}),
+          ...(typeof prev.showCta === 'boolean' ? { showCta: prev.showCta } : {}),
+          ...(typeof prev.showBottomBar === 'boolean' ? { showBottomBar: prev.showBottomBar } : {}),
+        }
+      : spec;
+  }
+  if (Object.keys(nextNavbar).length === 0 && Object.keys(nextFooter).length === 0) return existing;
+  return {
+    ...(Object.keys(nextNavbar).length > 0 ? { navbar: nextNavbar } : {}),
+    ...(Object.keys(nextFooter).length > 0 ? { footer: nextFooter } : {}),
+    updatedAt: incoming.updatedAt || new Date().toISOString(),
+  };
+}
 
 function pickLandingPage(pages: ReaddyDiscoveredPage[]): ReaddyDiscoveredPage | undefined {
   return pages.find((page) => page.path === '/') || pages.find((page) => page.pageKind === 'home') || pages[0];
@@ -155,7 +201,8 @@ export function ReaddyFramerWorkbench() {
   const [rawCode, setRawCode] = useState(SAMPLE_READDY_TSX);
   const [codeSummary, setCodeSummary] = useState<string>('');
   const [includedFiles, setIncludedFiles] = useState<string[]>([]);
-  const [toolDrawer, setToolDrawer] = useState<'grid' | 'code' | null>(null);
+  const [toolDrawer, setToolDrawer] = useState<'grid' | 'code' | 'chrome' | null>(null);
+  const [syncingChrome, setSyncingChrome] = useState(false);
 
   const [gridConfig, setGridConfig] = useState<GridConfig>(DEFAULT_GRID_CONFIG);
   const [gridConfirmed, setGridConfirmed] = useState(true);
@@ -1093,12 +1140,23 @@ export function ReaddyFramerWorkbench() {
         css_tokens: analysis?.cssTokens,
         project_name: analysis?.projectName,
         source_origin: analysis?.sourceOrigin?.trim(),
+        shared_chrome: analysis?.sharedChrome,
       });
 
       setActiveJobId(res.job_id);
       setIrPayload(res.ir_payload);
       setSelectedSectionId(res.ir_payload.sections[0]?.id || null);
       appendLogs(res.logs);
+      const chromeFromParse = res.extracted_shared_chrome || res.ir_payload.sharedChrome;
+      if (chromeFromParse) {
+        setAnalysis((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            sharedChrome: mergeWorkbenchSharedChrome(prev.sharedChrome, chromeFromParse),
+          };
+        });
+      }
 
       if (activePage) {
         updatePageState(activePage.id, {
@@ -1205,6 +1263,7 @@ export function ReaddyFramerWorkbench() {
         page_path: activePage?.path || irPayload.pageMeta?.path,
         page_title: activePage?.title || irPayload.pageMeta?.title,
         mcp_session: activeMcpSessionRef.current,
+        shared_chrome: analysis?.sharedChrome || irPayload.sharedChrome,
         publish: autoPublish,
       });
       activeMcpSessionRef.current = res.mcp_session ?? activeMcpSessionRef.current;
@@ -1288,6 +1347,7 @@ export function ReaddyFramerWorkbench() {
         page_path: pagePath,
         page_title: pageTitle,
         mcp_session: activeMcpSessionRef.current,
+        shared_chrome: analysis?.sharedChrome || irPayload.sharedChrome,
         publish: autoPublish,
       });
       activeMcpSessionRef.current = step0Res.mcp_session ?? activeMcpSessionRef.current;
@@ -1331,6 +1391,53 @@ export function ReaddyFramerWorkbench() {
       toast.error(msg);
     } finally {
       setSyncingAll(false);
+    }
+  };
+
+  const handleSyncSharedChrome = async () => {
+    const sharedChrome = analysis?.sharedChrome || irPayload?.sharedChrome;
+    if (!sharedChrome || ((!sharedChrome.navbar || Object.keys(sharedChrome.navbar).length === 0) &&
+        (!sharedChrome.footer || Object.keys(sharedChrome.footer).length === 0))) {
+      toast.error('目前沒有可同步的共用 Navbar / Footer 設定。');
+      return;
+    }
+    if (!isValidFramerProjectUrl(framerProjectUrl)) {
+      toast.error('請輸入有效的目標 Framer Project URL。');
+      return;
+    }
+    if (!oauthStatus?.connected) {
+      toast.error('請先授權團隊共用的 Framer MCP 帳號（右上角 mcp.framer.com）。');
+      void handleConnectFramer();
+      return;
+    }
+    setSyncingChrome(true);
+    try {
+      const res = await syncFramerSharedChrome({
+        framer_project_url: framerProjectUrl.trim(),
+        shared_chrome: sharedChrome,
+        mcp_session: activeMcpSessionRef.current,
+        publish: autoPublish,
+      });
+      activeMcpSessionRef.current = res.mcp_session ?? activeMcpSessionRef.current;
+      if (analysis) {
+        const nextAnalysis = { ...analysis, sharedChrome };
+        setAnalysis(nextAnalysis);
+        void rememberSite({
+          analysis: nextAnalysis,
+          sourceLabel: sourceLabel || analysis.githubMeta?.full_name || analysis.projectName,
+          framerProjectUrl,
+          githubRepoUrl,
+          githubBranch: analysis.githubMeta?.branch || githubBranch,
+          githubAllPaths,
+          storageBundlePath: analysis.storageBundlePath ?? null,
+        });
+      }
+      const filesLabel = res.updated_files.length > 0 ? res.updated_files.join('、') : 'ReaddyNavbar.tsx / ReaddyFooter.tsx';
+      toastFramerWrite(`已更新共用組件 ${filesLabel}（全站生效）`, res.publish);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '同步共用 Navbar / Footer 失敗');
+    } finally {
+      setSyncingChrome(false);
     }
   };
 
@@ -1801,6 +1908,24 @@ export function ReaddyFramerWorkbench() {
 
                 <button
                   type="button"
+                  onClick={() => setToolDrawer((current) => (current === 'chrome' ? null : 'chrome'))}
+                  aria-expanded={toolDrawer === 'chrome'}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11.5px] font-medium transition-colors ${
+                    toolDrawer === 'chrome'
+                      ? 'border-[#0BB59B] bg-teal-50 text-[#08967F]'
+                      : 'border-slate-200 bg-white text-[#101B2D] hover:bg-slate-50'
+                  }`}
+                >
+                  <PanelTop size={13} className={toolDrawer === 'chrome' ? 'text-[#0BB59B]' : 'text-slate-500'} />
+                  <span>頁首頁尾</span>
+                  {Boolean(
+                    (analysis?.sharedChrome?.navbar && Object.keys(analysis.sharedChrome.navbar).length > 0) ||
+                    (analysis?.sharedChrome?.footer && Object.keys(analysis.sharedChrome.footer).length > 0),
+                  ) && <span className="h-1.5 w-1.5 rounded-full bg-[#0BB59B]" />}
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => {
                     if (syncingAll) setProgressFocus('sync');
                     else if (parsing) setProgressFocus('parse');
@@ -1969,14 +2094,16 @@ export function ReaddyFramerWorkbench() {
                   <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
                     <div className="min-w-0">
                       <div className="text-[13px] font-bold text-[#101B2D]">
-                        {toolDrawer === 'code' ? '組裝源碼' : '格點設定'}
+                        {toolDrawer === 'code' ? '組裝源碼' : toolDrawer === 'chrome' ? '共用頁首頁尾設定' : '格點設定'}
                       </div>
                       <div className="truncate text-[11px] text-slate-400">
                         {toolDrawer === 'code'
                           ? activePage
                             ? `${activePage.path} · ${includedFiles.length} files · ${rawCode.length.toLocaleString()} chars`
                             : '可微調後重新解析'
-                          : `Desktop ${gridConfig.desktop_width} · Max ${gridConfig.container_max_width} · Gap ${gridConfig.gutter}px`}
+                          : toolDrawer === 'chrome'
+                            ? '統一設定全站 Navbar（含下拉選單／手機抽屜）與 Footer CSS'
+                            : `Desktop ${gridConfig.desktop_width} · Max ${gridConfig.container_max_width} · Gap ${gridConfig.gutter}px`}
                       </div>
                     </div>
                     <button
@@ -1995,6 +2122,19 @@ export function ReaddyFramerWorkbench() {
                         onChange={(e) => setRawCode(e.target.value)}
                         spellCheck={false}
                         className="h-full min-h-[420px] w-full resize-none rounded-lg border border-slate-200 bg-slate-50/60 p-3 font-mono text-[11.5px] leading-relaxed text-[#101B2D] outline-none focus:border-[#0BB59B]"
+                      />
+                    ) : toolDrawer === 'chrome' ? (
+                      <SharedChromePanel
+                        analysis={analysis}
+                        activeLocale={activePage?.locale}
+                        sharedChrome={analysis?.sharedChrome || irPayload?.sharedChrome}
+                        syncing={syncingChrome}
+                        canSync={isValidFramerProjectUrl(framerProjectUrl)}
+                        onChangeSharedChrome={(next) => {
+                          setAnalysis((prev) => (prev ? { ...prev, sharedChrome: next } : prev));
+                          setIrPayload((prev) => (prev ? { ...prev, sharedChrome: next } : prev));
+                        }}
+                        onSyncSharedChrome={() => void handleSyncSharedChrome()}
                       />
                     ) : (
                       <GridAnchorPanel

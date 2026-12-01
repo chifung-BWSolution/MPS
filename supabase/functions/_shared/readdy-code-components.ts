@@ -222,6 +222,127 @@ export type EmbedWidgetSpec = {
   bgColor?: string;
 };
 
+export type NavbarNavChild = {
+  label: string;
+  href: string;
+};
+
+export type NavbarNavItem = {
+  label: string;
+  href?: string;
+  children?: NavbarNavChild[];
+};
+
+export type NavbarWidgetSpec = {
+  kind: "navbar";
+  locale?: string;
+  useSharedPreset?: boolean;
+  brandName?: string;
+  brandSubtitle?: string;
+  brandLogoSrc?: string;
+  brandLogoHeight?: number;
+  brandHref?: string;
+  items?: NavbarNavItem[];
+  mobileLinks?: NavbarNavChild[];
+  ctaLabel?: string;
+  ctaHref?: string;
+  secondaryCtaLabel?: string;
+  secondaryCtaHref?: string;
+  langLinks?: NavbarNavChild[];
+  showDropdowns?: boolean;
+  showMobileMenu?: boolean;
+  showCta?: boolean;
+  showLangSwitcher?: boolean;
+  layoutStyle?: "split" | "centered" | "left";
+  positionMode?: "fixed" | "sticky" | "relative";
+  mobileBreakpoint?: number;
+  height?: number;
+  maxWidth?: number;
+  paddingX?: number;
+  navGap?: number;
+  bgColor?: string;
+  scrolledBgColor?: string;
+  textColor?: string;
+  scrolledTextColor?: string;
+  accentColor?: string;
+  borderColor?: string;
+  shadow?: string;
+  scrolledShadow?: string;
+  backdropBlur?: number;
+  fontFamily?: string;
+  brandFontFamily?: string;
+  fontSize?: number;
+  fontWeight?: number;
+  ctaBgColor?: string;
+  ctaTextColor?: string;
+  ctaBorderColor?: string;
+  ctaBorderRadius?: number;
+  dropdownBg?: string;
+  dropdownTextColor?: string;
+  dropdownRadius?: number;
+  dropdownShadow?: string;
+  drawerBg?: string;
+  drawerTextColor?: string;
+  customCss?: string;
+};
+
+export type FooterLink = {
+  label: string;
+  href?: string;
+};
+
+export type FooterColumn = {
+  title: string;
+  links: FooterLink[];
+};
+
+export type FooterWidgetSpec = {
+  kind: "footer";
+  locale?: string;
+  useSharedPreset?: boolean;
+  brandName?: string;
+  brandLogoSrc?: string;
+  brandLogoHeight?: number;
+  brandHref?: string;
+  tagline?: string;
+  contactTitle?: string;
+  contactLines?: FooterLink[];
+  quickTitle?: string;
+  quickLinks?: FooterLink[];
+  columns?: FooterColumn[];
+  buttons?: Array<{ label: string; href?: string; variant?: "primary" | "secondary" }>;
+  copyright?: string;
+  company?: string;
+  legalLinks?: FooterLink[];
+  showBrand?: boolean;
+  showContact?: boolean;
+  showColumns?: boolean;
+  showCta?: boolean;
+  showBottomBar?: boolean;
+  bgColor?: string;
+  textColor?: string;
+  mutedTextColor?: string;
+  headingColor?: string;
+  accentColor?: string;
+  borderColor?: string;
+  ctaBgColor?: string;
+  ctaTextColor?: string;
+  fontFamily?: string;
+  headingFontFamily?: string;
+  fontSize?: number;
+  maxWidth?: number;
+  paddingY?: number;
+  paddingX?: number;
+  columnGap?: number;
+  customCss?: string;
+};
+
+export type SharedChromePresets = {
+  navbar?: Record<string, NavbarWidgetSpec>;
+  footer?: Record<string, FooterWidgetSpec>;
+  updatedAt?: string;
+};
+
 export type WidgetSpec =
   | AccordionWidgetSpec
   | CarouselWidgetSpec
@@ -232,12 +353,27 @@ export type WidgetSpec =
   | StateSwitchWidgetSpec
   | FormWidgetSpec
   | CardSliderWidgetSpec
-  | EmbedWidgetSpec;
+  | EmbedWidgetSpec
+  | NavbarWidgetSpec
+  | FooterWidgetSpec;
 
 export type CodeComponentBundle = {
   filePath: string;
   source: string;
 };
+
+export function normalizeChromeLocale(locale?: string): string {
+  const cleaned = String(locale || "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+  return cleaned || "default";
+}
+
+function serializePresetJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/<\/script/gi, "<\\/script")
+    .replace(/<\/style/gi, "<\\/style")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
 
 const ACCORDION_SOURCE = `import * as React from "react"
 import { addPropertyControls, ControlType } from "framer"
@@ -2249,6 +2385,1354 @@ addPropertyControls(ReaddyEmbed, {
 });
 `;
 
+const DEFAULT_NAVBAR_PRESET: NavbarWidgetSpec = {
+  kind: "navbar",
+  locale: "default",
+  brandName: "Brand",
+  brandHref: "/",
+  items: [
+    { label: "主頁", href: "/" },
+    { label: "服務", href: "/services", children: [{ label: "核心服務", href: "/services" }] },
+    { label: "聯絡我們", href: "/contact" },
+  ],
+  ctaLabel: "立即諮詢",
+  ctaHref: "/contact",
+  langLinks: [],
+  showDropdowns: true,
+  showMobileMenu: true,
+  showCta: true,
+  showLangSwitcher: false,
+  layoutStyle: "split",
+  positionMode: "fixed",
+  mobileBreakpoint: 1024,
+  height: 76,
+  maxWidth: 1280,
+  paddingX: 24,
+  navGap: 24,
+  bgColor: "rgba(255, 255, 255, 0.94)",
+  scrolledBgColor: "rgba(255, 255, 255, 0.98)",
+  textColor: "#1f1b18",
+  scrolledTextColor: "#1f1b18",
+  accentColor: "#b37900",
+  borderColor: "rgba(0, 0, 0, 0.08)",
+  shadow: "none",
+  scrolledShadow: "0 6px 24px rgba(0, 0, 0, 0.08)",
+  backdropBlur: 12,
+  fontFamily: "Noto Sans TC, sans-serif",
+  brandFontFamily: "Noto Serif HK, serif",
+  fontSize: 15,
+  fontWeight: 500,
+  ctaBgColor: "#b37900",
+  ctaTextColor: "#ffffff",
+  ctaBorderRadius: 999,
+  dropdownBg: "#161616",
+  dropdownTextColor: "#ffffff",
+  dropdownRadius: 12,
+  dropdownShadow: "0 12px 32px rgba(0, 0, 0, 0.28)",
+  drawerBg: "#fdf9f6",
+  drawerTextColor: "#2d2725",
+  customCss: "",
+};
+
+const DEFAULT_FOOTER_PRESET: FooterWidgetSpec = {
+  kind: "footer",
+  locale: "default",
+  brandName: "Brand",
+  brandHref: "/",
+  tagline: "",
+  contactTitle: "",
+  contactLines: [],
+  quickTitle: "",
+  quickLinks: [],
+  columns: [],
+  buttons: [],
+  copyright: "",
+  company: "",
+  legalLinks: [],
+  showBrand: true,
+  showContact: true,
+  showColumns: true,
+  showCta: true,
+  showBottomBar: true,
+  bgColor: "#101620",
+  textColor: "#f8f4ee",
+  mutedTextColor: "rgba(248, 244, 238, 0.72)",
+  headingColor: "#ffffff",
+  accentColor: "#b37900",
+  borderColor: "rgba(255, 255, 255, 0.12)",
+  ctaBgColor: "#b37900",
+  ctaTextColor: "#ffffff",
+  fontFamily: "Noto Sans TC, sans-serif",
+  headingFontFamily: "Noto Serif HK, serif",
+  fontSize: 14,
+  maxWidth: 1280,
+  paddingY: 56,
+  paddingX: 24,
+  columnGap: 32,
+  customCss: "",
+};
+
+function buildNavbarPresetsMap(presetsByLocale?: Record<string, NavbarWidgetSpec>): Record<string, NavbarWidgetSpec> {
+  const result: Record<string, NavbarWidgetSpec> = {};
+  if (presetsByLocale && typeof presetsByLocale === "object") {
+    for (const [rawLocale, spec] of Object.entries(presetsByLocale)) {
+      if (!spec || typeof spec !== "object") continue;
+      const key = normalizeChromeLocale(rawLocale);
+      result[key] = { ...DEFAULT_NAVBAR_PRESET, ...spec, kind: "navbar", locale: key };
+    }
+  }
+  const fallback = result.default || result.zh || Object.values(result)[0] || DEFAULT_NAVBAR_PRESET;
+  result.default = { ...DEFAULT_NAVBAR_PRESET, ...fallback, kind: "navbar", locale: "default" };
+  return result;
+}
+
+function buildFooterPresetsMap(presetsByLocale?: Record<string, FooterWidgetSpec>): Record<string, FooterWidgetSpec> {
+  const result: Record<string, FooterWidgetSpec> = {};
+  if (presetsByLocale && typeof presetsByLocale === "object") {
+    for (const [rawLocale, spec] of Object.entries(presetsByLocale)) {
+      if (!spec || typeof spec !== "object") continue;
+      const key = normalizeChromeLocale(rawLocale);
+      result[key] = { ...DEFAULT_FOOTER_PRESET, ...spec, kind: "footer", locale: key };
+    }
+  }
+  const fallback = result.default || result.zh || Object.values(result)[0] || DEFAULT_FOOTER_PRESET;
+  result.default = { ...DEFAULT_FOOTER_PRESET, ...fallback, kind: "footer", locale: "default" };
+  return result;
+}
+
+export function buildNavbarCodeComponent(presetsByLocale?: Record<string, NavbarWidgetSpec>): CodeComponentBundle {
+  const presetsJson = serializePresetJson(buildNavbarPresetsMap(presetsByLocale));
+  const source = `import * as React from "react"
+import * as ReactDOM from "react-dom"
+import { addPropertyControls, ControlType } from "framer"
+
+const SITE_PRESETS: Record<string, any> = ${presetsJson}
+
+type ToggleMode = "inherit" | "show" | "hide"
+
+function resolveToggle(mode: ToggleMode | undefined, presetVal: boolean | undefined, fallback = true): boolean {
+    if (mode === "show") return true
+    if (mode === "hide") return false
+    return typeof presetVal === "boolean" ? presetVal : fallback
+}
+
+function pickStr(override: string | undefined, fallback: string | undefined, emptyFallback = ""): string {
+    if (typeof override === "string" && override.trim()) return override.trim()
+    if (typeof fallback === "string" && fallback.trim()) return fallback.trim()
+    return emptyFallback
+}
+
+function pickNum(override: number | undefined, fallback: number | undefined, defaultNum: number): number {
+    if (typeof override === "number" && Number.isFinite(override) && override > 0) return override
+    if (typeof fallback === "number" && Number.isFinite(fallback) && fallback > 0) return fallback
+    return defaultNum
+}
+
+function sanitizeCss(raw: string | undefined): string {
+    return String(raw || "").replace(/<\\/?style[^>]*>/gi, "")
+}
+
+/**
+ * @framerSupportedLayoutWidth any-prefer-fixed
+ * @framerSupportedLayoutHeight auto
+ */
+export default function ReaddyNavbar(props: {
+    locale: string
+    showDropdowns: ToggleMode
+    showMobileMenu: ToggleMode
+    showCta: ToggleMode
+    showLangSwitcher: ToggleMode
+    layoutStyle: "inherit" | "split" | "centered" | "left"
+    mobileBreakpoint: number
+    height: number
+    maxWidth: number
+    paddingX: number
+    navGap: number
+    backdropBlur: number
+    bgColor: string
+    scrolledBgColor: string
+    textColor: string
+    accentColor: string
+    dropdownBg: string
+    dropdownTextColor: string
+    drawerBg: string
+    drawerTextColor: string
+    fontFamily: string
+    fontSize: number
+    customCss: string
+    configJson: string
+    style?: React.CSSProperties
+}) {
+    const rootRef = React.useRef<HTMLElement | null>(null)
+    const triggerRefs = React.useRef<Record<number, HTMLButtonElement | null>>({})
+    const menuRef = React.useRef<HTMLDivElement | null>(null)
+    const [openDropdown, setOpenDropdown] = React.useState<number | null>(null)
+    const [mobileOpen, setMobileOpen] = React.useState(false)
+    const [scrolled, setScrolled] = React.useState(false)
+    const [box, setBox] = React.useState<{ left: number; top: number; width: number } | null>(null)
+    const [containerWidth, setContainerWidth] = React.useState<number>(() =>
+        typeof window !== "undefined" && typeof window.innerWidth === "number" && window.innerWidth > 0
+            ? window.innerWidth
+            : 1440
+    )
+
+    const preset = React.useMemo(() => {
+        const key = String(props.locale || "default").trim().toLowerCase() || "default"
+        const base = SITE_PRESETS[key] || SITE_PRESETS["default"] || Object.values(SITE_PRESETS)[0] || {}
+        let override: Record<string, any> | null = null
+        if (props.configJson && props.configJson.trim()) {
+            try {
+                const parsed = JSON.parse(props.configJson)
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) override = parsed
+            } catch {
+                override = null
+            }
+        }
+        return override ? { ...base, ...override } : base
+    }, [props.locale, props.configJson])
+
+    const mobileBreakpoint = pickNum(props.mobileBreakpoint, preset.mobileBreakpoint, 1024)
+    const isMobile = containerWidth < mobileBreakpoint
+
+    const showDropdowns = resolveToggle(props.showDropdowns, preset.showDropdowns, true)
+    const showMobileMenu = resolveToggle(props.showMobileMenu, preset.showMobileMenu, true)
+    const showCta = resolveToggle(props.showCta, preset.showCta, Boolean(preset.ctaLabel))
+    const showLangSwitcher = resolveToggle(props.showLangSwitcher, preset.showLangSwitcher, Array.isArray(preset.langLinks) && preset.langLinks.length >= 2)
+    const layoutStyle = props.layoutStyle && props.layoutStyle !== "inherit" ? props.layoutStyle : (preset.layoutStyle || "split")
+
+    const navHeight = pickNum(props.height, preset.height, 76)
+    const maxWidth = pickNum(props.maxWidth, preset.maxWidth, 1280)
+    const paddingX = pickNum(props.paddingX, preset.paddingX, 24)
+    const navGap = pickNum(props.navGap, preset.navGap, 24)
+    const blurPx = typeof props.backdropBlur === "number" && props.backdropBlur >= 0
+        ? props.backdropBlur
+        : (typeof preset.backdropBlur === "number" && preset.backdropBlur >= 0 ? preset.backdropBlur : 0)
+
+    const bgColor = pickStr(props.bgColor, preset.bgColor, "rgba(255, 255, 255, 0.94)")
+    const scrolledBgColor = pickStr(props.scrolledBgColor, preset.scrolledBgColor, bgColor)
+    const textColor = pickStr(props.textColor, preset.textColor, "#1f1b18")
+    const scrolledTextColor = pickStr(undefined, preset.scrolledTextColor, textColor)
+    const accentColor = pickStr(props.accentColor, preset.accentColor, "#b37900")
+    const borderColor = pickStr(undefined, preset.borderColor, "transparent")
+    const shadow = pickStr(undefined, preset.shadow, "none")
+    const scrolledShadow = pickStr(undefined, preset.scrolledShadow, shadow)
+    const fontFamily = pickStr(props.fontFamily, preset.fontFamily, "inherit")
+    const brandFontFamily = pickStr(undefined, preset.brandFontFamily, fontFamily)
+    const fontSize = pickNum(props.fontSize, preset.fontSize, 15)
+    const fontWeight = pickNum(undefined, preset.fontWeight, 500)
+    const ctaBgColor = pickStr(undefined, preset.ctaBgColor, accentColor)
+    const ctaTextColor = pickStr(undefined, preset.ctaTextColor, "#ffffff")
+    const ctaBorderColor = pickStr(undefined, preset.ctaBorderColor, "")
+    const ctaRadius = typeof preset.ctaBorderRadius === "number" && preset.ctaBorderRadius >= 0 ? preset.ctaBorderRadius : 999
+    const dropdownBg = pickStr(props.dropdownBg, preset.dropdownBg, "#161616")
+    const dropdownTextColor = pickStr(props.dropdownTextColor, preset.dropdownTextColor, "#ffffff")
+    const dropdownRadius = typeof preset.dropdownRadius === "number" && preset.dropdownRadius >= 0 ? preset.dropdownRadius : 12
+    const dropdownShadow = pickStr(undefined, preset.dropdownShadow, "0 12px 32px rgba(0, 0, 0, 0.28)")
+    const drawerBg = pickStr(props.drawerBg, preset.drawerBg, "#fdf9f6")
+    const drawerTextColor = pickStr(props.drawerTextColor, preset.drawerTextColor, "#2d2725")
+
+    const items = React.useMemo(() => {
+        const list = Array.isArray(preset.items) ? preset.items : []
+        return list.filter((item: any) => item && typeof item.label === "string" && item.label.trim())
+    }, [preset.items])
+
+    const mobileLinks = React.useMemo(() => {
+        if (items.length > 0) return items
+        const fallback = Array.isArray(preset.mobileLinks) ? preset.mobileLinks : []
+        return fallback
+            .filter((item: any) => item && typeof item.label === "string" && typeof item.href === "string")
+            .map((item: any) => ({ label: item.label, href: item.href }))
+    }, [items, preset.mobileLinks])
+
+    const langLinks = React.useMemo(() => {
+        const list = Array.isArray(preset.langLinks) ? preset.langLinks : []
+        return list.filter((item: any) => item && typeof item.label === "string" && typeof item.href === "string")
+    }, [preset.langLinks])
+
+    React.useEffect(() => {
+        const el = rootRef.current
+        const readWidth = () => {
+            const w = el && typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect().width : 0
+            if (w > 0) setContainerWidth(w)
+            else if (typeof window !== "undefined" && typeof window.innerWidth === "number" && window.innerWidth > 0) {
+                setContainerWidth(window.innerWidth)
+            }
+        }
+        readWidth()
+        if (typeof ResizeObserver === "function" && el) {
+            const observer = new ResizeObserver((entries) => {
+                const nextW = entries[0]?.contentRect?.width
+                if (typeof nextW === "number" && nextW > 0) setContainerWidth(nextW)
+            })
+            observer.observe(el)
+            return () => observer.disconnect()
+        }
+        if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+            window.addEventListener("resize", readWidth)
+            return () => window.removeEventListener("resize", readWidth)
+        }
+    }, [])
+
+    React.useEffect(() => {
+        if (typeof window === "undefined" || typeof window.addEventListener !== "function") return
+        const onScroll = () => setScrolled((window.scrollY || 0) > 24)
+        onScroll()
+        window.addEventListener("scroll", onScroll, { passive: true })
+        return () => window.removeEventListener("scroll", onScroll)
+    }, [])
+
+    React.useEffect(() => {
+        if (isMobile) setOpenDropdown(null)
+        else setMobileOpen(false)
+    }, [isMobile])
+
+    React.useEffect(() => {
+        if (openDropdown === null) return
+        const place = () => {
+            const trigger = triggerRefs.current[openDropdown]
+            const rect = trigger && typeof trigger.getBoundingClientRect === "function" ? trigger.getBoundingClientRect() : null
+            if (!rect) return
+            const minW = Math.max(rect.width, 180)
+            const vpW = typeof window !== "undefined" && typeof window.innerWidth === "number" ? window.innerWidth : 1440
+            const left = Math.max(12, Math.min(rect.left, vpW - minW - 12))
+            setBox({ left, top: rect.bottom + 8, width: minW })
+        }
+        place()
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setOpenDropdown(null)
+        }
+        const onPointer = (event: PointerEvent) => {
+            const target = event.target
+            const activeTrigger = triggerRefs.current[openDropdown]
+            if (
+                typeof Node !== "undefined" &&
+                target instanceof Node &&
+                (activeTrigger?.contains(target) || menuRef.current?.contains(target))
+            ) {
+                return
+            }
+            setOpenDropdown(null)
+        }
+        window.addEventListener("keydown", onKey)
+        window.addEventListener("pointerdown", onPointer)
+        window.addEventListener("resize", place)
+        window.addEventListener("scroll", place, true)
+        return () => {
+            window.removeEventListener("keydown", onKey)
+            window.removeEventListener("pointerdown", onPointer)
+            window.removeEventListener("resize", place)
+            window.removeEventListener("scroll", place, true)
+        }
+    }, [openDropdown])
+
+    React.useEffect(() => {
+        if (!mobileOpen || typeof window === "undefined") return
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setMobileOpen(false)
+        }
+        window.addEventListener("keydown", onKey)
+        return () => window.removeEventListener("keydown", onKey)
+    }, [mobileOpen])
+
+    const activeDropdownItem = openDropdown !== null ? items[openDropdown] : null
+    const activeDropdownChildren = activeDropdownItem && Array.isArray(activeDropdownItem.children) ? activeDropdownItem.children : []
+
+    const dropdownPortal = openDropdown !== null && box && activeDropdownChildren.length > 0 && typeof document !== "undefined"
+        ? ReactDOM.createPortal(
+            <div
+                ref={menuRef}
+                role="menu"
+                className="readdy-navbar-dropdown-panel"
+                style={{
+                    position: "fixed",
+                    left: box.left,
+                    top: box.top,
+                    minWidth: box.width,
+                    zIndex: 9999,
+                    backgroundColor: dropdownBg,
+                    color: dropdownTextColor,
+                    fontFamily,
+                    borderRadius: dropdownRadius,
+                    padding: "8px",
+                    boxShadow: dropdownShadow,
+                    display: "flex",
+                    flexDirection: "column",
+                }}
+            >
+                {activeDropdownChildren.map((child: any, idx: number) => (
+                    <a
+                        key={(child.href || "") + "-" + idx}
+                        href={child.href || "#"}
+                        role="menuitem"
+                        className="readdy-navbar-dropdown-link"
+                        onClick={() => setOpenDropdown(null)}
+                        style={{
+                            display: "block",
+                            padding: "10px 12px",
+                            color: "inherit",
+                            textDecoration: "none",
+                            fontSize: Math.max(13, fontSize),
+                            borderRadius: 8,
+                            whiteSpace: "nowrap",
+                        }}
+                    >
+                        {child.label}
+                    </a>
+                ))}
+            </div>,
+            document.body
+        )
+        : null
+
+    const mobileDrawerPortal = mobileOpen && showMobileMenu && typeof document !== "undefined"
+        ? ReactDOM.createPortal(
+            <div
+                role="dialog"
+                aria-modal="true"
+                className="readdy-navbar-drawer"
+                style={{
+                    position: "fixed",
+                    inset: 0,
+                    zIndex: 9999,
+                    backgroundColor: drawerBg,
+                    color: drawerTextColor,
+                    fontFamily,
+                    display: "flex",
+                    flexDirection: "column",
+                    padding: "20px 24px 32px",
+                    overflowY: "auto",
+                }}
+            >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
+                    <span style={{ fontFamily: brandFontFamily, fontWeight: 700, fontSize: 16 }}>
+                        {preset.brandName || ""}
+                    </span>
+                    <button
+                        type="button"
+                        aria-label="關閉選單"
+                        className="readdy-navbar-drawer-close"
+                        onClick={() => setMobileOpen(false)}
+                        style={{
+                            width: 40,
+                            height: 40,
+                            border: "none",
+                            background: "transparent",
+                            color: drawerTextColor,
+                            fontSize: 28,
+                            lineHeight: 1,
+                            cursor: "pointer",
+                        }}
+                    >
+                        ×
+                    </button>
+                </div>
+                <nav style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
+                    {mobileLinks.map((item: any, index: number) => {
+                        const subLinks = showDropdowns && Array.isArray(item.children) ? item.children : []
+                        const itemHref = item.href || subLinks[0]?.href || "#"
+                        return (
+                            <div key={(item.label || "") + "-" + index} style={{ borderBottom: "1px solid rgba(0, 0, 0, 0.08)", paddingBottom: subLinks.length ? 8 : 0 }}>
+                                <a
+                                    href={itemHref}
+                                    className="readdy-navbar-drawer-link"
+                                    onClick={() => setMobileOpen(false)}
+                                    style={{
+                                        display: "block",
+                                        padding: "12px 4px",
+                                        color: drawerTextColor,
+                                        textDecoration: "none",
+                                        fontSize: 16,
+                                        fontWeight: 500,
+                                    }}
+                                >
+                                    {item.label}
+                                </a>
+                                {subLinks.length > 0 ? (
+                                    <div style={{ display: "flex", flexDirection: "column", paddingLeft: 14, gap: 2 }}>
+                                        {subLinks.map((child: any, cIdx: number) => (
+                                            <a
+                                                key={(child.href || "") + "-" + cIdx}
+                                                href={child.href || "#"}
+                                                className="readdy-navbar-drawer-sublink"
+                                                onClick={() => setMobileOpen(false)}
+                                                style={{
+                                                    display: "block",
+                                                    padding: "8px 4px",
+                                                    color: drawerTextColor,
+                                                    opacity: 0.78,
+                                                    textDecoration: "none",
+                                                    fontSize: 14,
+                                                }}
+                                            >
+                                                {child.label}
+                                            </a>
+                                        ))}
+                                    </div>
+                                ) : null}
+                            </div>
+                        )
+                    })}
+                </nav>
+                {showLangSwitcher && langLinks.length > 0 ? (
+                    <div className="readdy-navbar-drawer-lang" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 18 }}>
+                        {langLinks.map((lang: any, lIdx: number) => (
+                            <a
+                                key={(lang.href || "") + "-" + lIdx}
+                                href={lang.href}
+                                onClick={() => setMobileOpen(false)}
+                                style={{
+                                    padding: "6px 12px",
+                                    borderRadius: 999,
+                                    border: "1px solid rgba(0, 0, 0, 0.14)",
+                                    color: drawerTextColor,
+                                    textDecoration: "none",
+                                    fontSize: 13,
+                                }}
+                            >
+                                {lang.label}
+                            </a>
+                        ))}
+                    </div>
+                ) : null}
+                {showCta && preset.ctaLabel ? (
+                    <a
+                        href={preset.ctaHref || "#"}
+                        className="readdy-navbar-drawer-cta"
+                        onClick={() => setMobileOpen(false)}
+                        style={{
+                            marginTop: 20,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            padding: "12px 24px",
+                            borderRadius: ctaRadius,
+                            backgroundColor: ctaBgColor,
+                            color: ctaTextColor,
+                            textDecoration: "none",
+                            fontSize: 15,
+                            fontWeight: 600,
+                        }}
+                    >
+                        {preset.ctaLabel}
+                    </a>
+                ) : null}
+            </div>,
+            document.body
+        )
+        : null
+
+    const combinedCustomCss = [sanitizeCss(preset.customCss), sanitizeCss(props.customCss)].filter(Boolean).join("\\n")
+    const activeBg = scrolled ? scrolledBgColor : bgColor
+    const activeText = scrolled ? scrolledTextColor : textColor
+    const activeShadow = scrolled ? scrolledShadow : shadow
+
+    const cssVars: Record<string, string | number> = {
+        "--rn-bg": bgColor,
+        "--rn-scrolled-bg": scrolledBgColor,
+        "--rn-text": textColor,
+        "--rn-scrolled-text": scrolledTextColor,
+        "--rn-accent": accentColor,
+        "--rn-border": borderColor,
+        "--rn-height": navHeight + "px",
+        "--rn-max-width": maxWidth + "px",
+        "--rn-px": paddingX + "px",
+        "--rn-gap": navGap + "px",
+        "--rn-font": fontFamily,
+        "--rn-brand-font": brandFontFamily,
+        "--rn-font-size": fontSize + "px",
+        "--rn-dropdown-bg": dropdownBg,
+        "--rn-dropdown-text": dropdownTextColor,
+        "--rn-drawer-bg": drawerBg,
+        "--rn-drawer-text": drawerTextColor,
+        "--rn-cta-bg": ctaBgColor,
+        "--rn-cta-text": ctaTextColor,
+        "--rn-cta-radius": ctaRadius + "px",
+        "--rn-blur": blurPx + "px",
+    }
+
+    const baseStyleSheet = \`
+.readdy-navbar { box-sizing: border-box; transition: background-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease; }
+.readdy-navbar * { box-sizing: border-box; }
+.readdy-navbar-link, .readdy-navbar-dropdown-trigger { transition: color 0.2s ease, opacity 0.2s ease; }
+.readdy-navbar-link:hover, .readdy-navbar-dropdown-trigger:hover { color: var(--rn-accent); opacity: 1; }
+.readdy-navbar-dropdown-link:hover { background-color: rgba(255, 255, 255, 0.1); }
+\${combinedCustomCss}
+\`
+
+    return (
+        <header
+            ref={rootRef}
+            className="readdy-navbar"
+            data-scrolled={scrolled ? "true" : "false"}
+            data-layout={layoutStyle}
+            data-mobile={isMobile ? "true" : "false"}
+            style={{
+                ...cssVars,
+                width: "100%",
+                minHeight: navHeight,
+                backgroundColor: activeBg,
+                color: activeText,
+                fontFamily,
+                borderBottom: borderColor && borderColor !== "transparent" ? "1px solid " + borderColor : undefined,
+                boxShadow: activeShadow && activeShadow !== "none" ? activeShadow : undefined,
+                backdropFilter: blurPx > 0 ? "blur(" + blurPx + "px)" : undefined,
+                WebkitBackdropFilter: blurPx > 0 ? "blur(" + blurPx + "px)" : undefined,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "0 " + paddingX + "px",
+                ...props.style,
+            }}
+        >
+            <style>{baseStyleSheet}</style>
+            <div
+                className="readdy-navbar-inner"
+                style={{
+                    width: "100%",
+                    maxWidth,
+                    minHeight: navHeight,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: layoutStyle === "left" ? "flex-start" : "space-between",
+                    gap: navGap,
+                }}
+            >
+                <a
+                    href={preset.brandHref || "/"}
+                    className="readdy-navbar-brand"
+                    style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 10,
+                        color: activeText,
+                        textDecoration: "none",
+                        flexShrink: 0,
+                    }}
+                >
+                    {preset.brandLogoSrc ? (
+                        <img
+                            src={preset.brandLogoSrc}
+                            alt={preset.brandName || "Logo"}
+                            className="readdy-navbar-logo"
+                            style={{
+                                height: Number(preset.brandLogoHeight) || 34,
+                                width: "auto",
+                                objectFit: "contain",
+                                display: "block",
+                            }}
+                        />
+                    ) : null}
+                    {preset.brandName || preset.brandSubtitle ? (
+                        <span style={{ display: "inline-flex", flexDirection: "column", lineHeight: 1.2 }}>
+                            {preset.brandName ? (
+                                <span
+                                    className="readdy-navbar-brand-name"
+                                    style={{
+                                        fontFamily: brandFontFamily,
+                                        fontSize: 17,
+                                        fontWeight: 700,
+                                        whiteSpace: "nowrap",
+                                    }}
+                                >
+                                    {preset.brandName}
+                                </span>
+                            ) : null}
+                            {preset.brandSubtitle ? (
+                                <span
+                                    className="readdy-navbar-brand-sub"
+                                    style={{
+                                        fontSize: 11,
+                                        opacity: 0.72,
+                                        whiteSpace: "nowrap",
+                                    }}
+                                >
+                                    {preset.brandSubtitle}
+                                </span>
+                            ) : null}
+                        </span>
+                    ) : null}
+                </a>
+
+                {!isMobile ? (
+                    <nav
+                        aria-label="主導覽"
+                        className="readdy-navbar-nav"
+                        style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: layoutStyle === "centered" ? "center" : "flex-start",
+                            gap: navGap,
+                            flex: layoutStyle === "centered" ? 1 : undefined,
+                            flexWrap: "nowrap",
+                        }}
+                    >
+                        {items.map((item: any, idx: number) => {
+                            const hasChildren = Array.isArray(item.children) && item.children.length > 0
+                            if (showDropdowns && hasChildren) {
+                                const isOpen = openDropdown === idx
+                                return (
+                                    <button
+                                        key={(item.label || "") + "-" + idx}
+                                        ref={(el) => { triggerRefs.current[idx] = el }}
+                                        type="button"
+                                        aria-haspopup="menu"
+                                        aria-expanded={isOpen}
+                                        className="readdy-navbar-dropdown-trigger"
+                                        onClick={() => setOpenDropdown((prev) => (prev === idx ? null : idx))}
+                                        style={{
+                                            display: "inline-flex",
+                                            alignItems: "center",
+                                            gap: 5,
+                                            padding: "6px 2px",
+                                            border: "none",
+                                            background: "transparent",
+                                            color: isOpen ? accentColor : activeText,
+                                            fontFamily,
+                                            fontSize,
+                                            fontWeight,
+                                            cursor: "pointer",
+                                            whiteSpace: "nowrap",
+                                        }}
+                                    >
+                                        <span>{item.label}</span>
+                                        <span aria-hidden="true" style={{ fontSize: 10, lineHeight: 1 }}>▾</span>
+                                    </button>
+                                )
+                            }
+                            const linkHref = item.href || (hasChildren ? item.children[0]?.href : undefined) || "#"
+                            return (
+                                <a
+                                    key={(item.label || "") + "-" + idx}
+                                    href={linkHref}
+                                    className="readdy-navbar-link"
+                                    style={{
+                                        color: activeText,
+                                        textDecoration: "none",
+                                        fontFamily,
+                                        fontSize,
+                                        fontWeight,
+                                        whiteSpace: "nowrap",
+                                    }}
+                                >
+                                    {item.label}
+                                </a>
+                            )
+                        })}
+                    </nav>
+                ) : null}
+
+                <div
+                    className="readdy-navbar-actions"
+                    style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 10,
+                        flexShrink: 0,
+                        marginLeft: layoutStyle === "left" ? "auto" : undefined,
+                    }}
+                >
+                    {!isMobile && showLangSwitcher && langLinks.length > 0 ? (
+                        <div className="readdy-navbar-lang" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                            {langLinks.map((lang: any, idx: number) => (
+                                <a
+                                    key={(lang.href || "") + "-" + idx}
+                                    href={lang.href}
+                                    className="readdy-navbar-lang-link"
+                                    style={{
+                                        color: activeText,
+                                        opacity: 0.85,
+                                        textDecoration: "none",
+                                        fontSize: Math.max(12, fontSize - 2),
+                                        fontWeight: 500,
+                                        whiteSpace: "nowrap",
+                                    }}
+                                >
+                                    {lang.label}
+                                </a>
+                            ))}
+                        </div>
+                    ) : null}
+
+                    {!isMobile && showCta && preset.secondaryCtaLabel ? (
+                        <a
+                            href={preset.secondaryCtaHref || "#"}
+                            className="readdy-navbar-cta-secondary"
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                padding: "8px 14px",
+                                borderRadius: ctaRadius,
+                                border: "1px solid " + (ctaBorderColor || activeText),
+                                color: activeText,
+                                textDecoration: "none",
+                                fontSize: Math.max(12, fontSize - 1),
+                                fontWeight: 600,
+                                whiteSpace: "nowrap",
+                            }}
+                        >
+                            {preset.secondaryCtaLabel}
+                        </a>
+                    ) : null}
+
+                    {!isMobile && showCta && preset.ctaLabel ? (
+                        <a
+                            href={preset.ctaHref || "#"}
+                            className="readdy-navbar-cta"
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                padding: "8px 16px",
+                                borderRadius: ctaRadius,
+                                backgroundColor: ctaBgColor,
+                                color: ctaTextColor,
+                                border: ctaBorderColor ? "1px solid " + ctaBorderColor : "none",
+                                textDecoration: "none",
+                                fontSize: Math.max(12, fontSize - 1),
+                                fontWeight: 600,
+                                whiteSpace: "nowrap",
+                            }}
+                        >
+                            {preset.ctaLabel}
+                        </a>
+                    ) : null}
+
+                    {isMobile && showMobileMenu ? (
+                        <button
+                            type="button"
+                            aria-label="開啟選單"
+                            aria-expanded={mobileOpen}
+                            className="readdy-navbar-mobile-trigger"
+                            onClick={() => setMobileOpen((prev) => !prev)}
+                            style={{
+                                width: 40,
+                                height: 40,
+                                padding: 0,
+                                border: "none",
+                                background: "transparent",
+                                color: activeText,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                cursor: "pointer",
+                            }}
+                        >
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                                <line x1="3" y1="6" x2="21" y2="6" />
+                                <line x1="3" y1="12" x2="21" y2="12" />
+                                <line x1="3" y1="18" x2="21" y2="18" />
+                            </svg>
+                        </button>
+                    ) : null}
+                </div>
+            </div>
+            {dropdownPortal}
+            {mobileDrawerPortal}
+        </header>
+    )
+}
+
+ReaddyNavbar.defaultProps = {
+    locale: "default",
+    showDropdowns: "inherit",
+    showMobileMenu: "inherit",
+    showCta: "inherit",
+    showLangSwitcher: "inherit",
+    layoutStyle: "inherit",
+    mobileBreakpoint: 0,
+    height: 0,
+    maxWidth: 0,
+    paddingX: 0,
+    navGap: 0,
+    backdropBlur: -1,
+    bgColor: "",
+    scrolledBgColor: "",
+    textColor: "",
+    accentColor: "",
+    dropdownBg: "",
+    dropdownTextColor: "",
+    drawerBg: "",
+    drawerTextColor: "",
+    fontFamily: "",
+    fontSize: 0,
+    customCss: "",
+    configJson: "",
+}
+
+addPropertyControls(ReaddyNavbar, {
+    locale: { type: ControlType.String, title: "Locale" },
+    showDropdowns: { type: ControlType.Enum, title: "Show Dropdowns", options: ["inherit", "show", "hide"], optionTitles: ["Inherit", "Show", "Hide"] },
+    showMobileMenu: { type: ControlType.Enum, title: "Show Mobile Menu", options: ["inherit", "show", "hide"], optionTitles: ["Inherit", "Show", "Hide"] },
+    showCta: { type: ControlType.Enum, title: "Show CTA", options: ["inherit", "show", "hide"], optionTitles: ["Inherit", "Show", "Hide"] },
+    showLangSwitcher: { type: ControlType.Enum, title: "Show Lang Switch", options: ["inherit", "show", "hide"], optionTitles: ["Inherit", "Show", "Hide"] },
+    layoutStyle: { type: ControlType.Enum, title: "Nav Layout", options: ["inherit", "split", "centered", "left"], optionTitles: ["Inherit", "Split", "Centered", "Left"] },
+    mobileBreakpoint: { type: ControlType.Number, title: "Mobile BP", min: 0, max: 1440, step: 1 },
+    height: { type: ControlType.Number, title: "Nav Height", min: 0, max: 200, step: 1 },
+    maxWidth: { type: ControlType.Number, title: "Max Width", min: 0, max: 1920, step: 10 },
+    paddingX: { type: ControlType.Number, title: "Padding X", min: 0, max: 120, step: 2 },
+    navGap: { type: ControlType.Number, title: "Nav Gap", min: 0, max: 80, step: 2 },
+    backdropBlur: { type: ControlType.Number, title: "Backdrop Blur", min: -1, max: 40, step: 1 },
+    bgColor: { type: ControlType.String, title: "Nav BG" },
+    scrolledBgColor: { type: ControlType.String, title: "Scrolled BG" },
+    textColor: { type: ControlType.String, title: "Nav Text" },
+    accentColor: { type: ControlType.String, title: "Nav Accent" },
+    dropdownBg: { type: ControlType.String, title: "Dropdown BG" },
+    dropdownTextColor: { type: ControlType.String, title: "Dropdown Text" },
+    drawerBg: { type: ControlType.String, title: "Mobile Drawer BG" },
+    drawerTextColor: { type: ControlType.String, title: "Mobile Drawer Text" },
+    fontFamily: { type: ControlType.String, title: "Font Family" },
+    fontSize: { type: ControlType.Number, title: "Nav Font Size", min: 0, max: 28, step: 1 },
+    customCss: { type: ControlType.String, title: "Custom CSS", displayTextArea: true },
+    configJson: { type: ControlType.String, title: "Config JSON", displayTextArea: true },
+})
+`;
+  return { filePath: "ReaddyNavbar.tsx", source };
+}
+
+export function buildFooterCodeComponent(presetsByLocale?: Record<string, FooterWidgetSpec>): CodeComponentBundle {
+  const presetsJson = serializePresetJson(buildFooterPresetsMap(presetsByLocale));
+  const source = `import * as React from "react"
+import { addPropertyControls, ControlType } from "framer"
+
+const SITE_PRESETS: Record<string, any> = ${presetsJson}
+
+type ToggleMode = "inherit" | "show" | "hide"
+
+function resolveToggle(mode: ToggleMode | undefined, presetVal: boolean | undefined, fallback = true): boolean {
+    if (mode === "show") return true
+    if (mode === "hide") return false
+    return typeof presetVal === "boolean" ? presetVal : fallback
+}
+
+function pickStr(override: string | undefined, fallback: string | undefined, emptyFallback = ""): string {
+    if (typeof override === "string" && override.trim()) return override.trim()
+    if (typeof fallback === "string" && fallback.trim()) return fallback.trim()
+    return emptyFallback
+}
+
+function pickNum(override: number | undefined, fallback: number | undefined, defaultNum: number): number {
+    if (typeof override === "number" && Number.isFinite(override) && override > 0) return override
+    if (typeof fallback === "number" && Number.isFinite(fallback) && fallback > 0) return fallback
+    return defaultNum
+}
+
+function sanitizeCss(raw: string | undefined): string {
+    return String(raw || "").replace(/<\\/?style[^>]*>/gi, "")
+}
+
+/**
+ * @framerSupportedLayoutWidth any-prefer-fixed
+ * @framerSupportedLayoutHeight auto
+ */
+export default function ReaddyFooter(props: {
+    locale: string
+    showBrand: ToggleMode
+    showContact: ToggleMode
+    showColumns: ToggleMode
+    showCta: ToggleMode
+    showBottomBar: ToggleMode
+    maxWidth: number
+    paddingY: number
+    paddingX: number
+    columnGap: number
+    bgColor: string
+    textColor: string
+    mutedTextColor: string
+    headingColor: string
+    accentColor: string
+    borderColor: string
+    fontFamily: string
+    fontSize: number
+    customCss: string
+    configJson: string
+    style?: React.CSSProperties
+}) {
+    const rootRef = React.useRef<HTMLElement | null>(null)
+    const [containerWidth, setContainerWidth] = React.useState<number>(() =>
+        typeof window !== "undefined" && typeof window.innerWidth === "number" && window.innerWidth > 0
+            ? window.innerWidth
+            : 1440
+    )
+
+    const preset = React.useMemo(() => {
+        const key = String(props.locale || "default").trim().toLowerCase() || "default"
+        const base = SITE_PRESETS[key] || SITE_PRESETS["default"] || Object.values(SITE_PRESETS)[0] || {}
+        let override: Record<string, any> | null = null
+        if (props.configJson && props.configJson.trim()) {
+            try {
+                const parsed = JSON.parse(props.configJson)
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) override = parsed
+            } catch {
+                override = null
+            }
+        }
+        return override ? { ...base, ...override } : base
+    }, [props.locale, props.configJson])
+
+    React.useEffect(() => {
+        const el = rootRef.current
+        const readWidth = () => {
+            const w = el && typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect().width : 0
+            if (w > 0) setContainerWidth(w)
+            else if (typeof window !== "undefined" && typeof window.innerWidth === "number" && window.innerWidth > 0) {
+                setContainerWidth(window.innerWidth)
+            }
+        }
+        readWidth()
+        if (typeof ResizeObserver === "function" && el) {
+            const observer = new ResizeObserver((entries) => {
+                const nextW = entries[0]?.contentRect?.width
+                if (typeof nextW === "number" && nextW > 0) setContainerWidth(nextW)
+            })
+            observer.observe(el)
+            return () => observer.disconnect()
+        }
+        if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+            window.addEventListener("resize", readWidth)
+            return () => window.removeEventListener("resize", readWidth)
+        }
+    }, [])
+
+    const showBrand = resolveToggle(props.showBrand, preset.showBrand, true)
+    const showContact = resolveToggle(props.showContact, preset.showContact, true)
+    const showColumns = resolveToggle(props.showColumns, preset.showColumns, true)
+    const showCta = resolveToggle(props.showCta, preset.showCta, true)
+    const showBottomBar = resolveToggle(props.showBottomBar, preset.showBottomBar, true)
+
+    const bgColor = pickStr(props.bgColor, preset.bgColor, "#101620")
+    const textColor = pickStr(props.textColor, preset.textColor, "#f8f4ee")
+    const mutedTextColor = pickStr(props.mutedTextColor, preset.mutedTextColor, textColor)
+    const headingColor = pickStr(props.headingColor, preset.headingColor, textColor)
+    const accentColor = pickStr(props.accentColor, preset.accentColor, "#b37900")
+    const borderColor = pickStr(props.borderColor, preset.borderColor, "rgba(255, 255, 255, 0.12)")
+    const ctaBgColor = pickStr(undefined, preset.ctaBgColor, accentColor)
+    const ctaTextColor = pickStr(undefined, preset.ctaTextColor, "#ffffff")
+    const fontFamily = pickStr(props.fontFamily, preset.fontFamily, "inherit")
+    const headingFontFamily = pickStr(undefined, preset.headingFontFamily, fontFamily)
+    const fontSize = pickNum(props.fontSize, preset.fontSize, 14)
+    const maxWidth = pickNum(props.maxWidth, preset.maxWidth, 1280)
+    const paddingY = pickNum(props.paddingY, preset.paddingY, 56)
+    const paddingX = pickNum(props.paddingX, preset.paddingX, 24)
+    const columnGap = pickNum(props.columnGap, preset.columnGap, 32)
+
+    const columns = React.useMemo(() => {
+        const raw = Array.isArray(preset.columns) ? preset.columns : []
+        return raw.filter((col: any) => col && (col.title || (Array.isArray(col.links) && col.links.length > 0)))
+    }, [preset.columns])
+    const contactLines = React.useMemo(() => (Array.isArray(preset.contactLines) ? preset.contactLines : []), [preset.contactLines])
+    const quickLinks = React.useMemo(() => (Array.isArray(preset.quickLinks) ? preset.quickLinks : []), [preset.quickLinks])
+    const buttons = React.useMemo(() => (Array.isArray(preset.buttons) ? preset.buttons : []), [preset.buttons])
+    const legalLinks = React.useMemo(() => (Array.isArray(preset.legalLinks) ? preset.legalLinks : []), [preset.legalLinks])
+
+    const isStacked = containerWidth < 960
+    const colGridCount = containerWidth >= 960
+        ? Math.max(1, Math.min(columns.length || 1, 4))
+        : containerWidth >= 640
+            ? Math.min(2, Math.max(1, columns.length))
+            : 1
+
+    const combinedCustomCss = [sanitizeCss(preset.customCss), sanitizeCss(props.customCss)].filter(Boolean).join("\\n")
+    const cssVars: Record<string, string | number> = {
+        "--rf-bg": bgColor,
+        "--rf-text": textColor,
+        "--rf-muted": mutedTextColor,
+        "--rf-heading": headingColor,
+        "--rf-accent": accentColor,
+        "--rf-border": borderColor,
+        "--rf-cta-bg": ctaBgColor,
+        "--rf-cta-text": ctaTextColor,
+        "--rf-font": fontFamily,
+        "--rf-heading-font": headingFontFamily,
+        "--rf-font-size": fontSize + "px",
+        "--rf-max-width": maxWidth + "px",
+        "--rf-py": paddingY + "px",
+        "--rf-px": paddingX + "px",
+        "--rf-col-gap": columnGap + "px",
+    }
+
+    const baseStyleSheet = \`
+.readdy-footer { box-sizing: border-box; }
+.readdy-footer * { box-sizing: border-box; }
+.readdy-footer-link { transition: color 0.2s ease, opacity 0.2s ease; }
+.readdy-footer-link:hover { color: var(--rf-accent); opacity: 1; }
+\${combinedCustomCss}
+\`
+
+    const hasBrandBlock = showBrand && Boolean(preset.brandLogoSrc || preset.brandName || preset.tagline || (showCta && buttons.length > 0))
+    const hasContactBlock = showContact && contactLines.length > 0
+    const hasQuickBlock = showColumns && quickLinks.length > 0
+
+    return (
+        <footer
+            ref={rootRef}
+            className="readdy-footer"
+            style={{
+                ...cssVars,
+                width: "100%",
+                backgroundColor: bgColor,
+                color: textColor,
+                fontFamily,
+                fontSize,
+                padding: paddingY + "px " + paddingX + "px",
+                ...props.style,
+            }}
+        >
+            <style>{baseStyleSheet}</style>
+            <div
+                className="readdy-footer-inner"
+                style={{
+                    width: "100%",
+                    maxWidth,
+                    margin: "0 auto",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 32,
+                }}
+            >
+                {(hasBrandBlock || hasContactBlock || hasQuickBlock) ? (
+                    <div
+                        className="readdy-footer-top"
+                        style={{
+                            display: "flex",
+                            flexDirection: isStacked ? "column" : "row",
+                            alignItems: "flex-start",
+                            justifyContent: "space-between",
+                            gap: columnGap,
+                        }}
+                    >
+                        {hasBrandBlock ? (
+                            <div className="readdy-footer-brand" style={{ flex: isStacked ? "none" : "1.4", width: isStacked ? "100%" : undefined, display: "flex", flexDirection: "column", gap: 12 }}>
+                                {(preset.brandLogoSrc || preset.brandName) ? (
+                                    <a
+                                        href={preset.brandHref || "/"}
+                                        style={{ display: "inline-flex", alignItems: "center", gap: 10, color: headingColor, textDecoration: "none" }}
+                                    >
+                                        {preset.brandLogoSrc ? (
+                                            <img
+                                                src={preset.brandLogoSrc}
+                                                alt={preset.brandName || "Logo"}
+                                                style={{ height: Number(preset.brandLogoHeight) || 34, width: "auto", objectFit: "contain" }}
+                                            />
+                                        ) : null}
+                                        {preset.brandName ? (
+                                            <span style={{ fontFamily: headingFontFamily, fontSize: 18, fontWeight: 700, color: headingColor }}>
+                                                {preset.brandName}
+                                            </span>
+                                        ) : null}
+                                    </a>
+                                ) : null}
+                                {preset.tagline ? (
+                                    <p style={{ margin: 0, color: mutedTextColor, lineHeight: 1.7, maxWidth: 448 }}>
+                                        {preset.tagline}
+                                    </p>
+                                ) : null}
+                                {showCta && buttons.length > 0 ? (
+                                    <div className="readdy-footer-actions" style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 4 }}>
+                                        {buttons.slice(0, 2).map((btn: any, idx: number) => {
+                                            const primary = btn.variant !== "secondary"
+                                            return (
+                                                <a
+                                                    key={(btn.label || "") + "-" + idx}
+                                                    href={btn.href || "#"}
+                                                    className="readdy-footer-cta"
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        justifyContent: "center",
+                                                        padding: "10px 18px",
+                                                        borderRadius: 8,
+                                                        backgroundColor: primary ? ctaBgColor : "transparent",
+                                                        color: primary ? ctaTextColor : accentColor,
+                                                        border: primary ? "none" : "1px solid " + accentColor,
+                                                        textDecoration: "none",
+                                                        fontWeight: 600,
+                                                        fontSize: Math.max(13, fontSize),
+                                                    }}
+                                                >
+                                                    {btn.label}
+                                                </a>
+                                            )
+                                        })}
+                                    </div>
+                                ) : null}
+                            </div>
+                        ) : null}
+
+                        {hasContactBlock ? (
+                            <div className="readdy-footer-contact" style={{ flex: isStacked ? "none" : "1", width: isStacked ? "100%" : undefined, display: "flex", flexDirection: "column", gap: 8 }}>
+                                {preset.contactTitle ? (
+                                    <div style={{ fontFamily: headingFontFamily, fontWeight: 700, fontSize: Math.max(14, fontSize), color: headingColor, marginBottom: 4 }}>
+                                        {preset.contactTitle}
+                                    </div>
+                                ) : null}
+                                {contactLines.map((line: any, idx: number) =>
+                                    line.href ? (
+                                        <a
+                                            key={(line.label || "") + "-" + idx}
+                                            href={line.href}
+                                            className="readdy-footer-link"
+                                            style={{ color: mutedTextColor, textDecoration: "none", lineHeight: 1.6 }}
+                                        >
+                                            {line.label}
+                                        </a>
+                                    ) : (
+                                        <span key={(line.label || "") + "-" + idx} style={{ color: mutedTextColor, lineHeight: 1.6 }}>
+                                            {line.label}
+                                        </span>
+                                    )
+                                )}
+                            </div>
+                        ) : null}
+
+                        {hasQuickBlock ? (
+                            <div className="readdy-footer-quick" style={{ flex: isStacked ? "none" : "0.8", width: isStacked ? "100%" : undefined, display: "flex", flexDirection: "column", gap: 8 }}>
+                                {preset.quickTitle ? (
+                                    <div style={{ fontFamily: headingFontFamily, fontWeight: 700, fontSize: Math.max(14, fontSize), color: headingColor, marginBottom: 4 }}>
+                                        {preset.quickTitle}
+                                    </div>
+                                ) : null}
+                                {quickLinks.map((link: any, idx: number) => (
+                                    <a
+                                        key={(link.label || "") + "-" + idx}
+                                        href={link.href || "#"}
+                                        className="readdy-footer-link"
+                                        style={{ color: mutedTextColor, textDecoration: "none", lineHeight: 1.6 }}
+                                    >
+                                        {link.label}
+                                    </a>
+                                ))}
+                            </div>
+                        ) : null}
+                    </div>
+                ) : null}
+
+                {showColumns && columns.length > 0 ? (
+                    <div
+                        className="readdy-footer-columns"
+                        style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(" + colGridCount + ", minmax(0, 1fr))",
+                            gap: "24px " + columnGap + "px",
+                        }}
+                    >
+                        {columns.map((col: any, idx: number) => (
+                            <div key={(col.title || "") + "-" + idx} className="readdy-footer-column" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                                {col.title ? (
+                                    <div style={{ fontFamily: headingFontFamily, fontWeight: 700, fontSize: Math.max(14, fontSize), color: headingColor, marginBottom: 4 }}>
+                                        {col.title}
+                                    </div>
+                                ) : null}
+                                {(Array.isArray(col.links) ? col.links : []).map((link: any, lIdx: number) =>
+                                    link.href ? (
+                                        <a
+                                            key={(link.label || "") + "-" + lIdx}
+                                            href={link.href}
+                                            className="readdy-footer-link"
+                                            style={{ color: mutedTextColor, textDecoration: "none", fontSize: Math.max(13, fontSize - 1), lineHeight: 1.6 }}
+                                        >
+                                            {link.label}
+                                        </a>
+                                    ) : (
+                                        <span key={(link.label || "") + "-" + lIdx} style={{ color: mutedTextColor, fontSize: Math.max(13, fontSize - 1), lineHeight: 1.6 }}>
+                                            {link.label}
+                                        </span>
+                                    )
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                ) : null}
+
+                {showBottomBar && (preset.copyright || preset.company || legalLinks.length > 0) ? (
+                    <div
+                        className="readdy-footer-bottom"
+                        style={{
+                            borderTop: "1px solid " + borderColor,
+                            paddingTop: 20,
+                            display: "flex",
+                            flexDirection: containerWidth < 640 ? "column" : "row",
+                            alignItems: containerWidth < 640 ? "flex-start" : "center",
+                            justifyContent: "space-between",
+                            gap: 12,
+                            fontSize: 12,
+                            color: mutedTextColor,
+                        }}
+                    >
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
+                            {preset.copyright ? <span>{preset.copyright}</span> : null}
+                            {preset.company ? <span>{preset.company}</span> : null}
+                        </div>
+                        {legalLinks.length > 0 ? (
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
+                                {legalLinks.map((link: any, idx: number) => (
+                                    <a
+                                        key={(link.label || "") + "-" + idx}
+                                        href={link.href || "#"}
+                                        className="readdy-footer-link"
+                                        style={{ color: mutedTextColor, textDecoration: "none" }}
+                                    >
+                                        {link.label}
+                                    </a>
+                                ))}
+                            </div>
+                        ) : null}
+                    </div>
+                ) : null}
+            </div>
+        </footer>
+    )
+}
+
+ReaddyFooter.defaultProps = {
+    locale: "default",
+    showBrand: "inherit",
+    showContact: "inherit",
+    showColumns: "inherit",
+    showCta: "inherit",
+    showBottomBar: "inherit",
+    maxWidth: 0,
+    paddingY: 0,
+    paddingX: 0,
+    columnGap: 0,
+    bgColor: "",
+    textColor: "",
+    mutedTextColor: "",
+    headingColor: "",
+    accentColor: "",
+    borderColor: "",
+    fontFamily: "",
+    fontSize: 0,
+    customCss: "",
+    configJson: "",
+}
+
+addPropertyControls(ReaddyFooter, {
+    locale: { type: ControlType.String, title: "Locale" },
+    showBrand: { type: ControlType.Enum, title: "Show Brand", options: ["inherit", "show", "hide"], optionTitles: ["Inherit", "Show", "Hide"] },
+    showContact: { type: ControlType.Enum, title: "Show Contact", options: ["inherit", "show", "hide"], optionTitles: ["Inherit", "Show", "Hide"] },
+    showColumns: { type: ControlType.Enum, title: "Show Columns", options: ["inherit", "show", "hide"], optionTitles: ["Inherit", "Show", "Hide"] },
+    showCta: { type: ControlType.Enum, title: "Show CTA", options: ["inherit", "show", "hide"], optionTitles: ["Inherit", "Show", "Hide"] },
+    showBottomBar: { type: ControlType.Enum, title: "Show Bottom Bar", options: ["inherit", "show", "hide"], optionTitles: ["Inherit", "Show", "Hide"] },
+    maxWidth: { type: ControlType.Number, title: "Max Width", min: 0, max: 1920, step: 10 },
+    paddingY: { type: ControlType.Number, title: "Padding Y", min: 0, max: 160, step: 4 },
+    paddingX: { type: ControlType.Number, title: "Padding X", min: 0, max: 120, step: 2 },
+    columnGap: { type: ControlType.Number, title: "Column Gap", min: 0, max: 96, step: 4 },
+    bgColor: { type: ControlType.String, title: "Footer BG" },
+    textColor: { type: ControlType.String, title: "Footer Text" },
+    mutedTextColor: { type: ControlType.String, title: "Muted Text" },
+    headingColor: { type: ControlType.String, title: "Heading Color" },
+    accentColor: { type: ControlType.String, title: "Accent Color" },
+    borderColor: { type: ControlType.String, title: "Border Color" },
+    fontFamily: { type: ControlType.String, title: "Font Family" },
+    fontSize: { type: ControlType.Number, title: "Font Size", min: 0, max: 24, step: 1 },
+    customCss: { type: ControlType.String, title: "Custom CSS", displayTextArea: true },
+    configJson: { type: ControlType.String, title: "Config JSON", displayTextArea: true },
+})
+`;
+  return { filePath: "ReaddyFooter.tsx", source };
+}
+
 export const WIDGET_DISPLAY_NAMES: Record<WidgetSpec["kind"], string> = {
   accordion: "FAQ Accordion",
   carousel: "Hero Carousel",
@@ -2260,6 +3744,8 @@ export const WIDGET_DISPLAY_NAMES: Record<WidgetSpec["kind"], string> = {
   form: "Interactive Form",
   "card-slider": "Card Slider",
   embed: "Interactive Embed",
+  navbar: "Site Navbar",
+  footer: "Site Footer",
 };
 
 export const WIDGET_CONTROL_TITLES: Record<string, string | string[]> = {
@@ -2288,9 +3774,9 @@ export const WIDGET_CONTROL_TITLES: Record<string, string | string[]> = {
   ctaLabel: "CTA Label",
   ctaHref: "CTA Link",
   iconColor: "Icon Color",
-  bgColor: ["Drawer BG", "Background"],
-  textColor: ["Text Color", "Menu Text"],
-  accentColor: "Accent Color",
+  bgColor: ["Drawer BG", "Background", "Nav BG", "Footer BG"],
+  textColor: ["Text Color", "Menu Text", "Nav Text", "Footer Text"],
+  accentColor: ["Accent Color", "Nav Accent"],
   // Tabs / Marquee / State-Switch
   tabsJson: "Tabs JSON",
   statesJson: "States JSON",
@@ -2310,6 +3796,7 @@ export const WIDGET_CONTROL_TITLES: Record<string, string | string[]> = {
   triggerBg: ["Trigger Background", "Menu Trigger BG"],
   activeTriggerBg: "Active Trigger Background",
   triggerTextColor: "Trigger Text Color",
+  activeTriggerText: "Active Trigger Text",
   activeTriggerTextColor: "Active Trigger Text",
   // Form
   fieldsJson: "Fields JSON",
@@ -2324,7 +3811,7 @@ export const WIDGET_CONTROL_TITLES: Record<string, string | string[]> = {
   buttonTextColor: "Button Text Color",
   borderRadius: ["Border Radius", "Menu Radius"],
   label: "Menu Label",
-  fontSize: "Menu Size",
+  fontSize: ["Menu Size", "Nav Font Size", "Font Size"],
   fontWeight: "Menu Weight",
   // Card Slider
   cardsJson: "Cards JSON",
@@ -2337,6 +3824,34 @@ export const WIDGET_CONTROL_TITLES: Record<string, string | string[]> = {
   // Embed
   src: "Embed URL",
   title: "Title",
+  // Shared Navbar / Footer
+  locale: "Locale",
+  showDropdowns: "Show Dropdowns",
+  showMobileMenu: "Show Mobile Menu",
+  showCta: "Show CTA",
+  showLangSwitcher: "Show Lang Switch",
+  layoutStyle: "Nav Layout",
+  mobileBreakpoint: "Mobile BP",
+  height: "Nav Height",
+  maxWidth: "Max Width",
+  paddingX: "Padding X",
+  paddingY: "Padding Y",
+  columnGap: "Column Gap",
+  navGap: "Nav Gap",
+  backdropBlur: "Backdrop Blur",
+  scrolledBgColor: "Scrolled BG",
+  dropdownBg: "Dropdown BG",
+  dropdownTextColor: "Dropdown Text",
+  drawerBg: "Mobile Drawer BG",
+  drawerTextColor: "Mobile Drawer Text",
+  showBrand: "Show Brand",
+  showContact: "Show Contact",
+  showColumns: "Show Columns",
+  showBottomBar: "Show Bottom Bar",
+  mutedTextColor: "Muted Text",
+  headingColor: "Heading Color",
+  customCss: "Custom CSS",
+  configJson: "Config JSON",
 };
 
 export const CODE_COMPONENTS: Record<WidgetSpec["kind"], CodeComponentBundle> = {
@@ -2350,9 +3865,74 @@ export const CODE_COMPONENTS: Record<WidgetSpec["kind"], CodeComponentBundle> = 
   form: { filePath: "ReaddyForm.tsx", source: READDY_FORM_SOURCE },
   "card-slider": { filePath: "ReaddyCardSlider.tsx", source: READDY_CARD_SLIDER_SOURCE },
   embed: { filePath: "ReaddyEmbed.tsx", source: READDY_EMBED_SOURCE },
+  navbar: buildNavbarCodeComponent(),
+  footer: buildFooterCodeComponent(),
 };
 
+export function buildCodeComponentForKind(
+  kind: WidgetSpec["kind"],
+  sharedChrome?: SharedChromePresets,
+): CodeComponentBundle {
+  if (kind === "navbar") return buildNavbarCodeComponent(sharedChrome?.navbar);
+  if (kind === "footer") return buildFooterCodeComponent(sharedChrome?.footer);
+  return CODE_COMPONENTS[kind];
+}
+
 export function widgetControlProps(widget: WidgetSpec): Record<string, string | number | boolean> {
+  if (widget.kind === "navbar") {
+    const locale = normalizeChromeLocale(widget.locale);
+    return {
+      locale,
+      showDropdowns: "inherit",
+      showMobileMenu: "inherit",
+      showCta: "inherit",
+      showLangSwitcher: "inherit",
+      layoutStyle: "inherit",
+      mobileBreakpoint: 0,
+      height: 0,
+      maxWidth: 0,
+      paddingX: 0,
+      navGap: 0,
+      backdropBlur: -1,
+      bgColor: "",
+      scrolledBgColor: "",
+      textColor: "",
+      accentColor: "",
+      dropdownBg: "",
+      dropdownTextColor: "",
+      drawerBg: "",
+      drawerTextColor: "",
+      fontFamily: "",
+      fontSize: 0,
+      customCss: "",
+      configJson: widget.useSharedPreset ? "" : serializePresetJson(widget),
+    };
+  }
+  if (widget.kind === "footer") {
+    const locale = normalizeChromeLocale(widget.locale);
+    return {
+      locale,
+      showBrand: "inherit",
+      showContact: "inherit",
+      showColumns: "inherit",
+      showCta: "inherit",
+      showBottomBar: "inherit",
+      maxWidth: 0,
+      paddingY: 0,
+      paddingX: 0,
+      columnGap: 0,
+      bgColor: "",
+      textColor: "",
+      mutedTextColor: "",
+      headingColor: "",
+      accentColor: "",
+      borderColor: "",
+      fontFamily: "",
+      fontSize: 0,
+      customCss: "",
+      configJson: widget.useSharedPreset ? "" : serializePresetJson(widget),
+    };
+  }
   if (widget.kind === "accordion") {
     return {
       itemsJson: JSON.stringify(widget.items),

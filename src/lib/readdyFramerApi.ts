@@ -23,6 +23,7 @@ import type {
   ReaddyCssTokens,
   ReaddyDiscoveredPage,
   ReaddyProjectAnalysis,
+  ReaddySharedChrome,
   SourceType,
   WorkbenchLogEntry,
 } from '@/types/readdyFramer';
@@ -221,11 +222,14 @@ export async function parseReaddyToIr(params: {
   css_tokens?: ReaddyCssTokens;
   project_name?: string;
   source_origin?: string;
+  shared_chrome?: ReaddySharedChrome;
+  reuse_shared_chrome?: boolean;
 }): Promise<{
   job_id: string;
   created_at: string;
   parser_engine: 'gemini' | 'grok' | 'ast-fallback' | 'rendered-dom';
   ir_payload: FramerIrPayload;
+  extracted_shared_chrome?: ReaddySharedChrome;
   logs: WorkbenchLogEntry[];
 }> {
   return invokeEdgeJson('readdy-parse-ir', params);
@@ -292,6 +296,7 @@ export async function syncFramerPage(params: {
   page_title?: string;
   session_slot?: number;
   mcp_session?: FramerMcpSessionHint | null;
+  shared_chrome?: ReaddySharedChrome;
   /** False skips Publish for this write. Omit to follow the saved switch. */
   publish?: boolean;
 }): Promise<{
@@ -306,6 +311,23 @@ export async function syncFramerPage(params: {
   job_status: string;
 }> {
   return invokeEdgeJson('framer-mcp-sync', { ...params, sync_page: true });
+}
+
+export async function syncFramerSharedChrome(params: {
+  framer_project_url: string;
+  shared_chrome: ReaddySharedChrome;
+  session_slot?: number;
+  mcp_session?: FramerMcpSessionHint | null;
+  publish?: boolean;
+}): Promise<{
+  ok: boolean;
+  updated_files: string[];
+  warnings: string[];
+  duration_ms: number;
+  publish?: FramerPublishResult;
+  mcp_session?: FramerMcpSessionHint | null;
+}> {
+  return invokeEdgeJson('framer-mcp-sync', { action: 'sync_shared_chrome', ...params });
 }
 
 export async function publishFramerProject(params: {
@@ -328,6 +350,7 @@ export async function syncFramerStep(params: {
   page_title?: string;
   session_slot?: number;
   mcp_session?: FramerMcpSessionHint | null;
+  shared_chrome?: ReaddySharedChrome;
   scene?: SceneNode;
   publish?: boolean;
 }): Promise<{
