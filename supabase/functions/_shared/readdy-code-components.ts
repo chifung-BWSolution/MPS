@@ -124,6 +124,8 @@ export type MarqueeWidgetSpec = {
 export type StateSwitchState = {
   label: string;
   blocks: SafeBlock[];
+  portrait?: { src: string; alt: string; aspectRatio: number; caption?: string };
+  thumbnailSrc?: string;
 };
 
 export type StateSwitchWidgetSpec = {
@@ -1482,6 +1484,49 @@ export default function ReaddyStateSwitch(props: any) {
   const [activeIdx, setActiveIdx] = useState(0);
   if (states.length === 0) return null;
   const current = states[activeIdx] || states[0];
+  const hasPortraits = states.every((state) => state.portrait?.src && state.thumbnailSrc);
+  const content = Array.isArray(current?.blocks)
+    ? current.blocks.map((block: any, idx: number) => renderSafeBlock(block, "st-" + activeIdx + "-" + idx))
+    : null;
+
+  if (hasPortraits) {
+    const portrait = current.portrait;
+    return (
+      <div style={{ width: "100%", backgroundColor: bgColor, fontFamily, ...style, containerType: "inline-size" }}>
+        <style>{".readdy-case-switcher{display:grid;grid-template-columns:minmax(0,42fr) minmax(0,58fr);gap:clamp(20px,5cqw,56px);align-items:start}@container(max-width:600px){.readdy-case-switcher{grid-template-columns:minmax(0,1fr)}}"}</style>
+        <div className="readdy-case-switcher">
+          <div>
+            <figure style={{ margin: 0, position: "relative", overflow: "hidden", aspectRatio: portrait.aspectRatio }}>
+              <img src={portrait.src} alt={portrait.alt || current.label} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} />
+              <figcaption style={{ position: "absolute", inset: "auto 0 0", padding: "32px 6% 6%", background: "linear-gradient(transparent, " + (bgColor === "transparent" ? "#fff" : bgColor) + ")", color: triggerTextColor }}>
+                <strong style={{ display: "block", fontSize: 20 }}>{current.label}</strong>
+                {portrait.caption && <span style={{ display: "block", marginTop: 4, fontSize: 12 }}>{portrait.caption}</span>}
+              </figcaption>
+            </figure>
+            <div role="group" aria-label="Case thumbnails" style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 16 }}>
+              {states.map((state, index) => (
+                <button key={index} type="button" aria-label={state.label} aria-pressed={index === activeIdx} onClick={() => setActiveIdx(index)}
+                  style={{ width: 48, height: 48, padding: 0, border: 0, background: "transparent", cursor: "pointer", opacity: index === activeIdx ? 1 : 0.55 }}>
+                  <img src={state.thumbnailSrc} alt="" style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} />
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <div aria-live="polite" style={{ display: "flex", flexDirection: "column", gap: 16 }}>{content}</div>
+            <div role="group" aria-label="Cases" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 24 }}>
+              {states.map((state, index) => (
+                <button key={index} type="button" aria-pressed={index === activeIdx} onClick={() => setActiveIdx(index)}
+                  style={{ border: 0, padding: "8px 16px", font: "inherit", fontSize: 12, textTransform: "uppercase", cursor: "pointer", backgroundColor: index === activeIdx ? activeTriggerBg : triggerBg, color: index === activeIdx ? activeTriggerTextColor : triggerTextColor }}>
+                  {state.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -1546,9 +1591,7 @@ export default function ReaddyStateSwitch(props: any) {
           gap: 12,
         }}
       >
-        {Array.isArray(current?.blocks)
-          ? current.blocks.map((block: any, idx: number) => renderSafeBlock(block, "st-" + activeIdx + "-" + idx))
-          : null}
+        {content}
       </div>
     </div>
   );

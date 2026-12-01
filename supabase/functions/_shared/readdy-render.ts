@@ -531,7 +531,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
     const widgetRaw = el.getAttribute("data-readdy-widget");
     if (widgetRaw) {
       try {
-        const widget = JSON.parse(widgetRaw) as { kind?: string; title?: string };
+        const widget = JSON.parse(widgetRaw) as { kind?: string; title?: string; states?: Array<{ portrait?: unknown }> };
         if (widget && typeof widget.kind === "string") {
           const widgetLayout: Record<string, unknown> = { ...layout };
           const flowWidgetWidth = inFlow
@@ -585,7 +585,9 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
             "nav-dropdown": "Nav Dropdown",
             tabs: "Interactive Tabs",
             marquee: "Infinite Marquee",
-            "state-switch": "Interactive Switcher",
+            "state-switch": Array.isArray(widget.states) && widget.states.some((state) => state?.portrait)
+              ? "Case Showcase"
+              : "Interactive Switcher",
             form: "Interactive Form",
             "card-slider": "Card Slider",
             embed: "Interactive Embed",
@@ -3404,6 +3406,104 @@ async function extractInteractiveWidgets() {
     if (!sameRow && !sameCol) continue;
     seenBars.add(bar);
     tabBarCandidates.push({ bar, triggers: directBtns, vertical: sameCol && !sameRow });
+  }
+
+  // Paired portrait thumbnails and text labels can control two different panels.
+  // Capture the whole case switcher before the single-panel Tabs detector claims it.
+  const caseImageSrc = (image: HTMLImageElement): string | undefined => {
+    const raw = image.currentSrc || image.getAttribute("src");
+    if (!raw) return undefined;
+    try {
+      const url = new URL(raw, location.href);
+      return url.protocol === "https:" || url.protocol === "http:" ? url.href : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  for (const { bar, triggers } of tabBarCandidates) {
+    if (triggers.length > 8 || isAlreadyWidget(bar)) continue;
+    let detail = bar;
+    for (let depth = 0; depth < 4 && detail.parentElement && detail.parentElement !== document.body; depth++) {
+      const root = detail.parentElement;
+      if (isAlreadyWidget(root) || root.closest("header, nav, footer, form")) break;
+      const height = root.getBoundingClientRect().height;
+      if (height > window.innerHeight * 2.2) break;
+      const media = Array.from(root.children).find((branch) => branch !== detail && branch.querySelector("button img")) as HTMLElement | undefined;
+      if (!media) {
+        detail = root;
+        continue;
+      }
+      const thumbnails = Array.from(media.querySelectorAll<HTMLButtonElement>("button")).filter((button) =>
+        button.type !== "submit" && !button.getAttribute("aria-haspopup") && isVisibleEl(button) && button.querySelector("img")
+      );
+      if (thumbnails.length !== triggers.length || !thumbnails.every((button) => button.parentElement === thumbnails[0].parentElement)) break;
+      const thumbBar = thumbnails[0].parentElement!;
+      const thumbnailSources = thumbnails.map((button) => caseImageSrc(button.querySelector("img")!));
+      if (thumbnailSources.some((src) => !src) || new Set(thumbnailSources).size !== triggers.length) break;
+      const readPortrait = () => {
+        const images = Array.from(media.querySelectorAll("img"))
+          .filter((image) => !thumbBar.contains(image) && isVisibleEl(image))
+          .map((image) => ({ image, size: image.getBoundingClientRect() }))
+          .filter(({ size }) => size.width >= 120 && size.height >= 100)
+          .sort((a, b) => b.size.width * b.size.height - a.size.width * a.size.height);
+        const primary = images[0];
+        if (!primary) return null;
+        const src = caseImageSrc(primary.image);
+        if (!src) return null;
+        return { src, alt: primary.image.alt || "", aspectRatio: primary.size.width / primary.size.height };
+      };
+      if (detail === bar || !readPortrait()) break;
+      const startUrl = location.href;
+      const states: Array<{ label: string; blocks: Array<Record<string, unknown>>; portrait: { src: string; alt: string; aspectRatio: number; caption: string }; thumbnailSrc?: string }> = [];
+      const portraits = new Set<string>();
+      const details = new Set<string>();
+      const original = triggers.find((button) => button.getAttribute("aria-pressed") === "true" || button.getAttribute("aria-selected") === "true") || triggers[0];
+      let colors: Record<string, string> = {};
+      try {
+        for (let i = 0; i < triggers.length; i++) {
+          triggers[i].click();
+          await wait(140);
+          if (location.href !== startUrl) break;
+          const portrait = readPortrait();
+          const label = normText(triggers[i].textContent);
+          const signature = panelSignature(detail);
+          const blocks = snapshotSafeTree(detail);
+          if (!portrait || !blocks.length || portraits.has(portrait.src) || details.has(signature)) break;
+          const mediaText = normText(media.textContent);
+          const caption = mediaText.toLowerCase().startsWith(label.toLowerCase()) ? mediaText.slice(label.length).trim() : mediaText;
+          const thumbnailSrc = thumbnailSources[i];
+          if (i === 0) {
+            const active = getComputedStyle(triggers[0]);
+            const inactive = getComputedStyle(triggers[1]);
+            colors = { activeTriggerBg: active.backgroundColor, activeTriggerTextColor: active.color, triggerBg: inactive.backgroundColor, triggerTextColor: inactive.color, fontFamily: active.fontFamily };
+          }
+          portraits.add(portrait.src);
+          details.add(signature);
+          states.push({ label, blocks, portrait: { ...portrait, caption }, thumbnailSrc });
+        }
+        if (states.length !== triggers.length) break;
+        // Confirm each thumbnail selects the same portrait and details as its text label.
+        const detailSignatures = Array.from(details);
+        let pairedThumbnails = 0;
+        for (let i = 0; i < thumbnails.length; i++) {
+          thumbnails[i].click();
+          await wait(140);
+          if (location.href !== startUrl || readPortrait()?.src !== states[i].portrait.src ||
+            panelSignature(detail) !== detailSignatures[i]) break;
+          pairedThumbnails++;
+        }
+        if (pairedThumbnails !== states.length) break;
+      } finally {
+        if (location.href === startUrl) {
+          original.click();
+          await wait(120);
+        }
+      }
+      const css = getComputedStyle(root);
+      root.setAttribute("data-readdy-widget", JSON.stringify({ kind: "state-switch", states, bgColor: css.backgroundColor, ...colors }));
+      markWidgetSkip(root);
+      break;
+    }
   }
 
   for (const cand of tabBarCandidates) {

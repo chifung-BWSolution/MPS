@@ -3332,7 +3332,7 @@ assert.equal(
         parentElement: null as unknown,
         styleMap: {
           display: 'block', visibility: 'visible', opacity: '1', position: 'static',
-          backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(255, 255, 255)', borderRadius: '0px',
+          backgroundColor: 'rgba(0, 0, 0, 0)', backgroundImage: 'none', color: 'rgb(255, 255, 255)', borderRadius: '0px',
           borderTopWidth: '0px', borderTopColor: 'transparent', borderBottomWidth: '0px', borderBottomColor: 'transparent',
           fontFamily: 'Inter', fontSize: '15px', fontWeight: '500', paddingLeft: '24px', paddingTop: '40px',
           maxWidth: 'none', backdropFilter: 'none', boxShadow: 'none', gap: '20px', columnGap: '20px',
@@ -3372,6 +3372,7 @@ assert.equal(
               const hit = sels.some((s) =>
                 s === '*' ||
                 s === t ||
+                (s === 'button img' && t === 'img' && (c.parentElement as Record<string, unknown>)?.tagName === 'BUTTON') ||
                 (s === 'a[href]' && t === 'a' && hasAttr('href')) ||
                 (s === "a[href^='mailto:']" && t === 'a' && String((c.getAttribute as (k: string) => string | null)('href') || '').startsWith('mailto:')) ||
                 (s === 'a[data-lang-switch]' && t === 'a' && hasAttr('data-lang-switch')) ||
@@ -3407,6 +3408,8 @@ assert.equal(
     const prevCss = (globalThis as Record<string, unknown>).getComputedStyle;
     const prevLoc = (globalThis as Record<string, unknown>).location;
     const prevOpts = (globalThis as Record<string, unknown>).__readdyChromeOpts;
+    const globalValues = globalThis as Record<string, unknown>;
+    const savedCaseGlobals = { window: globalValues.window, Node: globalValues.Node, HTMLButtonElement: globalValues.HTMLButtonElement, HTMLImageElement: globalValues.HTMLImageElement };
     try {
       (globalThis as Record<string, unknown>).document = {
         documentElement: { clientWidth: 1440, scrollHeight: 1040 },
@@ -3426,6 +3429,75 @@ assert.equal(
       assert.equal(parsedHeaderWidget.brandName, 'BW Brand');
       assert.equal(parsedHeaderWidget.ctaLabel, '立即報價');
       assert.equal(parsedHeaderWidget.items[0].label, '主頁');
+
+      const rect = { left: 0, top: 100, width: 400, height: 430 };
+      const portrait = mkDom('img', rect, {}, [], '', { src: '/christy.jpg' });
+      const labelA = mkDom('button', { ...rect, height: 32 }, {}, [], 'Christy');
+      const labelB = mkDom('button', { ...rect, left: 110, height: 32 }, {}, [], 'Jasmine');
+      const details = mkDom('p', { ...rect, height: 64 }, {}, [], '6個月計劃');
+      const labelBar = mkDom('div', { ...rect, height: 32 }, {}, [labelA, labelB]);
+      const detailColumn = mkDom('div', { ...rect, left: 440 }, {}, [details, labelBar]);
+      const makeThumbnail = (name: string) => {
+        const size = { ...rect, width: 48, height: 48 };
+        return mkDom('button', size, {}, [mkDom('img', size, {}, [], '', { src: '/' + name + '-thumb.jpg' })]);
+      };
+      const thumbA = makeThumbnail('christy');
+      const thumbB = makeThumbnail('jasmine');
+      const thumbBar = mkDom('div', { ...rect, height: 48 }, {}, [thumbA, thumbB]);
+      const mediaColumn = mkDom('div', rect, {}, [portrait, thumbBar], 'Christy 6個月計劃');
+      const cases = mkDom('section', { ...rect, width: 940 }, {}, [mediaColumn, detailColumn]);
+      const caseBody = mkDom('body', { ...rect, width: 1440 }, {}, [cases]);
+      labelA.click = thumbA.click = () => selectCase('Christy', '6個月計劃');
+      labelB.click = thumbB.click = () => selectCase('Jasmine', '3個月計劃');
+      function selectCase(name: string, plan: string) {
+        portrait.currentSrc = 'https://example.com/' + name.toLowerCase() + '.jpg';
+        mediaColumn.textContent = name + ' ' + plan;
+        detailColumn.textContent = details.textContent = plan;
+        details.childNodes = [{ nodeType: 3, textContent: plan }];
+        labelBar.childNodes = [];
+      }
+      selectCase('Christy', '6個月計劃');
+      const chromeDocument = globalValues.document;
+      globalValues.window = { innerHeight: 900 };
+      globalValues.Node = { TEXT_NODE: 3, ELEMENT_NODE: 1 };
+      globalValues.HTMLButtonElement = class {};
+      globalValues.HTMLImageElement = class {};
+      globalValues.document = {
+        documentElement: { clientWidth: 1440 }, body: caseBody,
+        querySelector: caseBody.querySelector, querySelectorAll: caseBody.querySelectorAll, getElementById: () => null,
+      };
+      try {
+        await extractInteractiveWidgets();
+        const switcher = JSON.parse(String((cases.getAttribute as (key: string) => string)('data-readdy-widget')));
+        assert.equal(switcher.kind, 'state-switch');
+        assert.deepEqual(switcher.states.map((state: { label: string }) => state.label), ['Christy', 'Jasmine']);
+        assert.equal(switcher.states[1].portrait.src, 'https://example.com/jasmine.jpg');
+        assert.equal(switcher.states[1].thumbnailSrc, 'https://example.com/jasmine-thumb.jpg');
+        assert.equal(switcher.states[1].blocks[0].text, '3個月計劃');
+        assert.equal(portrait.currentSrc, 'https://example.com/christy.jpg', 'Probe restores the source selection');
+
+        const caseOps = buildRenderedOps({
+          id: 'cases',
+          renderedScenes: { desktop: { id: 'dom-cases', type: 'widget', name: 'Case Showcase', widget: switcher } },
+        });
+        assert.equal(caseOps.length, 1, 'Portraits and details produce a single Framer component instance');
+        assert.equal(caseOps[0].op, 'widget');
+        const component = runComponent(CODE_COMPONENTS['state-switch'], 1440, caseOps[0].widgetProps);
+        const jasmineThumb = findAll(component.vnode, (node) => node.type === 'button' && node.props['aria-label'] === 'Jasmine')[0];
+        (jasmineThumb.props.onClick as () => void)();
+        const selected = component.rerender();
+        assert.equal(findAll(selected, (node) => node.props.src === 'https://example.com/jasmine.jpg').length, 1);
+        assert.equal(findAll(selected, (node) => node.type === 'p' && (node.props.children as unknown[])?.includes('3個月計劃')).length, 1);
+        const christyLabel = findAll(selected, (node) => node.type === 'button' && (node.props.children as unknown[])?.includes('Christy'))[0];
+        (christyLabel.props.onClick as () => void)();
+        assert.equal(findAll(component.rerender(), (node) => node.props.src === 'https://example.com/christy.jpg').length, 1);
+      } finally {
+        globalValues.document = chromeDocument;
+        for (const [key, value] of Object.entries(savedCaseGlobals)) {
+          if (value === undefined) delete globalValues[key];
+          else globalValues[key] = value;
+        }
+      }
 
       const parsedFooterWidget = JSON.parse(String((footerEl.getAttribute as (k: string) => string)('data-readdy-widget')));
       assert.equal(parsedFooterWidget.kind, 'footer');
