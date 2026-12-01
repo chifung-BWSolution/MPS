@@ -1958,10 +1958,31 @@ async function extractInteractiveWidgets() {
     if (hasLeafText && css.lineHeight && css.lineHeight !== "normal") style.lineHeight = css.lineHeight;
     if (hasLeafText && css.letterSpacing && css.letterSpacing !== "normal" && css.letterSpacing !== "0px") style.letterSpacing = css.letterSpacing;
     if (css.textAlign && css.textAlign !== "start" && css.textAlign !== "left") style.textAlign = css.textAlign;
-    if (tag === "a" || tag === "button" || role === "nav-link" || role === "dropdown-trigger" || role === "cta") {
+    if (css.whiteSpace === "nowrap" || css.whiteSpace === "pre" || css.whiteSpace === "pre-line") {
+      style.whiteSpace = css.whiteSpace;
+    }
+    const padVert =
+      (Number.parseFloat(css.paddingTop || "0") || 0) +
+      (Number.parseFloat(css.paddingBottom || "0") || 0) +
+      (Number.parseFloat(css.borderTopWidth || "0") || 0) +
+      (Number.parseFloat(css.borderBottomWidth || "0") || 0);
+    let insideNavEl = false;
+    if (tag === "li") {
+      let curP: Element | null = el.parentElement;
+      while (curP && curP !== ctx.rootEl) {
+        if (curP.tagName?.toLowerCase() === "nav") { insideNavEl = true; break; }
+        curP = curP.parentElement;
+      }
+      if (!insideNavEl && ctx.rootEl.tagName?.toLowerCase() === "nav") insideNavEl = true;
+    }
+    if (role === "nav-link" || role === "dropdown-trigger" || role === "cta" || insideNavEl) {
+      if (tag === "a") style.textDecoration = "none";
+      style.whiteSpace = "nowrap";
+      style.flexShrink = 0;
+    } else if (tag === "a" || tag === "button") {
       const fSize = Number.parseFloat(css.fontSize || "14") || 14;
       if (tag === "a") style.textDecoration = "none";
-      if (rect.height <= fSize * 2.1) {
+      if (rect.height - padVert <= fSize * 2.2) {
         style.whiteSpace = "nowrap";
         style.flexShrink = 0;
       }
@@ -2024,6 +2045,37 @@ async function extractInteractiveWidgets() {
       style.width = Math.round(rect.width) + "px";
       style.height = Math.round(rect.height) + "px";
       style.flexShrink = 0;
+    }
+
+    if (el !== ctx.rootEl && !style.height) {
+      const explicitMinH = Number.parseFloat(css.minHeight || "0") || 0;
+      const padY =
+        (Number.parseFloat(css.paddingTop || "0") || 0) +
+        (Number.parseFloat(css.paddingBottom || "0") || 0) +
+        (Number.parseFloat(css.borderTopWidth || "0") || 0) +
+        (Number.parseFloat(css.borderBottomWidth || "0") || 0);
+      let contentH = 0;
+      const visibleChildRects = Array.from(el.children)
+        .filter((c) => {
+          if (!isEffectivelyVisible(c, ctx.rootEl)) return false;
+          const pos = getComputedStyle(c).position;
+          return pos !== "absolute" && pos !== "fixed";
+        })
+        .map((c) => c.getBoundingClientRect());
+      if (visibleChildRects.length > 0) {
+        if (css.display?.includes("flex") && css.flexDirection !== "column") {
+          contentH = Math.max(...visibleChildRects.map((r) => r.height));
+        } else {
+          contentH = Math.max(...visibleChildRects.map((r) => r.bottom)) - Math.min(...visibleChildRects.map((r) => r.top));
+        }
+      } else if (directText) {
+        const lh = Number.parseFloat(css.lineHeight || "");
+        const fs = Number.parseFloat(css.fontSize || "14") || 14;
+        contentH = Number.isFinite(lh) && lh > 0 ? lh : fs * 1.4;
+      }
+      if (explicitMinH > 0 || (rect.height > contentH + padY + 3 && rect.height <= 400)) {
+        style.minHeight = Math.round(Math.max(explicitMinH, rect.height)) + "px";
+      }
     }
 
     const out: Record<string, unknown> = { tag: tag === "button" || tag === "a" || tag === "nav" || tag === "ul" || tag === "li" || tag === "img" || tag === "p" || tag === "span" || tag === "h1" || tag === "h2" || tag === "h3" || tag === "h4" || tag === "small" || tag === "strong" || tag === "em" || tag === "hr" || tag === "br" || tag === "header" || tag === "footer" ? tag : "div" };
@@ -2529,7 +2581,7 @@ async function extractInteractiveWidgets() {
 
       const navPayload: Record<string, unknown> = {
         kind: "navbar",
-        captureVersion: 2,
+        captureVersion: 3,
         locale: chromeLocale,
         brandName: brandName || undefined,
         brandSubtitle: brandSubtitle || undefined,
@@ -2731,7 +2783,7 @@ async function extractInteractiveWidgets() {
 
       const footerPayload: Record<string, unknown> = {
         kind: "footer",
-        captureVersion: 2,
+        captureVersion: 3,
         locale: chromeLocale,
         brandName,
         brandLogoSrc,
@@ -3801,7 +3853,7 @@ function mergeNavbarAcrossViewports(scenes: RenderedPage["scenes"]): void {
   );
   const merged: Record<string, unknown> = {
     ...desktopSpec,
-    captureVersion: 2,
+    captureVersion: 3,
     desktopTree: desktopSpec.desktopTree,
     ...(tabletTree ? { tabletTree } : {}),
     ...(mobileTree ? { mobileTree } : {}),
@@ -3839,7 +3891,7 @@ function mergeFooterAcrossViewports(scenes: RenderedPage["scenes"]): void {
   const mobileTree = phoneSpec?.mobileTree || phoneSpec?.desktopTree;
   const merged: Record<string, unknown> = {
     ...desktopSpec,
-    captureVersion: 2,
+    captureVersion: 3,
     desktopTree: desktopSpec.desktopTree,
     ...(mobileTree ? { mobileTree } : {}),
   };

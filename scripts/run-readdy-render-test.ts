@@ -3378,7 +3378,7 @@ assert.equal(
       assert.match(treeUploadScene.desktop[0].widget.mobileTree.children[0].src, /^https:\/\/cdn\.example\/visual-\d+\.png$/);
 
       const hkDom = (tag: string, rect: { left: number; top: number; width: number; height: number }, style: Record<string, string>, children: unknown[] = [], text = '', attrs: Record<string, string> = {}) => {
-        const el = mkDom(tag, rect, style, children, text, attrs) as Record<string, unknown>;
+        const el = mkDom(tag, rect, { paddingTop: '0px', paddingBottom: '0px', ...style }, children, text, attrs) as Record<string, unknown>;
         if (text && children.length === 0) {
           el.childNodes = [{ nodeType: 3, textContent: text }];
         } else if (text && children.length > 0) {
@@ -3410,7 +3410,7 @@ assert.equal(
       const ddBtn = hkDom('button', { left: 300, top: 104, width: 70, height: 24 }, { color: 'rgb(45, 39, 37)', fontSize: '13px' }, [], '服務 ▾');
       const ddLi = hkDom('div', { left: 300, top: 104, width: 80, height: 24 }, {}, [ddBtn, ddPanel]);
 
-      const navLink1 = hkDom('a', { left: 120, top: 104, width: 48, height: 24 }, { color: 'rgb(45, 39, 37)', fontSize: '13px' }, [], '主頁', { href: '/' });
+      const navLink1 = hkDom('a', { left: 120, top: 102, width: 52, height: 36 }, { color: 'rgb(45, 39, 37)', fontSize: '13px', paddingTop: '9px', paddingBottom: '9px' }, [], '主頁', { href: '/' });
       const navLink2 = hkDom('a', { left: 190, top: 104, width: 64, height: 24 }, { color: 'rgb(45, 39, 37)', fontSize: '13px' }, [], '關於我們', { href: '/about' });
       const navLinkActive = hkDom('a', { left: 400, top: 104, width: 64, height: 24 }, { color: 'rgb(172, 37, 54)', fontSize: '13px' }, [], '才藝表演', { href: '/talent-show' });
       const langA1 = hkDom('a', { left: 1180, top: 104, width: 40, height: 24 }, { color: 'rgb(45, 39, 37)', fontSize: '12px' }, [], '繁體', { href: '/', 'data-lang-switch': '1' });
@@ -3419,8 +3419,8 @@ assert.equal(
       const collapsedDrawerLink = hkDom('a', { left: 20, top: 140, width: 120, height: 24 }, { color: 'rgb(45, 39, 37)' }, [], '手機專屬項目', { href: '/mobile-only' });
       const collapsedDrawer = hkDom('div', { left: 0, top: 136, width: 390, height: 0 }, { overflow: 'hidden' }, [collapsedDrawerLink]);
 
-      const hkNav = hkDom('nav', { left: 0, top: 96, width: 1440, height: 40 }, { display: 'flex', justifyContent: 'center', gap: '20px' }, [navLink1, navLink2, ddLi, navLinkActive, langWrap]);
-      const hkHeader = hkDom('header', { left: 0, top: 0, width: 1440, height: 136 }, { position: 'fixed', backgroundColor: 'rgb(251, 249, 245)' }, [topBarRow, middleRow, hkNav, collapsedDrawer]);
+      const hkNav = hkDom('nav', { left: 0, top: 96, width: 1440, height: 48 }, { display: 'flex', justifyContent: 'center', gap: '20px' }, [navLink1, navLink2, ddLi, navLinkActive, langWrap]);
+      const hkHeader = hkDom('header', { left: 0, top: 0, width: 1440, height: 144 }, { position: 'fixed', backgroundColor: 'rgb(251, 249, 245)' }, [topBarRow, middleRow, hkNav, collapsedDrawer]);
       hkHeader.setAttribute('data-readdy-lang-links', JSON.stringify([{ label: '繁體', href: '/' }, { label: 'EN', href: '/en/' }]));
       hkHeader.setAttribute('data-readdy-nav-initial', JSON.stringify({ bg: 'rgba(0, 0, 0, 0)', text: 'rgb(45, 39, 37)', brandColor: 'rgb(172, 37, 54)', shadow: 'none' }));
       hkHeader.setAttribute('data-readdy-nav-scrolled', JSON.stringify({ bg: 'rgb(251, 249, 245)', text: 'rgb(45, 39, 37)', shadow: '0 2px 8px rgba(0,0,0,0.08)' }));
@@ -3451,7 +3451,7 @@ assert.equal(
 
       await extractInteractiveWidgets();
       const hkWidget = JSON.parse(String((hkHeader.getAttribute as (k: string) => string)('data-readdy-widget')));
-      assert.equal(hkWidget.captureVersion, 2);
+      assert.equal(hkWidget.captureVersion, 3);
       assert.equal(hkWidget.brandName, 'HK EVENT SHOW', 'Badge monogram HK is not concatenated onto brandName');
       assert.equal(hkWidget.brandSubtitle, '香港模特兒 · 活動策劃');
       assert.equal(hkWidget.textColor, 'rgb(45, 39, 37)', 'Majority nav link color wins over brand crimson');
@@ -3460,10 +3460,19 @@ assert.equal(
       assert.equal(hkWidget.bgColor, 'transparent', 'Transparent initial palette bg preserved');
       assert.equal(hkWidget.scrolledBgColor, 'rgb(251, 249, 245)', 'Scrolled bg preserved');
       assert.ok(hkWidget.desktopTree && Array.isArray(hkWidget.desktopTree.children), 'Captured faithful desktopTree');
-      const capturedTopBar = hkWidget.desktopTree.children[0] as { role?: string; children?: Array<{ tag: string; children?: Array<{ tag: string; src?: string; text?: string }> }> };
+      assert.equal(hkWidget.desktopTree.style?.minHeight, undefined, 'Root <header> does not force minHeight so toggling TopBar shrinks height');
+      const capturedRows = hkWidget.desktopTree.children as Array<{ role?: string; style?: Record<string, unknown>; children?: Array<{ tag: string; children?: Array<{ tag: string; src?: string; text?: string }> }> }>;
+      assert.equal(capturedRows[0]?.style?.minHeight, '32px', 'Fixed-height topbar row preserves minHeight');
+      assert.equal(capturedRows[1]?.style?.minHeight, '64px', 'Fixed-height middle brand/CTA row preserves minHeight');
+      assert.equal(capturedRows[2]?.style?.minHeight, '48px', 'Fixed-height nav row preserves minHeight');
+      const capturedTopBar = capturedRows[0];
       const capturedTopLink = capturedTopBar.children?.[1];
       assert.equal(capturedTopLink?.children?.[0]?.tag, 'img', 'Rasterized icon preserves DOM order before mixed text child');
       assert.equal(capturedTopLink?.children?.[1]?.text, '(+852) 2185 7377', 'Mixed text node follows icon in DOM order');
+      const capturedNavRow = capturedRows[2] as { children?: Array<{ role?: string; text?: string; style?: Record<string, unknown> }> };
+      const capturedHomeLink = capturedNavRow.children?.find((c) => c.role === 'nav-link' && c.text === '主頁');
+      assert.equal(capturedHomeLink?.style?.whiteSpace, 'nowrap', 'Padded py-3 nav-link still preserves whiteSpace=nowrap');
+      assert.equal(capturedHomeLink?.style?.flexShrink, 0, 'Padded py-3 nav-link still preserves flexShrink=0');
       assert.equal(hkWidget.items.some((it: { label: string }) => it.label === '主頁'), true, 'data-readdy-lang-links on <header> does not filter out nav links');
       assert.equal(hkWidget.items.some((it: { label: string }) => it.label === '手機專屬項目'), false, 'Links inside collapsed height=0 drawer excluded');
       assert.equal(hkWidget.items.some((it: { label: string }) => it.label === '隱藏子選單'), false, 'Hidden submenu links not flattened into top-level nav');
@@ -3473,7 +3482,11 @@ assert.equal(
       // Render captured HK Event Show tree via ReaddyNavbar
       const hkBundle = buildNavbarCodeComponent({ zh: hkWidget });
       assert.match(hkBundle.source, /@framerSupportedLayoutHeight auto/);
-      assert.match(hkBundle.source, /@framerIntrinsicHeight 136/);
+      assert.match(hkBundle.source, /@framerIntrinsicHeight 144/);
+      assert.ok(
+        hkBundle.source.includes('.readdy-navbar-nav a, .readdy-navbar-nav button, .readdy-navbar-nav li { white-space: nowrap; flex-shrink: 0; }'),
+        'ReaddyNavbar stylesheet enforces nowrap on nav items at 1440px',
+      );
       const hkRendered = runComponent(hkBundle, 1440, { locale: 'zh', style: { height: 200 } });
       assert.equal((hkRendered.vnode.props.style as Record<string, unknown>).height, 'auto', 'Framer injected 200px height is stripped to auto');
       assert.equal(findAll(hkRendered.vnode, (n) => n.props.className === 'readdy-navbar-topbar').length, 1, 'Captured topbar renders');

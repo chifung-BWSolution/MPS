@@ -1754,13 +1754,13 @@ Deno.serve(async (req: Request) => {
         navbar: Boolean(
           body.reuse_shared_chrome &&
           existingNav &&
-          (existingNav.captureVersion ?? 0) >= 2 &&
+          (existingNav.captureVersion ?? 0) >= 3 &&
           existingNav.desktopTree,
         ),
         footer: Boolean(
           body.reuse_shared_chrome &&
           existingFooter &&
-          (existingFooter.captureVersion ?? 0) >= 2 &&
+          (existingFooter.captureVersion ?? 0) >= 3 &&
           existingFooter.desktopTree,
         ),
       };

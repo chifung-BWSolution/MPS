@@ -3258,7 +3258,10 @@ export default function ReaddyNavbar(props: {
 .readdy-navbar ul, .readdy-navbar ol, .readdy-navbar p, .readdy-navbar h1, .readdy-navbar h2, .readdy-navbar h3, .readdy-navbar h4 { margin: 0; padding: 0; list-style: none; }
 .readdy-navbar button { background: transparent; border: 0; padding: 0; font: inherit; color: inherit; }
 .readdy-navbar a { color: inherit; text-decoration: none; }
-.readdy-navbar-link, .readdy-navbar-dropdown-trigger { color: var(--rn-text); transition: color 0.2s ease, opacity 0.2s ease; }
+.readdy-navbar-nav { scrollbar-width: none; }
+.readdy-navbar-nav::-webkit-scrollbar { display: none; }
+.readdy-navbar-nav a, .readdy-navbar-nav button, .readdy-navbar-nav li { white-space: nowrap; flex-shrink: 0; }
+.readdy-navbar-link, .readdy-navbar-dropdown-trigger { color: var(--rn-text); white-space: nowrap; flex-shrink: 0; transition: color 0.2s ease, opacity 0.2s ease; }
 .readdy-navbar-link:hover, .readdy-navbar-dropdown-trigger:hover { color: var(--rn-accent); opacity: 1; }
 .readdy-navbar-dropdown-link:hover { background-color: rgba(255, 255, 255, 0.1); }
 \${overrideRules}
