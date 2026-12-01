@@ -1087,6 +1087,73 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
       });
       flushPieces();
     }
+    type PaintLayer = {
+      type?: string;
+      src?: string;
+      text?: string;
+      layout?: Record<string, string | number | boolean>;
+      style?: { background?: string; backgroundImage?: string; gradient?: string; color?: string };
+      widget?: { kind?: string };
+      children?: PaintLayer[];
+    };
+    const layers = children as PaintLayer[];
+    const hasText = (layer: PaintLayer): boolean =>
+      Boolean(layer.text) || Boolean(layer.children?.some(hasText));
+    const hasLightText = (layer: PaintLayer): boolean => {
+      // Text on its own filled control already has a separate background.
+      if (layer.style?.background) return false;
+      const rgb = layer.style?.color?.match(/^rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/);
+      return Boolean(layer.text && rgb && rgb.slice(1).every((channel) => Number(channel) >= 235)) ||
+        Boolean(layer.children?.some(hasLightText));
+    };
+    const hasPhoto = (layer: PaintLayer): boolean =>
+      /^https:\/\//i.test(layer.src || layer.style?.backgroundImage || "") ||
+      layer.widget?.kind === "carousel" || Boolean(layer.children?.some(hasPhoto));
+    const coversSection = (layer: PaintLayer) => {
+      const bounds = layer.layout;
+      return bounds?.position === "absolute" &&
+        Math.abs(Number.parseFloat(String(bounds.left))) <= 1 &&
+        Math.abs(Number.parseFloat(String(bounds.top))) <= 1 &&
+        (bounds.width === "100%" || Math.abs(Number.parseFloat(String(bounds.width)) - box.width) <= 2) &&
+        Math.abs(Number.parseFloat(String(bounds.height)) - box.height) <= 2;
+    };
+    const hasOverlay = (layer: PaintLayer): boolean =>
+      Boolean(layer.style?.gradient || (layer.style?.background && !hasPhoto(layer))) ||
+      Boolean(layer.children?.some((child) => coversSection(child) && hasOverlay(child)));
+    const foregroundIndex = layers.findIndex(hasText);
+    if (foregroundIndex >= 0 && layers.slice(foregroundIndex).some(hasLightText)) {
+      const backdrop = layers.slice(0, foregroundIndex).filter(coversSection);
+      const photo = backdrop.filter(hasPhoto).at(-1);
+      const photoIndex = photo ? backdrop.indexOf(photo) : 0;
+      const cssPhoto = /^https:\/\//i.test(imageUrl || "") ||
+        Boolean(paintedBackground?.some((item) => /^https:\/\//i.test(item.src)));
+      if ((photo || cssPhoto) &&
+        !/gradient\(/.test(css.backgroundImage || "") &&
+        !backdrop.slice(photoIndex).some(hasOverlay)) {
+        // Keep the translucent gradient in the same asset pipeline as captured CSS gradients.
+        const mask = document.createElement("canvas");
+        const scale = Math.min(1, 400 / Math.max(box.width, box.height));
+        mask.width = Math.max(1, Math.round(box.width * scale));
+        mask.height = Math.max(1, Math.round(box.height * scale));
+        const paint = mask.getContext("2d");
+        if (paint) {
+          const shade = paint.createLinearGradient(0, 0, mask.width, 0);
+          shade.addColorStop(0, "rgba(0, 0, 0, 0.68)");
+          shade.addColorStop(1, "rgba(0, 0, 0, 0.59)");
+          paint.fillStyle = shade;
+          paint.fillRect(0, 0, mask.width, mask.height);
+          const imageIndex = photo ? layers.indexOf(photo) : -1;
+          children.splice(imageIndex + 1, 0, {
+            id: id + "-contrast-overlay", type: "image", name: "Text Contrast Overlay",
+            src: mask.toDataURL("image/png"),
+            layout: {
+              position: "absolute", left: "0px", top: "0px",
+              width: "100%", height: round(box.height), zIndex: photo?.layout?.zIndex,
+            },
+          });
+        }
+      }
+    }
     if (layout.mode === "stack" || layout.mode === "grid") {
       const hasInFlowChild = children.some((item) => {
         const pos = (item as { layout?: { position?: string } })?.layout?.position;

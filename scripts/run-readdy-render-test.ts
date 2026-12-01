@@ -1301,7 +1301,15 @@ assert.equal(
       documentElement: { clientWidth: 1440, scrollHeight: 1036 },
       body: rootDiv,
       querySelector: (sel: string) => (sel.includes('#root') ? rootDiv : null),
-      createElement: () => ({ width: 1, height: 1, getContext: () => null }),
+      createElement: () => ({
+        width: 1,
+        height: 1,
+        getContext: () => ({
+          createLinearGradient: () => ({ addColorStop: () => {} }),
+          fillRect: () => {},
+        }),
+        toDataURL: () => 'data:image/png;base64,AA==',
+      }),
       createRange: () => ({
         setStart: () => {},
         setEnd: () => {},
@@ -1317,6 +1325,7 @@ assert.equal(
     assert.equal(capHeroLayout.height, 'auto');
     assert.equal(capHeroLayout.minHeight, '720px');
     const heroKids = capHero.children as Array<Record<string, unknown>>;
+    assert.ok(!heroKids.some((node) => node.name === 'Text Contrast Overlay'), 'solid-only backgrounds keep their original layers');
     assert.equal((heroKids[0].layout as Record<string, unknown>).position, 'absolute');
     const capContainer = heroKids[1];
     assert.equal((capContainer.layout as Record<string, unknown>).position, 'relative');
@@ -1325,6 +1334,27 @@ assert.equal(
     const capTitle = (capContainer.children as Array<Record<string, unknown>>)[0];
     assert.equal((capTitle.layout as Record<string, unknown>).mode, 'stack');
     const capTitleText = (capTitle.children as Array<Record<string, unknown>>)[0];
+    heroSection.styleMap.backgroundImage = 'url("https://cdn.example/hero.jpg")';
+    const [alreadyShaded] = (await captureVisiblePage(null)).scenes as Array<{ children: Array<{ name: string }> }>;
+    assert.ok(!alreadyShaded.children.some((node) => node.name === 'Text Contrast Overlay'), 'existing full-cover source paint is preserved');
+    heroBgOverlay.styleMap.backgroundColor = 'rgba(0, 0, 0, 0)';
+    heroBgOverlay.styleMap.backgroundImage = heroSection.styleMap.backgroundImage;
+    heroSection.styleMap.backgroundImage = 'none';
+    const capturedOverlay = await captureVisiblePage(null);
+    const [unshaded] = capturedOverlay.scenes as Array<{ children: Array<{ name: string; src?: string }> }>;
+    assert.equal(unshaded.children[1].name, 'Text Contrast Overlay', 'mask is between the full-bleed photo and the foreground');
+    await publishCapturedImages({ desktop: capturedOverlay.scenes, tablet: [], phone: [] }, async () => 'https://cdn.example/overlay.png');
+    const shadedOps = buildRenderedOps({
+      id: 'contrast-hero',
+      renderedScenes: { desktop: unshaded, tablet: unshaded, phone: unshaded },
+    });
+    const maskOp = shadedOps.find((op: { attrs: Record<string, unknown> }) => op.attrs.name === 'Text Contrast Overlay');
+    assert.equal(maskOp?.backgroundUrl, 'https://cdn.example/overlay.png');
+    assert.equal(maskOp?.replicaImages?.phone, 'https://cdn.example/overlay.png');
+    heroTitle.styleMap.color = 'rgb(24, 24, 24)';
+    heroCta.styleMap.color = 'rgb(24, 24, 24)';
+    const [darkText] = (await captureVisiblePage(null)).scenes as Array<{ children: Array<{ name: string }> }>;
+    assert.ok(!darkText.children.some((node) => node.name === 'Text Contrast Overlay'), 'dark foreground text is not dimmed');
     assert.equal(capTitleText.type, 'text');
     assert.equal((capTitleText.layout as Record<string, unknown>).position, 'relative');
     assert.equal(capTitleText.text, '讓品牌在香港真正被看見');
