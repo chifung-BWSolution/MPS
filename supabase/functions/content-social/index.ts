@@ -60,6 +60,7 @@ import {
   grokModel,
   judgeEventRelation,
   listGrokModels,
+  listImageModels,
   SAME_EVENT_MIN_CONFIDENCE,
   SAME_EVENT_RELATIONS,
   type SocialLlmResult,
@@ -2683,6 +2684,9 @@ async function handleLlmCheck(body: Record<string, unknown> = {}): Promise<unkno
   if (mode === "ping") {
     const listing = await listGrokModels(Number(body.timeout_ms) || 20_000);
     return { configured, mode, ...listing };
+  }
+  if (mode === "image_models") {
+    return { configured, mode, ...(await listImageModels(Number(body.timeout_ms) || 20_000)) };
   }
 
   if (!configured) {

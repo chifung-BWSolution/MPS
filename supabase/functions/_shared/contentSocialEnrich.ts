@@ -160,7 +160,7 @@ async function describeArticles(
     .join("\n");
   const payload = await askSocialJson(
     [
-      `閱讀「${siteName}」最近文章，用香港粵語摘要這站的內容喜好。`,
+      `閱讀「${siteName}」最近文章，用香港書面語摘要這站的內容喜好。`,
       "只輸出 JSON：{\"summary\":\"80字內\",\"preferences\":\"語氣、常寫題材、避免的寫法，120字內\"}",
       "",
       lines.slice(0, 2500),

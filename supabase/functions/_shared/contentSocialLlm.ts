@@ -136,20 +136,21 @@ export interface SocialLlmResult {
 }
 
 const PLATFORM_RULES: Record<string, string> = {
-  instagram: "Instagram：香港粵語，開頭一句 hook，3–5 個重點 bullet，emoji 適量（✨👉），最後 5 個 hashtag",
-  threads: "Threads：香港粵語，短，好似同朋友講嘢，1–2 句加一條問題，1–2 個 hashtag",
-  facebook: "Facebook：香港粵語，較完整嘅兩段，講明篇文章講咩，可放連結，2–3 個 hashtag",
-  xiaohongshu: "小紅書：一樣用香港粵語，唔好寫簡體普通話；🔥 開頭，1️⃣2️⃣3️⃣ 列點，5–6 個 hashtag",
-  youtube: "YouTube：香港粵語描述欄，兩段，清楚講今集重點",
-  other: "其他平台：香港粵語，簡短兩段 + 2 個 hashtag",
+  instagram: "Instagram：香港書面語，首句點出重點，3–5 個短句，emoji 少而準（✨👉），最後 5 個 hashtag。可在一處使用英文術語。",
+  threads: "Threads：香港書面語，兩句內說完，加一條可以回答的問題，1–2 個 hashtag。不要寫成對話。",
+  facebook: "Facebook：香港書面語，兩個完整段落，說明文章處理什麼問題，可放連結，2–3 個 hashtag。",
+  xiaohongshu: "小紅書：香港書面語，不要簡體，不要「姊妹們」；🔥 開頭，1️⃣2️⃣3️⃣ 分點，5–6 個 hashtag。",
+  youtube: "YouTube：香港書面語描述欄，兩段，寫清這一集的重點。",
+  other: "其他平台：香港書面語，兩個短段，加 2 個 hashtag。",
 };
 
-const HK_CANTONESE_RULES = [
-  "全文（標題、摘要、正文、每段平台文案）用香港粵語，好似香港美妝編輯同讀者講嘢。",
-  "要用嘅、咗、喺、佢、唔、冇、啲、嚟、咁、嗰、乜嘢、點解、係、喺度、我哋、你哋。",
-  "唔好寫成繁體普通話或台灣書面語。避免：的、了、在、這、這些、什麼、為什麼、進行、透過、品質、資訊、影片、軟體、以及、我們、本文將、讓讀者。",
-  "品牌名、人名、產品名同英文保持原樣。",
-  "標題必須洗稿：唔好抄熱點原題，唔好只加前綴、括號或標點。保留事實，改寫角度同句式，令標題同原題明顯唔同。",
+const HK_WRITTEN_RULES = [
+  "全文使用香港書面語。句子要完整，語氣像時尚雜誌編輯部的定稿，不是聊天，也不是口播。",
+  "保留粵語地區的用詞和節奏，但不要用口語字：唔、咗、冇、啲、喺、嚟、咁、嗰、乜、點解、我哋、你哋、呢個。書面用「的、是、在、這、先、再、可以、需要」。",
+  "不要寫成台灣或內地書面語。避免：軟件寫成軟體、質素寫成品質、網絡寫成網路、短片寫成影片、信息、視頻、質量。",
+  "在確實需要的位置加入少量英文業內用詞，例如 base、glow、finish、look、texture，像雜誌正文裡的術語。不要每句都夾英文，不要把整段改成英文，也不要把中文改寫成口號。",
+  "品牌名、人名、產品名保持原樣。",
+  "標題必須改寫：不可照抄熱點原題，不可只加前綴、括號或標點。保留事實，改寫角度與句式，令標題和原題明顯不同。",
 ].join("\n");
 
 /**
@@ -200,6 +201,94 @@ export async function listGrokModels(
   }
 }
 
+const IMAGE_NAME = /image|imagen|banana|veo|imagine|flux|aurora/i;
+
+export async function listImageModels(timeoutMs = 20_000): Promise<{
+  gemini: { id: string; note: string }[];
+  xai: { id: string; note: string }[];
+  xai_ids: string[];
+  gemini_status: number;
+  xai_status: number;
+  xai_configured: boolean;
+  error?: string;
+}> {
+  const started = Date.now();
+  const remaining = () => timeoutMs - (Date.now() - started);
+  const gemini: { id: string; note: string }[] = [];
+  let geminiStatus = 0;
+  let pageToken = "";
+  const geminiKey = apiKey();
+  if (geminiKey) {
+    for (let page = 0; page < 4 && remaining() > 2_000; page += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), remaining());
+      try {
+        const url = new URL(ENDPOINT);
+        url.searchParams.set("pageSize", "100");
+        if (pageToken) url.searchParams.set("pageToken", pageToken);
+        const response = await fetch(url, { headers: { "x-goog-api-key": geminiKey }, signal: controller.signal });
+        geminiStatus = response.status;
+        const payload = await response.json().catch(() => ({})) as {
+          models?: { name?: string; displayName?: string; description?: string; supportedGenerationMethods?: string[] }[];
+          nextPageToken?: string;
+        };
+        for (const item of payload.models ?? []) {
+          const id = String(item.name ?? "").replace(/^models\//, "");
+          const methods = (item.supportedGenerationMethods ?? []).join(",");
+          const note = `${item.displayName || ""} ${item.description || ""} ${methods}`.replace(/\s+/g, " ").trim();
+          if (IMAGE_NAME.test(id) || IMAGE_NAME.test(note) || /generateImages|predict/i.test(methods)) {
+            gemini.push({ id, note: note.slice(0, 140) });
+          }
+        }
+        pageToken = payload.nextPageToken || "";
+        if (!pageToken) break;
+      } catch {
+        break;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  }
+  const xaiKey = (Deno.env.get("XAI_API_KEY") || Deno.env.get("GROK_API_KEY") || "").trim();
+  const xai: { id: string; note: string }[] = [];
+  const xaiIds: string[] = [];
+  let xaiStatus = 0;
+  if (xaiKey && remaining() > 2_000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), remaining());
+    try {
+      const response = await fetch("https://api.x.ai/v1/models", {
+        headers: { Authorization: `Bearer ${xaiKey}` },
+        signal: controller.signal,
+      });
+      xaiStatus = response.status;
+      const payload = await response.json().catch(() => ({})) as {
+        data?: { id?: string; owned_by?: string }[];
+        models?: { id?: string; name?: string }[];
+      };
+      const rows = payload.data ?? payload.models ?? [];
+      for (const item of rows) {
+        const id = String(item.id ?? (item as { name?: string }).name ?? "");
+        if (!id) continue;
+        xaiIds.push(id);
+        if (IMAGE_NAME.test(id)) xai.push({ id, note: "" });
+      }
+    } catch {
+      xaiStatus = 0;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return {
+    gemini,
+    xai,
+    xai_ids: xaiIds,
+    gemini_status: geminiStatus,
+    xai_status: xaiStatus,
+    xai_configured: Boolean(xaiKey),
+  };
+}
+
 function buildPrompt(input: SocialLlmInput): string {
   const platforms = [...new Set(input.platforms.filter(Boolean))];
   const copySpec = platforms
@@ -207,7 +296,7 @@ function buildPrompt(input: SocialLlmInput): string {
     .join(",\n");
 
   return [
-    "你是香港美妝生活媒體的編輯。請用香港粵語為以下熱點寫一篇文章，並為每個平台寫一段導流文案。",
+    "你是香港美妝時尚媒體的編輯。請用香港書面語為以下熱點寫一篇文章，並為每個平台寫一段導流文案。",
     "",
     "## 熱點",
     `標題：${input.eventTitle}`,
@@ -215,11 +304,11 @@ function buildPrompt(input: SocialLlmInput): string {
     input.groupName ? `品牌組：${input.groupName}` : "",
     input.eventUrl ? `原文連結：${input.eventUrl}` : "",
     "",
-    "## 語言同標題",
-    HK_CANTONESE_RULES,
+    "## 語言與標題",
+    HK_WRITTEN_RULES,
     "",
     "## 文章要求",
-    "- 香港粵語，語氣專業但易讀，不要內地簡體，也不要台灣書面語",
+    "- 香港書面語，句子完整、具體，不要口語，也不要台灣或內地用語",
     "- 只有一個 H1（不要在 body_md 內），正文用 Markdown，**剛好 5 個 H2 小節**",
     "- 每節 2–4 段，總字數 700–1000 字",
     "- 具體、可執行；不要編造醫療療效、不要用「最」「保證」「第一」等絕對化宣稱",
@@ -232,7 +321,7 @@ function buildPrompt(input: SocialLlmInput): string {
     "## 輸出 JSON（嚴格照這個 schema，不要 markdown 圍欄）",
     JSON.stringify(
       {
-        title: "洗稿後的香港粵語標題，10–40 字，不可與熱點原題相同",
+        title: "改寫後的香港書面語標題，10–40 字，不可與熱點原題相同",
         excerpt: "摘要 80–140 字",
         body_md: "## 小節一\\n\\n內容…（共 5 個 H2）",
         hashtags: ["3–6 個 hashtag，不含 #"],
@@ -473,9 +562,9 @@ export async function composeWithGrok(input: SocialLlmInput): Promise<SocialLlmR
         }
         if (sameHeadline(title, input.eventTitle)) {
           if (attempt === 1) {
-            throw new SocialLlmError("title_not_rewritten", "標題未洗稿，仍然貼住熱點原題");
+            throw new SocialLlmError("title_not_rewritten", "標題未改寫，仍然貼住熱點原題");
           }
-          extra = "上次標題同熱點原題太接近。標題要洗稿：換角度、換句式，保留品牌同人名，唔好整句相同，亦唔好只加幾個字。";
+          extra = "上次標題與熱點原題太接近。請改寫標題：換角度、換句式，保留品牌和人名，不可整句相同，也不可只加幾個字。";
           continue;
         }
         return {
@@ -603,9 +692,9 @@ export async function generateSocialSiteArticle(
           || (socialTitle ? sameHeadline(generated.title, socialTitle) : false);
         if (!copied) return { generated };
         if (attempt === 1) {
-          throw new SocialLlmError("title_not_rewritten", "站內標題未洗稿，仍然貼住原題");
+          throw new SocialLlmError("title_not_rewritten", "站內標題未改寫，仍然貼住原題");
         }
-        extra = "上次標題同原題或關鍵字太接近。標題要洗稿：換角度、換句式，保留品牌同人名，唔好整句相同。";
+        extra = "上次標題與原題或關鍵字太接近。請改寫標題：換角度、換句式，保留品牌和人名，不可整句相同。";
       }
     } catch (error) {
       if (error instanceof SocialLlmError) {

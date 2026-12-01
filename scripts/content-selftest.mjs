@@ -511,8 +511,8 @@ test('生成：buildBrief 帶入站點語氣與限制', () => {
     sourceMaterial: '熱點原題：專訪 NARS\n社媒標題：專訪 NARS\n摘要：透明感妝容',
   };
   const socialPrompt = generate.buildGenerationPrompt(socialBrief);
-  assert.match(socialPrompt, /香港粵語/);
-  assert.match(socialPrompt, /標題必須洗稿/);
+  assert.match(socialPrompt, /香港書面語/);
+  assert.match(socialPrompt, /標題必須改寫/);
 });
 
 test('生成：buildArticleJsonLd 產出合法結構（不再 ReferenceError）', () => {

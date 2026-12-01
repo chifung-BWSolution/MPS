@@ -67,10 +67,10 @@ export interface ComposedLongform {
 }
 
 const HOOKS = [
-  '最近好多人都喺度問同一個問題',
-  '呢排最多人討論嘅，就係呢件事',
-  '同一個問題，我哋今個星期收到三次',
-  '身邊唔少朋友都遇到同樣情況',
+  '近期同一個問題反覆出現',
+  '這個題目在這一週被多次提起',
+  '編輯部收到的詢問，都指向同一件事',
+  '類似情況在讀者之間並不罕見',
 ];
 
 function pick<T>(list: T[], seed: string): T {
@@ -98,7 +98,7 @@ export function washHeadline(source: string): string {
   const raw = source.replace(/\s+/g, ' ').trim();
   if (!raw) return '今日熱話';
   const core = raw.replace(/^(專訪|獨家|最新消息|一文看懂|一文睇清)\s*/u, '').replace(/[？?！!]$/u, '').trim();
-  const washed = trimTo(`想知${core}，其實可以點做`, 42);
+  const washed = trimTo(`${core}：編輯部如何看`, 42);
   if (!sameHeadline(washed, raw)) return washed;
   return trimTo(`編輯室改寫：${core}`, 42);
 }
@@ -131,37 +131,37 @@ export function composeLongform(input: ComposeLongformInput): ComposedLongform {
   const sections: { heading: string; body: string }[] = [
     {
       heading: '點解呢件事值得留意',
-      body: `${hook}。熱點原題係：**${input.eventTitle}**。\n\n${summary || '大家關心嘅唔止「有冇效」，仲有「啱唔啱自己、要花幾多時間同預算」。呢篇將討論整理成可以跟住做嘅版本。'}`,
+      body: `${hook}。熱點原題是：**${input.eventTitle}**。\n\n${summary || '值得先看的不是「有沒有效」，而是是否適合自己的時間與預算。下文把討論收成可以執行的版本。'}`,
     },
     {
       heading: '重點整理',
       body: [
         `- **核心問題**：${trimTo(summary || input.eventTitle, 60)}`,
-        '- **邊類人要留意**：正考慮同類選擇，或者試過但效果唔似預期嘅人。',
-        '- **最常見誤解**：將「人哋有效」直接當成「自己一定有效」，忽略咗條件唔同。',
-        '- **判斷標準**：先睇自己嘅條件同限制，再睇做法，唔好掉轉。',
+        '- **誰需要留意**：正在考慮同類選擇，或已經試過但效果不符預期的人。',
+        '- **常見誤解**：把「別人有效」直接當成「自己一定有效」，忽略條件差異。',
+        '- **判斷標準**：先看自己的條件與限制，再看做法。',
       ].join('\n'),
     },
     {
       heading: '實際可以點做',
       body: [
-        '1. **先搞清楚目標**：想要即時效果、長期穩定，定係兩者兼顧？目標唔同，選擇就唔同。',
-        '2. **檢查自身條件**：時間、預算、承受得幾多風險，先寫低再比較。',
-        '3. **由細範圍開始**：先用最小可行嘅方法試一輪，記低結果，再決定加唔加碼。',
-        '4. **預留調整空間**：任何做法都要留一次修正，唔好將時間表排到剛剛好。',
+        '1. **先釐清目標**：要的是即時效果、長期穩定，還是兩者兼顧。目標不同，選擇就不同。',
+        '2. **檢查自身條件**：把時間、預算和可承受的風險寫下來，再作比較。',
+        '3. **由小範圍開始**：先用最小可行的方法試一輪，記錄結果，再決定是否加碼。',
+        '4. **預留調整空間**：任何做法都需要一次修正，不要把時間表排到剛好。',
       ].join('\n'),
     },
     {
       heading: '常見誤區',
       body: [
-        '- 只見到成功例子，冇見到對方背後嘅條件同投入。',
-        '- 一次過將所有方法疊加，結果分唔清邊個先至有效。',
-        '- 用「有冇效」取代「啱唔啱」，最後花咗錢都未解決問題。',
+        '- 只看見成功例子，沒有看見對方背後的條件與投入。',
+        '- 一次把所有方法疊加，結果分不清哪一項有效。',
+        '- 用「有沒有效」取代「適不適合」，最後花了錢仍未解決問題。',
       ].join('\n'),
     },
     {
       heading: '編輯室點睇',
-      body: `我哋建議先處理最影響結果嗰一個變數，其餘嘅先放埋一邊。${group ? `\n\n本文由 ${group} 編輯整理。` : ''}`,
+      body: `建議先處理最影響結果的一個變數，其餘暫時放下。${group ? `\n\n本文由 ${group} 編輯整理。` : ''}`,
     },
   ];
 
@@ -214,12 +214,12 @@ export function composeSocial(input: ComposeSocialInput): ComposedSocial {
         '',
         excerpt,
         '',
-        '我哋整理咗 5 個重點：',
+        '以下整理 5 個重點：',
         '1️⃣ 先釐清目標',
         '2️⃣ 檢查自身條件',
         '3️⃣ 由小範圍開始試',
         '',
-        input.link ? `👉 完整文章喺 bio 連結` : '👉 想知多啲，留言問我哋',
+        input.link ? `👉 完整文章見 bio 連結` : '👉 想看完整版本，可以留言',
         '',
         tagLine(tags.slice(0, 5)),
       ].join('\n');
@@ -229,9 +229,9 @@ export function composeSocial(input: ComposeSocialInput): ComposedSocial {
       const caption = [
         `${title}`,
         '',
-        `${excerpt || '呢個問題唔少人都問過。'}`,
+        `${excerpt || '這個問題不少人都問過。'}`,
         '',
-        '你哋又點睇？留言講下你嘅經驗。',
+        '你會怎樣看這件事？歡迎留下自己的經驗。',
         '',
         tagLine(tags.slice(0, 2)),
       ].join('\n');
@@ -241,9 +241,9 @@ export function composeSocial(input: ComposeSocialInput): ComposedSocial {
       const caption = [
         `【${title}】`,
         '',
-        excerpt || '最近同唔少客人傾開呢個話題，整理咗幾個重點同大家分享。',
+        excerpt || '近期與不少讀者談過這個題目，整理幾個重點。',
         '',
-        '文章入面會講清楚：點解值得留意、實際可以點做，同最常見嘅誤區。',
+        '文章會寫清：為什麼值得留意、實際可以怎樣做，以及常見誤區。',
         linkLine,
         '',
         tagLine(tags.slice(0, 3)),
@@ -254,14 +254,14 @@ export function composeSocial(input: ComposeSocialInput): ComposedSocial {
       const caption = [
         `🔥 ${title}`,
         '',
-        '姊妹們，呢個問題真係好多人問！',
+        '這個問題很多人都問過。',
         excerpt ? `\n${excerpt}\n` : '',
-        '✅ 重點一次睇：',
-        '· 先搞清楚自己想要咩',
-        '· 唔好一次過疊加太多方法',
+        '✅ 重點一次看清：',
+        '· 先弄清自己想要的結果',
+        '· 不要一次疊加太多方法',
         '· 預留時間調整',
         '',
-        input.link ? '📎 完整文章連結放喺下面' : '📎 想睇完整版就留言「想要」',
+        input.link ? '📎 完整文章連結放在下面' : '📎 想看完整版可以留言',
         '',
         tagLine(tags.slice(0, 6)),
       ].join('\n');
