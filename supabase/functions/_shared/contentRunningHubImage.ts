@@ -1,13 +1,11 @@
 /**
- * 社媒配圖。RunningHub 應用「FLUX.2 Dev PiD Native 4K-文生圖」。
- * 金鑰與存取密碼只從環境變數讀，不寫進程式。
- * 節點來自該應用的 API 呼叫示例：提示詞 1912、比例 1911。
+ * 社媒配圖。RunningHub 應用「Minimax H3 文生圖」。
+ * 這個應用沒有存取密碼。提示詞節點來自 API 呼叫示例：node 38 的 value。
  */
 
-const APP_ID = "2086168330456616961";
-const PROMPT_NODE_ID = "1912";
-const RATIO_NODE_ID = "1911";
-const ASPECT_RATIO = "3:4 (Portrait Standard)";
+const APP_ID = "2125024227286929409";
+const PROMPT_NODE_ID = "38";
+const PROMPT_FIELD = "value";
 const RUN_URL = "https://www.runninghub.cn/task/openapi/ai-app/run";
 const OUTPUTS_URL = "https://www.runninghub.cn/task/openapi/outputs";
 
@@ -58,8 +56,7 @@ function runningHubMustQueue(code: number | undefined, message: string | undefin
 
 export async function generateRunningHubImage(prompt: string, timeoutMs = 140_000): Promise<RunningHubImageBytes> {
   const apiKey = (Deno.env.get("RUNNINGHUB_API_KEY") || "").trim();
-  const accessPassword = (Deno.env.get("RUNNINGHUB_ACCESS_PASSWORD") || "").trim();
-  if (!apiKey || !accessPassword) throw new Error("缺少 RunningHub 金鑰，無法生成圖片");
+  if (!apiKey) throw new Error("缺少 RunningHub 金鑰，無法生成圖片");
 
   const started = Date.now();
   const remaining = () => timeoutMs - (Date.now() - started);
@@ -69,10 +66,8 @@ export async function generateRunningHubImage(prompt: string, timeoutMs = 140_00
     body: JSON.stringify({
       webappId: APP_ID,
       apiKey,
-      accessPassword,
       nodeInfoList: [
-        { nodeId: PROMPT_NODE_ID, fieldName: "text", fieldValue: prompt },
-        { nodeId: RATIO_NODE_ID, fieldName: "aspect_ratio", fieldValue: ASPECT_RATIO },
+        { nodeId: PROMPT_NODE_ID, fieldName: PROMPT_FIELD, fieldValue: prompt },
       ],
     }),
   });
