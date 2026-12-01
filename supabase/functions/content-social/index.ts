@@ -2092,7 +2092,7 @@ async function generateOneSlot(
         alt,
         width: image.width,
         height: image.height,
-        license_info: "RunningHub FLUX.2",
+        license_info: "RunningHub Minimax H3",
       })
       .select("id")
       .single();
