@@ -1868,6 +1868,77 @@ assert.equal(
   assert.match(CODE_COMPONENTS['mobile-menu'].source, /createPortal\(/, 'Mobile menu drawer portals to document.body');
   assert.match(CODE_COMPONENTS['nav-dropdown'].source, /createPortal\(/, 'Nav dropdown menu portals to document.body');
 
+  // A pointer press on a portaled link must leave it mounted until the click.
+  const dropdown = CODE_COMPONENTS['nav-dropdown'];
+  const { outputText } = ts.transpileModule(dropdown.source, {
+    fileName: dropdown.filePath,
+    compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  });
+  class MenuNode {
+    constructor(readonly parent?: MenuNode) {}
+    contains(target: MenuNode): boolean {
+      return this === target || Boolean(target.parent && this.contains(target.parent));
+    }
+    getBoundingClientRect() { return { left: 0, bottom: 40, width: 100 }; }
+  }
+  let open = true;
+  const listeners = new Map<string, (event: { target?: MenuNode; key?: string }) => void>();
+  const effects: Array<() => void> = [];
+  type MenuElement = {
+    props: {
+      ref?: { current: MenuNode };
+      href?: string;
+      onClick?: () => void;
+      children: MenuElement[];
+    };
+  };
+  const react = {
+    createElement: (_tag: string, props: object | null, ...children: unknown[]) => ({
+      props: { ...props, children: children.flat() },
+    }),
+    useState: (initial: unknown) => initial === false
+      ? [open, (value: boolean) => { open = value; }]
+      : [{ left: 0, top: 48, width: 180 }, () => {}],
+    useRef: (current: unknown) => ({ current }),
+    useMemo: (read: () => unknown) => read(),
+    useEffect: (effect: () => void) => effects.push(effect),
+  };
+  const modules = {
+    react,
+    'react-dom': { createPortal: (menu: unknown) => menu },
+    framer: { addPropertyControls: () => {}, ControlType: {} },
+  };
+  const exports: { default?: (props: { itemsJson: string }) => MenuElement } = {};
+  new Function('require', 'exports', 'document', 'window', 'Node', outputText)(
+    (name: keyof typeof modules) => modules[name], exports, { body: new MenuNode() },
+    { addEventListener: (name: string, listener: () => void) => listeners.set(name, listener) }, MenuNode,
+  );
+  assert.ok(exports.default);
+  const rendered = exports.default({ itemsJson: JSON.stringify([{ label: '商業室內設計', href: '/office-design' }]) });
+  const [trigger, menuPanel] = rendered.props.children;
+  const [menuLink] = menuPanel.props.children;
+  const triggerNode = new MenuNode();
+  const panelNode = new MenuNode();
+  const linkNode = new MenuNode(panelNode);
+  if (trigger.props.ref) trigger.props.ref.current = triggerNode;
+  if (menuPanel.props.ref) menuPanel.props.ref.current = panelNode;
+  effects.forEach((effect) => effect());
+  assert.equal(menuLink.props.href, '/office-design');
+  const pointerDown = listeners.get('pointerdown');
+  assert.ok(pointerDown);
+  pointerDown({ target: linkNode });
+  assert.equal(open, true, 'Pressing a dropdown link keeps the anchor mounted for native navigation');
+  menuLink.props.onClick?.();
+  assert.equal(open, false, 'Clicking the link dismisses the dropdown');
+  open = true;
+  pointerDown({ target: triggerNode });
+  assert.equal(open, true, 'Pressing the trigger leaves dismissal to its click handler');
+  pointerDown({ target: new MenuNode() });
+  assert.equal(open, false, 'Pressing outside dismisses the dropdown');
+  open = true;
+  listeners.get('keydown')?.({ key: 'Escape' });
+  assert.equal(open, false, 'Escape dismisses the dropdown');
+
   // Verify captureVisiblePage converts data-readdy-widget into widget nodes and skips data-readdy-skip
   type MockWidgetStyle = Record<string, string>;
   interface MockWidgetEl {

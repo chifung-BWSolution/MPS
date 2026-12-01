@@ -758,6 +758,7 @@ export default function ReaddyNavDropdown(props: {
 }) {
     const [open, setOpen] = React.useState(false)
     const triggerRef = React.useRef<HTMLButtonElement | null>(null)
+    const menuRef = React.useRef<HTMLDivElement | null>(null)
     const [box, setBox] = React.useState<{ left: number; top: number; width: number } | null>(null)
 
     const items = React.useMemo(() => {
@@ -784,7 +785,7 @@ export default function ReaddyNavDropdown(props: {
         }
         const onPointer = (event: PointerEvent) => {
             const target = event.target
-            if (target instanceof Node && triggerRef.current?.contains(target)) return
+            if (target instanceof Node && (triggerRef.current?.contains(target) || menuRef.current?.contains(target))) return
             setOpen(false)
         }
         window.addEventListener("keydown", onKey)
@@ -802,6 +803,7 @@ export default function ReaddyNavDropdown(props: {
     const menu = open && box && typeof document !== "undefined"
         ? ReactDOM.createPortal(
             <div
+                ref={menuRef}
                 role="menu"
                 style={{
                     position: "fixed",
