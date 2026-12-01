@@ -2640,10 +2640,16 @@ assert.equal(
       Node: (globalThis as Record<string, unknown>).Node,
       Element: (globalThis as Record<string, unknown>).Element,
       HTMLImageElement: (globalThis as Record<string, unknown>).HTMLImageElement,
+      Image: (globalThis as Record<string, unknown>).Image,
     };
     try {
       (globalThis as Record<string, unknown>).Element = RegMockElement;
       (globalThis as Record<string, unknown>).HTMLImageElement = class extends RegMockElement {};
+      (globalThis as Record<string, unknown>).Image = class {
+        naturalWidth = 2400;
+        naturalHeight = 800;
+        async decode() {}
+      };
       (globalThis as Record<string, unknown>).Node = { TEXT_NODE: 3 };
       (globalThis as Record<string, unknown>).getComputedStyle = (el: TextMockEl) => el.styleMap;
       (globalThis as Record<string, unknown>).document = {
@@ -2665,6 +2671,34 @@ assert.equal(
       }
     }
   };
+
+  {
+    const banner = makeRegEl('section', { left: 0, top: 0, width: 1440, height: 600 }, {
+      backgroundImage: 'url("https://cdn.example/bridal.jpg")',
+      backgroundSize: 'cover',
+      backgroundPosition: '100% 0%',
+      backgroundRepeat: 'no-repeat',
+      backgroundBlendMode: 'normal',
+      backgroundAttachment: 'scroll',
+    }, [txt('婚前肌膚管理')]);
+    const app = makeRegEl('main', { left: 0, top: 0, width: 1440, height: 600 }, {}, [banner]);
+    const captured = await runCaptureWithRoot(app);
+    const ops = buildRenderedOps({ id: 'bridal-hero', renderedScenes: { desktop: captured.scenes[0] } }, false, {
+      desktop: '1440px', tablet: '834px', phone: '390px',
+    });
+    const backdrop = ops.find((op: { attrs: { name: string } }) => op.attrs.name === 'Background');
+    const image = ops.find((op: { backgroundUrl?: string }) => op.backgroundUrl === 'https://cdn.example/bridal.jpg');
+    assert.ok(backdrop && image);
+    assert.equal(backdrop.parent, ops[0].id, 'The background stays outside the content stage');
+    assert.equal(backdrop.attrs.width, '100%');
+    assert.equal(backdrop.attrs.height, '100%');
+    assert.equal(image.parent, backdrop.id);
+    assert.equal(image.attrs.width, '100%', 'A horizontally cropped source remains full-width');
+    assert.equal(image.attrs.height, '100%');
+    assert.equal(image.attrs.left, '0px');
+    assert.equal(image.attrs.fillImagePositionX, 'right');
+    assert.equal(image.attrs.fillImagePositionY, 'top');
+  }
 
   // 1. Horizontal <h3> with Chinese title + English subtitle spans inside a vertical card item:
   //    Must keep relative auto-width text children inside the horizontal stack (never empty 100px stack)

@@ -556,6 +556,8 @@ type SceneLayout = {
 
 type SceneStyle = {
   gradient?: string;
+  fillImagePositionX?: "left" | "center" | "right";
+  fillImagePositionY?: "top" | "center" | "bottom";
   lineHeight?: string;
   letterSpacing?: string;
   opacity?: number;
@@ -986,6 +988,8 @@ function buildRenderedOps(
       ...geometry,
       ...flowAttrs,
       fill: style?.background || gradientColors?.[Math.floor(gradientColors.length / 2)],
+      fillImagePositionX: style?.fillImagePositionX,
+      fillImagePositionY: style?.fillImagePositionY,
       border: style?.border,
       shadow: style?.shadow,
       radius: style?.radius,
@@ -1018,6 +1022,8 @@ function buildRenderedOps(
       const overrides = attributes(variant, root, Boolean(parentFlows[device] ?? parentFlows.desktop), device);
       if (!variant) return overrides;
       if ((attrs.fill || backgroundUrl) && !overrides.fill && !asset(variant)) overrides.fill = "rgba(0, 0, 0, 0)";
+      if (attrs.fillImagePositionX && !overrides.fillImagePositionX) overrides.fillImagePositionX = "center";
+      if (attrs.fillImagePositionY && !overrides.fillImagePositionY) overrides.fillImagePositionY = "center";
       if (attrs.radius && !overrides.radius) overrides.radius = "0px";
       if (attrs.border && !overrides.border) overrides.border = "0px solid rgba(0, 0, 0, 0)";
       if (attrs.shadow && !overrides.shadow) overrides.shadow = "none";

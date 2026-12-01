@@ -169,7 +169,23 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
   let count = 0;
   const limitations = new Set<string>();
   const rasterized = new Map<Element, string>();
-  const backgrounds = new Map<Element, { src: string; x: number; y: number; width: number; height: number }[]>();
+  const coverAlignment = (position: string) => {
+    const [horizontal, vertical, extra] = (position || "50% 50%").trim().split(/\s+/);
+    const horizontalAlignment: Partial<Record<string, "left" | "center" | "right">> = {
+      "0%": "left", "50%": "center", "100%": "right", left: "left", center: "center", right: "right",
+    };
+    const verticalAlignment: Partial<Record<string, "top" | "center" | "bottom">> = {
+      "0%": "top", "50%": "center", "100%": "bottom", top: "top", center: "center", bottom: "bottom",
+    };
+    const x = horizontalAlignment[horizontal];
+    const y = verticalAlignment[vertical];
+    // Preserve measured cropping for positions Framer's alignment controls cannot represent.
+    return !extra && x && y ? { fillImagePositionX: x, fillImagePositionY: y } : undefined;
+  };
+  const backgrounds = new Map<Element, {
+    src: string; x: number; y: number; width: number; height: number;
+    cover?: ReturnType<typeof coverAlignment>;
+  }[]>();
   const inlineIcons = Array.from(root.querySelectorAll("svg:not(svg svg)")).filter((svg) => {
     const bounds = svg.getBoundingClientRect();
     const style = getComputedStyle(svg);
@@ -316,7 +332,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
           (repeat !== "no-repeat" && (placed.x > 0.5 || placed.y > 0.5 || placed.x + placed.width < width - 0.5 || placed.y + placed.height < height - 0.5))) {
           throw new Error("Unsupported background layout");
         }
-        return { src, ...placed };
+        return { src, ...placed, cover: size === "cover" ? coverAlignment(position) : undefined };
       }));
       backgrounds.set(element, painted.filter((item) => item !== null));
     } catch { /* Keep the original bitmap and report the unsupported paint below. */ }
@@ -604,6 +620,15 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
       const contentHeight = box.height - inset[2] - inset[3];
       const placed = fitCapturedImage(contentWidth, contentHeight, el.naturalWidth, el.naturalHeight, css.objectFit, css.objectPosition);
       const src = el.currentSrc || el.src;
+      const cover = css.objectFit === "cover" ? coverAlignment(css.objectPosition) : undefined;
+      if (cover && fullViewport && fullParent && inset.every((value) => value === 0)) {
+        return {
+          id, type: "image", name: el.alt || "Image", src,
+          layout: { ...layout, width: "100%", clip: true },
+          style: { ...style, ...cover },
+          ...(appear ? { appear } : {}),
+        };
+      }
       const uncropped = Boolean(placed) && Math.abs(placed!.x) < 1 && Math.abs(placed!.y) < 1 &&
         Math.abs(placed!.width - contentWidth) < 1 && Math.abs(placed!.height - contentHeight) < 1;
       if (uncropped && ((inFlow && inset.every((v) => v === 0)) || (fullViewport && fullParent && inset.every((v) => v === 0)))) {
@@ -750,19 +775,23 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
 
     const children: unknown[] = [];
     if (paintedBackground?.length) {
+      const responsiveCover = fullViewport && paintedBackground.some((layer) => layer.cover);
       children.push({
         id: id + "-background", type: "stack", name: "Background",
-        layout: { position: "absolute", left: "0px", top: "0px", width: "100%", height: round(box.height), clip: true },
+        layout: { position: "absolute", left: "0px", top: "0px", width: "100%", height: responsiveCover ? "100%" : round(box.height), clip: true },
         style: { radius: style.radius },
-        children: paintedBackground.slice().reverse().map(({ src, x, y, width, height }, index) => ({
+        children: paintedBackground.slice().reverse().map(({ src, x, y, width, height, cover }, index) => ({
           id: id + "-background-" + index, name: "Background image", type: "image", src,
-          layout: {
+          layout: fullViewport && cover ? {
+            position: "absolute", left: "0px", top: "0px", width: "100%", height: "100%",
+          } : {
             position: "absolute",
             left: round(x),
             top: round(y),
             width: fullViewport && Math.abs(x) < 1 && Math.abs(width - box.width) < 2 ? "100%" : round(width),
             height: round(height),
           },
+          ...(fullViewport && cover ? { style: cover } : {}),
         })),
       });
     }
