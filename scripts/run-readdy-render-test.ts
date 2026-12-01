@@ -2302,4 +2302,364 @@ assert.equal(
   assert.ok((noCodeRes.warnings as string[]).some((w) => w.includes('Code Components')));
 }
 
+// --- Regressions for horizontal inline headings, paragraph lineHeight/merging, merged width, and empty-stack guards ---
+{
+  type TextMockEl = {
+    tagName: string;
+    styleMap: Record<string, string>;
+    rect: { left: number; top: number; right: number; bottom: number; width: number; height: number };
+    children: TextMockEl[];
+    childNodes: Array<TextMockEl | { nodeType: number; textContent: string }>;
+    textContent: string;
+    matches: (sel: string) => boolean;
+    closest: () => null;
+    querySelector: (sel: string) => TextMockEl | null;
+    querySelectorAll: (sel: string) => TextMockEl[];
+    getAttribute: (attr: string) => string | null;
+    getBoundingClientRect: () => TextMockEl['rect'];
+  };
+  class RegMockElement {}
+  const makeRegEl = (
+    tag: string,
+    rect: { left: number; top: number; width: number; height: number },
+    styleOverrides: Record<string, string>,
+    children: Array<TextMockEl | { nodeType: number; textContent: string }> = [],
+    attrs: Record<string, string> = {},
+  ): TextMockEl => {
+    const elChildren = children.filter((c): c is TextMockEl => !('nodeType' in c));
+    const computeText = (nodes: Array<TextMockEl | { nodeType: number; textContent: string }>): string =>
+      nodes.map((n) => ('nodeType' in n ? n.textContent : n.textContent)).join('');
+    const el: TextMockEl = {
+      tagName: tag.toUpperCase(),
+      styleMap: {
+        display: 'block',
+        visibility: 'visible',
+        opacity: '1',
+        position: 'static',
+        backgroundColor: 'rgba(0, 0, 0, 0)',
+        backgroundImage: 'none',
+        boxShadow: 'none',
+        borderRadius: '0px',
+        borderWidth: '0px',
+        borderTopWidth: '0px',
+        borderRightWidth: '0px',
+        borderBottomWidth: '0px',
+        borderLeftWidth: '0px',
+        padding: '0px',
+        paddingTop: '0px',
+        paddingRight: '0px',
+        paddingBottom: '0px',
+        paddingLeft: '0px',
+        margin: '0px',
+        maxWidth: 'none',
+        minHeight: '0px',
+        overflow: 'visible',
+        color: 'rgb(24, 24, 24)',
+        fontFamily: 'Noto Serif TC',
+        fontSize: '16px',
+        fontWeight: '400',
+        lineHeight: '24px',
+        letterSpacing: '0px',
+        textAlign: 'left',
+        textTransform: 'none',
+        flexGrow: '0',
+        ...styleOverrides,
+      },
+      rect: { ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height },
+      children: elChildren,
+      childNodes: children,
+      textContent: computeText(children),
+      matches: (sel: string) => sel.split(',').some((part) => {
+        const clean = part.trim().toLowerCase();
+        if (clean === 'a[href]') return tag.toLowerCase() === 'a' && Boolean(attrs.href);
+        return clean === tag.toLowerCase();
+      }),
+      closest: () => null,
+      querySelector(sel: string) {
+        for (const kid of this.children) {
+          if (kid.matches(sel)) return kid;
+          const deep = kid.querySelector(sel);
+          if (deep) return deep;
+        }
+        return null;
+      },
+      querySelectorAll(sel: string) {
+        const out: TextMockEl[] = [];
+        for (const kid of this.children) {
+          if (sel === '*' || kid.matches(sel)) out.push(kid);
+          out.push(...kid.querySelectorAll(sel));
+        }
+        return out;
+      },
+      getAttribute: (attr: string) => attrs[attr] ?? null,
+      getBoundingClientRect() { return this.rect; },
+    };
+    Object.setPrototypeOf(el, RegMockElement.prototype);
+    return el;
+  };
+  const txt = (textContent: string) => ({ nodeType: 3, textContent });
+
+  const runCaptureWithRoot = async (
+    appRoot: TextMockEl,
+    rangeRects: Array<{ left: number; top: number; right: number; bottom: number; width: number; height: number }> = [],
+  ) => {
+    const previous = {
+      document: (globalThis as Record<string, unknown>).document,
+      getComputedStyle: (globalThis as Record<string, unknown>).getComputedStyle,
+      Node: (globalThis as Record<string, unknown>).Node,
+      Element: (globalThis as Record<string, unknown>).Element,
+      HTMLImageElement: (globalThis as Record<string, unknown>).HTMLImageElement,
+    };
+    try {
+      (globalThis as Record<string, unknown>).Element = RegMockElement;
+      (globalThis as Record<string, unknown>).HTMLImageElement = class extends RegMockElement {};
+      (globalThis as Record<string, unknown>).Node = { TEXT_NODE: 3 };
+      (globalThis as Record<string, unknown>).getComputedStyle = (el: TextMockEl) => el.styleMap;
+      (globalThis as Record<string, unknown>).document = {
+        documentElement: { clientWidth: 1440, scrollHeight: 800 },
+        body: appRoot,
+        querySelector: () => appRoot,
+        createElement: () => ({ width: 1, height: 1, getContext: () => null }),
+        createRange: () => ({
+          setStart: () => {},
+          setEnd: () => {},
+          getClientRects: () => rangeRects,
+        }),
+      };
+      return await captureVisiblePage(null);
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete (globalThis as Record<string, unknown>)[key];
+        else (globalThis as Record<string, unknown>)[key] = value;
+      }
+    }
+  };
+
+  // 1. Horizontal <h3> with Chinese title + English subtitle spans inside a vertical card item:
+  //    Must keep relative auto-width text children inside the horizontal stack (never empty 100px stack)
+  //    and align-items: baseline maps to 'end'.
+  {
+    const zhSpan = makeRegEl(
+      'span',
+      { left: 100, top: 40, width: 72, height: 28 },
+      { display: 'inline', fontSize: '18px', lineHeight: '28px', color: 'rgb(28, 25, 23)' },
+      [txt('才藝表演')],
+    );
+    const enSpan = makeRegEl(
+      'span',
+      { left: 182, top: 50, width: 68, height: 14 },
+      { display: 'inline', fontSize: '10px', lineHeight: '14px', color: 'rgb(140, 130, 120)' },
+      [txt('PERFORMER')],
+    );
+    const headingRow = makeRegEl(
+      'h3',
+      { left: 100, top: 40, width: 520, height: 28 },
+      { display: 'flex', flexDirection: 'row', alignItems: 'baseline', gap: '10px', fontSize: '18px', lineHeight: '28px' },
+      [zhSpan, enSpan],
+    );
+    const descP = makeRegEl(
+      'p',
+      { left: 100, top: 76, width: 520, height: 22 },
+      { display: 'block', fontSize: '14px', lineHeight: '22px', color: 'rgb(87, 83, 78)' },
+      [txt('樂隊、舞蹈、魔術、中樂、舞獅及互動表演，為晚宴和活動帶動氣氛。')],
+    );
+    const itemCol = makeRegEl(
+      'div',
+      { left: 100, top: 40, width: 520, height: 58 },
+      { display: 'flex', flexDirection: 'column', gap: '8px' },
+      [headingRow, descP],
+    );
+    const appRoot = makeRegEl('div', { left: 0, top: 0, width: 1440, height: 400 }, {}, [itemCol], { id: 'root' });
+    const captured = await runCaptureWithRoot(appRoot);
+    const colNode = (captured.scenes as Array<Record<string, unknown>>)[0];
+    const colKids = colNode.children as Array<Record<string, unknown>>;
+    assert.equal(colKids.length, 2, 'Card item column keeps heading row and description separate');
+    const h3Node = colKids[0];
+    const h3Layout = h3Node.layout as Record<string, unknown>;
+    assert.equal(h3Layout.mode, 'stack');
+    assert.equal(h3Layout.direction, 'horizontal');
+    assert.equal(h3Layout.align, 'end', 'align-items: baseline on horizontal flex row maps to end');
+    assert.equal(h3Layout.height, 'auto');
+    const h3Kids = h3Node.children as Array<{ type: string; text: string; layout: Record<string, unknown>; style: Record<string, unknown> }>;
+    assert.equal(h3Kids.length, 2);
+    assert.equal(h3Kids[0].text, '才藝表演');
+    assert.equal(h3Kids[0].layout.position, 'relative', 'Horizontal stack text child must stay in-flow (relative), not absolute');
+    assert.equal(h3Kids[0].layout.width, 'auto', 'Single-line narrow span in horizontal stack uses width: auto to prevent wrapping');
+    assert.equal(h3Kids[0].style.lineHeight, '28px');
+    assert.equal(h3Kids[1].text, 'PERFORMER');
+    assert.equal(h3Kids[1].layout.position, 'relative');
+    assert.equal(h3Kids[1].layout.width, 'auto');
+    assert.equal(h3Kids[1].style.lineHeight, '14px');
+    const descNode = colKids[1] as { type: string; text: string; layout: Record<string, unknown>; style: Record<string, unknown> };
+    assert.equal(descNode.type, 'text');
+    assert.equal(descNode.layout.position, 'relative');
+    assert.equal(descNode.style.lineHeight, '22px');
+
+    const ops = buildRenderedOps({ id: 'talent-item', renderedScenes: { desktop: colNode, tablet: colNode, phone: colNode } });
+    const h3Op = ops.find((op: { attrs: { name?: string } }) => op.attrs.name === 'h3');
+    assert.ok(h3Op);
+    assert.equal(h3Op.attrs.layout, 'stack');
+    assert.equal(h3Op.attrs.stackDirection, 'horizontal');
+    assert.equal(h3Op.attrs.stackAlignment, 'end');
+    const zhOp = ops.find((op: { attrs: { text?: string } }) => op.attrs.text === '才藝表演');
+    const enOp = ops.find((op: { attrs: { text?: string } }) => op.attrs.text === 'PERFORMER');
+    assert.equal(zhOp.attrs.position, 'relative');
+    assert.equal(zhOp.attrs.width, 'auto');
+    assert.equal(enOp.attrs.position, 'relative');
+    assert.equal(enOp.attrs.width, 'auto');
+  }
+
+  // 2. Two stacked multi-line paragraphs must NOT merge or overwrite CSS lineHeight with inter-paragraph stride.
+  {
+    const p1 = makeRegEl(
+      'p',
+      { left: 40, top: 20, width: 420, height: 48 },
+      { display: 'block', fontSize: '16px', lineHeight: '24px' },
+      [txt('第一段介紹文字包含兩行內容，行高為二十四像素。')],
+    );
+    const p2 = makeRegEl(
+      'p',
+      { left: 40, top: 84, width: 420, height: 48 },
+      { display: 'block', fontSize: '16px', lineHeight: '24px' },
+      [txt('第二段介紹文字同樣包含兩行內容，與第一段相隔十六像素。')],
+    );
+    // 2a. Inside vertical flex stack
+    const stackWrap = makeRegEl(
+      'div',
+      { left: 40, top: 20, width: 420, height: 112 },
+      { display: 'flex', flexDirection: 'column', gap: '16px' },
+      [p1, p2],
+    );
+    const capStack = await runCaptureWithRoot(
+      makeRegEl('div', { left: 0, top: 0, width: 1440, height: 400 }, {}, [stackWrap], { id: 'root' }),
+    );
+    const stackKids = ((capStack.scenes as Array<{ children?: Array<{ text?: string; style?: { lineHeight?: string } }> }>)[0].children || []);
+    assert.equal(stackKids.length, 2, 'Vertical stack keeps separate paragraphs instead of collapsing stack gap');
+    assert.equal(stackKids[0].style?.lineHeight, '24px');
+    assert.equal(stackKids[1].style?.lineHeight, '24px');
+
+    // 2b. Inside non-stack container (overlapping decorative overlay forces non-stack or irregular block)
+    const p1Block = makeRegEl(
+      'p',
+      { left: 40, top: 20, width: 420, height: 48 },
+      { display: 'block', fontSize: '16px', lineHeight: '24px' },
+      [txt('第一段介紹文字包含兩行內容，行高為二十四像素。')],
+    );
+    const p2Block = makeRegEl(
+      'p',
+      { left: 40, top: 84, width: 420, height: 48 },
+      { display: 'block', fontSize: '16px', lineHeight: '24px' },
+      [txt('第二段介紹文字同樣包含兩行內容，與第一段相隔十六像素。')],
+    );
+    const sideBadge = makeRegEl(
+      'span',
+      { left: 470, top: 20, width: 60, height: 24 },
+      { display: 'inline-block', backgroundColor: 'rgb(254, 243, 199)', padding: '2px 8px', fontSize: '12px', lineHeight: '16px' },
+      [txt('NEW')],
+    );
+    const blockWrap = makeRegEl(
+      'div',
+      { left: 20, top: 10, width: 540, height: 140 },
+      { display: 'block' },
+      [p1Block, sideBadge, p2Block],
+    );
+    const capBlock = await runCaptureWithRoot(
+      makeRegEl('div', { left: 0, top: 0, width: 1440, height: 400 }, {}, [blockWrap], { id: 'root' }),
+    );
+    const blockKids = ((capBlock.scenes as Array<{ children?: Array<{ type?: string; text?: string; layout?: Record<string, unknown>; style?: Record<string, unknown> }> }>)[0].children || []);
+    const blockTexts = blockKids.filter((c) => c.type === 'text');
+    assert.equal(blockTexts.length, 2, 'Separate paragraphs with 16px margin stay separate in non-stack container');
+    assert.equal(blockTexts[0].style?.lineHeight, '24px', 'Explicit CSS lineHeight must never be overwritten by 64px paragraph stride');
+    assert.equal(blockTexts[1].style?.lineHeight, '24px');
+    const pillFrame = blockKids.find((c) => c.type === 'stack');
+    assert.ok(pillFrame && pillFrame.style?.background, 'Styled pill badge is preserved as a frame rather than stripped by plainTextElement');
+  }
+
+  // 3. Merged horizontal spans compute full row span + buffer (not max single-piece width) & preserve <br> / skip hidden.
+  {
+    const s1 = makeRegEl('span', { left: 25, top: 40, width: 72, height: 20 }, { display: 'inline', fontSize: '16px', lineHeight: '24px' }, [txt('玻璃會議室')]);
+    const s2 = makeRegEl('span', { left: 105, top: 40, width: 80, height: 20 }, { display: 'inline', fontSize: '16px', lineHeight: '24px' }, [txt('尖沙咀')]);
+    const hiddenSpan = makeRegEl('span', { left: 190, top: 40, width: 40, height: 20 }, { display: 'none', fontSize: '16px', lineHeight: '24px' }, [txt('隱藏文字')]);
+    const brEl = makeRegEl('br', { left: 0, top: 0, width: 0, height: 0 }, { display: 'inline' }, []);
+    const multiLineP = makeRegEl('p', { left: 25, top: 96, width: 180, height: 48 }, { display: 'block', fontSize: '20px', lineHeight: '24px' }, [txt('第一行'), brEl, txt('第二行')]);
+    const boxWrap = makeRegEl('div', { left: 20, top: 20, width: 400, height: 180 }, { display: 'block' }, [s1, s2, hiddenSpan, multiLineP]);
+    const capMerged = await runCaptureWithRoot(
+      makeRegEl('div', { left: 0, top: 0, width: 1440, height: 400 }, {}, [boxWrap], { id: 'root' }),
+    );
+    const mergedTexts = ((capMerged.scenes as Array<{ children?: Array<{ type?: string; text?: string; layout?: { width?: string } }> }>)[0].children || []).filter((c) => c.type === 'text');
+    assert.equal(mergedTexts.length, 2);
+    assert.equal(mergedTexts[0].text, '玻璃會議室 尖沙咀', 'Hidden span is excluded from merged text');
+    assert.ok(
+      Number.parseFloat(String(mergedTexts[0].layout?.width || '0')) >= 168,
+      `Merged same-row width must cover full row span (160px) + buffer, got ${mergedTexts[0].layout?.width}`,
+    );
+    assert.equal(mergedTexts[1].text, '第一行\n第二行', '<br> inside plainTextElement preserves line break');
+    assert.ok(
+      Number.parseFloat(String(mergedTexts[1].layout?.width || '0')) >= 188,
+      `Absolute plainTextElement gets width safety buffer to prevent 1-char wrap, got ${mergedTexts[1].layout?.width}`,
+    );
+  }
+
+  // 4. Empty / all-absolute stack invariant in both captureVisiblePage and buildRenderedOps.
+  {
+    // 4a. captureVisiblePage: icon circle whose only child <svg> returns null reverts to fixed height.
+    const rawSvg = makeRegEl('svg', { left: 26, top: 26, width: 16, height: 16 }, { display: 'block' }, []);
+    const iconCircle = makeRegEl(
+      'div',
+      { left: 20, top: 20, width: 28, height: 28 },
+      { display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgb(245, 240, 235)', borderRadius: '999px' },
+      [rawSvg],
+    );
+    const capCircle = await runCaptureWithRoot(
+      makeRegEl('div', { left: 0, top: 0, width: 1440, height: 400 }, {}, [iconCircle], { id: 'root' }),
+    );
+    const circleNode = (capCircle.scenes as Array<{ layout?: Record<string, unknown> }>)[0];
+    assert.equal(circleNode.layout?.mode, undefined, 'Container with zero emitted relative children must not stay layout.mode=stack');
+    assert.equal(circleNode.layout?.height, '28px', 'Reverted container preserves exact measured box height instead of auto (100px)');
+
+    // 4b. buildRenderedOps: cached/legacy IR stack whose children are all position:absolute falls back to measuredHeight.
+    const brokenStackScene = {
+      id: 'sec-broken',
+      type: 'section' as const,
+      htmlTag: 'section',
+      layout: {
+        mode: 'stack' as const,
+        direction: 'vertical' as const,
+        width: '100%',
+        height: 'auto',
+        measuredHeight: '80px',
+        left: '0px',
+        top: '0px',
+      },
+      children: [
+        {
+          id: 'row-all-abs',
+          type: 'stack' as const,
+          htmlTag: 'h3',
+          layout: {
+            mode: 'stack' as const,
+            direction: 'horizontal' as const,
+            position: 'relative' as const,
+            width: '100%',
+            height: 'auto',
+            measuredHeight: '28px',
+          },
+          children: [
+            { id: 't1', type: 'text' as const, text: '才藝表演', layout: { position: 'absolute' as const, left: '0px', top: '0px', width: '80px', height: 'auto' } },
+            { id: 't2', type: 'text' as const, text: 'PERFORMER', layout: { position: 'absolute' as const, left: '90px', top: '8px', width: '76px', height: 'auto' } },
+          ],
+        },
+      ],
+    };
+    const safeOps = buildRenderedOps({
+      id: 'sec-broken',
+      renderedScenes: { desktop: brokenStackScene, tablet: brokenStackScene, phone: brokenStackScene },
+    });
+    const downgradedRow = safeOps.find((op: { attrs: { name?: string } }) => op.attrs.name === 'stack');
+    assert.ok(downgradedRow);
+    assert.equal(downgradedRow.attrs.layout, undefined, 'All-absolute stack must not emit Framer layout=stack');
+    assert.equal(downgradedRow.attrs.height, '28px', 'All-absolute stack falls back to measuredHeight instead of auto (100px)');
+  }
+}
+
 console.log('Readdy rendered source and Framer breakpoint tests passed');

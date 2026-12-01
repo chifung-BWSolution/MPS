@@ -778,77 +778,192 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
       }
     } else {
       const fontPx = (value: string | null | undefined) => Math.round(Number.parseFloat(value || "") || 0);
+      const linePx = (value: string | null | undefined, size: number) => {
+        const parsed = value && value.endsWith("px") ? Number.parseFloat(value) : NaN;
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : Math.max(12, size * 1.35);
+      };
+      const normAlign = (value: string | null | undefined) =>
+        value === "center" || value === "right" || value === "justify"
+          ? value
+          : value === "end" ? "right" : "left";
+      const hasVisualBox = (target: Element, targetCss: CSSStyleDeclaration) => {
+        if (targetCss.backgroundColor && targetCss.backgroundColor !== "rgba(0, 0, 0, 0)" && targetCss.backgroundColor !== "transparent") return true;
+        if (targetCss.backgroundImage && targetCss.backgroundImage !== "none") return true;
+        if (backgrounds.get(target)?.length) return true;
+        if (targetCss.boxShadow && targetCss.boxShadow !== "none") return true;
+        const borderWidths = [targetCss.borderTopWidth, targetCss.borderRightWidth, targetCss.borderBottomWidth, targetCss.borderLeftWidth];
+        if (borderWidths.some((side, idx) => parseSidePx(side, targetCss.borderWidth, idx) > 0.5)) return true;
+        const paddings = [targetCss.paddingTop, targetCss.paddingRight, targetCss.paddingBottom, targetCss.paddingLeft];
+        if (paddings.some((side, idx) => parseSidePx(side, targetCss.padding, idx) > 0.5)) return true;
+        return false;
+      };
+      const readPlainText = (node: Node, transform: string): string => {
+        if (node.nodeType === Node.TEXT_NODE) return applyPaintedTextCase(node.textContent || "", transform);
+        if (node instanceof Element) {
+          if (node.tagName === "BR") return "\n";
+          if (node.matches("script,style,noscript,template") || node.getAttribute("data-readdy-skip") === "1") return "";
+          const nCss = getComputedStyle(node);
+          if (nCss.display === "none" || nCss.visibility === "hidden" || nCss.opacity === "0") return "";
+          const nextTransform = nCss.textTransform && nCss.textTransform !== "none" ? nCss.textTransform : transform;
+          const childList = Array.from(node.childNodes || []);
+          if (childList.length) return childList.map((item) => readPlainText(item, nextTransform)).join("");
+          return applyPaintedTextCase(node.textContent || "", nextTransform);
+        }
+        return "";
+      };
       const inlineSentence = /^(p|span|h[1-6]|em|strong|small|label)$/.test(tag);
       const canMergeText = layout.mode !== "grid" &&
         !(layout.mode === "stack" && layout.direction === "horizontal" && !inlineSentence);
       const inlineTags = new Set(["SPAN", "BR", "EM", "STRONG", "B", "I", "SMALL", "WBR", "SUB", "SUP", "MARK"]);
-      const plainTextElement = (el: Element) => {
-        if (!canMergeText || el.matches("li,a[href],img,svg,video,button,input,textarea,select,form,iframe,canvas")) return false;
-        if (el.getAttribute("data-readdy-widget") || el.getAttribute("data-readdy-skip") === "1") return false;
-        if (el.querySelector("a[href],img,svg,video,button,input,textarea,select,form,iframe,canvas")) return false;
-        if (Array.from(el.children).some((nested) => !inlineTags.has(nested.tagName))) return false;
-        const size = fontPx(getComputedStyle(el).fontSize);
-        if (!size || !(el.textContent || "").trim()) return false;
-        return Array.from(el.querySelectorAll("*")).every((nested) => {
+      const plainTextElement = (target: Element) => {
+        if (!canMergeText || target.matches("li,a[href],img,svg,video,button,input,textarea,select,form,iframe,canvas")) return false;
+        if (target.getAttribute("data-readdy-widget") || target.getAttribute("data-readdy-skip") === "1" || target.getAttribute("data-readdy-appear")) return false;
+        if (target.querySelector("a[href],img,svg,video,button,input,textarea,select,form,iframe,canvas")) return false;
+        if (Array.from(target.children).some((nested) => !inlineTags.has(nested.tagName))) return false;
+        const targetCss = getComputedStyle(target);
+        if (targetCss.display === "none" || targetCss.visibility === "hidden" || targetCss.opacity === "0") return false;
+        if (targetCss.position === "absolute" || targetCss.position === "fixed") return false;
+        if (hasVisualBox(target, targetCss)) return false;
+        const targetMaxW = targetCss.maxWidth && targetCss.maxWidth.endsWith("px") ? Number.parseFloat(targetCss.maxWidth) : undefined;
+        if (targetMaxW && Number.isFinite(targetMaxW) && containerContentWidth > 0 && targetMaxW < containerContentWidth - 8) return false;
+        const targetBox = target.getBoundingClientRect();
+        if (targetBox.width <= 0 || targetBox.height <= 0) return false;
+        const size = fontPx(targetCss.fontSize);
+        if (!size || !(target.textContent || "").trim()) return false;
+        return Array.from(target.querySelectorAll("*")).every((nested) => {
           if (nested.tagName === "BR") return true;
           const nestedCss = getComputedStyle(nested);
-          if (nestedCss.display === "none" || nestedCss.visibility === "hidden") return true;
+          if (nestedCss.display === "none" || nestedCss.visibility === "hidden" || nestedCss.opacity === "0") return true;
+          if (hasVisualBox(nested, nestedCss)) return false;
           return fontPx(nestedCss.fontSize) === size;
         });
       };
-      type TextPiece = { text: string; left: number; top: number; right: number; bottom: number; size: number; source: Element; ink: boolean };
+      type TextPiece = {
+        text: string;
+        left: number;
+        top: number;
+        right: number;
+        bottom: number;
+        size: number;
+        lineH: number;
+        color: string;
+        weight: number;
+        align: string;
+        source: Element;
+        ink: boolean;
+      };
       const pieces: TextPiece[] = [];
       const nextRow = (previous: TextPiece, piece: TextPiece) =>
-        piece.top - previous.top > Math.max(6, Math.min(previous.bottom - previous.top, piece.bottom - piece.top) * 0.45);
+        piece.top >= previous.bottom - 2 ||
+        piece.top - previous.top > Math.max(6, Math.min(previous.lineH, piece.lineH) * 0.45);
       const flushPieces = () => {
         if (!pieces.length) return;
         const ordered = pieces.slice().sort((a, b) => a.top - b.top || a.left - b.left);
         let text = "";
         let previous: TextPiece | null = null;
-        const rowTops: number[] = [];
+        const rowSpans: Array<{ left: number; right: number; top: number; bottom: number; ink: boolean; source: Element }> = [];
+        const activePieces: TextPiece[] = [];
         for (const piece of ordered) {
           const part = piece.text.replace(/[^\S\n]+/g, " ").replace(/ *\n */g, "\n").trim();
           if (!part) continue;
+          activePieces.push(piece);
           const row = !previous || nextRow(previous, piece);
           if (!previous) text = part;
           else if (row) text += "\n" + part;
           else text += (/\s$/.test(text) ? "" : " ") + part;
-          if (row) rowTops.push(piece.top);
+          if (row) {
+            rowSpans.push({
+              left: piece.left,
+              right: piece.right,
+              top: piece.top,
+              bottom: piece.bottom,
+              ink: piece.ink,
+              source: piece.source,
+            });
+          } else {
+            const currentRow = rowSpans[rowSpans.length - 1];
+            currentRow.left = Math.min(currentRow.left, piece.left);
+            currentRow.right = Math.max(currentRow.right, piece.right);
+            currentRow.top = Math.min(currentRow.top, piece.top);
+            currentRow.bottom = Math.max(currentRow.bottom, piece.bottom);
+            currentRow.ink = currentRow.ink && piece.ink;
+          }
           previous = piece;
         }
-        if (text) {
-          const sourceCss = getComputedStyle(ordered[0].source);
-          const left = Math.min(...ordered.map((piece) => piece.left));
-          const top = Math.min(...ordered.map((piece) => piece.top));
-          const sourceTag = ordered[0].source.tagName.toLowerCase();
-          const inkWidth = Math.max(...ordered.map((piece) => piece.right - piece.left));
-          const width = ordered.some((piece) => piece.ink) ? inkWidth + Math.max(12, inkWidth * 0.06) : inkWidth;
-          const stride = rowTops.length > 1 ? rowTops[1] - rowTops[0] : 0;
-          const flowText = layout.mode === "stack" && layout.direction !== "horizontal";
+        if (text && activePieces.length && rowSpans.length) {
+          const sourceCss = getComputedStyle(activePieces[0].source);
+          const left = Math.min(...activePieces.map((piece) => piece.left));
+          const top = Math.min(...activePieces.map((piece) => piece.top));
+          const bottom = Math.max(...activePieces.map((piece) => piece.bottom));
+          const sourceTag = activePieces[0].source.tagName.toLowerCase();
+          const rowWidth = Math.max(...rowSpans.map((span) => span.right - span.left));
+          const widthBuffer = activePieces.some((piece) => piece.ink)
+            ? Math.max(12, rowWidth * 0.06)
+            : Math.max(8, rowWidth * 0.05);
+          const width = rowWidth + widthBuffer;
+          const rawLineHeight = sourceCss.lineHeight;
+          const parsedLineHeight = rawLineHeight && rawLineHeight.endsWith("px") ? Number.parseFloat(rawLineHeight) : NaN;
+          const hasExplicitLineHeight = Number.isFinite(parsedLineHeight) && parsedLineHeight > 0;
+          const sourceSize = fontPx(sourceCss.fontSize) || activePieces[0].size || 16;
+          const sameSourceInkStride =
+            !hasExplicitLineHeight &&
+            rowSpans.length > 1 &&
+            rowSpans[0].ink &&
+            rowSpans[1].ink &&
+            rowSpans[0].source === rowSpans[1].source
+              ? rowSpans[1].top - rowSpans[0].top
+              : 0;
+          const validStride = sameSourceInkStride >= sourceSize * 0.9 && sameSourceInkStride <= sourceSize * 2.2
+            ? sameSourceInkStride
+            : 0;
+          const resolvedLineHeight = hasExplicitLineHeight
+            ? rawLineHeight
+            : validStride > 0
+              ? Math.round(validStride * 10) / 10 + "px"
+              : rawLineHeight;
+          const pieceLineH = linePx(resolvedLineHeight, sourceSize);
+          const singleLinePiece = rowSpans.length <= 1 && !text.includes("\n") && (bottom - top) <= pieceLineH * 1.6;
+          const narrowPiece = containerContentWidth > 0 ? rowWidth < containerContentWidth - 8 : true;
+          const isVerticalStack = layout.mode === "stack" && layout.direction !== "horizontal";
+          const isHorizontalStack = layout.mode === "stack" && layout.direction === "horizontal";
+          let textLayout: Record<string, unknown>;
+          if (isVerticalStack) {
+            const needsAutoInVertical = singleLinePiece && narrowPiece &&
+              (layout.align === "center" || layout.align === "end");
+            textLayout = { position: "relative", width: needsAutoInVertical ? "auto" : "100%", height: "auto" };
+          } else if (isHorizontalStack) {
+            const flexGrow = Number.parseFloat(sourceCss.flexGrow || "0") || 0;
+            const hWidth = singleLinePiece && narrowPiece
+              ? "auto"
+              : flexGrow > 0
+                ? `${Math.max(1, Math.round(flexGrow))}fr`
+                : !narrowPiece
+                  ? "100%"
+                  : round(Math.max(24, width));
+            textLayout = { position: "relative", width: hWidth, height: "auto" };
+          } else {
+            textLayout = {
+              position: "absolute",
+              left: round(left - box.left),
+              top: round(top - box.top),
+              width: round(Math.max(24, width)),
+              height: "auto",
+            };
+          }
           children.push({
             id: id + "-text-" + children.length,
             type: "text",
             text,
             htmlTag: /^h[1-6]$/.test(sourceTag) ? sourceTag : "p",
-            layout: flowText
-              ? { position: "relative", width: "100%", height: "auto" }
-              : {
-                  position: "absolute",
-                  left: round(left - box.left),
-                  top: round(top - box.top),
-                  width: round(Math.max(24, width)),
-                  height: "auto",
-                },
+            layout: textLayout,
             style: {
               color: color(sourceCss.color),
               fontFamily: sourceCss.fontFamily,
               fontSize: sourceCss.fontSize,
               fontWeight: Number.parseInt(sourceCss.fontWeight, 10),
-              lineHeight: stride > 0 ? Math.round(stride * 10) / 10 + "px" : sourceCss.lineHeight,
+              lineHeight: resolvedLineHeight,
               letterSpacing: sourceCss.letterSpacing,
-              textAlign: sourceCss.textAlign === "center" || sourceCss.textAlign === "right" || sourceCss.textAlign === "justify"
-                ? sourceCss.textAlign
-                : sourceCss.textAlign === "end" ? "right" : "left",
+              textAlign: normAlign(sourceCss.textAlign),
             },
           });
         }
@@ -856,33 +971,66 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
       };
       const pushPiece = (piece: TextPiece) => {
         const previous = pieces[pieces.length - 1];
-        const sameSize = !previous || previous.size === piece.size;
-        const near = !previous || (() => {
+        const canMergeWithPrev = !previous || (() => {
+          if (previous.size !== piece.size) return false;
           const sameLine = !nextRow(previous, piece);
-          const gap = sameLine ? piece.left - previous.right : piece.top - previous.bottom;
-          const line = Math.max(8, piece.bottom - piece.top, previous.bottom - previous.top);
-          return gap <= line * 0.85;
+          const sameColor = previous.color === piece.color;
+          const sameWeight = previous.weight === piece.weight;
+          const sameAlign = previous.align === piece.align;
+          const line = Math.max(8, previous.lineH, piece.lineH);
+          if (sameLine) {
+            const inlineRun = inlineSentence && layout.mode !== "stack" && (previous.ink || piece.ink);
+            if (!inlineRun && (!sameColor || !sameWeight || !sameAlign)) return false;
+            const gap = piece.left - previous.right;
+            return gap <= line * 0.85;
+          }
+          if (layout.mode === "stack" && layout.direction === "vertical" && !previous.ink && !piece.ink) {
+            return false;
+          }
+          if (!sameColor || !sameWeight || !sameAlign) return false;
+          const gap = piece.top - previous.bottom;
+          if (!previous.ink && !piece.ink) {
+            if (gap > 2) return false;
+          } else if (gap > line * 0.85) {
+            return false;
+          }
+          if (piece.align === "left" && Math.abs(piece.left - previous.left) > Math.max(16, line)) {
+            return false;
+          }
+          return true;
         })();
-        if (!sameSize || !near) flushPieces();
+        if (!canMergeWithPrev) flushPieces();
         pieces.push(piece);
       };
       directNodes.forEach((child, index) => {
         if (child instanceof Element) {
           if (child.tagName === "BR" && pieces.length) {
             const previous = pieces[pieces.length - 1];
-            pieces.push({ text: "\n", left: previous.left, top: previous.bottom, right: previous.left, bottom: previous.bottom + 1, size: previous.size, source: previous.source, ink: previous.ink });
+            pieces.push({
+              ...previous,
+              text: "\n",
+              left: previous.left,
+              top: previous.bottom,
+              right: previous.left,
+              bottom: previous.bottom + 1,
+            });
             return;
           }
           if (plainTextElement(child)) {
             const childCss = getComputedStyle(child);
             const childBox = child.getBoundingClientRect();
+            const childSize = fontPx(childCss.fontSize);
             pushPiece({
-              text: applyPaintedTextCase(child.textContent || "", childCss.textTransform),
+              text: readPlainText(child, childCss.textTransform),
               left: childBox.left,
               top: childBox.top,
               right: childBox.right,
               bottom: childBox.bottom,
-              size: fontPx(childCss.fontSize),
+              size: childSize,
+              lineH: linePx(childCss.lineHeight, childSize),
+              color: color(childCss.color),
+              weight: Number.parseInt(childCss.fontWeight, 10) || 400,
+              align: normAlign(childCss.textAlign),
               source: child,
               ink: false,
             });
@@ -896,6 +1044,10 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
         }
         if (child.nodeType === Node.TEXT_NODE && child.textContent?.trim()) {
           const size = fontPx(css.fontSize);
+          const elLineH = linePx(css.lineHeight, size);
+          const elColor = color(css.color);
+          const elWeight = Number.parseInt(css.fontWeight, 10) || 400;
+          const elAlign = normAlign(css.textAlign);
           const lines = readPaintedTextLines(child);
           if (canMergeText) {
             for (const line of lines) {
@@ -906,6 +1058,10 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
                 right: line.right,
                 bottom: line.bottom,
                 size,
+                lineH: elLineH,
+                color: elColor,
+                weight: elWeight,
+                align: elAlign,
                 source: el,
                 ink: true,
               });
@@ -918,6 +1074,10 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
               right: Math.max(...lines.map((line) => line.right)),
               bottom: Math.max(...lines.map((line) => line.bottom)),
               size,
+              lineH: elLineH,
+              color: elColor,
+              weight: elWeight,
+              align: elAlign,
               source: el,
               ink: true,
             });
@@ -926,6 +1086,24 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
         }
       });
       flushPieces();
+    }
+    if (layout.mode === "stack" || layout.mode === "grid") {
+      const hasInFlowChild = children.some((item) => {
+        const pos = (item as { layout?: { position?: string } })?.layout?.position;
+        return pos !== "absolute" && pos !== "fixed";
+      });
+      if (!hasInFlowChild) {
+        delete layout.mode;
+        delete layout.direction;
+        delete layout.columns;
+        delete layout.gap;
+        delete layout.padding;
+        delete layout.align;
+        delete layout.justify;
+        delete layout.measuredHeight;
+        delete layout.minHeight;
+        layout.height = round(box.height);
+      }
     }
     if (!children.length && !style.background && !imageUrl && !gradient && !style.border) return null;
     if (css.display === "contents") limitations.add("display: contents 版面需要人工覆核");

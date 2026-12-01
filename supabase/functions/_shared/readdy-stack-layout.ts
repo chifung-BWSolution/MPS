@@ -250,7 +250,7 @@ export function inferContainerStackLayout(
     const rawAlign = String(css.alignItems || "stretch").trim().toLowerCase();
     let align: InferredContainerLayout["align"] = rawAlign === "center"
       ? "center"
-      : rawAlign === "flex-end" || rawAlign === "end"
+      : rawAlign === "flex-end" || rawAlign === "end" || (isRow && (rawAlign === "baseline" || rawAlign === "last baseline"))
         ? "end"
         : "start";
     if (isCol && (rawAlign === "stretch" || rawAlign === "normal" || !rawAlign) && flowChildren.every((child) => child.centered)) {

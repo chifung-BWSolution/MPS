@@ -791,13 +791,17 @@ const PAGE_EXEC_CHAR_LIMIT = 180_000;
 const PAGE_EXEC_SMALL_BATCH_CHAR_LIMIT = 90_000;
 
 function isFlowLayout(node: SceneNode | undefined): boolean {
-  return Boolean(
-    node &&
-      node.type !== "text" &&
-      node.type !== "image" &&
-      node.type !== "widget" &&
-      (node.layout?.mode === "stack" || node.layout?.mode === "grid"),
-  );
+  if (
+    !node ||
+    node.type === "text" ||
+    node.type === "image" ||
+    node.type === "widget" ||
+    (node.layout?.mode !== "stack" && node.layout?.mode !== "grid")
+  ) {
+    return false;
+  }
+  const children = (node.children || []).filter(isSceneNode);
+  return children.some((child) => child.layout?.position !== "absolute" && child.layout?.position !== "fixed");
 }
 
 function canUseFlowRoots(
@@ -884,13 +888,22 @@ function buildRenderedOps(
       widgetKind === "card-slider" || widgetKind === "marquee" || widgetKind === "nav-dropdown"
         ? Math.max(5, Number(layout?.zIndex) || 0)
         : (isFixed ? (layout?.zIndex ?? 50) : layout?.zIndex);
+    const downgradedFlow =
+      !isFlow &&
+      node.type !== "text" &&
+      node.type !== "image" &&
+      node.type !== "widget" &&
+      (layout?.mode === "stack" || layout?.mode === "grid");
+    const resolvedHeight = downgradedFlow && layout?.height === "auto" && layout?.measuredHeight
+      ? layout.measuredHeight
+      : layout?.height;
     const geometry = {
       visible: true,
       position: isFixed ? "fixed" : isAbsolute ? "absolute" : "relative",
       width: layout?.width,
-      height: layout?.height,
+      height: resolvedHeight,
       maxWidth: !isAbsolute ? layout?.maxWidth : undefined,
-      minHeight: layout?.minHeight,
+      minHeight: downgradedFlow ? undefined : layout?.minHeight,
       zIndex: effectiveZ,
       opacity: style?.opacity,
       left: isAbsolute ? (isFixed ? layout?.left || "0px" : layout?.left) : undefined,
