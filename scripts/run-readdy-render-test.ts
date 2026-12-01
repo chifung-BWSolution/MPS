@@ -212,6 +212,45 @@ const output = ts.transpileModule(mapper + '\nexport { buildRenderedOps, buildFr
 }).outputText;
 const { buildRenderedOps, buildFramerProgram, canUseFlowRoots, collectCodeComponents } = await import('data:text/javascript;base64,' + Buffer.from(output).toString('base64'));
 const ops = buildRenderedOps({ id: 'dom-0', renderedScenes: { desktop: root, tablet: root, phone } });
+{
+  const vertical = { position: 'relative', mode: 'stack', direction: 'vertical', height: 'auto' } as const;
+  const menu = {
+    id: 'nav', type: 'section', htmlTag: 'nav',
+    layout: { ...vertical, width: '1050.4px' },
+    children: [{
+      id: 'nav-list', type: 'stack', htmlTag: 'ul',
+      layout: { ...vertical, direction: 'horizontal', width: '100%', gap: '28px' },
+      children: ['主頁', '關於我們'].map((text, i) => ({
+        id: 'li-' + i, type: 'stack', htmlTag: 'li',
+        layout: { ...vertical, width: i === 0 ? '26.3px' : '52.6px' },
+        children: [{
+          id: 'link-' + i, type: 'stack', htmlTag: 'a', href: i === 0 ? '/' : '/about',
+          layout: { ...vertical, width: '100%' },
+          children: [{ id: 'text-' + i, type: 'text', text, layout: { position: 'relative', width: '100%', height: 'auto' } }],
+        }],
+      })),
+    }],
+  };
+  const phoneMenu = {
+    ...menu,
+    children: [{ ...menu.children[0], layout: { ...vertical, width: '100%' as const } }],
+  };
+  const navOps = buildRenderedOps({
+    id: 'test-navbar', renderedScenes: {
+      desktop: { id: 'header', type: 'section', htmlTag: 'header', layout: vertical, children: [menu] },
+      phone: { id: 'header', type: 'section', htmlTag: 'header', layout: vertical, children: [phoneMenu] },
+    },
+  });
+  const about = navOps.find((op: { attrs: Record<string, unknown> }) => op.attrs.text === '關於我們');
+  assert.equal(about?.attrs.width, 'auto');
+  assert.equal(about?.responsive?.phone?.width, '100%');
+  let current = about;
+  for (let layer = 0; layer < 4; layer++) {
+    current = navOps.find((op: { id: string }) => op.id === current?.parent);
+    assert.equal(current?.attrs.width, 'auto', 'desktop menu wrapper fits its content');
+  }
+  assert.equal(navOps.find((op: { attrs: Record<string, unknown> }) => op.attrs.link === '/about')?.attrs.width, 'auto');
+}
 assert.equal(ops[0].attrs.elementId, 'readdy-dom-0');
 assert.equal(ops[0].responsive.phone.height, '600px');
 assert.equal(ops[1].attrs.text, title);

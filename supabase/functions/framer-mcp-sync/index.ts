@@ -874,7 +874,34 @@ function buildRenderedOps(
     Boolean(item && (item.type === "text" || (item.children || []).some(hasTextNode)));
   const isFullWidthNode = (item: SceneNode | undefined): boolean =>
     Boolean(item && item.layout?.width === "100%" && (!item.layout?.left || item.layout.left === "0px"));
-  const attributes = (node: SceneNode | undefined, root: boolean, parentIsFlow = false): Record<string, unknown> => {
+  const variants = readVariants(scenes);
+  const navWidthByDevice = { desktop: new Set<SceneNode>(), tablet: new Set<SceneNode>(), phone: new Set<SceneNode>() };
+  const findNavLists = (node: SceneNode, root: boolean, fitNavWidth: Set<SceneNode>) => {
+    const list = node.children?.length === 1 ? node.children[0] : undefined;
+    if (node.htmlTag === "nav" && list && /^(ul|ol)$/.test(list.htmlTag || "") &&
+      list.layout?.mode === "stack" && list.layout.direction === "horizontal" && list.layout.position === "relative" &&
+      list.children?.length) {
+      const links = list.children.flatMap((item) => {
+        const link = item.children?.length === 1 ? item.children[0] : undefined;
+        const label = link?.children?.length === 1 ? link.children[0] : undefined;
+        return item.htmlTag === "li" && link?.htmlTag === "a" && link.href &&
+          label?.type === "text" && label.text && !label.text.includes("\n") &&
+          [item, link, label].every((layer) => layer.layout?.position === "relative")
+          ? [[item, link, label]] : [];
+      });
+      if (links.length === list.children.length) {
+        if (!root) fitNavWidth.add(node);
+        fitNavWidth.add(list);
+        for (const layers of links) for (const layer of layers) fitNavWidth.add(layer);
+      }
+    }
+    for (const child of node.children || []) if (isSceneNode(child)) findNavLists(child, false, fitNavWidth);
+  };
+  for (const device of devices) {
+    const root = variants[device];
+    if (root) findNavLists(root, true, navWidthByDevice[device]);
+  }
+  const attributes = (node: SceneNode | undefined, root: boolean, parentIsFlow: boolean, device: typeof devices[number]): Record<string, unknown> => {
     if (!node) return { visible: false, ...(root ? { height: "0px" } : {}) };
     const style = node.style;
     const layout = node.layout;
@@ -900,7 +927,7 @@ function buildRenderedOps(
     const geometry = {
       visible: true,
       position: isFixed ? "fixed" : isAbsolute ? "absolute" : "relative",
-      width: layout?.width,
+      width: navWidthByDevice[device].has(node) ? "auto" : layout?.width,
       height: resolvedHeight,
       maxWidth: !isAbsolute ? layout?.maxWidth : undefined,
       minHeight: downgradedFlow ? undefined : layout?.minHeight,
@@ -974,15 +1001,15 @@ function buildRenderedOps(
     const rootIsFlow = Boolean(root && isFlowLayout(primaryNode));
     const centerStage = Boolean(root && !rootIsFlow && stageWidths && isFullWidthNode(variants.desktop));
     const attrs: Record<string, unknown> = {
-      ...attributes(primaryNode, root, Boolean(parentFlows.desktop)),
-      ...(!variants.desktop ? attributes(undefined, root, Boolean(parentFlows.desktop)) : {}),
+      ...attributes(primaryNode, root, Boolean(parentFlows.desktop), variants.desktop ? "desktop" : variants.tablet ? "tablet" : "phone"),
+      ...(!variants.desktop ? attributes(undefined, root, Boolean(parentFlows.desktop), "desktop") : {}),
       ...(centerStage ? { layout: "stack", stackDirection: "vertical", stackAlignment: "center" } : {}),
       name: (node.name || node.text || node.type).slice(0, 60),
       ...(root ? { elementId: `readdy-${section.id}` } : {}),
     };
     const replica = (device: "tablet" | "phone") => {
       const variant = variants[device];
-      const overrides = attributes(variant, root, Boolean(parentFlows[device] ?? parentFlows.desktop));
+      const overrides = attributes(variant, root, Boolean(parentFlows[device] ?? parentFlows.desktop), device);
       if (!variant) return overrides;
       if ((attrs.fill || backgroundUrl) && !overrides.fill && !asset(variant)) overrides.fill = "rgba(0, 0, 0, 0)";
       if (attrs.radius && !overrides.radius) overrides.radius = "0px";
@@ -1119,7 +1146,7 @@ function buildRenderedOps(
     };
     for (const child of children.values()) visit(child, id, false, childFlows);
   };
-  visit(readVariants(scenes), "$bp", true);
+  visit(variants, "$bp", true);
   return ops;
 }
 
