@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Buffer } from 'node:buffer';
 import ts from 'typescript';
-import { captureRenderedPage, captureVisiblePage, discardProbeOverlays, extractInteractiveWidgets, extractSharedChromeFromScenes, formatBrowserlessError, publishCapturedImages, resolveRenderUrl } from '../supabase/functions/_shared/readdy-render.ts';
+import { captureRenderedPage, captureVisiblePage, discardProbeOverlays, extractInteractiveWidgets, extractSharedChromeFromScenes, formatBrowserlessError, mergeFooterAcrossViewports, mergeNavbarAcrossViewports, prepareNavigationForImport, publishCapturedImages, resolveRenderUrl } from '../supabase/functions/_shared/readdy-render.ts';
 import { fitCapturedImage, splitCssLayers } from '../supabase/functions/_shared/readdy-image-layout.ts';
 import { CAPTURE_DEVICES, comparePageLayouts, LAYOUT_MEASUREMENT_VERSION, type PageLayout } from '../supabase/functions/_shared/readdy-layout-score.ts';
 import { inferContainerStackLayout } from '../supabase/functions/_shared/readdy-stack-layout.ts';
@@ -3353,6 +3353,175 @@ assert.equal(
       const skipFooter = JSON.parse(String((footerEl2.getAttribute as (k: string) => string)('data-readdy-widget')));
       assert.deepEqual(skipNav, { kind: 'navbar', locale: 'en', useSharedPreset: true });
       assert.deepEqual(skipFooter, { kind: 'footer', locale: 'en', useSharedPreset: true });
+
+      // --- 2b. Faithful Multi-Tier Navbar Capture (HK Event Show layout), Language Switcher, Transparent Scroll, Tree Image Upload & Framer auto height ---
+      assert.equal(renderedNavOps[0].attrs.height, 'auto', 'buildRenderedOps wrapper FrameNode uses height=auto');
+      assert.equal(renderedNavOps[1].attrs.height, 'auto', 'buildRenderedOps ReaddyNavbar instance uses height=auto (no 200px stretch)');
+
+      const treeDataUrl = 'data:image/png;base64,iVBORw0KGgo=';
+      const treeUploadScene = {
+        desktop: [{
+          id: 'dom-0',
+          type: 'widget',
+          widget: {
+            kind: 'navbar',
+            locale: 'zh',
+            desktopTree: { tag: 'header', children: [{ tag: 'img', src: treeDataUrl, alt: 'icon' }] },
+            mobileTree: { tag: 'header', children: [{ tag: 'img', src: treeDataUrl, alt: 'icon' }] },
+          },
+        }],
+        tablet: [],
+        phone: [],
+      };
+      await publishCapturedImages(treeUploadScene, async (name) => `https://cdn.example/${name}`);
+      assert.match(treeUploadScene.desktop[0].widget.desktopTree.children[0].src, /^https:\/\/cdn\.example\/visual-\d+\.png$/);
+      assert.match(treeUploadScene.desktop[0].widget.mobileTree.children[0].src, /^https:\/\/cdn\.example\/visual-\d+\.png$/);
+
+      const hkDom = (tag: string, rect: { left: number; top: number; width: number; height: number }, style: Record<string, string>, children: unknown[] = [], text = '', attrs: Record<string, string> = {}) => {
+        const el = mkDom(tag, rect, style, children, text, attrs) as Record<string, unknown>;
+        if (text && children.length === 0) {
+          el.childNodes = [{ nodeType: 3, textContent: text }];
+        } else if (text && children.length > 0) {
+          el.childNodes = [...children, { nodeType: 3, textContent: text }];
+        } else {
+          el.childNodes = children;
+        }
+        el.dispatchEvent = () => true;
+        el.click = () => {};
+        return el;
+      };
+
+      // 3-tier HK Event Show header
+      const topIcon = hkDom('i', { left: 1120, top: 10, width: 14, height: 14 }, { fontFamily: 'remixicon', color: 'rgb(255, 255, 255)', display: 'inline-block' }, [], '');
+      const topLink = hkDom('a', { left: 1140, top: 8, width: 120, height: 18 }, { color: 'rgb(255, 255, 255)', fontSize: '12px' }, [topIcon], '(+852) 2185 7377', { href: 'tel:+85221857377' });
+      const topSlogan = hkDom('span', { left: 40, top: 8, width: 320, height: 18 }, { color: 'rgb(255, 255, 255)', fontSize: '12px' }, [], '香港模特兒活動策劃中心 · since 2009');
+      const topBarRow = hkDom('div', { left: 0, top: 0, width: 1440, height: 32 }, { backgroundColor: 'rgb(17, 17, 17)', display: 'flex', justifyContent: 'space-between' }, [topSlogan, topLink]);
+
+      const badgeText = hkDom('div', { left: 40, top: 44, width: 38, height: 38 }, { backgroundColor: 'rgb(172, 37, 54)', borderRadius: '10px', color: 'rgb(255, 255, 255)', overflow: 'hidden' }, [], 'HK');
+      const brandTitle = hkDom('span', { left: 90, top: 44, width: 160, height: 22 }, { color: 'rgb(172, 37, 54)', fontSize: '18px', fontWeight: '700' }, [], 'HK EVENT SHOW');
+      const brandSub = hkDom('span', { left: 90, top: 68, width: 160, height: 14 }, { color: 'rgb(120, 110, 105)', fontSize: '11px' }, [], '香港模特兒 · 活動策劃');
+      const brandTextCol = hkDom('div', { left: 90, top: 44, width: 160, height: 38 }, { display: 'flex', flexDirection: 'column' }, [brandTitle, brandSub]);
+      const hkBrandA = hkDom('a', { left: 40, top: 44, width: 210, height: 38 }, { display: 'flex', color: 'rgb(172, 37, 54)' }, [badgeText, brandTextCol], '', { href: '/' });
+      const hkCtaA = hkDom('a', { left: 1260, top: 44, width: 120, height: 40 }, { backgroundColor: 'rgb(172, 37, 54)', color: 'rgb(255, 255, 255)', borderRadius: '9999px' }, [], '網上報價', { href: '/quote' });
+      const middleRow = hkDom('div', { left: 0, top: 32, width: 1440, height: 64 }, { display: 'flex', justifyContent: 'space-between' }, [hkBrandA, hkCtaA]);
+
+      const hiddenSubLink = hkDom('a', { left: 300, top: 140, width: 120, height: 24 }, { display: 'none', color: 'rgb(45, 39, 37)' }, [], '隱藏子選單', { href: '/hidden-sub' });
+      const ddPanel = hkDom('ul', { left: 300, top: 136, width: 160, height: 40 }, { display: 'none', backgroundColor: 'rgb(22, 22, 22)' }, [hiddenSubLink]);
+      const ddBtn = hkDom('button', { left: 300, top: 104, width: 70, height: 24 }, { color: 'rgb(45, 39, 37)', fontSize: '13px' }, [], '服務 ▾');
+      const ddLi = hkDom('div', { left: 300, top: 104, width: 80, height: 24 }, {}, [ddBtn, ddPanel]);
+
+      const navLink1 = hkDom('a', { left: 120, top: 104, width: 48, height: 24 }, { color: 'rgb(45, 39, 37)', fontSize: '13px' }, [], '主頁', { href: '/' });
+      const navLink2 = hkDom('a', { left: 190, top: 104, width: 64, height: 24 }, { color: 'rgb(45, 39, 37)', fontSize: '13px' }, [], '關於我們', { href: '/about' });
+      const navLinkActive = hkDom('a', { left: 400, top: 104, width: 64, height: 24 }, { color: 'rgb(172, 37, 54)', fontSize: '13px' }, [], '才藝表演', { href: '/talent-show' });
+      const langA1 = hkDom('a', { left: 1180, top: 104, width: 40, height: 24 }, { color: 'rgb(45, 39, 37)', fontSize: '12px' }, [], '繁體', { href: '/', 'data-lang-switch': '1' });
+      const langA2 = hkDom('a', { left: 1225, top: 104, width: 32, height: 24 }, { color: 'rgb(45, 39, 37)', fontSize: '12px' }, [], 'EN', { href: '/en/', 'data-lang-switch': '1' });
+      const langWrap = hkDom('span', { left: 1180, top: 104, width: 80, height: 24 }, {}, [langA1, langA2], '', { 'data-readdy-lang-wrapper': '1' });
+      const collapsedDrawerLink = hkDom('a', { left: 20, top: 140, width: 120, height: 24 }, { color: 'rgb(45, 39, 37)' }, [], '手機專屬項目', { href: '/mobile-only' });
+      const collapsedDrawer = hkDom('div', { left: 0, top: 136, width: 390, height: 0 }, { overflow: 'hidden' }, [collapsedDrawerLink]);
+
+      const hkNav = hkDom('nav', { left: 0, top: 96, width: 1440, height: 40 }, { display: 'flex', justifyContent: 'center', gap: '20px' }, [navLink1, navLink2, ddLi, navLinkActive, langWrap]);
+      const hkHeader = hkDom('header', { left: 0, top: 0, width: 1440, height: 136 }, { position: 'fixed', backgroundColor: 'rgb(251, 249, 245)' }, [topBarRow, middleRow, hkNav, collapsedDrawer]);
+      hkHeader.setAttribute('data-readdy-lang-links', JSON.stringify([{ label: '繁體', href: '/' }, { label: 'EN', href: '/en/' }]));
+      hkHeader.setAttribute('data-readdy-nav-initial', JSON.stringify({ bg: 'rgba(0, 0, 0, 0)', text: 'rgb(45, 39, 37)', brandColor: 'rgb(172, 37, 54)', shadow: 'none' }));
+      hkHeader.setAttribute('data-readdy-nav-scrolled', JSON.stringify({ bg: 'rgb(251, 249, 245)', text: 'rgb(45, 39, 37)', shadow: '0 2px 8px rgba(0,0,0,0.08)' }));
+
+      const hkBody = hkDom('body', { left: 0, top: 0, width: 1440, height: 900 }, {}, [hkHeader]);
+      (globalThis as Record<string, unknown>).Node = { TEXT_NODE: 3 };
+      (globalThis as Record<string, unknown>).document = {
+        documentElement: { clientWidth: 1440, scrollHeight: 900 },
+        body: hkBody,
+        querySelector: (s: string) => (hkBody.querySelector as (sel: string) => unknown)(s),
+        querySelectorAll: (s: string) => (hkBody.querySelectorAll as (sel: string) => unknown[])(s),
+        getElementById: () => null,
+        createElement: () => ({
+          width: 28,
+          height: 28,
+          getContext: () => ({ fillRect: () => {}, fillText: () => {} }),
+          toDataURL: () => 'data:image/png;base64,iVBORw0KGgo=',
+        }),
+      };
+      (globalThis as Record<string, unknown>).getComputedStyle = (el: { styleMap: Record<string, string> }, pseudo?: string) => {
+        if (pseudo === '::before' && el === topIcon) {
+          return { content: '"\\e900"', fontFamily: 'remixicon', fontSize: '14px', color: 'rgb(255, 255, 255)' };
+        }
+        return el.styleMap;
+      };
+      (globalThis as Record<string, unknown>).location = { href: 'https://example.com/talent-show', pathname: '/talent-show' };
+      (globalThis as Record<string, unknown>).__readdyChromeOpts = { locale: 'zh' };
+
+      await extractInteractiveWidgets();
+      const hkWidget = JSON.parse(String((hkHeader.getAttribute as (k: string) => string)('data-readdy-widget')));
+      assert.equal(hkWidget.captureVersion, 2);
+      assert.equal(hkWidget.brandName, 'HK EVENT SHOW', 'Badge monogram HK is not concatenated onto brandName');
+      assert.equal(hkWidget.brandSubtitle, '香港模特兒 · 活動策劃');
+      assert.equal(hkWidget.textColor, 'rgb(45, 39, 37)', 'Majority nav link color wins over brand crimson');
+      assert.equal(hkWidget.activeLinkColor, 'rgb(172, 37, 54)', 'Active route color extracted separately');
+      assert.equal(hkWidget.showTopBar, true, 'Stacked utility topbar detected');
+      assert.equal(hkWidget.bgColor, 'transparent', 'Transparent initial palette bg preserved');
+      assert.equal(hkWidget.scrolledBgColor, 'rgb(251, 249, 245)', 'Scrolled bg preserved');
+      assert.ok(hkWidget.desktopTree && Array.isArray(hkWidget.desktopTree.children), 'Captured faithful desktopTree');
+      const capturedTopBar = hkWidget.desktopTree.children[0] as { role?: string; children?: Array<{ tag: string; children?: Array<{ tag: string; src?: string; text?: string }> }> };
+      const capturedTopLink = capturedTopBar.children?.[1];
+      assert.equal(capturedTopLink?.children?.[0]?.tag, 'img', 'Rasterized icon preserves DOM order before mixed text child');
+      assert.equal(capturedTopLink?.children?.[1]?.text, '(+852) 2185 7377', 'Mixed text node follows icon in DOM order');
+      assert.equal(hkWidget.items.some((it: { label: string }) => it.label === '主頁'), true, 'data-readdy-lang-links on <header> does not filter out nav links');
+      assert.equal(hkWidget.items.some((it: { label: string }) => it.label === '手機專屬項目'), false, 'Links inside collapsed height=0 drawer excluded');
+      assert.equal(hkWidget.items.some((it: { label: string }) => it.label === '隱藏子選單'), false, 'Hidden submenu links not flattened into top-level nav');
+      const ddCapturedItem = hkWidget.items.find((it: { label: string }) => it.label === '服務');
+      assert.equal(ddCapturedItem?.children?.[0]?.label, '隱藏子選單', 'Hidden submenu captured inside dropdown children');
+
+      // Render captured HK Event Show tree via ReaddyNavbar
+      const hkBundle = buildNavbarCodeComponent({ zh: hkWidget });
+      assert.match(hkBundle.source, /@framerSupportedLayoutHeight auto/);
+      assert.match(hkBundle.source, /@framerIntrinsicHeight 136/);
+      const hkRendered = runComponent(hkBundle, 1440, { locale: 'zh', style: { height: 200 } });
+      assert.equal((hkRendered.vnode.props.style as Record<string, unknown>).height, 'auto', 'Framer injected 200px height is stripped to auto');
+      assert.equal(findAll(hkRendered.vnode, (n) => n.props.className === 'readdy-navbar-topbar').length, 1, 'Captured topbar renders');
+      assert.equal(findAll(hkRendered.vnode, (n) => n.props.className === 'readdy-navbar-dropdown-trigger').length, 1, 'Captured dropdown trigger renders');
+      assert.equal(findAll(hkRendered.vnode, (n) => n.props.className === 'readdy-navbar-cta').length, 1, 'Captured CTA renders');
+
+      const hkNoTopbar = runComponent(hkBundle, 1440, { locale: 'zh', showTopBar: 'hide', showCta: 'hide' });
+      assert.equal(findAll(hkNoTopbar.vnode, (n) => n.props.className === 'readdy-navbar-topbar').length, 0, 'showTopBar=hide hides captured topbar');
+      assert.equal(findAll(hkNoTopbar.vnode, (n) => n.props.className === 'readdy-navbar-cta').length, 0, 'showCta=hide hides captured CTA');
+
+      // mergeNavbarAcrossViewports & mergeFooterAcrossViewports preserve desktop/tablet/phone trees & breakpoint
+      const mergeScenes = {
+        desktop: [{ id: 'dom-0', type: 'widget', widget: { ...hkWidget } }],
+        tablet: [{ id: 'dom-0', type: 'widget', widget: { kind: 'navbar', tabletTree: { tag: 'header', children: [{ tag: 'button', role: 'mobile-trigger' }] } } }],
+        phone: [{ id: 'dom-0', type: 'widget', widget: { kind: 'navbar', mobileTree: { tag: 'header', children: [{ tag: 'button', role: 'mobile-trigger' }] }, mobileLinks: [{ label: '主頁', href: '/' }] } }],
+      };
+      mergeNavbarAcrossViewports(mergeScenes as unknown as Parameters<typeof mergeNavbarAcrossViewports>[0]);
+      assert.equal((mergeScenes.desktop[0].widget as Record<string, unknown>).mobileBreakpoint, 1024);
+      assert.ok((mergeScenes.desktop[0].widget as Record<string, unknown>).mobileTree);
+      assert.ok((mergeScenes.desktop[0].widget as Record<string, unknown>).tabletTree);
+
+      // prepareNavigationForImport records initial & scrolled palette without mutating inline backgroundColor!
+      const prevWin = (globalThis as Record<string, unknown>).window;
+      const transparentFixedHeader = hkDom('header', { left: 0, top: 0, width: 1440, height: 72 }, { position: 'fixed', backgroundColor: 'rgba(0, 0, 0, 0)', boxShadow: 'none' }, [navLink1]);
+      (transparentFixedHeader as Record<string, unknown>).style = { setProperty: () => { throw new Error('Should not mutate inline style with !important'); } };
+      const prepBody = hkDom('body', { left: 0, top: 0, width: 1440, height: 900 }, {}, [transparentFixedHeader]);
+      let fakeScrollY = 0;
+      (globalThis as Record<string, unknown>).window = {
+        get scrollY() { return fakeScrollY; },
+        scrollTo: ({ top }: { top: number }) => {
+          fakeScrollY = top;
+          (transparentFixedHeader.styleMap as Record<string, string>).backgroundColor = top > 20 ? 'rgb(255, 255, 255)' : 'rgba(0, 0, 0, 0)';
+        },
+      };
+      (globalThis as Record<string, unknown>).document = {
+        documentElement: { clientWidth: 1440, scrollHeight: 900 },
+        body: prepBody,
+        querySelector: (s: string) => (prepBody.querySelector as (sel: string) => unknown)(s),
+        querySelectorAll: (s: string) => (prepBody.querySelectorAll as (sel: string) => unknown[])(s),
+      };
+      (globalThis as Record<string, unknown>).__readdyChromeOpts = {};
+      await prepareNavigationForImport();
+      const recordedInit = JSON.parse(String((transparentFixedHeader.getAttribute as (k: string) => string)('data-readdy-nav-initial')));
+      const recordedScrolled = JSON.parse(String((transparentFixedHeader.getAttribute as (k: string) => string)('data-readdy-nav-scrolled')));
+      assert.equal(recordedInit.bg, 'rgba(0, 0, 0, 0)');
+      assert.equal(recordedScrolled.bg, 'rgb(255, 255, 255)');
+      if (prevWin === undefined) delete (globalThis as Record<string, unknown>).window;
+      else (globalThis as Record<string, unknown>).window = prevWin;
     } finally {
       if (prevDoc === undefined) delete (globalThis as Record<string, unknown>).document;
       else (globalThis as Record<string, unknown>).document = prevDoc;

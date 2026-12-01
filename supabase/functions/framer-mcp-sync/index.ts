@@ -1045,7 +1045,7 @@ function buildRenderedOps(
             layout: "stack",
             stackDirection: "vertical",
             width: "100%",
-            height: isNavbar ? (base.height || "auto") : "auto",
+            height: "auto",
             overflow: isNavbar ? "visible" : "clip",
             htmlTag: isNavbar ? "header" : "footer",
           });
@@ -1076,7 +1076,7 @@ function buildRenderedOps(
             visible: true,
             position: "relative",
             width: "100%",
-            height: isNavbar ? "100%" : "auto",
+            height: "auto",
             name: isNavbar ? "ReaddyNavbar" : "ReaddyFooter",
           },
           responsive: {
@@ -1433,7 +1433,7 @@ function buildSectionOps(
         layout: "stack",
         stackDirection: "vertical",
         width: "100%",
-        height: isNavbar ? `${existingPreset?.height || 76}px` : "auto",
+        height: "auto",
         overflow: isNavbar ? "visible" : "clip",
         position: isNavbar ? "fixed" : undefined,
         top: isNavbar ? "0px" : undefined,
@@ -1452,7 +1452,7 @@ function buildSectionOps(
         visible: true,
         position: "relative",
         width: "100%",
-        height: isNavbar ? "100%" : "auto",
+        height: "auto",
         name: isNavbar ? "ReaddyNavbar" : "ReaddyFooter",
       },
     });

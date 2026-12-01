@@ -1748,9 +1748,21 @@ Deno.serve(async (req: Request) => {
       } catch (error) {
         return jsonResponse({ error: error instanceof Error ? error.message : "來源網址無效" }, 400);
       }
+      const existingNav = body.shared_chrome?.navbar?.[chromeLocale];
+      const existingFooter = body.shared_chrome?.footer?.[chromeLocale];
       const skipChromeCapture = {
-        navbar: Boolean(body.reuse_shared_chrome && body.shared_chrome?.navbar?.[chromeLocale]),
-        footer: Boolean(body.reuse_shared_chrome && body.shared_chrome?.footer?.[chromeLocale]),
+        navbar: Boolean(
+          body.reuse_shared_chrome &&
+          existingNav &&
+          (existingNav.captureVersion ?? 0) >= 2 &&
+          existingNav.desktopTree,
+        ),
+        footer: Boolean(
+          body.reuse_shared_chrome &&
+          existingFooter &&
+          (existingFooter.captureVersion ?? 0) >= 2 &&
+          existingFooter.desktopTree,
+        ),
       };
       pushLog("info", "ast", `擷取來源網站 ${url.href} 的桌面、平板和手機畫面`);
       const { scenes, geometry, ...renderedPage } = await captureRenderedPage(

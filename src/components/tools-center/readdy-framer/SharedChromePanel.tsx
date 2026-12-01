@@ -25,6 +25,7 @@ function defaultNavbarConfig(locale: string, analysis: ReaddyProjectAnalysis | n
     brandName: analysis?.projectName || 'Brand',
     brandHref: '/',
     items: [],
+    showTopBar: true,
     showDropdowns: true,
     showMobileMenu: true,
     showCta: true,
@@ -75,6 +76,7 @@ function defaultFooterConfig(locale: string, analysis: ReaddyProjectAnalysis | n
 
 const NAVBAR_CSS_CHIPS = [
   '.readdy-navbar',
+  '.readdy-navbar-topbar',
   '.readdy-navbar[data-scrolled="true"]',
   '.readdy-navbar-link',
   '.readdy-navbar-dropdown-panel',
@@ -219,17 +221,34 @@ export function SharedChromePanel({
       <div className="rounded-lg border border-slate-200/90 bg-slate-50/70 p-3.5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <div className="text-[12.5px] font-bold text-[#101B2D]">Navbar 設定（整合 Dropdown + Mobile Menu）</div>
+            <div className="flex items-center gap-2">
+              <div className="text-[12.5px] font-bold text-[#101B2D]">Navbar 設定（整合 Dropdown + Mobile Menu）</div>
+              {navConfig.desktopTree && (
+                <span className="rounded bg-teal-100/80 px-1.5 py-0.5 text-[10px] font-semibold text-[#08967F]">
+                  已擷取原站版型
+                </span>
+              )}
+            </div>
             <div className="text-[11px] text-slate-400">
               {sharedChrome?.navbar?.[selectedLocale]
                 ? `已提取 ${navConfig.items?.length || 0} 個導覽項目`
                 : '尚未擷取到此語系 Navbar，解析任一頁會自動帶入，也可直接配置'}
             </div>
           </div>
+          {navConfig.desktopTree && (
+            <button
+              type="button"
+              onClick={() => updateNavbar({ desktopTree: undefined, tabletTree: undefined, mobileTree: undefined })}
+              className="shrink-0 rounded border border-slate-200 bg-white px-2 py-1 text-[10.5px] font-medium text-slate-600 hover:border-slate-300 hover:text-[#101B2D]"
+            >
+              改用精簡模板
+            </button>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-2">
           {[
+            { key: 'showTopBar' as const, label: '頂部資訊列 (TopBar)' },
             { key: 'showDropdowns' as const, label: '顯示下拉選單' },
             { key: 'showMobileMenu' as const, label: '顯示手機漢堡選單' },
             { key: 'showCta' as const, label: '顯示 CTA 按鈕' },

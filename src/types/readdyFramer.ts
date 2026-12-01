@@ -238,6 +238,35 @@ export interface FramerIrDesignTokens {
   };
 }
 
+export type ReaddyChromeNodeRole =
+  | 'topbar'
+  | 'brand'
+  | 'nav'
+  | 'nav-link'
+  | 'dropdown-trigger'
+  | 'cta'
+  | 'lang-switcher'
+  | 'mobile-trigger'
+  | 'columns'
+  | 'contact'
+  | 'bottom-bar';
+
+export interface ReaddyChromeTreeNode {
+  tag: string;
+  role?: ReaddyChromeNodeRole;
+  dropdownIndex?: number;
+  href?: string;
+  target?: string;
+  rel?: string;
+  src?: string;
+  alt?: string;
+  ariaLabel?: string;
+  text?: string;
+  attrs?: Record<string, string | number>;
+  style?: Record<string, string | number>;
+  children?: ReaddyChromeTreeNode[];
+}
+
 export interface ReaddyNavbarNavChild {
   label: string;
   href: string;
@@ -265,6 +294,7 @@ export interface ReaddyNavbarConfig {
   secondaryCtaLabel?: string;
   secondaryCtaHref?: string;
   langLinks?: ReaddyNavbarNavChild[];
+  showTopBar?: boolean;
   showDropdowns?: boolean;
   showMobileMenu?: boolean;
   showCta?: boolean;
@@ -280,6 +310,8 @@ export interface ReaddyNavbarConfig {
   scrolledBgColor?: string;
   textColor?: string;
   scrolledTextColor?: string;
+  brandColor?: string;
+  activeLinkColor?: string;
   accentColor?: string;
   borderColor?: string;
   shadow?: string;
@@ -300,6 +332,10 @@ export interface ReaddyNavbarConfig {
   drawerBg?: string;
   drawerTextColor?: string;
   customCss?: string;
+  desktopTree?: ReaddyChromeTreeNode;
+  tabletTree?: ReaddyChromeTreeNode;
+  mobileTree?: ReaddyChromeTreeNode;
+  captureVersion?: number;
 }
 
 export interface ReaddyFooterLink {
@@ -351,6 +387,9 @@ export interface ReaddyFooterConfig {
   paddingX?: number;
   columnGap?: number;
   customCss?: string;
+  desktopTree?: ReaddyChromeTreeNode;
+  mobileTree?: ReaddyChromeTreeNode;
+  captureVersion?: number;
 }
 
 export interface ReaddySharedChrome {

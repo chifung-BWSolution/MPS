@@ -555,7 +555,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
             widgetLayout.height = round(box.height);
           } else if (widget.kind === "navbar") {
             widgetLayout.width = "100%";
-            widgetLayout.height = round(box.height);
+            widgetLayout.height = "auto";
             widgetLayout.measuredHeight = round(box.height);
           } else if (widget.kind === "footer") {
             widgetLayout.width = "100%";
@@ -1239,11 +1239,34 @@ async function discardProbeOverlays(probe: () => Promise<void>): Promise<void> {
   }
 }
 
-// Freeze the readable state for fixed headers that change their palette on scroll.
-// This runs after the source screenshot so the comparison still uses the original page.
+// Record initial & scrolled palette for fixed headers without permanently mutating initial colors.
+// Runs after screenshots so visual comparison continues to match the live page.
 async function prepareNavigationForImport() {
   const chromeOpts = (globalThis as { __readdyChromeOpts?: { skipChromeCapture?: { navbar?: boolean } } }).__readdyChromeOpts;
   if (chromeOpts?.skipChromeCapture?.navbar) return;
+
+  const isTransparentBg = (bg: string | null | undefined) => !bg || bg === "transparent" || bg === "rgba(0, 0, 0, 0)";
+  const sampleHeaderColors = (header: Element) => {
+    const headerRect = header.getBoundingClientRect();
+    const headerStyle = getComputedStyle(header);
+    const links = Array.from(header.querySelectorAll<HTMLElement>("a[href], button")).filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && !/language|語言|语言|menu|選單|菜单/i.test(el.getAttribute("aria-label") || "");
+    });
+    const brandCandidate = links.find((a) => {
+      const r = a.getBoundingClientRect();
+      return Boolean(a.querySelector("img, svg")) || r.left <= headerRect.left + 260;
+    }) || links[0];
+    const navCandidate = links.find((a) => {
+      if (a === brandCandidate || (brandCandidate && brandCandidate.contains(a))) return false;
+      const c = getComputedStyle(a);
+      return a.matches("a[href]") && isTransparentBg(c.backgroundColor);
+    }) || links.find((a) => a !== brandCandidate) || brandCandidate;
+    const brandTextEl = brandCandidate?.querySelector("span, strong, h1, div") || brandCandidate;
+    const brandColor = brandTextEl ? getComputedStyle(brandTextEl).color : headerStyle.color;
+    const text = navCandidate ? getComputedStyle(navCandidate).color : headerStyle.color;
+    return { bg: headerStyle.backgroundColor, text, brandColor, shadow: headerStyle.boxShadow };
+  };
 
   const headers = Array.from(document.querySelectorAll("header, nav"));
   const fixedHeaders = headers.filter((header) =>
@@ -1251,51 +1274,16 @@ async function prepareNavigationForImport() {
   );
   const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 350));
   if (fixedHeaders.length && window.scrollY === 0) {
-    const initialStates = fixedHeaders.map((header) => {
-      const style = getComputedStyle(header);
-      const textEl = header.querySelector("a, span, button") || header;
-      const textColor = getComputedStyle(textEl).color || style.color;
-      header.setAttribute("data-readdy-nav-initial", JSON.stringify({
-        bg: style.backgroundColor,
-        text: textColor,
-        shadow: style.boxShadow,
-      }));
-      return { bg: style.backgroundColor, text: textColor };
-    });
+    for (const header of fixedHeaders) {
+      header.setAttribute("data-readdy-nav-initial", JSON.stringify(sampleHeaderColors(header)));
+    }
     window.scrollTo({ top: 96, behavior: "instant" });
     await settle();
-    const palettes = fixedHeaders.flatMap((header, index) => {
-      const style = getComputedStyle(header);
-      const textEl = header.querySelector("a, span, button") || header;
-      const scrolledText = getComputedStyle(textEl).color || style.color;
-      header.setAttribute("data-readdy-nav-scrolled", JSON.stringify({
-        bg: style.backgroundColor,
-        text: scrolledText,
-        shadow: style.boxShadow,
-      }));
-      if (style.backgroundColor === initialStates[index].bg || style.backgroundColor === "rgba(0, 0, 0, 0)") return [];
-      return [{
-        header,
-        background: style.backgroundColor,
-        shadow: style.boxShadow,
-        colors: [header, ...header.querySelectorAll("*")].map((element) => {
-          const elementStyle = getComputedStyle(element);
-          return { element, color: elementStyle.color, border: elementStyle.borderColor };
-        }),
-      }];
-    });
-    window.scrollTo({ top: 0, behavior: "instant" });
-    if (palettes.length) await settle();
-    for (const { header, background, shadow, colors } of palettes) {
-      (header as HTMLElement).style.setProperty("background-color", background, "important");
-      (header as HTMLElement).style.setProperty("box-shadow", shadow, "important");
-      for (const { element, color, border } of colors) {
-        if (!(element instanceof HTMLElement || element instanceof SVGElement)) continue;
-        element.style.setProperty("transition", "none", "important");
-        element.style.setProperty("color", color, "important");
-        element.style.setProperty("border-color", border, "important");
-      }
+    for (const header of fixedHeaders) {
+      header.setAttribute("data-readdy-nav-scrolled", JSON.stringify(sampleHeaderColors(header)));
     }
+    window.scrollTo({ top: 0, behavior: "instant" });
+    await settle();
   }
 
   for (const header of headers.filter((element) => !headers.some((other) => other !== element && other.contains(element)))) {
@@ -1325,11 +1313,13 @@ async function prepareNavigationForImport() {
       });
       header.setAttribute("data-readdy-lang-links", JSON.stringify(mappedLinks));
       const wrapper = document.createElement("span");
+      wrapper.setAttribute("data-readdy-lang-wrapper", "1");
       const style = getComputedStyle(button);
       wrapper.style.cssText = `display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font:${style.font};color:${style.color}`;
       for (const { href, label } of links) {
         const anchor = document.createElement("a");
         anchor.href = href;
+        anchor.setAttribute("data-lang-switch", "1");
         anchor.setAttribute("aria-label", label);
         anchor.textContent = ({ "繁體中文": "繁體", "简体中文": "简体", "English": "EN" } as Record<string, string>)[label] || label;
         anchor.style.cssText = "color:inherit;text-decoration:none;display:inline-block";
@@ -1677,6 +1667,382 @@ async function extractInteractiveWidgets() {
   }).__readdyChromeOpts || {};
   const chromeLocale = String(chromeOpts.locale || "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "default";
 
+  const isEffectivelyVisible = (el: Element, stopAt?: Element | null): boolean => {
+    const css = getComputedStyle(el);
+    if (css.display === "none" || css.visibility === "hidden" || Number.parseFloat(css.opacity || "1") <= 0.01) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return false;
+    const vpW = document.documentElement.clientWidth || 1440;
+    if (r.right <= 0 || r.left >= vpW) return false;
+    let cur: Element | null = el.parentElement;
+    while (cur && cur !== stopAt && cur !== document.body && cur !== document.documentElement) {
+      const pCss = getComputedStyle(cur);
+      if (pCss.display === "none" || pCss.visibility === "hidden" || Number.parseFloat(pCss.opacity || "1") <= 0.01) return false;
+      const ov = pCss.overflow || "";
+      const ovY = pCss.overflowY || "";
+      const ovX = pCss.overflowX || "";
+      if (ov === "hidden" || ov === "clip" || ovY === "hidden" || ovX === "hidden") {
+        const pr = cur.getBoundingClientRect();
+        if (pr.width <= 1 || pr.height <= 1) return false;
+        if (r.bottom <= pr.top + 1 || r.top >= pr.bottom - 1 || r.right <= pr.left + 1 || r.left >= pr.right - 1) return false;
+      }
+      cur = cur.parentElement;
+    }
+    return true;
+  };
+
+  const rasterizeIconGlyph = (el: Element): string | undefined => {
+    try {
+      const before = getComputedStyle(el, "::before");
+      const raw = before?.content;
+      if (!raw || raw === "none" || raw === "normal") return undefined;
+      const glyph = raw.replace(/^['"]|['"]$/g, "");
+      if (!glyph || /^\s+$/.test(glyph)) return undefined;
+      const bounds = el.getBoundingClientRect();
+      if (bounds.width <= 0 || bounds.height <= 0 || bounds.width > 80 || bounds.height > 80) return undefined;
+      const canvas = document.createElement("canvas");
+      const w = Math.max(16, Math.min(96, Math.ceil(bounds.width * 2)));
+      const h = Math.max(16, Math.min(96, Math.ceil(bounds.height * 2)));
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return undefined;
+      const fontSize = Math.max(10, (Number.parseFloat(before.fontSize || "") || bounds.height) * 2);
+      ctx.font = `${before.fontStyle || "normal"} ${before.fontWeight || "400"} ${fontSize}px ${before.fontFamily || getComputedStyle(el).fontFamily}`;
+      ctx.fillStyle = before.color || getComputedStyle(el).color || "#ffffff";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(glyph, w / 2, h / 2);
+      const dataUrl = canvas.toDataURL("image/png");
+      return dataUrl.length <= 65536 ? dataUrl : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const majorityColor = (colors: string[], fallback: string): string => {
+    const counts = new Map<string, number>();
+    for (const c of colors) {
+      if (!c) continue;
+      counts.set(c, (counts.get(c) || 0) + 1);
+    }
+    let best = fallback;
+    let bestCount = -1;
+    for (const [c, count] of counts.entries()) {
+      if (count > bestCount) {
+        best = c;
+        bestCount = count;
+      }
+    }
+    return best;
+  };
+
+  const normPathname = (rawHref: string | undefined): string => {
+    if (!rawHref) return "";
+    try {
+      const cleaned = rawHref.split("#")[0].split("?")[0].trim();
+      if (!cleaned) return "";
+      const p = cleaned.startsWith("http") ? new URL(cleaned).pathname : cleaned;
+      return p.replace(/\/+$/, "") || "/";
+    } catch {
+      return "";
+    }
+  };
+
+  const SVG_NODE_TAGS = new Set([
+    "svg", "g", "path", "circle", "rect", "line", "polyline", "polygon",
+    "ellipse", "defs", "linearGradient", "radialGradient", "stop", "clipPath",
+  ]);
+  const serializeSvgTree = (svgEl: Element, depth = 0, budget = { count: 0 }): Record<string, unknown> | null => {
+    if (depth > 5 || budget.count >= 30) return null;
+    const tag = svgEl.tagName.toLowerCase();
+    const matchedTag = SVG_NODE_TAGS.has(svgEl.tagName) ? svgEl.tagName : (SVG_NODE_TAGS.has(tag) ? tag : null);
+    if (!matchedTag) return null;
+    budget.count++;
+    const attrs: Record<string, string | number> = {};
+    for (const attrName of [
+      "viewBox", "width", "height", "fill", "stroke", "stroke-width", "stroke-linecap",
+      "stroke-linejoin", "opacity", "d", "cx", "cy", "r", "rx", "ry", "x", "y",
+      "x1", "y1", "x2", "y2", "points", "transform", "offset", "stop-color", "stop-opacity", "id",
+    ]) {
+      const val = svgEl.getAttribute(attrName);
+      if (val !== null && val !== "") attrs[attrName] = val;
+    }
+    const svgCss = getComputedStyle(svgEl);
+    const st: Record<string, string | number> = {};
+    if (tag === "svg") {
+      const r = svgEl.getBoundingClientRect();
+      if (!attrs.width && r.width > 0) st.width = Math.round(r.width) + "px";
+      if (!attrs.height && r.height > 0) st.height = Math.round(r.height) + "px";
+      st.flexShrink = 0;
+      st.display = "block";
+    }
+    if (svgCss.color) st.color = svgCss.color;
+    const kids: Record<string, unknown>[] = [];
+    for (const child of Array.from(svgEl.children)) {
+      const kid = serializeSvgTree(child, depth + 1, budget);
+      if (kid) kids.push(kid);
+    }
+    return {
+      tag: matchedTag,
+      ...(Object.keys(attrs).length ? { attrs } : {}),
+      ...(Object.keys(st).length ? { style: st } : {}),
+      ...(kids.length ? { children: kids } : {}),
+    };
+  };
+
+  type ChromeCaptureCtx = {
+    rootEl: HTMLElement;
+    roleFor: (el: Element) => { role?: string; dropdownIndex?: number } | null;
+    skipSet: Set<Element>;
+    navTextColor?: string;
+    activeHrefNorm?: string;
+    isRoot?: boolean;
+  };
+
+  const captureChromeTree = (
+    el: Element,
+    ctx: ChromeCaptureCtx,
+    parentRect: DOMRect | null = null,
+    depth = 0,
+    budget = { nodes: 0 },
+  ): Record<string, unknown> | null => {
+    if (depth > 10 || budget.nodes >= 220) return null;
+    if (el.matches("script,style,link,meta,noscript,template")) return null;
+    if (ctx.skipSet.has(el)) return null;
+    if (el !== ctx.rootEl && !isEffectivelyVisible(el, ctx.rootEl)) return null;
+
+    const tag = el.tagName.toLowerCase();
+    if (tag === "svg") {
+      budget.nodes++;
+      return serializeSvgTree(el);
+    }
+    if (tag === "i" || (tag === "span" && el.children.length === 0 && !normText(el.textContent))) {
+      const glyphUrl = rasterizeIconGlyph(el);
+      if (glyphUrl) {
+        const r = el.getBoundingClientRect();
+        budget.nodes++;
+        return {
+          tag: "img",
+          src: glyphUrl,
+          alt: "",
+          style: {
+            width: Math.max(10, Math.round(r.width)) + "px",
+            height: Math.max(10, Math.round(r.height)) + "px",
+            objectFit: "contain",
+            display: "inline-block",
+            flexShrink: 0,
+          },
+        };
+      }
+    }
+
+    const css = getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    const roleInfo = el !== ctx.rootEl ? ctx.roleFor(el) : null;
+    const role = roleInfo?.role;
+
+    const childNodes = Array.from(el.childNodes || []);
+    const directText = childNodes
+      .filter((n) => n.nodeType === Node.TEXT_NODE)
+      .map((n) => {
+        const raw = n.textContent || "";
+        return css.textTransform === "uppercase"
+          ? raw.toUpperCase()
+          : css.textTransform === "lowercase"
+            ? raw.toLowerCase()
+            : raw;
+      })
+      .join("")
+      .replace(/[^\S\n]+/g, " ")
+      .trim();
+
+    const style: Record<string, string | number> = {};
+    if (css.display && css.display !== "block" && css.display !== "inline") style.display = css.display;
+    else if (tag === "div" || tag === "header" || tag === "footer" || tag === "nav") style.display = css.display || "block";
+
+    if (css.display?.includes("flex")) {
+      if (css.flexDirection && css.flexDirection !== "row") style.flexDirection = css.flexDirection;
+      if (css.flexWrap && css.flexWrap !== "nowrap") style.flexWrap = css.flexWrap;
+      if (css.alignItems && css.alignItems !== "normal" && css.alignItems !== "stretch") style.alignItems = css.alignItems;
+      if (css.justifyContent && css.justifyContent !== "normal" && css.justifyContent !== "flex-start") style.justifyContent = css.justifyContent;
+    } else if (css.display?.includes("grid")) {
+      if (css.gridTemplateColumns && css.gridTemplateColumns !== "none") style.gridTemplateColumns = css.gridTemplateColumns;
+      if (css.alignItems && css.alignItems !== "normal") style.alignItems = css.alignItems;
+    }
+    if (css.rowGap && css.rowGap !== "normal" && css.rowGap !== "0px") style.rowGap = css.rowGap;
+    if (css.columnGap && css.columnGap !== "normal" && css.columnGap !== "0px") style.columnGap = css.columnGap;
+    if (!style.rowGap && !style.columnGap && css.gap && css.gap !== "normal" && css.gap !== "0px") style.gap = css.gap;
+    if (css.flexGrow && Number.parseFloat(css.flexGrow) > 0) style.flexGrow = Number.parseFloat(css.flexGrow);
+    if (css.flexShrink === "0") style.flexShrink = 0;
+
+    for (const [k, prop] of [
+      ["paddingTop", css.paddingTop],
+      ["paddingRight", css.paddingRight],
+      ["paddingBottom", css.paddingBottom],
+      ["paddingLeft", css.paddingLeft],
+      ["marginTop", css.marginTop],
+      ["marginRight", css.marginRight],
+      ["marginBottom", css.marginBottom],
+      ["marginLeft", css.marginLeft],
+    ] as const) {
+      if (prop && prop !== "0px" && prop !== "auto") style[k] = prop;
+    }
+
+    const rawMaxW = css.maxWidth && css.maxWidth.endsWith("px") ? Number.parseFloat(css.maxWidth) : NaN;
+    if (Number.isFinite(rawMaxW) && rawMaxW > 0) {
+      style.maxWidth = Math.round(rawMaxW) + "px";
+      if (parentRect && rect.width < parentRect.width - 12 && Math.abs((rect.left - parentRect.left) - (parentRect.right - rect.right)) <= 8) {
+        style.marginLeft = "auto";
+        style.marginRight = "auto";
+      }
+      style.width = "100%";
+    } else if (el === ctx.rootEl || (parentRect && rect.width >= parentRect.width * 0.92 && el.children.length > 0)) {
+      style.width = "100%";
+    }
+
+    if (!isTransparent(css.backgroundColor)) style.backgroundColor = css.backgroundColor;
+    if (css.backgroundImage && css.backgroundImage !== "none" && /(?:gradient\(|^url\(["']?https?:)/i.test(css.backgroundImage)) {
+      style.backgroundImage = css.backgroundImage;
+    }
+    if (css.borderRadius && css.borderRadius !== "0px") style.borderRadius = css.borderRadius;
+    for (const [bSide, bWidth, bVal] of [
+      ["borderTop", css.borderTopWidth, css.borderTop],
+      ["borderRight", css.borderRightWidth, css.borderRight],
+      ["borderBottom", css.borderBottomWidth, css.borderBottom],
+      ["borderLeft", css.borderLeftWidth, css.borderLeft],
+    ] as const) {
+      if (bWidth && bWidth !== "0px" && bVal && !/0px\s+none/i.test(bVal)) style[bSide] = bVal;
+    }
+    if (css.boxShadow && css.boxShadow !== "none") style.boxShadow = css.boxShadow;
+    if (css.backdropFilter && css.backdropFilter !== "none") {
+      style.backdropFilter = css.backdropFilter;
+      style.WebkitBackdropFilter = css.backdropFilter;
+    }
+    if (css.opacity && css.opacity !== "1") style.opacity = css.opacity;
+    if (css.overflow === "hidden" || css.overflow === "clip") style.overflow = css.overflow;
+
+    if (el !== ctx.rootEl && css.position === "absolute") {
+      style.position = "absolute";
+      if (css.top && css.top !== "auto") style.top = css.top;
+      if (css.right && css.right !== "auto") style.right = css.right;
+      if (css.bottom && css.bottom !== "auto") style.bottom = css.bottom;
+      if (css.left && css.left !== "auto") style.left = css.left;
+      if (css.zIndex && css.zIndex !== "auto") style.zIndex = css.zIndex;
+    } else if (css.position === "relative") {
+      style.position = "relative";
+    }
+    if (tag === "ul" || tag === "ol") style.listStyle = "none";
+
+    // Typography
+    const hasLeafText = Boolean(directText);
+    const parentCss = el.parentElement ? getComputedStyle(el.parentElement) : null;
+    if (el === ctx.rootEl || hasLeafText || !parentCss || css.color !== parentCss.color) {
+      if (role !== "nav-link" && role !== "dropdown-trigger") {
+        if (css.color) style.color = css.color;
+      } else if (ctx.navTextColor && css.color !== ctx.navTextColor) {
+        const href = el.matches("a[href]") ? safeHref(el.getAttribute("href")) : undefined;
+        const isActiveNow = Boolean(href && ctx.activeHrefNorm && normPathname(href) === ctx.activeHrefNorm);
+        if (!isActiveNow) style.color = css.color;
+      }
+    }
+    if (el === ctx.rootEl || hasLeafText || !parentCss || css.fontFamily !== parentCss.fontFamily) {
+      if (css.fontFamily) style.fontFamily = css.fontFamily;
+    }
+    if (el === ctx.rootEl || hasLeafText || !parentCss || css.fontSize !== parentCss.fontSize) {
+      if (css.fontSize) style.fontSize = css.fontSize;
+    }
+    if (hasLeafText || !parentCss || css.fontWeight !== parentCss.fontWeight) {
+      if (css.fontWeight && css.fontWeight !== "400") style.fontWeight = css.fontWeight;
+    }
+    if (hasLeafText && css.lineHeight && css.lineHeight !== "normal") style.lineHeight = css.lineHeight;
+    if (hasLeafText && css.letterSpacing && css.letterSpacing !== "normal" && css.letterSpacing !== "0px") style.letterSpacing = css.letterSpacing;
+    if (css.textAlign && css.textAlign !== "start" && css.textAlign !== "left") style.textAlign = css.textAlign;
+    if (tag === "a" || tag === "button" || role === "nav-link" || role === "dropdown-trigger" || role === "cta") {
+      const fSize = Number.parseFloat(css.fontSize || "14") || 14;
+      if (tag === "a") style.textDecoration = "none";
+      if (rect.height <= fSize * 2.1) {
+        style.whiteSpace = "nowrap";
+        style.flexShrink = 0;
+      }
+    }
+
+    if (tag === "img") {
+      const img = el as HTMLImageElement;
+      const src = img.currentSrc || img.src;
+      if (!src) return null;
+      if (!style.width && rect.width > 0) style.width = Math.round(rect.width) + "px";
+      if (!style.height && rect.height > 0) style.height = Math.round(rect.height) + "px";
+      if (css.objectFit) style.objectFit = css.objectFit;
+      budget.nodes++;
+      return {
+        tag: "img",
+        src,
+        alt: img.alt || "",
+        ...(role ? { role } : {}),
+        ...(Object.keys(style).length ? { style } : {}),
+      };
+    }
+
+    budget.nodes++;
+    const kids: Record<string, unknown>[] = [];
+    const hasMixedChildren = el.children.length > 0 && Boolean(directText);
+    if (hasMixedChildren) {
+      for (const cn of childNodes) {
+        if (cn.nodeType === Node.TEXT_NODE) {
+          const raw = cn.textContent || "";
+          const transformed = css.textTransform === "uppercase"
+            ? raw.toUpperCase()
+            : css.textTransform === "lowercase"
+              ? raw.toLowerCase()
+              : raw;
+          const part = transformed.replace(/[^\S\n]+/g, " ").trim();
+          if (part) kids.push({ tag: "span", text: part });
+        } else if (cn && typeof (cn as Element).tagName === "string") {
+          const kid = captureChromeTree(cn as Element, ctx, rect, depth + 1, budget);
+          if (kid) kids.push(kid);
+        }
+      }
+    } else {
+      for (const child of Array.from(el.children)) {
+        const kid = captureChromeTree(child, ctx, rect, depth + 1, budget);
+        if (kid) kids.push(kid);
+      }
+    }
+
+    const isVisualBox = Boolean(
+      style.backgroundColor || style.backgroundImage ||
+      style.borderTop || style.borderRight || style.borderBottom || style.borderLeft,
+    );
+    if (kids.length === 0 && !directText) {
+      if (!isVisualBox || rect.width <= 0 || rect.height <= 0) return null;
+      style.width = Math.max(1, Math.round(rect.width)) + "px";
+      style.height = Math.max(1, Math.round(rect.height)) + "px";
+      style.flexShrink = 0;
+    } else if (isVisualBox && el !== ctx.rootEl && rect.width > 0 && rect.width <= 64 && rect.height > 0 && rect.height <= 64 && !role) {
+      // Compact badge / monogram / icon pill keeps its square dimensions
+      style.width = Math.round(rect.width) + "px";
+      style.height = Math.round(rect.height) + "px";
+      style.flexShrink = 0;
+    }
+
+    const out: Record<string, unknown> = { tag: tag === "button" || tag === "a" || tag === "nav" || tag === "ul" || tag === "li" || tag === "img" || tag === "p" || tag === "span" || tag === "h1" || tag === "h2" || tag === "h3" || tag === "h4" || tag === "small" || tag === "strong" || tag === "em" || tag === "hr" || tag === "br" || tag === "header" || tag === "footer" ? tag : "div" };
+    if (role) out.role = role;
+    if (typeof roleInfo?.dropdownIndex === "number") out.dropdownIndex = roleInfo.dropdownIndex;
+    if (tag === "a") {
+      const href = safeHref(el.getAttribute("href"));
+      if (href) out.href = href;
+      const tgt = el.getAttribute("target");
+      if (tgt === "_blank") out.target = "_blank";
+    }
+    const aria = el.getAttribute("aria-label");
+    if (aria) out.ariaLabel = aria;
+    if (directText && !hasMixedChildren) out.text = directText;
+    if (Object.keys(style).length) out.style = style;
+    if (kids.length) out.children = kids;
+    return out;
+  };
+
   // 3. Unified Site Navbar detection (<header> or top-level <nav>)
   {
     const vpWidth = document.documentElement.clientWidth || 1440;
@@ -1700,7 +2066,7 @@ async function extractInteractiveWidgets() {
 
       const headerRect = header.getBoundingClientRect();
       const headerCss = getComputedStyle(header);
-      let initialPalette: { bg?: string; text?: string; shadow?: string } | null = null;
+      let initialPalette: { bg?: string; text?: string; brandColor?: string; shadow?: string } | null = null;
       let scrolledPalette: { bg?: string; text?: string; shadow?: string } | null = null;
       try {
         const rawInit = header.getAttribute("data-readdy-nav-initial");
@@ -1729,7 +2095,7 @@ async function extractInteractiveWidgets() {
       }
 
       // Brand detection (first anchor near left edge or carrying logo image)
-      const allHeaderLinks = Array.from(header.querySelectorAll<HTMLAnchorElement>("a[href]")).filter(isVisibleEl);
+      const allHeaderLinks = Array.from(header.querySelectorAll<HTMLAnchorElement>("a[href]")).filter((a) => isEffectivelyVisible(a, header));
       const brandAnchor = allHeaderLinks.find((a) => {
         if (a.hasAttribute("data-lang-switch") || a.hasAttribute("hreflang")) return false;
         const r = a.getBoundingClientRect();
@@ -1741,18 +2107,41 @@ async function extractInteractiveWidgets() {
         : undefined;
       const brandLogoHeight = brandImg ? Math.round(brandImg.getBoundingClientRect().height || 34) : undefined;
       const brandHref = brandAnchor ? safeHref(brandAnchor.getAttribute("href")) || "/" : "/";
-      const brandSubEl = brandAnchor?.querySelector("small, [class*='sub']");
-      const brandSubtitle = brandSubEl ? normText(brandSubEl.textContent) : undefined;
+
+      // Clean brandName & brandSubtitle extraction without gluing monogram badge ("HK" + "HK EVENT SHOW...")
       let brandName = "";
+      let brandSubtitle: string | undefined;
       if (brandAnchor) {
-        const rawBrand = normText(brandAnchor.textContent);
-        brandName = brandSubtitle && rawBrand.endsWith(brandSubtitle)
-          ? rawBrand.slice(0, rawBrand.length - brandSubtitle.length).trim()
-          : rawBrand;
+        const leafTexts: Array<{ text: string; fontSize: number; isBadge: boolean }> = [];
+        for (const nodeEl of Array.from(brandAnchor.querySelectorAll<HTMLElement>("span, strong, div, p, small, h1, h2"))) {
+          if (nodeEl.children.length > 0 || !isEffectivelyVisible(nodeEl, header)) continue;
+          const txt = normText(nodeEl.textContent);
+          if (!txt) continue;
+          const nCss = getComputedStyle(nodeEl);
+          const nr = nodeEl.getBoundingClientRect();
+          const isBadge = txt.length <= 4 && !isTransparent(nCss.backgroundColor) && nr.width <= 64 && nr.height <= 64;
+          leafTexts.push({ text: txt, fontSize: Number.parseFloat(nCss.fontSize || "16") || 16, isBadge });
+        }
+        const nonBadge = leafTexts.filter((t) => !t.isBadge);
+        if (nonBadge.length >= 2) {
+          brandName = nonBadge[0].text;
+          brandSubtitle = nonBadge[1].text;
+        } else if (nonBadge.length === 1) {
+          brandName = nonBadge[0].text;
+        } else {
+          const brandSubEl = brandAnchor.querySelector("small, [class*='sub']");
+          brandSubtitle = brandSubEl ? normText(brandSubEl.textContent) : undefined;
+          const rawBrand = normText(brandAnchor.textContent);
+          brandName = brandSubtitle && rawBrand.endsWith(brandSubtitle)
+            ? rawBrand.slice(0, rawBrand.length - brandSubtitle.length).trim()
+            : rawBrand;
+        }
       }
       if (!brandName && brandImg?.alt) brandName = normText(brandImg.alt);
       const brandFontEl = brandAnchor?.querySelector("span, strong, div") || brandAnchor;
-      const brandFontFamily = brandFontEl ? getComputedStyle(brandFontEl).fontFamily : headerCss.fontFamily;
+      const brandFontCss = brandFontEl ? getComputedStyle(brandFontEl) : headerCss;
+      const brandFontFamily = brandFontCss.fontFamily;
+      const brandColor = initialPalette?.brandColor || brandFontCss.color;
 
       // Mobile menu probing (< 1024px)
       let mobileLinks: Array<{ label: string; href: string }> = [];
@@ -1766,46 +2155,50 @@ async function extractInteractiveWidgets() {
       let ctaBorderRadius: number | undefined;
       let secondaryCtaLabel: string | undefined;
       let secondaryCtaHref: string | undefined;
+      let menuBtnEl: HTMLElement | undefined;
+
+      const collectNavAnchors = (anchors: HTMLAnchorElement[]) => {
+        const seen = new Set<string>();
+        const links: Array<{ label: string; href: string }> = [];
+        let mobileCtaLabel: string | undefined;
+        let mobileCtaHref: string | undefined;
+        for (const a of anchors) {
+          if (a === brandAnchor || a.hasAttribute("data-lang-switch") || a.hasAttribute("hreflang")) continue;
+          const href = safeHref(a.getAttribute("href"));
+          const label = normText(a.textContent);
+          if (!href || !label || label.length > 32) continue;
+          if (a.querySelector("img") && label.length <= 4) continue;
+          const aCss = getComputedStyle(a);
+          const solidBg = !isTransparent(aCss.backgroundColor) && aCss.borderRadius !== "0px";
+          if (solidBg && !mobileCtaLabel) {
+            mobileCtaLabel = label;
+            mobileCtaHref = href;
+            continue;
+          }
+          const key = href + "|" + label;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          links.push({ label, href });
+        }
+        return { links, ctaLabel: mobileCtaLabel, ctaHref: mobileCtaHref };
+      };
+
+      const findMenuButton = () => Array.from(header.querySelectorAll<HTMLButtonElement>("button")).find((btn) => {
+        if (!isEffectivelyVisible(btn, header)) return false;
+        const aria = btn.getAttribute("aria-label") || "";
+        if (/language|語言|语言/i.test(aria)) return false;
+        const r = btn.getBoundingClientRect();
+        if (r.width > 64 || r.height > 64) return false;
+        const cls = String(btn.className || "");
+        return /menu|選單|菜单|導覽|导航/i.test(`${aria} ${cls}`) ||
+          Boolean(btn.querySelector("svg,[class*='menu'],i[class*='menu']")) ||
+          /[☰≡]/.test(btn.textContent || "");
+      });
 
       if (vpWidth < 1024) {
-        const collectNavAnchors = (anchors: HTMLAnchorElement[]) => {
-          const seen = new Set<string>();
-          const links: Array<{ label: string; href: string }> = [];
-          let mobileCtaLabel: string | undefined;
-          let mobileCtaHref: string | undefined;
-          for (const a of anchors) {
-            if (a === brandAnchor || a.hasAttribute("data-lang-switch") || a.hasAttribute("hreflang")) continue;
-            const href = safeHref(a.getAttribute("href"));
-            const label = normText(a.textContent);
-            if (!href || !label || label.length > 32) continue;
-            if (a.querySelector("img") && label.length <= 4) continue;
-            const aCss = getComputedStyle(a);
-            const solidBg = !isTransparent(aCss.backgroundColor) && aCss.borderRadius !== "0px";
-            if (solidBg && !mobileCtaLabel) {
-              mobileCtaLabel = label;
-              mobileCtaHref = href;
-              continue;
-            }
-            const key = href + "|" + label;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            links.push({ label, href });
-          }
-          return { links, ctaLabel: mobileCtaLabel, ctaHref: mobileCtaHref };
-        };
-        const menuBtn = Array.from(header.querySelectorAll<HTMLButtonElement>("button")).find((btn) => {
-          if (!isVisibleEl(btn)) return false;
-          const aria = btn.getAttribute("aria-label") || "";
-          if (/language|語言|语言/i.test(aria)) return false;
-          const r = btn.getBoundingClientRect();
-          if (r.width > 64 || r.height > 64) return false;
-          const cls = String(btn.className || "");
-          return /menu|選單|菜单|導覽|导航/i.test(`${aria} ${cls}`) ||
-            Boolean(btn.querySelector("svg,[class*='menu']")) ||
-            /[☰≡]/.test(btn.textContent || "");
-        });
-        if (menuBtn) {
-          menuBtn.click();
+        menuBtnEl = findMenuButton();
+        if (menuBtnEl) {
+          menuBtnEl.click();
           await wait(200);
           const dialogContainer = document.querySelector<HTMLElement>("[role='dialog'], aside, div[class*='fixed']");
           if (dialogContainer && isVisibleEl(dialogContainer)) {
@@ -1815,9 +2208,9 @@ async function extractInteractiveWidgets() {
           }
           const visibleAnchors = Array.from(document.querySelectorAll<HTMLAnchorElement>(
             "header a[href], nav a[href], [role='dialog'] a[href], aside a[href], div[class*='fixed'] a[href]"
-          )).filter(isVisibleEl);
+          )).filter((a) => isVisibleEl(a));
           let collected = collectNavAnchors(visibleAnchors);
-          menuBtn.click();
+          menuBtnEl.click();
           await wait(120);
           if (collected.links.length < 2) {
             collected = collectNavAnchors(Array.from(header.querySelectorAll<HTMLAnchorElement>("a[href]")));
@@ -1837,17 +2230,26 @@ async function extractInteractiveWidgets() {
       let navFontSize = 15;
       let navFontWeight = 500;
       let navTextColor = initialPalette?.text || headerCss.color;
+      let activeLinkColor: string | undefined;
       let accentColor = "#b37900";
       let dropdownBg = "#161616";
       let dropdownTextColor = "#ffffff";
       let dropdownRadius = 12;
 
+      const dropdownTriggerIndexMap = new Map<Element, number>();
+      const dropdownPanelSet = new Set<Element>();
+      const ctaElSet = new Set<Element>();
+      const navLinkElSet = new Set<Element>();
+      const langWrapperSet = new Set<Element>(
+        Array.from(header.querySelectorAll("[data-readdy-lang-wrapper='1']")),
+      );
+
       if (vpWidth >= 1024) {
-        const collectMenuLinks = (rootNode: ParentNode) => {
+        const collectHiddenSubLinks = (rootNode: ParentNode) => {
           const seen = new Set<string>();
           const subItems: Array<{ label: string; href: string }> = [];
           for (const anchor of Array.from(rootNode.querySelectorAll("a[href]"))) {
-            if (isVisibleEl(anchor) || anchor.hasAttribute("data-lang-switch") || anchor.hasAttribute("hreflang")) continue;
+            if (isEffectivelyVisible(anchor, header) || anchor.hasAttribute("data-lang-switch") || anchor.hasAttribute("hreflang")) continue;
             const href = safeHref(anchor.getAttribute("href"));
             const label = normText(anchor.textContent);
             if (!href || !label || label.length > 40) continue;
@@ -1862,36 +2264,44 @@ async function extractInteractiveWidgets() {
         const dropdownByTrigger = new Map<HTMLElement, { label: string; children: Array<{ label: string; href: string }> }>();
         const candidates = Array.from(header.querySelectorAll("li, div"))
           .map((el) => el as HTMLElement)
-          .filter((el) => isVisibleEl(el));
+          .filter((el) => isEffectivelyVisible(el, header));
         candidates.sort((a, b) => a.querySelectorAll("*").length - b.querySelectorAll("*").length);
 
         for (const item of candidates) {
           const trigger = (item.matches("button, a, summary")
             ? item
             : item.querySelector("button, a, summary")) as HTMLElement | null;
-          if (!trigger || !isVisibleEl(trigger) || dropdownByTrigger.has(trigger)) continue;
+          if (!trigger || !isEffectivelyVisible(trigger, header) || dropdownByTrigger.has(trigger)) continue;
           const rect = trigger.getBoundingClientRect();
           const itemRect = item.getBoundingClientRect();
           if (rect.width < 36 || rect.width > 280 || rect.height < 18 || rect.height > 80) continue;
           if (itemRect.width > 360) continue;
           const triggerHint = `${trigger.getAttribute("aria-label") || ""} ${String(trigger.className || "")}`;
           if (/language|語言|语言|hamburger|選單|菜单/i.test(triggerHint)) continue;
-          let subItems = collectMenuLinks(item);
+
+          let subItems = collectHiddenSubLinks(item);
           const controlsId = trigger.getAttribute("aria-controls");
           const externalPanel = controlsId ? document.getElementById(controlsId) : null;
-          if (subItems.length < 1 && externalPanel) subItems = collectMenuLinks(externalPanel);
-          if (subItems.length < 1 && trigger.matches("button, summary")) {
+          if (subItems.length < 1 && externalPanel) subItems = collectHiddenSubLinks(externalPanel);
+
+          if (subItems.length < 1) {
             const hasPopup = Boolean(
               trigger.getAttribute("aria-haspopup") ||
               trigger.getAttribute("aria-expanded") !== null ||
-              trigger.querySelector("svg")
+              trigger.querySelector("svg, i[class*='arrow'], i[class*='down']")
             );
             if (hasPopup) {
-              const before = new Set(Array.from(document.querySelectorAll("a[href]")).filter(isVisibleEl));
-              trigger.click();
-              await wait(160);
+              const before = new Set(Array.from(document.querySelectorAll("a[href]")).filter((a) => isEffectivelyVisible(a, header)));
+              if (!trigger.matches("a[href]")) {
+                trigger.click();
+                await wait(160);
+              } else {
+                item.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+                item.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+                await wait(160);
+              }
               const opened = Array.from(document.querySelectorAll("a[href]")).filter((anchor) => {
-                if (!isVisibleEl(anchor) || before.has(anchor)) return false;
+                if (!isEffectivelyVisible(anchor) || before.has(anchor)) return false;
                 const box = anchor.getBoundingClientRect();
                 return box.top >= rect.bottom - 8 && box.top < rect.bottom + 420 && Math.abs(box.left - rect.left) < 280;
               });
@@ -1906,9 +2316,14 @@ async function extractInteractiveWidgets() {
                 seen.add(key);
                 subItems.push({ label, href });
               }
-              trigger.click();
-              await wait(80);
-              if (trigger.getAttribute("aria-expanded") === "true") trigger.click();
+              if (!trigger.matches("a[href]")) {
+                trigger.click();
+                await wait(80);
+                if (trigger.getAttribute("aria-expanded") === "true") trigger.click();
+              } else {
+                item.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
+                await wait(80);
+              }
             }
           }
           if (subItems.length < 1) continue;
@@ -1916,9 +2331,10 @@ async function extractInteractiveWidgets() {
           if (!label || label.length > 24) continue;
           dropdownByTrigger.set(trigger, { label, children: subItems });
 
-          const hiddenLink = Array.from(item.querySelectorAll("a[href]")).find((anchor) => !isVisibleEl(anchor)) as HTMLElement | undefined;
+          const hiddenLink = Array.from(item.querySelectorAll("a[href]")).find((anchor) => !isEffectivelyVisible(anchor, header)) as HTMLElement | undefined;
           const panel = (externalPanel ||
             item.querySelector("ul, [role='menu'], [class*='dropdown'], [class*='submenu']")) as HTMLElement | null;
+          if (panel && panel !== item) dropdownPanelSet.add(panel);
           const panelCss = panel ? getComputedStyle(panel) : null;
           const linkCss = hiddenLink ? getComputedStyle(hiddenLink) : null;
           if (panelCss && !isTransparent(panelCss.backgroundColor)) dropdownBg = panelCss.backgroundColor;
@@ -1930,9 +2346,9 @@ async function extractInteractiveWidgets() {
           }
         }
 
-        // Collect CTAs (solid/bordered action buttons/links)
+        // Collect CTAs (solid/bordered action buttons/links, excluding tiny brand elements)
         const actionCandidates = Array.from(header.querySelectorAll<HTMLElement>("a[href], button")).filter((el) => {
-          if (!isVisibleEl(el) || el === brandAnchor || dropdownByTrigger.has(el)) return false;
+          if (!isEffectivelyVisible(el, header) || el === brandAnchor || dropdownByTrigger.has(el)) return false;
           if (el.hasAttribute("data-lang-switch") || el.hasAttribute("hreflang")) return false;
           if (brandAnchor && brandAnchor.contains(el)) return false;
           const txt = normText(el.textContent);
@@ -1958,20 +2374,27 @@ async function extractInteractiveWidgets() {
               ctaBorderColor = c.borderTopColor;
             }
             ctaBorderRadius = Math.min(999, Math.round(Number.parseFloat(c.borderRadius) || 8));
+            ctaElSet.add(actionEl);
           } else if (!secondaryCtaLabel && txt !== ctaLabel) {
             secondaryCtaLabel = txt;
             secondaryCtaHref = href || "#";
+            ctaElSet.add(actionEl);
           }
         }
-        const ctaSet = new Set(actionCandidates.slice(0, 2));
 
         // Walk visible nav links & dropdown triggers in DOM order
         const navContainer = (header.querySelector("nav") || header) as HTMLElement;
+        const isInDropdownPanel = (el: Element) => Array.from(dropdownPanelSet).some((p) => p.contains(el));
         const navItemsEls = Array.from(navContainer.querySelectorAll<HTMLElement>("a[href], button")).filter((el) => {
-          if (!isVisibleEl(el) || el === brandAnchor || ctaSet.has(el)) return false;
+          if (!isEffectivelyVisible(el, header) || el === brandAnchor || ctaElSet.has(el)) return false;
           if (brandAnchor && brandAnchor.contains(el)) return false;
-          if (el.hasAttribute("data-lang-switch") || el.hasAttribute("hreflang")) return false;
-          if (el.closest("[data-readdy-lang-links]") || el.parentElement?.querySelector("a[data-lang-switch]")) return false;
+          if (el.hasAttribute("data-lang-switch") || el.hasAttribute("hreflang") || el.closest("[data-readdy-lang-wrapper]")) return false;
+          if (isInDropdownPanel(el)) return false;
+          // Skip topbar phone/email/whatsapp utility links when a dedicated <nav> row doesn't exist
+          if (navContainer === header) {
+            const href = el.getAttribute("href") || "";
+            if (/^(?:tel:|mailto:|https?:\/\/(?:wa\.me|api\.whatsapp\.com))/i.test(href)) return false;
+          }
           const r = el.getBoundingClientRect();
           if (r.height > 80 || r.width > 300) return false;
           return true;
@@ -1979,27 +2402,28 @@ async function extractInteractiveWidgets() {
 
         const seenItemKeys = new Set<string>();
         const linkLefts: number[] = [];
-        let capturedNavStyle = false;
+        const linkColors: string[] = [];
+        const activePathname = normPathname(location.pathname);
+
         for (const el of navItemsEls) {
           const dd = dropdownByTrigger.get(el);
           if (dd) {
             const key = "dd|" + dd.label;
             if (!seenItemKeys.has(key)) {
               seenItemKeys.add(key);
+              const ddIndex = items.length;
               items.push({
                 label: dd.label,
                 href: el.matches("a[href]") ? safeHref(el.getAttribute("href")) : undefined,
                 children: dd.children,
               });
+              dropdownTriggerIndexMap.set(el, ddIndex);
               linkLefts.push(el.getBoundingClientRect().left);
-            }
-            if (!capturedNavStyle) {
               const c = getComputedStyle(el);
+              linkColors.push(c.color);
               navFontFamily = c.fontFamily;
               navFontSize = Math.round(Number.parseFloat(c.fontSize) || 15);
               navFontWeight = Number.parseInt(c.fontWeight, 10) || 500;
-              navTextColor = initialPalette?.text || c.color;
-              capturedNavStyle = true;
             }
             continue;
           }
@@ -2012,16 +2436,23 @@ async function extractInteractiveWidgets() {
             if (seenItemKeys.has(key)) continue;
             seenItemKeys.add(key);
             items.push({ label, href });
+            navLinkElSet.add(el);
             linkLefts.push(el.getBoundingClientRect().left);
-            if (!capturedNavStyle) {
-              const c = getComputedStyle(el);
+            const c = getComputedStyle(el);
+            const isCurrentRoute = Boolean(activePathname && normPathname(href) === activePathname);
+            if (!isCurrentRoute) {
+              linkColors.push(c.color);
               navFontFamily = c.fontFamily;
               navFontSize = Math.round(Number.parseFloat(c.fontSize) || 15);
               navFontWeight = Number.parseInt(c.fontWeight, 10) || 500;
-              navTextColor = initialPalette?.text || c.color;
-              capturedNavStyle = true;
+            } else {
+              activeLinkColor = c.color;
             }
           }
+        }
+        if (linkColors.length > 0) {
+          navTextColor = majorityColor(linkColors, initialPalette?.text || headerCss.color);
+          if (activeLinkColor === navTextColor) activeLinkColor = accentColor;
         }
         const navContainerStyle = getComputedStyle(navContainer);
         const parsedGap = Number.parseFloat(navContainerStyle.columnGap || navContainerStyle.gap || "");
@@ -2030,9 +2461,47 @@ async function extractInteractiveWidgets() {
         } else if (linkLefts.length >= 2) {
           navGap = 24;
         }
+      } else {
+        // Mobile viewport still checks if nav elements match CTA or menuBtn
+        const mobileCtaEl = Array.from(header.querySelectorAll<HTMLElement>("a[href], button")).find((el) => {
+          if (!isEffectivelyVisible(el, header) || el === brandAnchor || el === menuBtnEl) return false;
+          const c = getComputedStyle(el);
+          return !isTransparent(c.backgroundColor) && c.borderRadius !== "0px";
+        });
+        if (mobileCtaEl) ctaElSet.add(mobileCtaEl);
       }
 
       if (items.length === 0 && mobileLinks.length === 0 && !brandName && !brandLogoSrc && !ctaLabel) continue;
+
+      // Identify topbar row if header has stacked full-width rows (utility topbar above main brand row)
+      let topbarEl: HTMLElement | null = null;
+      const topRowCandidates = Array.from(header.children).filter((c) => isEffectivelyVisible(c, header)) as HTMLElement[];
+      if (topRowCandidates.length >= 2 && brandAnchor && !topRowCandidates[0].contains(brandAnchor)) {
+        const firstRect = topRowCandidates[0].getBoundingClientRect();
+        const secondRect = topRowCandidates[1].getBoundingClientRect();
+        if (secondRect.top >= firstRect.bottom - 4 && firstRect.height <= 64) {
+          topbarEl = topRowCandidates[0];
+        }
+      }
+      const desktopNavEl = header.querySelector("nav");
+
+      const capturedTree = captureChromeTree(header, {
+        rootEl: header,
+        skipSet: dropdownPanelSet,
+        navTextColor,
+        activeHrefNorm: normPathname(location.pathname),
+        roleFor: (el) => {
+          if (el === topbarEl) return { role: "topbar" };
+          if (el === brandAnchor) return { role: "brand" };
+          if (el === desktopNavEl) return { role: "nav" };
+          if (dropdownTriggerIndexMap.has(el)) return { role: "dropdown-trigger", dropdownIndex: dropdownTriggerIndexMap.get(el) };
+          if (navLinkElSet.has(el)) return { role: "nav-link" };
+          if (ctaElSet.has(el)) return { role: "cta" };
+          if (langWrapperSet.has(el)) return { role: "lang-switcher" };
+          if (el === menuBtnEl) return { role: "mobile-trigger" };
+          return null;
+        },
+      });
 
       const innerContainer = Array.from(header.children).find((c) => {
         const mw = Number.parseFloat(getComputedStyle(c).maxWidth || "");
@@ -2051,14 +2520,24 @@ async function extractInteractiveWidgets() {
         ? headerCss.borderBottomColor
         : "transparent";
 
-      header.setAttribute("data-readdy-widget", JSON.stringify({
+      const resolvedInitBg = initialPalette?.bg !== undefined
+        ? (isTransparent(initialPalette.bg) ? "transparent" : initialPalette.bg)
+        : (!isTransparent(headerCss.backgroundColor) ? headerCss.backgroundColor : "transparent");
+      const resolvedScrolledBg = scrolledPalette?.bg && !isTransparent(scrolledPalette.bg)
+        ? scrolledPalette.bg
+        : (!isTransparent(headerCss.backgroundColor) ? headerCss.backgroundColor : "rgba(255, 255, 255, 0.96)");
+
+      const navPayload: Record<string, unknown> = {
         kind: "navbar",
+        captureVersion: 2,
         locale: chromeLocale,
         brandName: brandName || undefined,
         brandSubtitle: brandSubtitle || undefined,
         brandLogoSrc,
         brandLogoHeight,
         brandHref,
+        brandColor,
+        activeLinkColor: activeLinkColor || accentColor,
         items,
         mobileLinks: mobileLinks.length > 0 ? mobileLinks : undefined,
         ctaLabel,
@@ -2066,23 +2545,20 @@ async function extractInteractiveWidgets() {
         secondaryCtaLabel,
         secondaryCtaHref,
         langLinks: langLinks.length > 0 ? langLinks : undefined,
+        showTopBar: Boolean(topbarEl),
         showDropdowns: items.some((it) => Array.isArray(it.children) && it.children.length > 0),
-        showMobileMenu: items.length > 0 || mobileLinks.length > 0,
+        showMobileMenu: items.length > 0 || mobileLinks.length > 0 || Boolean(menuBtnEl),
         showCta: Boolean(ctaLabel),
         showLangSwitcher: langLinks.length >= 2,
         layoutStyle: "split",
         positionMode: posMode,
         mobileBreakpoint: 1024,
-        height: Math.max(48, Math.min(160, Math.round(headerRect.height || 76))),
+        height: Math.max(48, Math.min(260, Math.round(headerRect.height || 76))),
         maxWidth,
         paddingX: Math.max(8, Math.min(80, padLeft)),
         navGap,
-        bgColor: initialPalette?.bg && !isTransparent(initialPalette.bg)
-          ? initialPalette.bg
-          : (!isTransparent(headerCss.backgroundColor) ? headerCss.backgroundColor : "transparent"),
-        scrolledBgColor: scrolledPalette?.bg && !isTransparent(scrolledPalette.bg)
-          ? scrolledPalette.bg
-          : (!isTransparent(headerCss.backgroundColor) ? headerCss.backgroundColor : "rgba(255, 255, 255, 0.96)"),
+        bgColor: resolvedInitBg,
+        scrolledBgColor: resolvedScrolledBg,
         textColor: navTextColor,
         scrolledTextColor: scrolledPalette?.text || navTextColor,
         accentColor,
@@ -2103,13 +2579,21 @@ async function extractInteractiveWidgets() {
         dropdownRadius,
         drawerBg,
         drawerTextColor,
-      }));
+      };
+      if (capturedTree) {
+        if (vpWidth >= 1024) navPayload.desktopTree = capturedTree;
+        else if (vpWidth >= 700) navPayload.tabletTree = capturedTree;
+        else navPayload.mobileTree = capturedTree;
+      }
+
+      header.setAttribute("data-readdy-widget", JSON.stringify(navPayload));
       markWidgetSkip(header);
     }
   }
 
   // 3b. Unified Site Footer detection (<footer>)
   {
+    const vpWidth = document.documentElement.clientWidth || 1440;
     const footers = Array.from(document.querySelectorAll("footer")).filter(
       (el) => !el.parentElement?.closest("footer") && isVisibleEl(el) && !isAlreadyWidget(el),
     );
@@ -2169,6 +2653,7 @@ async function extractInteractiveWidgets() {
       }
 
       const footerButtons: Array<{ label: string; href?: string; variant?: "primary" | "secondary" }> = [];
+      const footerButtonEls = new Set<Element>();
       let ctaBgColor: string | undefined;
       let ctaTextColor: string | undefined;
       for (const btn of Array.from(footer.querySelectorAll<HTMLElement>("a[href], button")).filter(isVisibleEl)) {
@@ -2182,16 +2667,20 @@ async function extractInteractiveWidgets() {
           ctaBgColor = c.backgroundColor;
           ctaTextColor = c.color;
         }
+        footerButtonEls.add(btn);
         if (btn instanceof HTMLAnchorElement) claimedAnchors.add(btn);
         footerButtons.push({ label, href, variant: footerButtons.length === 0 ? "primary" : "secondary" });
       }
 
       let copyright: string | undefined;
+      let bottomBarEl: Element | null = null;
       for (const p of Array.from(footer.querySelectorAll<HTMLElement>("p, span, div")).filter(isVisibleEl)) {
         if (p.children.length > 0) continue;
         const t = normText(p.textContent);
         if (t && /(©|copyright|all rights reserved|版權所有)/i.test(t) && t.length <= 160) {
           copyright = t;
+          const borderRow = p.closest("div[class*='border-t'], div[class*='justify-between']");
+          bottomBarEl = borderRow && borderRow !== footer ? borderRow : p.parentElement;
           break;
         }
       }
@@ -2209,6 +2698,23 @@ async function extractInteractiveWidgets() {
 
       if (columns.length === 0 && contactLines.length === 0 && !brandName && !tagline && !copyright) continue;
 
+      const columnsGridEl = headingEls[0]?.parentElement?.parentElement;
+      const brandColEl = firstPara?.parentElement || brandImg?.closest("div");
+      const contactColEl = Array.from(footer.querySelectorAll<HTMLAnchorElement>("a[href^='tel:'], a[href^='mailto:']"))[0]?.closest("div");
+
+      const capturedFooterTree = captureChromeTree(footer, {
+        rootEl: footer,
+        skipSet: new Set(),
+        roleFor: (el) => {
+          if (el === bottomBarEl) return { role: "bottom-bar" };
+          if (footerButtonEls.has(el)) return { role: "cta" };
+          if (el === columnsGridEl && el !== footer) return { role: "columns" };
+          if (el === contactColEl && el !== footer && el !== columnsGridEl) return { role: "contact" };
+          if (el === brandColEl && el !== footer && el !== columnsGridEl) return { role: "brand" };
+          return null;
+        },
+      });
+
       const innerContainer = Array.from(footer.children).find((c) => {
         const mw = Number.parseFloat(getComputedStyle(c).maxWidth || "");
         return Number.isFinite(mw) && mw >= 800 && mw <= 1920;
@@ -2223,8 +2729,9 @@ async function extractInteractiveWidgets() {
       const sampleLink = footer.querySelector<HTMLElement>("a[href]");
       const linkCss = sampleLink ? getComputedStyle(sampleLink) : footerCss;
 
-      footer.setAttribute("data-readdy-widget", JSON.stringify({
+      const footerPayload: Record<string, unknown> = {
         kind: "footer",
+        captureVersion: 2,
         locale: chromeLocale,
         brandName,
         brandLogoSrc,
@@ -2256,7 +2763,13 @@ async function extractInteractiveWidgets() {
         paddingY,
         paddingX,
         columnGap: footerRect.width >= 960 ? 32 : 24,
-      }));
+      };
+      if (capturedFooterTree) {
+        if (vpWidth >= 768) footerPayload.desktopTree = capturedFooterTree;
+        else footerPayload.mobileTree = capturedFooterTree;
+      }
+
+      footer.setAttribute("data-readdy-widget", JSON.stringify(footerPayload));
       markWidgetSkip(footer);
     }
   }
@@ -3192,13 +3705,33 @@ export async function publishCapturedImages(
       images.set(raw, matches);
     }
   };
+  const visitTree = (treeNode: unknown) => {
+    if (!treeNode || typeof treeNode !== "object") return;
+    const tn = treeNode as { src?: string; children?: unknown[] };
+    track(tn.src, (url) => { tn.src = url; }, () => tn.src);
+    if (Array.isArray(tn.children)) {
+      for (const kid of tn.children) visitTree(kid);
+    }
+  };
   const visit = (value: unknown) => {
     if (!value || typeof value !== "object") return;
-    const node = value as { src?: string; widget?: { brandLogoSrc?: string }; children?: unknown[] };
+    const node = value as {
+      src?: string;
+      widget?: {
+        brandLogoSrc?: string;
+        desktopTree?: unknown;
+        tabletTree?: unknown;
+        mobileTree?: unknown;
+      };
+      children?: unknown[];
+    };
     track(node.src, (url) => { node.src = url; }, () => node.src);
     if (node.widget && typeof node.widget === "object") {
       const w = node.widget;
       track(w.brandLogoSrc, (url) => { w.brandLogoSrc = url; }, () => w.brandLogoSrc);
+      if (w.desktopTree) visitTree(w.desktopTree);
+      if (w.tabletTree) visitTree(w.tabletTree);
+      if (w.mobileTree) visitTree(w.mobileTree);
     }
     for (const child of node.children || []) visit(child);
   };
@@ -3236,6 +3769,13 @@ export function extractSharedChromeFromScenes(scenes: RenderedPage["scenes"]): {
   return { navbar, footer };
 }
 
+function hasChromeRole(tree: unknown, targetRole: string): boolean {
+  if (!tree || typeof tree !== "object") return false;
+  const node = tree as { role?: string; children?: unknown[] };
+  if (node.role === targetRole) return true;
+  return Array.isArray(node.children) && node.children.some((c) => hasChromeRole(c, targetRole));
+}
+
 function mergeNavbarAcrossViewports(scenes: RenderedPage["scenes"]): void {
   const navNodes: Array<{ device: string; node: { widget?: Record<string, unknown> } }> = [];
   const visit = (device: string, node: unknown) => {
@@ -3251,10 +3791,21 @@ function mergeNavbarAcrossViewports(scenes: RenderedPage["scenes"]): void {
   }
   if (navNodes.length <= 1) return;
   const desktopSpec = navNodes.find((n) => n.device === "desktop")?.node.widget || navNodes[0].node.widget || {};
-  const phoneSpec = navNodes.find((n) => n.device === "phone")?.node.widget;
   const tabletSpec = navNodes.find((n) => n.device === "tablet")?.node.widget;
+  const phoneSpec = navNodes.find((n) => n.device === "phone")?.node.widget;
+  const tabletTree = tabletSpec?.tabletTree || tabletSpec?.desktopTree;
+  const mobileTree = phoneSpec?.mobileTree || phoneSpec?.desktopTree;
+  const tabletHasMobileMenu = Boolean(
+    hasChromeRole(tabletTree, "mobile-trigger") ||
+    (!hasChromeRole(tabletTree, "nav") && mobileTree),
+  );
   const merged: Record<string, unknown> = {
     ...desktopSpec,
+    captureVersion: 2,
+    desktopTree: desktopSpec.desktopTree,
+    ...(tabletTree ? { tabletTree } : {}),
+    ...(mobileTree ? { mobileTree } : {}),
+    mobileBreakpoint: tabletHasMobileMenu ? 1024 : 768,
     mobileLinks: phoneSpec?.mobileLinks || tabletSpec?.mobileLinks || desktopSpec.mobileLinks,
     drawerBg: phoneSpec?.drawerBg || tabletSpec?.drawerBg || desktopSpec.drawerBg,
     drawerTextColor: phoneSpec?.drawerTextColor || tabletSpec?.drawerTextColor || desktopSpec.drawerTextColor,
@@ -3265,6 +3816,34 @@ function mergeNavbarAcrossViewports(scenes: RenderedPage["scenes"]): void {
     showMobileMenu: Boolean(desktopSpec.showMobileMenu || phoneSpec?.showMobileMenu || (Array.isArray(phoneSpec?.mobileLinks) && phoneSpec.mobileLinks.length > 0)),
   };
   for (const entry of navNodes) {
+    entry.node.widget = { ...merged };
+  }
+}
+
+function mergeFooterAcrossViewports(scenes: RenderedPage["scenes"]): void {
+  const footerNodes: Array<{ device: string; node: { widget?: Record<string, unknown> } }> = [];
+  const visit = (device: string, node: unknown) => {
+    if (!node || typeof node !== "object") return;
+    const rec = node as { type?: string; widget?: Record<string, unknown>; children?: unknown[] };
+    if (rec.type === "widget" && rec.widget?.kind === "footer" && !rec.widget.useSharedPreset) {
+      footerNodes.push({ device, node: rec });
+    }
+    for (const child of rec.children || []) visit(device, child);
+  };
+  for (const device of ["desktop", "tablet", "phone"] as const) {
+    for (const block of scenes[device] || []) visit(device, block);
+  }
+  if (footerNodes.length <= 1) return;
+  const desktopSpec = footerNodes.find((n) => n.device === "desktop")?.node.widget || footerNodes[0].node.widget || {};
+  const phoneSpec = footerNodes.find((n) => n.device === "phone")?.node.widget;
+  const mobileTree = phoneSpec?.mobileTree || phoneSpec?.desktopTree;
+  const merged: Record<string, unknown> = {
+    ...desktopSpec,
+    captureVersion: 2,
+    desktopTree: desktopSpec.desktopTree,
+    ...(mobileTree ? { mobileTree } : {}),
+  };
+  for (const entry of footerNodes) {
     entry.node.widget = { ...merged };
   }
 }
@@ -3489,8 +4068,9 @@ export async function captureRenderedPage(
   })) throw new Error("來源畫面擷取結果不完整");
   if (!screenshotsOnly) {
     mergeNavbarAcrossViewports(result.scenes);
+    mergeFooterAcrossViewports(result.scenes);
   }
   return { ...result, url: url.href };
 }
 
-export { captureVisiblePage, discardProbeOverlays, extractInteractiveWidgets, measurePageLayout, prepareNavigationForImport };
+export { captureVisiblePage, discardProbeOverlays, extractInteractiveWidgets, measurePageLayout, mergeFooterAcrossViewports, mergeNavbarAcrossViewports, prepareNavigationForImport };

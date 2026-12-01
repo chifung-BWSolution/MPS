@@ -222,6 +222,35 @@ export type EmbedWidgetSpec = {
   bgColor?: string;
 };
 
+export type ChromeNodeRole =
+  | "topbar"
+  | "brand"
+  | "nav"
+  | "nav-link"
+  | "dropdown-trigger"
+  | "cta"
+  | "lang-switcher"
+  | "mobile-trigger"
+  | "columns"
+  | "contact"
+  | "bottom-bar";
+
+export type ChromeTreeNode = {
+  tag: string;
+  role?: ChromeNodeRole;
+  dropdownIndex?: number;
+  href?: string;
+  target?: string;
+  rel?: string;
+  src?: string;
+  alt?: string;
+  ariaLabel?: string;
+  text?: string;
+  attrs?: Record<string, string | number>;
+  style?: Record<string, string | number>;
+  children?: ChromeTreeNode[];
+};
+
 export type NavbarNavChild = {
   label: string;
   href: string;
@@ -249,6 +278,7 @@ export type NavbarWidgetSpec = {
   secondaryCtaLabel?: string;
   secondaryCtaHref?: string;
   langLinks?: NavbarNavChild[];
+  showTopBar?: boolean;
   showDropdowns?: boolean;
   showMobileMenu?: boolean;
   showCta?: boolean;
@@ -264,6 +294,8 @@ export type NavbarWidgetSpec = {
   scrolledBgColor?: string;
   textColor?: string;
   scrolledTextColor?: string;
+  brandColor?: string;
+  activeLinkColor?: string;
   accentColor?: string;
   borderColor?: string;
   shadow?: string;
@@ -284,6 +316,10 @@ export type NavbarWidgetSpec = {
   drawerBg?: string;
   drawerTextColor?: string;
   customCss?: string;
+  desktopTree?: ChromeTreeNode;
+  tabletTree?: ChromeTreeNode;
+  mobileTree?: ChromeTreeNode;
+  captureVersion?: number;
 };
 
 export type FooterLink = {
@@ -335,6 +371,9 @@ export type FooterWidgetSpec = {
   paddingX?: number;
   columnGap?: number;
   customCss?: string;
+  desktopTree?: ChromeTreeNode;
+  mobileTree?: ChromeTreeNode;
+  captureVersion?: number;
 };
 
 export type SharedChromePresets = {
@@ -2398,6 +2437,7 @@ const DEFAULT_NAVBAR_PRESET: NavbarWidgetSpec = {
   ctaLabel: "立即諮詢",
   ctaHref: "/contact",
   langLinks: [],
+  showTopBar: true,
   showDropdowns: true,
   showMobileMenu: true,
   showCta: true,
@@ -2500,8 +2540,218 @@ function buildFooterPresetsMap(presetsByLocale?: Record<string, FooterWidgetSpec
   return result;
 }
 
+const CHROME_TREE_RENDERER_SNIPPET = `
+const ALLOWED_HTML_TAGS = new Set([
+    "div", "span", "p", "a", "button", "nav", "ul", "ol", "li", "img", "hr",
+    "small", "strong", "em", "b", "i", "h1", "h2", "h3", "h4", "h5", "h6", "br",
+])
+const ALLOWED_SVG_TAGS = new Set([
+    "svg", "g", "path", "circle", "rect", "line", "polyline", "polygon",
+    "ellipse", "defs", "linearGradient", "radialGradient", "stop", "clipPath", "text", "tspan",
+])
+const ALLOWED_STYLE_KEYS = new Set([
+    "display", "flexDirection", "flexWrap", "alignItems", "justifyContent", "alignSelf",
+    "flex", "flexGrow", "flexShrink", "flexBasis",
+    "gap", "rowGap", "columnGap", "gridTemplateColumns", "gridColumn", "gridRow",
+    "width", "minWidth", "maxWidth", "height", "minHeight", "maxHeight",
+    "padding", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
+    "margin", "marginTop", "marginRight", "marginBottom", "marginLeft",
+    "position", "top", "right", "bottom", "left", "zIndex",
+    "overflow", "overflowX", "overflowY", "boxSizing",
+    "background", "backgroundColor", "backgroundImage", "backgroundSize", "backgroundPosition", "backgroundRepeat",
+    "color", "border", "borderTop", "borderRight", "borderBottom", "borderLeft", "borderRadius",
+    "boxShadow", "backdropFilter", "WebkitBackdropFilter", "opacity",
+    "fontFamily", "fontSize", "fontWeight", "fontStyle", "lineHeight", "letterSpacing",
+    "textAlign", "textDecoration", "textTransform", "whiteSpace", "wordBreak",
+    "objectFit", "objectPosition", "verticalAlign", "listStyle", "cursor", "transition", "transform",
+])
+const SVG_ATTR_MAP: Record<string, string> = {
+    viewBox: "viewBox", viewbox: "viewBox",
+    width: "width", height: "height",
+    fill: "fill", stroke: "stroke",
+    strokeWidth: "strokeWidth", "stroke-width": "strokeWidth",
+    strokeLinecap: "strokeLinecap", "stroke-linecap": "strokeLinecap",
+    strokeLinejoin: "strokeLinejoin", "stroke-linejoin": "strokeLinejoin",
+    strokeDasharray: "strokeDasharray", "stroke-dasharray": "strokeDasharray",
+    strokeDashoffset: "strokeDashoffset", "stroke-dashoffset": "strokeDashoffset",
+    strokeOpacity: "strokeOpacity", "stroke-opacity": "strokeOpacity",
+    fillOpacity: "fillOpacity", "fill-opacity": "fillOpacity",
+    fillRule: "fillRule", "fill-rule": "fillRule",
+    clipRule: "clipRule", "clip-rule": "clipRule",
+    opacity: "opacity", d: "d", cx: "cx", cy: "cy", r: "r", rx: "rx", ry: "ry",
+    x: "x", y: "y", x1: "x1", y1: "y1", x2: "x2", y2: "y2",
+    points: "points", transform: "transform", offset: "offset",
+    stopColor: "stopColor", "stop-color": "stopColor",
+    stopOpacity: "stopOpacity", "stop-opacity": "stopOpacity",
+    gradientUnits: "gradientUnits",
+    id: "id", clipPath: "clipPath", "clip-path": "clipPath", xmlns: "xmlns",
+}
+const NAVBAR_ROLE_CLASS_MAP: Record<string, string> = {
+    topbar: "readdy-navbar-topbar",
+    brand: "readdy-navbar-brand",
+    nav: "readdy-navbar-nav",
+    "nav-link": "readdy-navbar-link",
+    "dropdown-trigger": "readdy-navbar-dropdown-trigger",
+    cta: "readdy-navbar-cta",
+    "lang-switcher": "readdy-navbar-lang",
+    "mobile-trigger": "readdy-navbar-mobile-trigger",
+}
+const FOOTER_ROLE_CLASS_MAP: Record<string, string> = {
+    brand: "readdy-footer-brand",
+    columns: "readdy-footer-columns",
+    contact: "readdy-footer-contact",
+    cta: "readdy-footer-cta",
+    "bottom-bar": "readdy-footer-bottom",
+}
+
+function safeChromeUrl(raw: any): string | undefined {
+    if (typeof raw !== "string") return undefined
+    const s = raw.trim()
+    if (!s) return undefined
+    if (/^(https?:|mailto:|tel:|#)/i.test(s)) return s
+    if (s.startsWith("/") && !s.startsWith("//")) return s
+    if (/^data:image\\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(s)) return s
+    return undefined
+}
+
+function sanitizeChromeStyle(raw: any): Record<string, any> | undefined {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
+    const out: Record<string, any> = {}
+    for (const key of Object.keys(raw)) {
+        if (!ALLOWED_STYLE_KEYS.has(key)) continue
+        const val = raw[key]
+        if (typeof val === "string" || typeof val === "number") out[key] = val
+    }
+    return Object.keys(out).length > 0 ? out : undefined
+}
+
+function normalizePathMatch(rawHref: string | undefined): string {
+    if (!rawHref) return ""
+    try {
+        const cleaned = rawHref.split("#")[0].split("?")[0].trim()
+        if (!cleaned) return ""
+        const path = cleaned.startsWith("http") ? new URL(cleaned).pathname : cleaned
+        const stripped = path.replace(/\\/+$/, "")
+        return stripped || "/"
+    } catch {
+        return ""
+    }
+}
+
+function renderChromeNode(node: any, key: string, ctx: any): React.ReactNode {
+    if (!node || typeof node !== "object") return null
+    const role = typeof node.role === "string" ? node.role : ""
+    if (role && ctx.hiddenRoles && ctx.hiddenRoles[role]) return null
+
+    const rawTag = String(node.tag || "div")
+    const lowerTag = rawTag.toLowerCase()
+    if (ALLOWED_SVG_TAGS.has(rawTag) || ALLOWED_SVG_TAGS.has(lowerTag)) {
+        const svgTag = ALLOWED_SVG_TAGS.has(rawTag) ? rawTag : lowerTag
+        const svgProps: Record<string, any> = { key }
+        const st = sanitizeChromeStyle(node.style)
+        if (st) svgProps.style = st
+        if (node.ariaLabel) svgProps["aria-label"] = node.ariaLabel
+        if (node.attrs && typeof node.attrs === "object") {
+            for (const [k, v] of Object.entries(node.attrs)) {
+                const mapped = SVG_ATTR_MAP[k]
+                if (mapped && (typeof v === "string" || typeof v === "number")) {
+                    svgProps[mapped] = v
+                }
+            }
+        }
+        const kids: React.ReactNode[] = []
+        if (typeof node.text === "string" && node.text.length > 0) kids.push(node.text)
+        if (Array.isArray(node.children)) {
+            node.children.forEach((c: any, idx: number) => {
+                const r = renderChromeNode(c, key + "-" + idx, ctx)
+                if (r !== null) kids.push(r)
+            })
+        }
+        return React.createElement(svgTag, svgProps, ...kids)
+    }
+
+    let tag = ALLOWED_HTML_TAGS.has(lowerTag) ? lowerTag : "div"
+    const style = sanitizeChromeStyle(node.style) || {}
+    const roleClassMap = ctx.roleClassMap || NAVBAR_ROLE_CLASS_MAP
+    const className = role && roleClassMap[role] ? roleClassMap[role] : (role === "nav-link" && ctx.linkClass ? ctx.linkClass : undefined)
+    const propsOut: Record<string, any> = { key }
+    if (className) propsOut.className = className
+    if (node.ariaLabel) propsOut["aria-label"] = node.ariaLabel
+
+    if (tag === "br") {
+        return React.createElement("br", { key })
+    }
+    if (tag === "img") {
+        const src = safeChromeUrl(node.src)
+        if (!src) return null
+        propsOut.src = src
+        propsOut.alt = typeof node.alt === "string" ? node.alt : ""
+        propsOut.style = { display: "block", ...style }
+        return React.createElement("img", propsOut)
+    }
+
+    if (role === "dropdown-trigger" && typeof node.dropdownIndex === "number" && ctx.onDropdownToggle) {
+        const ddIdx = node.dropdownIndex
+        if (ctx.showDropdowns) {
+            const isOpen = ctx.openDropdown === ddIdx
+            tag = "button"
+            propsOut.type = "button"
+            propsOut["aria-haspopup"] = "menu"
+            propsOut["aria-expanded"] = isOpen
+            propsOut.ref = (el: any) => {
+                if (ctx.triggerRefs) ctx.triggerRefs[ddIdx] = el
+            }
+            propsOut.onClick = () => ctx.onDropdownToggle(ddIdx)
+            if (isOpen && ctx.accentColor) style.color = ctx.accentColor
+            style.cursor = "pointer"
+        } else {
+            const fallbackHref = safeChromeUrl(node.href) || (ctx.dropdownFallbackHref ? ctx.dropdownFallbackHref(ddIdx) : "#")
+            tag = "a"
+            propsOut.href = fallbackHref || "#"
+            propsOut.className = roleClassMap["nav-link"] || "readdy-navbar-link"
+        }
+    } else if (role === "mobile-trigger" && ctx.onMobileToggle) {
+        tag = "button"
+        propsOut.type = "button"
+        propsOut["aria-label"] = node.ariaLabel || "開啟選單"
+        propsOut["aria-expanded"] = Boolean(ctx.mobileOpen)
+        propsOut.onClick = ctx.onMobileToggle
+        style.cursor = "pointer"
+    } else if (tag === "a") {
+        const href = safeChromeUrl(node.href)
+        if (href) propsOut.href = href
+        if (node.target === "_blank") {
+            propsOut.target = "_blank"
+            propsOut.rel = node.rel || "noopener noreferrer"
+        }
+        if (role === "nav-link" && href && ctx.currentPath) {
+            const linkPath = normalizePathMatch(href)
+            if (linkPath && linkPath === ctx.currentPath) {
+                propsOut["data-active"] = "true"
+                if (ctx.activeLinkColor) style.color = ctx.activeLinkColor
+            }
+        }
+    } else if (tag === "button") {
+        propsOut.type = "button"
+    }
+
+    if (Object.keys(style).length > 0) propsOut.style = style
+    const kids: React.ReactNode[] = []
+    if (typeof node.text === "string" && node.text.length > 0) kids.push(node.text)
+    if (Array.isArray(node.children)) {
+        node.children.forEach((c: any, idx: number) => {
+            const r = renderChromeNode(c, key + "-" + idx, ctx)
+            if (r !== null) kids.push(r)
+        })
+    }
+    return React.createElement(tag, propsOut, ...kids)
+}
+`;
+
 export function buildNavbarCodeComponent(presetsByLocale?: Record<string, NavbarWidgetSpec>): CodeComponentBundle {
-  const presetsJson = serializePresetJson(buildNavbarPresetsMap(presetsByLocale));
+  const presetsMap = buildNavbarPresetsMap(presetsByLocale);
+  const presetsJson = serializePresetJson(presetsMap);
+  const intrinsicHeight = Math.max(48, Math.min(260, Math.round(presetsMap.default?.height || 80)));
   const source = `import * as React from "react"
 import * as ReactDOM from "react-dom"
 import { addPropertyControls, ControlType } from "framer"
@@ -2531,13 +2781,16 @@ function pickNum(override: number | undefined, fallback: number | undefined, def
 function sanitizeCss(raw: string | undefined): string {
     return String(raw || "").replace(/<\\/?style[^>]*>/gi, "")
 }
-
+${CHROME_TREE_RENDERER_SNIPPET}
 /**
  * @framerSupportedLayoutWidth any-prefer-fixed
  * @framerSupportedLayoutHeight auto
+ * @framerIntrinsicWidth 1440
+ * @framerIntrinsicHeight ${intrinsicHeight}
  */
 export default function ReaddyNavbar(props: {
     locale: string
+    showTopBar: ToggleMode
     showDropdowns: ToggleMode
     showMobileMenu: ToggleMode
     showCta: ToggleMode
@@ -2594,6 +2847,7 @@ export default function ReaddyNavbar(props: {
     const mobileBreakpoint = pickNum(props.mobileBreakpoint, preset.mobileBreakpoint, 1024)
     const isMobile = containerWidth < mobileBreakpoint
 
+    const showTopBar = resolveToggle(props.showTopBar, preset.showTopBar, true)
     const showDropdowns = resolveToggle(props.showDropdowns, preset.showDropdowns, true)
     const showMobileMenu = resolveToggle(props.showMobileMenu, preset.showMobileMenu, true)
     const showCta = resolveToggle(props.showCta, preset.showCta, Boolean(preset.ctaLabel))
@@ -2612,7 +2866,9 @@ export default function ReaddyNavbar(props: {
     const scrolledBgColor = pickStr(props.scrolledBgColor, preset.scrolledBgColor, bgColor)
     const textColor = pickStr(props.textColor, preset.textColor, "#1f1b18")
     const scrolledTextColor = pickStr(undefined, preset.scrolledTextColor, textColor)
+    const brandColor = pickStr(undefined, preset.brandColor, textColor)
     const accentColor = pickStr(props.accentColor, preset.accentColor, "#b37900")
+    const activeLinkColor = pickStr(props.accentColor, preset.activeLinkColor, accentColor)
     const borderColor = pickStr(undefined, preset.borderColor, "transparent")
     const shadow = pickStr(undefined, preset.shadow, "none")
     const scrolledShadow = pickStr(undefined, preset.scrolledShadow, shadow)
@@ -2648,6 +2904,16 @@ export default function ReaddyNavbar(props: {
         const list = Array.isArray(preset.langLinks) ? preset.langLinks : []
         return list.filter((item: any) => item && typeof item.label === "string" && typeof item.href === "string")
     }, [preset.langLinks])
+
+    const selectedTree = React.useMemo(() => {
+        if (isMobile && preset.mobileTree) return preset.mobileTree
+        if (!isMobile && containerWidth < 1024 && preset.tabletTree) return preset.tabletTree
+        return preset.desktopTree || null
+    }, [isMobile, containerWidth, preset.mobileTree, preset.tabletTree, preset.desktopTree])
+
+    const currentPath = typeof window !== "undefined" && window.location && typeof window.location.pathname === "string"
+        ? normalizePathMatch(window.location.pathname)
+        : ""
 
     React.useEffect(() => {
         const el = rootRef.current
@@ -2922,15 +3188,43 @@ export default function ReaddyNavbar(props: {
         : null
 
     const combinedCustomCss = [sanitizeCss(preset.customCss), sanitizeCss(props.customCss)].filter(Boolean).join("\\n")
-    const activeBg = scrolled ? scrolledBgColor : bgColor
+    const hasBgOverride = Boolean(props.bgColor && props.bgColor.trim())
+    const hasTextOverride = Boolean(props.textColor && props.textColor.trim())
+    const hasAccentOverride = Boolean(props.accentColor && props.accentColor.trim())
+    const hasFontOverride = Boolean(props.fontFamily && props.fontFamily.trim())
+    const hasSizeOverride = typeof props.fontSize === "number" && props.fontSize > 0
+    const hasGapOverride = typeof props.navGap === "number" && props.navGap > 0
+
+    const treeRootStyle = selectedTree && selectedTree.style ? sanitizeChromeStyle(selectedTree.style) || {} : {}
+    const {
+        height: _treeH,
+        minHeight: _treeMinH,
+        width: _treeW,
+        position: _treePos,
+        top: _treeTop,
+        left: _treeLeft,
+        right: _treeRight,
+        ...restTreeRootStyle
+    } = treeRootStyle
+
+    const baseBg = hasBgOverride
+        ? bgColor
+        : (typeof restTreeRootStyle.backgroundColor === "string" && restTreeRootStyle.backgroundColor
+            ? restTreeRootStyle.backgroundColor
+            : bgColor)
+    const activeBg = scrolled ? scrolledBgColor : baseBg
     const activeText = scrolled ? scrolledTextColor : textColor
-    const activeShadow = scrolled ? scrolledShadow : shadow
+    const activeShadow = scrolled
+        ? scrolledShadow
+        : (typeof restTreeRootStyle.boxShadow === "string" && restTreeRootStyle.boxShadow ? restTreeRootStyle.boxShadow : shadow)
+    const scrolledPaletteChanged = Boolean(scrolled && scrolledTextColor && scrolledTextColor !== textColor)
 
     const cssVars: Record<string, string | number> = {
         "--rn-bg": bgColor,
         "--rn-scrolled-bg": scrolledBgColor,
-        "--rn-text": textColor,
+        "--rn-text": activeText,
         "--rn-scrolled-text": scrolledTextColor,
+        "--rn-brand": brandColor,
         "--rn-accent": accentColor,
         "--rn-border": borderColor,
         "--rn-height": navHeight + "px",
@@ -2950,14 +3244,83 @@ export default function ReaddyNavbar(props: {
         "--rn-blur": blurPx + "px",
     }
 
+    const overrideRules = [
+        hasTextOverride || scrolledPaletteChanged ? ".readdy-navbar-link, .readdy-navbar-dropdown-trigger { color: var(--rn-text) !important; }" : "",
+        hasAccentOverride ? ".readdy-navbar-link[data-active='true'] { color: var(--rn-accent) !important; }" : "",
+        hasFontOverride ? ".readdy-navbar-nav, .readdy-navbar-link, .readdy-navbar-dropdown-trigger { font-family: var(--rn-font) !important; }" : "",
+        hasSizeOverride ? ".readdy-navbar-link, .readdy-navbar-dropdown-trigger { font-size: var(--rn-font-size) !important; }" : "",
+        hasGapOverride ? ".readdy-navbar-nav { gap: var(--rn-gap) !important; }" : "",
+    ].filter(Boolean).join("\\n")
+
     const baseStyleSheet = \`
 .readdy-navbar { box-sizing: border-box; transition: background-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease; }
-.readdy-navbar * { box-sizing: border-box; }
-.readdy-navbar-link, .readdy-navbar-dropdown-trigger { transition: color 0.2s ease, opacity 0.2s ease; }
+.readdy-navbar *, .readdy-navbar *::before, .readdy-navbar *::after { box-sizing: border-box; }
+.readdy-navbar ul, .readdy-navbar ol, .readdy-navbar p, .readdy-navbar h1, .readdy-navbar h2, .readdy-navbar h3, .readdy-navbar h4 { margin: 0; padding: 0; list-style: none; }
+.readdy-navbar button { background: transparent; border: 0; padding: 0; font: inherit; color: inherit; }
+.readdy-navbar a { color: inherit; text-decoration: none; }
+.readdy-navbar-link, .readdy-navbar-dropdown-trigger { color: var(--rn-text); transition: color 0.2s ease, opacity 0.2s ease; }
 .readdy-navbar-link:hover, .readdy-navbar-dropdown-trigger:hover { color: var(--rn-accent); opacity: 1; }
 .readdy-navbar-dropdown-link:hover { background-color: rgba(255, 255, 255, 0.1); }
+\${overrideRules}
 \${combinedCustomCss}
 \`
+
+    const {
+        height: _framerHeight,
+        minHeight: _framerMinHeight,
+        ...restPropsStyle
+    } = (props.style || {}) as Record<string, any>
+
+    if (selectedTree) {
+        const treeCtx = {
+            roleClassMap: NAVBAR_ROLE_CLASS_MAP,
+            hiddenRoles: {
+                topbar: !showTopBar,
+                cta: !showCta,
+                "lang-switcher": !showLangSwitcher,
+                "mobile-trigger": !showMobileMenu,
+            },
+            showDropdowns,
+            openDropdown,
+            triggerRefs: triggerRefs.current,
+            onDropdownToggle: (idx: number) => setOpenDropdown((prev) => (prev === idx ? null : idx)),
+            dropdownFallbackHref: (idx: number) => items[idx]?.href || items[idx]?.children?.[0]?.href || "#",
+            onMobileToggle: () => setMobileOpen((prev) => !prev),
+            mobileOpen,
+            accentColor,
+            activeLinkColor,
+            currentPath,
+        }
+        const treeChildren = Array.isArray(selectedTree.children) ? selectedTree.children : []
+        return (
+            <header
+                ref={rootRef}
+                className="readdy-navbar"
+                data-scrolled={scrolled ? "true" : "false"}
+                data-layout={layoutStyle}
+                data-mobile={isMobile ? "true" : "false"}
+                style={{
+                    ...cssVars,
+                    ...restTreeRootStyle,
+                    width: "100%",
+                    height: "auto",
+                    backgroundColor: activeBg,
+                    color: activeText,
+                    fontFamily: hasFontOverride ? fontFamily : (restTreeRootStyle.fontFamily || fontFamily),
+                    borderBottom: restTreeRootStyle.borderBottom || (borderColor && borderColor !== "transparent" ? "1px solid " + borderColor : undefined),
+                    boxShadow: activeShadow && activeShadow !== "none" ? activeShadow : undefined,
+                    backdropFilter: blurPx > 0 ? "blur(" + blurPx + "px)" : restTreeRootStyle.backdropFilter,
+                    WebkitBackdropFilter: blurPx > 0 ? "blur(" + blurPx + "px)" : restTreeRootStyle.WebkitBackdropFilter,
+                    ...restPropsStyle,
+                }}
+            >
+                <style>{baseStyleSheet}</style>
+                {treeChildren.map((child: any, idx: number) => renderChromeNode(child, "root-" + idx, treeCtx))}
+                {dropdownPortal}
+                {mobileDrawerPortal}
+            </header>
+        )
+    }
 
     return (
         <header
@@ -2969,6 +3332,7 @@ export default function ReaddyNavbar(props: {
             style={{
                 ...cssVars,
                 width: "100%",
+                height: "auto",
                 minHeight: navHeight,
                 backgroundColor: activeBg,
                 color: activeText,
@@ -2981,7 +3345,7 @@ export default function ReaddyNavbar(props: {
                 alignItems: "center",
                 justifyContent: "center",
                 padding: "0 " + paddingX + "px",
-                ...props.style,
+                ...restPropsStyle,
             }}
         >
             <style>{baseStyleSheet}</style>
@@ -3004,7 +3368,7 @@ export default function ReaddyNavbar(props: {
                         display: "inline-flex",
                         alignItems: "center",
                         gap: 10,
-                        color: activeText,
+                        color: brandColor,
                         textDecoration: "none",
                         flexShrink: 0,
                     }}
@@ -3235,6 +3599,7 @@ export default function ReaddyNavbar(props: {
 
 ReaddyNavbar.defaultProps = {
     locale: "default",
+    showTopBar: "inherit",
     showDropdowns: "inherit",
     showMobileMenu: "inherit",
     showCta: "inherit",
@@ -3262,6 +3627,7 @@ ReaddyNavbar.defaultProps = {
 
 addPropertyControls(ReaddyNavbar, {
     locale: { type: ControlType.String, title: "Locale" },
+    showTopBar: { type: ControlType.Enum, title: "Show Top Bar", options: ["inherit", "show", "hide"], optionTitles: ["Inherit", "Show", "Hide"] },
     showDropdowns: { type: ControlType.Enum, title: "Show Dropdowns", options: ["inherit", "show", "hide"], optionTitles: ["Inherit", "Show", "Hide"] },
     showMobileMenu: { type: ControlType.Enum, title: "Show Mobile Menu", options: ["inherit", "show", "hide"], optionTitles: ["Inherit", "Show", "Hide"] },
     showCta: { type: ControlType.Enum, title: "Show CTA", options: ["inherit", "show", "hide"], optionTitles: ["Inherit", "Show", "Hide"] },
@@ -3320,10 +3686,12 @@ function pickNum(override: number | undefined, fallback: number | undefined, def
 function sanitizeCss(raw: string | undefined): string {
     return String(raw || "").replace(/<\\/?style[^>]*>/gi, "")
 }
-
+${CHROME_TREE_RENDERER_SNIPPET}
 /**
  * @framerSupportedLayoutWidth any-prefer-fixed
  * @framerSupportedLayoutHeight auto
+ * @framerIntrinsicWidth 1440
+ * @framerIntrinsicHeight 360
  */
 export default function ReaddyFooter(props: {
     locale: string
@@ -3433,6 +3801,22 @@ export default function ReaddyFooter(props: {
             : 1
 
     const combinedCustomCss = [sanitizeCss(preset.customCss), sanitizeCss(props.customCss)].filter(Boolean).join("\\n")
+    const hasBgOverride = Boolean(props.bgColor && props.bgColor.trim())
+    const hasTextOverride = Boolean(props.textColor && props.textColor.trim())
+    const hasAccentOverride = Boolean(props.accentColor && props.accentColor.trim())
+    const hasFontOverride = Boolean(props.fontFamily && props.fontFamily.trim())
+    const selectedTree = React.useMemo(() => {
+        if (containerWidth < 768 && preset.mobileTree) return preset.mobileTree
+        return preset.desktopTree || null
+    }, [containerWidth, preset.mobileTree, preset.desktopTree])
+    const treeRootStyle = selectedTree && selectedTree.style ? sanitizeChromeStyle(selectedTree.style) || {} : {}
+    const {
+        height: _treeH,
+        minHeight: _treeMinH,
+        width: _treeW,
+        ...restTreeRootStyle
+    } = treeRootStyle
+
     const cssVars: Record<string, string | number> = {
         "--rf-bg": bgColor,
         "--rf-text": textColor,
@@ -3451,13 +3835,64 @@ export default function ReaddyFooter(props: {
         "--rf-col-gap": columnGap + "px",
     }
 
+    const overrideRules = [
+        hasTextOverride ? ".readdy-footer, .readdy-footer-link { color: var(--rf-text) !important; }" : "",
+        hasAccentOverride ? ".readdy-footer-link:hover { color: var(--rf-accent) !important; }" : "",
+        hasFontOverride ? ".readdy-footer, .readdy-footer * { font-family: var(--rf-font) !important; }" : "",
+    ].filter(Boolean).join("\\n")
+
     const baseStyleSheet = \`
 .readdy-footer { box-sizing: border-box; }
-.readdy-footer * { box-sizing: border-box; }
+.readdy-footer *, .readdy-footer *::before, .readdy-footer *::after { box-sizing: border-box; }
+.readdy-footer ul, .readdy-footer ol, .readdy-footer p, .readdy-footer h1, .readdy-footer h2, .readdy-footer h3, .readdy-footer h4 { margin: 0; padding: 0; list-style: none; }
+.readdy-footer button { background: transparent; border: 0; padding: 0; font: inherit; color: inherit; }
 .readdy-footer-link { transition: color 0.2s ease, opacity 0.2s ease; }
 .readdy-footer-link:hover { color: var(--rf-accent); opacity: 1; }
+\${overrideRules}
 \${combinedCustomCss}
 \`
+
+    const {
+        height: _framerHeight,
+        minHeight: _framerMinHeight,
+        ...restPropsStyle
+    } = (props.style || {}) as Record<string, any>
+
+    if (selectedTree) {
+        const treeCtx = {
+            roleClassMap: FOOTER_ROLE_CLASS_MAP,
+            hiddenRoles: {
+                brand: !showBrand,
+                contact: !showContact,
+                columns: !showColumns,
+                cta: !showCta,
+                "bottom-bar": !showBottomBar,
+            },
+            linkClass: "readdy-footer-link",
+            accentColor,
+        }
+        const treeChildren = Array.isArray(selectedTree.children) ? selectedTree.children : []
+        return (
+            <footer
+                ref={rootRef}
+                className="readdy-footer"
+                style={{
+                    ...cssVars,
+                    ...restTreeRootStyle,
+                    width: "100%",
+                    height: "auto",
+                    backgroundColor: hasBgOverride ? bgColor : (restTreeRootStyle.backgroundColor || bgColor),
+                    color: hasTextOverride ? textColor : (restTreeRootStyle.color || textColor),
+                    fontFamily: hasFontOverride ? fontFamily : (restTreeRootStyle.fontFamily || fontFamily),
+                    fontSize: typeof props.fontSize === "number" && props.fontSize > 0 ? fontSize : (restTreeRootStyle.fontSize || fontSize),
+                    ...restPropsStyle,
+                }}
+            >
+                <style>{baseStyleSheet}</style>
+                {treeChildren.map((child: any, idx: number) => renderChromeNode(child, "root-" + idx, treeCtx))}
+            </footer>
+        )
+    }
 
     const hasBrandBlock = showBrand && Boolean(preset.brandLogoSrc || preset.brandName || preset.tagline || (showCta && buttons.length > 0))
     const hasContactBlock = showContact && contactLines.length > 0
@@ -3470,12 +3905,13 @@ export default function ReaddyFooter(props: {
             style={{
                 ...cssVars,
                 width: "100%",
+                height: "auto",
                 backgroundColor: bgColor,
                 color: textColor,
                 fontFamily,
                 fontSize,
                 padding: paddingY + "px " + paddingX + "px",
-                ...props.style,
+                ...restPropsStyle,
             }}
         >
             <style>{baseStyleSheet}</style>
@@ -3826,6 +4262,7 @@ export const WIDGET_CONTROL_TITLES: Record<string, string | string[]> = {
   title: "Title",
   // Shared Navbar / Footer
   locale: "Locale",
+  showTopBar: "Show Top Bar",
   showDropdowns: "Show Dropdowns",
   showMobileMenu: "Show Mobile Menu",
   showCta: "Show CTA",
@@ -3883,6 +4320,7 @@ export function widgetControlProps(widget: WidgetSpec): Record<string, string | 
     const locale = normalizeChromeLocale(widget.locale);
     return {
       locale,
+      showTopBar: "inherit",
       showDropdowns: "inherit",
       showMobileMenu: "inherit",
       showCta: "inherit",
