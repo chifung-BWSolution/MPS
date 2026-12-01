@@ -301,6 +301,9 @@ export type NavbarWidgetSpec = {
   shadow?: string;
   scrolledShadow?: string;
   backdropBlur?: number;
+  scrolledBackdropBlur?: number;
+  scrollStyleEnabled?: boolean;
+  scrollOffset?: number;
   fontFamily?: string;
   brandFontFamily?: string;
   fontSize?: number;
@@ -2450,9 +2453,7 @@ const DEFAULT_NAVBAR_PRESET: NavbarWidgetSpec = {
   paddingX: 24,
   navGap: 24,
   bgColor: "rgba(255, 255, 255, 0.94)",
-  scrolledBgColor: "rgba(255, 255, 255, 0.98)",
   textColor: "#1f1b18",
-  scrolledTextColor: "#1f1b18",
   accentColor: "#b37900",
   borderColor: "rgba(0, 0, 0, 0.08)",
   shadow: "none",
@@ -2604,6 +2605,20 @@ const FOOTER_ROLE_CLASS_MAP: Record<string, string> = {
     "bottom-bar": "readdy-footer-bottom",
 }
 
+function readableNavText(color: string, fallback: string): string {
+    const hex = color.trim().match(/^#([\\da-f]{3}|[\\da-f]{6})$/i)?.[1]
+    const rgb = color.trim().match(/^rgba?\\(\\s*([\\d.]+)[,\\s]+([\\d.]+)[,\\s]+([\\d.]+)/i)
+    const channels = hex
+        ? (hex.length === 3 ? Array.from(hex, (digit) => digit + digit) : hex.match(/../g) || []).map((pair) => parseInt(pair, 16))
+        : rgb?.slice(1, 4).map(Number)
+    if (!channels) return fallback
+    const linear = channels.map((channel) => {
+        const s = channel / 255
+        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+    })
+    return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722 > 0.179 ? "#111111" : "#ffffff"
+}
+
 function safeChromeUrl(raw: any): string | undefined {
     if (typeof raw !== "string") return undefined
     const s = raw.trim()
@@ -2676,6 +2691,9 @@ function renderChromeNode(node: any, key: string, ctx: any): React.ReactNode {
     const className = role && roleClassMap[role] ? roleClassMap[role] : (role === "nav-link" && ctx.linkClass ? ctx.linkClass : undefined)
     const propsOut: Record<string, any> = { key }
     if (className) propsOut.className = className
+    if (ctx.navbar && (!role || role === "nav") && (tag === "div" || tag === "nav" || tag === "section")) {
+        propsOut["data-navbar-surface"] = "true"
+    }
     if (node.ariaLabel) propsOut["aria-label"] = node.ariaLabel
 
     if (tag === "br") {
@@ -2804,6 +2822,11 @@ export default function ReaddyNavbar(props: {
     backdropBlur: number
     bgColor: string
     scrolledBgColor: string
+    scrolledTextColor?: string
+    scrolledShadow?: string
+    scrolledBackdropBlur: number
+    scrollStyleEnabled?: boolean
+    scrollOffset: number
     textColor: string
     accentColor: string
     dropdownBg: string
@@ -2863,15 +2886,20 @@ export default function ReaddyNavbar(props: {
         : (typeof preset.backdropBlur === "number" && preset.backdropBlur >= 0 ? preset.backdropBlur : 0)
 
     const bgColor = pickStr(props.bgColor, preset.bgColor, "rgba(255, 255, 255, 0.94)")
-    const scrolledBgColor = pickStr(props.scrolledBgColor, preset.scrolledBgColor, bgColor)
     const textColor = pickStr(props.textColor, preset.textColor, "#1f1b18")
-    const scrolledTextColor = pickStr(undefined, preset.scrolledTextColor, textColor)
     const brandColor = pickStr(undefined, preset.brandColor, textColor)
     const accentColor = pickStr(props.accentColor, preset.accentColor, "#b37900")
+    const capturedScrollBg = preset.scrolledBgColor !== preset.bgColor ? preset.scrolledBgColor : undefined
+    const scrolledBgColor = pickStr(props.scrolledBgColor, props.accentColor ? undefined : capturedScrollBg, accentColor)
+    const useCapturedText = !props.scrolledBgColor && !props.accentColor && Boolean(capturedScrollBg)
+    const scrolledTextColor = pickStr(props.scrolledTextColor, useCapturedText ? preset.scrolledTextColor : undefined, readableNavText(scrolledBgColor, textColor))
+    const scrollStyleEnabled = props.scrollStyleEnabled ?? preset.scrollStyleEnabled ?? true
+    const scrollOffset = props.scrollOffset >= 0 ? props.scrollOffset : Math.max(0, preset.scrollOffset ?? 0)
+    const scrolledBlurPx = props.scrolledBackdropBlur >= 0 ? props.scrolledBackdropBlur : preset.scrolledBackdropBlur
     const activeLinkColor = pickStr(props.accentColor, preset.activeLinkColor, accentColor)
     const borderColor = pickStr(undefined, preset.borderColor, "transparent")
     const shadow = pickStr(undefined, preset.shadow, "none")
-    const scrolledShadow = pickStr(undefined, preset.scrolledShadow, shadow)
+    const scrolledShadow = pickStr(props.scrolledShadow, preset.scrolledShadow, shadow)
     const fontFamily = pickStr(props.fontFamily, preset.fontFamily, "inherit")
     const brandFontFamily = pickStr(undefined, preset.brandFontFamily, fontFamily)
     const fontSize = pickNum(props.fontSize, preset.fontSize, 15)
@@ -2941,11 +2969,15 @@ export default function ReaddyNavbar(props: {
 
     React.useEffect(() => {
         if (typeof window === "undefined" || typeof window.addEventListener !== "function") return
-        const onScroll = () => setScrolled((window.scrollY || 0) > 24)
+        if (!scrollStyleEnabled) {
+            setScrolled(false)
+            return
+        }
+        const onScroll = () => setScrolled((window.scrollY || 0) > scrollOffset)
         onScroll()
         window.addEventListener("scroll", onScroll, { passive: true })
         return () => window.removeEventListener("scroll", onScroll)
-    }, [])
+    }, [scrollStyleEnabled, scrollOffset])
 
     React.useEffect(() => {
         if (isMobile) setOpenDropdown(null)
@@ -3217,14 +3249,17 @@ export default function ReaddyNavbar(props: {
     const activeShadow = scrolled
         ? scrolledShadow
         : (typeof restTreeRootStyle.boxShadow === "string" && restTreeRootStyle.boxShadow ? restTreeRootStyle.boxShadow : shadow)
-    const scrolledPaletteChanged = Boolean(scrolled && scrolledTextColor && scrolledTextColor !== textColor)
+    const activeBlur = scrolled && typeof scrolledBlurPx === "number" && scrolledBlurPx >= 0 ? scrolledBlurPx : blurPx
+    const activeBackdrop = activeBlur > 0 ? "blur(" + activeBlur + "px)"
+        : (scrolled && scrolledBlurPx === 0) || props.backdropBlur === 0 ? "none"
+        : restTreeRootStyle.backdropFilter
 
     const cssVars: Record<string, string | number> = {
         "--rn-bg": bgColor,
         "--rn-scrolled-bg": scrolledBgColor,
         "--rn-text": activeText,
         "--rn-scrolled-text": scrolledTextColor,
-        "--rn-brand": brandColor,
+        "--rn-brand": scrolled ? activeText : brandColor,
         "--rn-accent": accentColor,
         "--rn-border": borderColor,
         "--rn-height": navHeight + "px",
@@ -3241,11 +3276,11 @@ export default function ReaddyNavbar(props: {
         "--rn-cta-bg": ctaBgColor,
         "--rn-cta-text": ctaTextColor,
         "--rn-cta-radius": ctaRadius + "px",
-        "--rn-blur": blurPx + "px",
+        "--rn-blur": activeBlur + "px",
     }
 
     const overrideRules = [
-        hasTextOverride || scrolledPaletteChanged ? ".readdy-navbar-link, .readdy-navbar-dropdown-trigger { color: var(--rn-text) !important; }" : "",
+        hasTextOverride ? ".readdy-navbar-link, .readdy-navbar-dropdown-trigger { color: var(--rn-text) !important; }" : "",
         hasAccentOverride ? ".readdy-navbar-link[data-active='true'] { color: var(--rn-accent) !important; }" : "",
         hasFontOverride ? ".readdy-navbar-nav, .readdy-navbar-link, .readdy-navbar-dropdown-trigger { font-family: var(--rn-font) !important; }" : "",
         hasSizeOverride ? ".readdy-navbar-link, .readdy-navbar-dropdown-trigger { font-size: var(--rn-font-size) !important; }" : "",
@@ -3253,7 +3288,15 @@ export default function ReaddyNavbar(props: {
     ].filter(Boolean).join("\\n")
 
     const baseStyleSheet = \`
-.readdy-navbar { box-sizing: border-box; transition: background-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease; }
+.readdy-navbar { box-sizing: border-box; transition: background-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease, backdrop-filter 0.25s ease; }
+.readdy-navbar[data-scrolled="true"] { background-image: none !important; }
+.readdy-navbar [data-navbar-surface] { transition: background-color 0.25s ease; }
+.readdy-navbar[data-scrolled="true"] [data-navbar-surface]:not(:is(.readdy-navbar-topbar, .readdy-navbar-cta, .readdy-navbar-brand, .readdy-navbar-lang) *) { background-color: transparent !important; background-image: none !important; }
+.readdy-navbar[data-scrolled="true"] :is(.readdy-navbar-brand, .readdy-navbar-link, .readdy-navbar-dropdown-trigger, .readdy-navbar-lang, .readdy-navbar-mobile-trigger),
+.readdy-navbar[data-scrolled="true"] :is(.readdy-navbar-brand, .readdy-navbar-link, .readdy-navbar-dropdown-trigger, .readdy-navbar-lang, .readdy-navbar-mobile-trigger) :not(svg, svg *) { color: var(--rn-text) !important; }
+.readdy-navbar[data-scrolled="true"] .readdy-navbar-link[data-active="true"] { text-decoration: underline; }
+.readdy-navbar[data-scrolled="true"] .readdy-navbar-cta { background-color: var(--rn-text) !important; color: var(--rn-scrolled-bg) !important; }
+.readdy-navbar[data-scrolled="true"] .readdy-navbar-cta :not(svg, svg *) { color: inherit !important; }
 .readdy-navbar *, .readdy-navbar *::before, .readdy-navbar *::after { box-sizing: border-box; }
 .readdy-navbar ul, .readdy-navbar ol, .readdy-navbar p, .readdy-navbar h1, .readdy-navbar h2, .readdy-navbar h3, .readdy-navbar h4 { margin: 0; padding: 0; list-style: none; }
 .readdy-navbar button { background: transparent; border: 0; padding: 0; font: inherit; color: inherit; }
@@ -3264,6 +3307,7 @@ export default function ReaddyNavbar(props: {
 .readdy-navbar-link, .readdy-navbar-dropdown-trigger { color: var(--rn-text); white-space: nowrap; flex-shrink: 0; transition: color 0.2s ease, opacity 0.2s ease; }
 .readdy-navbar-link:hover, .readdy-navbar-dropdown-trigger:hover { color: var(--rn-accent); opacity: 1; }
 .readdy-navbar-dropdown-link:hover { background-color: rgba(255, 255, 255, 0.1); }
+@media (prefers-reduced-motion: reduce) { .readdy-navbar, .readdy-navbar * { transition: none !important; } }
 \${overrideRules}
 \${combinedCustomCss}
 \`
@@ -3276,6 +3320,7 @@ export default function ReaddyNavbar(props: {
 
     if (selectedTree) {
         const treeCtx = {
+            navbar: true,
             roleClassMap: NAVBAR_ROLE_CLASS_MAP,
             hiddenRoles: {
                 topbar: !showTopBar,
@@ -3312,8 +3357,8 @@ export default function ReaddyNavbar(props: {
                     fontFamily: hasFontOverride ? fontFamily : (restTreeRootStyle.fontFamily || fontFamily),
                     borderBottom: restTreeRootStyle.borderBottom || (borderColor && borderColor !== "transparent" ? "1px solid " + borderColor : undefined),
                     boxShadow: activeShadow && activeShadow !== "none" ? activeShadow : undefined,
-                    backdropFilter: blurPx > 0 ? "blur(" + blurPx + "px)" : restTreeRootStyle.backdropFilter,
-                    WebkitBackdropFilter: blurPx > 0 ? "blur(" + blurPx + "px)" : restTreeRootStyle.WebkitBackdropFilter,
+                    backdropFilter: activeBackdrop,
+                    WebkitBackdropFilter: activeBackdrop ?? restTreeRootStyle.WebkitBackdropFilter,
                     ...restPropsStyle,
                 }}
             >
@@ -3342,8 +3387,8 @@ export default function ReaddyNavbar(props: {
                 fontFamily,
                 borderBottom: borderColor && borderColor !== "transparent" ? "1px solid " + borderColor : undefined,
                 boxShadow: activeShadow && activeShadow !== "none" ? activeShadow : undefined,
-                backdropFilter: blurPx > 0 ? "blur(" + blurPx + "px)" : undefined,
-                WebkitBackdropFilter: blurPx > 0 ? "blur(" + blurPx + "px)" : undefined,
+                backdropFilter: activeBackdrop,
+                WebkitBackdropFilter: activeBackdrop,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -3616,6 +3661,10 @@ ReaddyNavbar.defaultProps = {
     backdropBlur: -1,
     bgColor: "",
     scrolledBgColor: "",
+    scrolledTextColor: "",
+    scrolledShadow: "",
+    scrolledBackdropBlur: -1,
+    scrollOffset: -1,
     textColor: "",
     accentColor: "",
     dropdownBg: "",
@@ -3643,7 +3692,12 @@ addPropertyControls(ReaddyNavbar, {
     navGap: { type: ControlType.Number, title: "Nav Gap", min: 0, max: 80, step: 2 },
     backdropBlur: { type: ControlType.Number, title: "Backdrop Blur", min: -1, max: 40, step: 1 },
     bgColor: { type: ControlType.String, title: "Nav BG" },
-    scrolledBgColor: { type: ControlType.String, title: "Scrolled BG" },
+    scrollStyleEnabled: { type: ControlType.Boolean, title: "Scroll Style", defaultValue: true },
+    scrollOffset: { type: ControlType.Number, title: "Scroll Offset", min: -1, max: 1000, step: 1, defaultValue: -1, description: "-1 uses the preset (0 px by default)." },
+    scrolledBgColor: { type: ControlType.Color, title: "Scrolled BG", optional: true },
+    scrolledTextColor: { type: ControlType.Color, title: "Scrolled Text", optional: true },
+    scrolledShadow: { type: ControlType.String, title: "Scrolled Shadow", placeholder: "CSS box-shadow or none" },
+    scrolledBackdropBlur: { type: ControlType.Number, title: "Scrolled Blur", min: -1, max: 40, step: 1, defaultValue: -1, description: "-1 uses the preset or the base blur." },
     textColor: { type: ControlType.String, title: "Nav Text" },
     accentColor: { type: ControlType.String, title: "Nav Accent" },
     dropdownBg: { type: ControlType.String, title: "Dropdown BG" },
@@ -4336,7 +4390,6 @@ export function widgetControlProps(widget: WidgetSpec): Record<string, string | 
       navGap: 0,
       backdropBlur: -1,
       bgColor: "",
-      scrolledBgColor: "",
       textColor: "",
       accentColor: "",
       dropdownBg: "",

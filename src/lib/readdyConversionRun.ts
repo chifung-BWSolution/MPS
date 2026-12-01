@@ -33,6 +33,7 @@ export type ReaddyConversionRunInput = {
   githubRepoUrl: string;
   githubAllPaths: string[];
   pages: ReaddyDiscoveredPage[];
+  sendEmail?: boolean;
 };
 
 export type ReaddyConversionProgress = {

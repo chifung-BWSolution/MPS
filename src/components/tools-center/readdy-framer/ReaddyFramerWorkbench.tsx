@@ -1613,7 +1613,7 @@ export function ReaddyFramerWorkbench() {
     setConvertPickerOpen(true);
   };
 
-  const handleStartBackgroundConversion = (pageIds: string[]) => {
+  const handleStartBackgroundConversion = (pageIds: string[], options?: { sendEmail?: boolean }) => {
     if (conversionJob.phase === 'running') {
       toast.message('已有轉換在後台進行');
       return;
@@ -1664,6 +1664,7 @@ export function ReaddyFramerWorkbench() {
       githubRepoUrl,
       githubAllPaths,
       pages,
+      sendEmail: options?.sendEmail !== false,
     });
   };
 

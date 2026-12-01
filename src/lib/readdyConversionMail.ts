@@ -26,6 +26,28 @@ export type ReaddyConversionMailInput = {
   publishNote?: string;
 };
 
+export function shouldSendReaddyConversionEmail(sendEmail?: boolean): boolean {
+  return sendEmail !== false;
+}
+
+export function formatReaddyConversionSummary(input: {
+  migrated: number;
+  failedCount: number;
+  publishNote?: string;
+  sendEmail?: boolean;
+  emailError?: string;
+}): string {
+  const publishSuffix = input.publishNote ? `${input.publishNote}。` : '';
+  const base = `完成 ${input.migrated} 頁、失敗 ${input.failedCount} 頁。${publishSuffix}`;
+  if (!shouldSendReaddyConversionEmail(input.sendEmail)) {
+    return `${base}未寄送通知郵件`;
+  }
+  if (input.emailError) {
+    return `${base}結果郵件未能寄出：${input.emailError}`;
+  }
+  return `${base}結果郵件已寄到 ${READDY_CONVERSION_RESULT_TO}`;
+}
+
 export function hongKongDateLabel(now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Hong_Kong',

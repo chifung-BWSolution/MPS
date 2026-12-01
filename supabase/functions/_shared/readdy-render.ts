@@ -639,11 +639,13 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
           src,
           layout: { ...layout, width: inFlow ? flowWidth : "100%", clip: true },
           style,
+          ...(appear ? { appear } : {}),
         };
       }
       if (placed) {
         return {
           id, type: parent ? "stack" : "section", name: el.alt || "Image", layout: { ...layout, clip: true }, style,
+          ...(appear ? { appear } : {}),
           children: [{
             id: id + "-bitmap", type: "image", name: el.alt || "Image", src,
             layout: {
@@ -654,7 +656,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
         };
       }
       limitations.add("部分圖片裁切位置需要覆核");
-      return { id, type: "image", name: el.alt || "Image", src, layout, style };
+      return { id, type: "image", name: el.alt || "Image", src, layout, style, ...(appear ? { appear } : {}) };
     }
     const directNodes = Array.from(el.childNodes);
     const flowEls = new Set<Element>();
@@ -1231,6 +1233,70 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
 
 export const VIEWPORTS = { tablet: 834, phone: 390 } as const;
 
+// Load scroll-triggered content for the editable scene and retain its entrance hint.
+async function prepareScrollReveals() {
+  const start = window.scrollY;
+  const viewport = window.innerHeight;
+  const maxScroll = document.documentElement.scrollHeight - viewport;
+  if (maxScroll <= start) return;
+
+  const candidates = Array.from(document.body.querySelectorAll<HTMLElement>("*")).flatMap((element) => {
+    if (element.closest('header,nav,footer,dialog,[role="dialog"],[aria-hidden="true"],svg')) return [];
+    const css = getComputedStyle(element);
+    const opacity = Number(css.opacity);
+    if (css.display === "none" || css.position === "fixed" || css.position === "sticky" ||
+      (opacity > 0.01 && css.visibility !== "hidden")) return [];
+    const rect = element.getBoundingClientRect();
+    if (!rect.width || !rect.height || rect.bottom <= 0) return [];
+    const y = css.transform === "none" ? 0 : new DOMMatrixReadOnly(css.transform).m42;
+    const hasMotion = css.transform !== "none" ||
+      (css.transitionDuration.split(",").some((duration) => Number.parseFloat(duration) > 0) &&
+        css.transitionProperty.split(",").some((property) => /^(all|opacity|visibility|transform)$/.test(property.trim())));
+    if (rect.top < viewport && !hasMotion) return [];
+    return [{ element, top: rect.top + start - y, bottom: rect.bottom + start - y, y }];
+  });
+  if (!candidates.length) return;
+
+  const settle = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  const pending = new Set(candidates);
+  const revealed = new Map<HTMLElement, { opacity: string; visibility: string; transform: string }>();
+  try {
+    for (let top = Math.min(start + 1, maxScroll); pending.size; top = Math.min(top + viewport * 0.75, maxScroll)) {
+      window.scrollTo({ top, behavior: "instant" });
+      await settle();
+      for (const candidate of pending) {
+        if (candidate.top >= top + viewport) continue;
+        if (candidate.bottom <= top) {
+          pending.delete(candidate);
+          continue;
+        }
+        const { element, y } = candidate;
+        for (const animation of element.getAnimations()) {
+          if ("transitionProperty" in animation && /^(opacity|transform|visibility)$/.test(String(animation.transitionProperty))) {
+            animation.finish();
+          }
+        }
+        const css = getComputedStyle(element);
+        if (css.visibility !== "visible" || Number(css.opacity) <= 0.01) continue;
+        const finalY = css.transform === "none" ? 0 : new DOMMatrixReadOnly(css.transform).m42;
+        element.setAttribute("data-readdy-appear", JSON.stringify({ opacity: 0, y: Math.round(y - finalY) + "px", delay: 0 }));
+        revealed.set(element, { opacity: css.opacity, visibility: css.visibility, transform: css.transform });
+        pending.delete(candidate);
+      }
+      if (top === maxScroll) break;
+    }
+  } finally {
+    window.scrollTo({ top: start, behavior: "instant" });
+    await settle();
+  }
+  // Replayable reveals can disappear again when the probe returns to the top.
+  for (const [element, visibleStyle] of revealed) {
+    const css = getComputedStyle(element);
+    if (css.visibility === "visible" && Number(css.opacity) >= Number(visibleStyle.opacity) - 0.01) continue;
+    for (const [property, value] of Object.entries(visibleStyle)) element.style.setProperty(property, value, "important");
+  }
+}
+
 // Runs inside Chromium around the interaction probes, after the source screenshot.
 async function discardProbeOverlays(probe: () => Promise<void>): Promise<void> {
   const dialogSelector = 'dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]';
@@ -1294,12 +1360,12 @@ async function prepareNavigationForImport() {
     const brandTextEl = brandCandidate?.querySelector("span, strong, h1, div") || brandCandidate;
     const brandColor = brandTextEl ? getComputedStyle(brandTextEl).color : headerStyle.color;
     const text = navCandidate ? getComputedStyle(navCandidate).color : headerStyle.color;
-    return { bg: headerStyle.backgroundColor, text, brandColor, shadow: headerStyle.boxShadow };
+    return { bg: headerStyle.backgroundColor, text, brandColor, shadow: headerStyle.boxShadow, backdrop: headerStyle.backdropFilter };
   };
 
   const headers = Array.from(document.querySelectorAll("header, nav"));
   const fixedHeaders = headers.filter((header) =>
-    getComputedStyle(header).position === "fixed" && header.getBoundingClientRect().top <= 4
+    ["fixed", "sticky"].includes(getComputedStyle(header).position) && header.getBoundingClientRect().top <= 4
   );
   const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 350));
   if (fixedHeaders.length && window.scrollY === 0) {
@@ -2147,8 +2213,9 @@ async function extractInteractiveWidgets() {
 
       const headerRect = header.getBoundingClientRect();
       const headerCss = getComputedStyle(header);
-      let initialPalette: { bg?: string; text?: string; brandColor?: string; shadow?: string } | null = null;
-      let scrolledPalette: { bg?: string; text?: string; shadow?: string } | null = null;
+      type NavbarPalette = { bg?: string; text?: string; brandColor?: string; shadow?: string; backdrop?: string };
+      let initialPalette: NavbarPalette | null = null;
+      let scrolledPalette: NavbarPalette | null = null;
       try {
         const rawInit = header.getAttribute("data-readdy-nav-initial");
         if (rawInit) initialPalette = JSON.parse(rawInit);
@@ -2594,8 +2661,8 @@ async function extractInteractiveWidgets() {
         ? Math.round(maxWidthVal)
         : 1280;
       const padLeft = Math.round(Number.parseFloat(innerCss.paddingLeft || headerCss.paddingLeft || "24") || 24);
-      const blurMatch = (headerCss.backdropFilter || "").match(/blur\(([0-9.]+)px\)/i);
-      const backdropBlur = blurMatch ? Math.round(Number.parseFloat(blurMatch[1])) : 0;
+      const blurAmount = (filter?: string) => Number(filter?.match(/blur\(([0-9.]+)px\)/i)?.[1] ?? 0);
+      const backdropBlur = blurAmount(initialPalette?.backdrop ?? headerCss.backdropFilter);
       const posMode = headerCss.position === "fixed" ? "fixed" : headerCss.position === "sticky" ? "sticky" : "relative";
       const borderColor = (Number.parseFloat(headerCss.borderBottomWidth || "0") || 0) > 0 && !isTransparent(headerCss.borderBottomColor)
         ? headerCss.borderBottomColor
@@ -2604,9 +2671,7 @@ async function extractInteractiveWidgets() {
       const resolvedInitBg = initialPalette?.bg !== undefined
         ? (isTransparent(initialPalette.bg) ? "transparent" : initialPalette.bg)
         : (!isTransparent(headerCss.backgroundColor) ? headerCss.backgroundColor : "transparent");
-      const resolvedScrolledBg = scrolledPalette?.bg && !isTransparent(scrolledPalette.bg)
-        ? scrolledPalette.bg
-        : (!isTransparent(headerCss.backgroundColor) ? headerCss.backgroundColor : "rgba(255, 255, 255, 0.96)");
+      const capturedColorChange = scrolledPalette?.bg && scrolledPalette.bg !== resolvedInitBg && !isTransparent(scrolledPalette.bg);
 
       const navPayload: Record<string, unknown> = {
         kind: "navbar",
@@ -2639,14 +2704,15 @@ async function extractInteractiveWidgets() {
         paddingX: Math.max(8, Math.min(80, padLeft)),
         navGap,
         bgColor: resolvedInitBg,
-        scrolledBgColor: resolvedScrolledBg,
+        scrolledBgColor: capturedColorChange ? scrolledPalette?.bg : undefined,
         textColor: navTextColor,
         scrolledTextColor: scrolledPalette?.text || navTextColor,
-        accentColor,
+        accentColor: ctaBgColor || (activeLinkColor !== navTextColor ? activeLinkColor : undefined) || accentColor,
         borderColor,
         shadow: initialPalette?.shadow && initialPalette.shadow !== "none" ? initialPalette.shadow : "none",
-        scrolledShadow: scrolledPalette?.shadow && scrolledPalette.shadow !== "none" ? scrolledPalette.shadow : headerCss.boxShadow,
+        scrolledShadow: scrolledPalette?.shadow ?? headerCss.boxShadow,
         backdropBlur,
+        scrolledBackdropBlur: scrolledPalette?.backdrop === undefined ? undefined : blurAmount(scrolledPalette.backdrop),
         fontFamily: navFontFamily,
         brandFontFamily,
         fontSize: navFontSize,
@@ -4062,6 +4128,13 @@ export async function captureRenderedPage(
       });
       const height = await page.evaluate(() => document.documentElement.scrollHeight);
       if (height > 30000) throw new Error("Page exceeds capture height (" + device + ": " + height + "px)");
+      if (!context.screenshotsOnly) {
+        await page.evaluate(async function prepareImportReveals() {
+          const discardOverlays = ${discardProbeOverlays.toString()};
+          const prepareReveals = ${prepareScrollReveals.toString()};
+          await discardOverlays(prepareReveals);
+        });
+      }
       await page.evaluate(() => {
         globalThis.fitCapturedImage = ${fitCapturedImage.toString()};
         globalThis.splitCssLayers = ${splitCssLayers.toString()};
@@ -4154,4 +4227,4 @@ export async function captureRenderedPage(
   return { ...result, url: url.href };
 }
 
-export { captureVisiblePage, discardProbeOverlays, extractInteractiveWidgets, measurePageLayout, mergeFooterAcrossViewports, mergeNavbarAcrossViewports, prepareNavigationForImport };
+export { captureVisiblePage, discardProbeOverlays, extractInteractiveWidgets, measurePageLayout, mergeFooterAcrossViewports, mergeNavbarAcrossViewports, prepareNavigationForImport, prepareScrollReveals };

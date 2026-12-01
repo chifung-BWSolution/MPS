@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { READDY_CONVERSION_RESULT_TO } from '@/lib/readdyConversionMail';
 import { isTemplateRoutePath } from '@/lib/readdyFramerProgress';
 import {
   Dialog,
@@ -22,6 +23,10 @@ const KIND_LABELS: Record<ReaddyPageKind, string> = {
   'single-file': '單檔',
 };
 
+export interface ConvertPagesConfirmOptions {
+  sendEmail: boolean;
+}
+
 interface ConvertPagesDialogProps {
   open: boolean;
   pages: ReaddyDiscoveredPage[];
@@ -31,7 +36,7 @@ interface ConvertPagesDialogProps {
   onOpenChange: (open: boolean) => void;
   onSelectPage: (page: ReaddyDiscoveredPage) => void;
   onParse: () => void;
-  onConfirm: (pageIds: string[]) => void;
+  onConfirm: (pageIds: string[], options: ConvertPagesConfirmOptions) => void;
 }
 
 function selectablePages(pages: ReaddyDiscoveredPage[]) {
@@ -53,6 +58,7 @@ export function ConvertPagesDialog({
   const [search, setSearch] = useState('');
   const [kindFilter, setKindFilter] = useState('all');
   const [hideDone, setHideDone] = useState(false);
+  const [sendEmail, setSendEmail] = useState(true);
   const pagesRef = useRef(pages);
   pagesRef.current = pages;
   const wasOpenRef = useRef(false);
@@ -63,6 +69,7 @@ export function ConvertPagesDialog({
       setSearch('');
       setKindFilter('all');
       setHideDone(false);
+      setSendEmail(true);
     }
     wasOpenRef.current = open;
   }, [open]);
@@ -230,6 +237,22 @@ export function ConvertPagesDialog({
               )}
             </div>
           </div>
+
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/90 bg-slate-50/70 px-3 py-2">
+            <label className="inline-flex items-center gap-2 text-[11.5px] text-[#101B2D] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={sendEmail}
+                disabled={running}
+                onChange={(event) => setSendEmail(event.target.checked)}
+                className="rounded border-slate-300 accent-[#0BB59B] disabled:cursor-not-allowed"
+              />
+              <span>轉換完成後寄送通知郵件</span>
+            </label>
+            <span className="text-[10.5px] font-mono text-slate-400 truncate">
+              {sendEmail ? READDY_CONVERSION_RESULT_TO : '不寄送'}
+            </span>
+          </div>
         </div>
 
         <DialogFooter className="sm:justify-between sm:space-x-3">
@@ -249,7 +272,7 @@ export function ConvertPagesDialog({
             <button
               type="button"
               disabled={running || selectedCount === 0}
-              onClick={() => onConfirm([...selected])}
+              onClick={() => onConfirm([...selected], { sendEmail })}
               className="inline-flex items-center justify-center rounded-lg bg-[#0BB59B] px-3 py-2 text-[12px] font-semibold text-white transition-colors hover:bg-[#09a78e] disabled:opacity-50"
             >
               開始轉換

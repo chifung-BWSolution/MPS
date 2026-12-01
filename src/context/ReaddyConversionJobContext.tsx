@@ -12,8 +12,11 @@ import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import {
   buildReaddyConversionResultEmail,
+  buildReaddyConversionSubject,
+  formatReaddyConversionSummary,
   hongKongDateLabel,
   READDY_CONVERSION_RESULT_TO,
+  shouldSendReaddyConversionEmail,
   type ReaddyConversionMailInput,
 } from '@/lib/readdyConversionMail';
 import {
@@ -182,39 +185,51 @@ export function ReaddyConversionJobProvider({ children }: { children: ReactNode 
   );
 
   const finish = useCallback(async (input: ReaddyConversionRunInput, result: ReaddyConversionRunResult, runId: string) => {
-    const mailInput: ReaddyConversionMailInput = {
+    const shouldSend = shouldSendReaddyConversionEmail(input.sendEmail);
+    const date = hongKongDateLabel();
+    const subject = buildReaddyConversionSubject({
       siteName: input.siteName,
       readdyCode: input.readdyCode,
-      date: hongKongDateLabel(),
-      framerProjectUrl: input.framerProjectUrl,
-      kind: result.kind,
-      pages: result.pages,
-      unstarted: result.unstarted,
-      cancelled: result.cancelled,
-      error: result.error,
-      publishNote: result.publishNote,
-    };
-    const email = buildReaddyConversionResultEmail(mailInput);
+      date,
+    });
     let mailError: string | undefined;
-    try {
-      await sendEmail({
-        to: READDY_CONVERSION_RESULT_TO,
-        subject: email.subject,
-        html: email.html,
-        text: email.text,
-        idempotencyKey: `readdy-conversion/${input.projectKey}/${runId}`.slice(0, 256),
-      });
-    } catch (err) {
-      mailError = err instanceof Error ? err.message : String(err);
+    if (shouldSend) {
+      const mailInput: ReaddyConversionMailInput = {
+        siteName: input.siteName,
+        readdyCode: input.readdyCode,
+        date,
+        framerProjectUrl: input.framerProjectUrl,
+        kind: result.kind,
+        pages: result.pages,
+        unstarted: result.unstarted,
+        cancelled: result.cancelled,
+        error: result.error,
+        publishNote: result.publishNote,
+      };
+      const email = buildReaddyConversionResultEmail(mailInput);
+      try {
+        await sendEmail({
+          to: READDY_CONVERSION_RESULT_TO,
+          subject: email.subject,
+          html: email.html,
+          text: email.text,
+          idempotencyKey: `readdy-conversion/${input.projectKey}/${runId}`.slice(0, 256),
+        });
+      } catch (err) {
+        mailError = err instanceof Error ? err.message : String(err);
+      }
     }
 
     const migrated = result.pages.filter((page) => page.status === 'migrated').length;
     const failedCount = result.pages.filter((page) => page.status === 'failed').length;
-    const publishSuffix = result.publishNote ? `${result.publishNote}。` : "";
-    const summary = mailError
-      ? `完成 ${migrated} 頁、失敗 ${failedCount} 頁。${publishSuffix}結果郵件未能寄出：${mailError}`
-      : `完成 ${migrated} 頁、失敗 ${failedCount} 頁。${publishSuffix}結果郵件已寄到 ${READDY_CONVERSION_RESULT_TO}`;
-    popupNotice(result.kind === 'success' && !mailError, email.subject, summary);
+    const summary = formatReaddyConversionSummary({
+      migrated,
+      failedCount,
+      publishNote: result.publishNote,
+      sendEmail: shouldSend,
+      emailError: mailError,
+    });
+    popupNotice(result.kind === 'success' && !mailError, subject, summary);
 
     setError(result.error);
     setEmailError(mailError);
@@ -469,7 +484,10 @@ export function ReaddyConversionJobProvider({ children }: { children: ReactNode 
           void cancelReaddyConversionRun(queued.run_id).catch(() => undefined);
         }
         setView((prev) => (prev.runId === localRunId ? { ...prev, runId: queued.run_id } : prev));
-        toast.message(`已排入伺服器佇列，共 ${input.pages.length} 個頁面將全部重新解析並同步。完成後會彈出通知，並寄結果郵件。`);
+        const mailNotice = shouldSendReaddyConversionEmail(input.sendEmail)
+          ? '完成後會彈出通知，並寄結果郵件。'
+          : '完成後會彈出通知（不寄送通知郵件）。';
+        toast.message(`已排入伺服器佇列，共 ${input.pages.length} 個頁面將全部重新解析並同步。${mailNotice}`);
         watchServerRun(input, queued.run_id);
       } catch (err) {
         if (!conversionWorkerIsMissing(err)) {

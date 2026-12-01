@@ -3,7 +3,9 @@ import {
   buildReaddyConversionResultEmail,
   buildReaddyConversionSubject,
   extractReaddyCode,
+  formatReaddyConversionSummary,
   READDY_CONVERSION_RESULT_TO,
+  shouldSendReaddyConversionEmail,
 } from '../src/lib/readdyConversionMail.ts';
 
 assert.equal(READDY_CONVERSION_RESULT_TO, 'cfb.marketing@chifung.net');
@@ -59,5 +61,31 @@ const published = buildReaddyConversionResultEmail({
 });
 assert.match(published.text, /已 Publish 到正式站 https:\/\/example.com/);
 assert.match(published.html, /已 Publish 到正式站 https:\/\/example.com/);
+
+assert.equal(shouldSendReaddyConversionEmail(undefined), true);
+assert.equal(shouldSendReaddyConversionEmail(true), true);
+assert.equal(shouldSendReaddyConversionEmail(false), false);
+
+assert.equal(
+  formatReaddyConversionSummary({ migrated: 3, failedCount: 0, sendEmail: true }),
+  `完成 3 頁、失敗 0 頁。結果郵件已寄到 ${READDY_CONVERSION_RESULT_TO}`,
+);
+assert.equal(
+  formatReaddyConversionSummary({ migrated: 2, failedCount: 1, sendEmail: true, emailError: 'Resend 500' }),
+  '完成 2 頁、失敗 1 頁。結果郵件未能寄出：Resend 500',
+);
+assert.equal(
+  formatReaddyConversionSummary({ migrated: 3, failedCount: 0, sendEmail: false }),
+  '完成 3 頁、失敗 0 頁。未寄送通知郵件',
+);
+assert.equal(
+  formatReaddyConversionSummary({
+    migrated: 3,
+    failedCount: 0,
+    publishNote: '已 Publish 到正式站 https://example.com',
+    sendEmail: false,
+  }),
+  '完成 3 頁、失敗 0 頁。已 Publish 到正式站 https://example.com。未寄送通知郵件',
+);
 
 console.log('readdy conversion mail checks passed');

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Buffer } from 'node:buffer';
 import ts from 'typescript';
-import { captureRenderedPage, captureVisiblePage, discardProbeOverlays, extractInteractiveWidgets, extractSharedChromeFromScenes, formatBrowserlessError, mergeFooterAcrossViewports, mergeNavbarAcrossViewports, prepareNavigationForImport, publishCapturedImages, resolveRenderUrl } from '../supabase/functions/_shared/readdy-render.ts';
+import { captureRenderedPage, captureVisiblePage, discardProbeOverlays, extractInteractiveWidgets, extractSharedChromeFromScenes, formatBrowserlessError, mergeFooterAcrossViewports, mergeNavbarAcrossViewports, prepareNavigationForImport, prepareScrollReveals, publishCapturedImages, resolveRenderUrl } from '../supabase/functions/_shared/readdy-render.ts';
 import { fitCapturedImage, splitCssLayers } from '../supabase/functions/_shared/readdy-image-layout.ts';
 import { CAPTURE_DEVICES, comparePageLayouts, LAYOUT_MEASUREMENT_VERSION, type PageLayout } from '../supabase/functions/_shared/readdy-layout-score.ts';
 import { inferContainerStackLayout } from '../supabase/functions/_shared/readdy-stack-layout.ts';
@@ -37,6 +37,7 @@ const phone = {
 };
 const devices = { desktop: 1440, tablet: 834, phone: 390 };
 const widgetCaptures: number[] = [];
+const revealCaptures: number[] = [];
 const provider: typeof fetch = async (input, init) => {
   assert.equal(new URL(String(input)).pathname, '/function');
   const { code, context } = JSON.parse(String(init?.body));
@@ -58,6 +59,11 @@ const provider: typeof fetch = async (input, init) => {
       goto: async () => ({ ok: () => true }),
       url: () => url.href,
       evaluate: async (fn: () => unknown) => {
+        if (fn.name === 'prepareImportReveals') {
+          assert.match(fn.toString(), /await discardOverlays\(prepareReveals\)/);
+          revealCaptures.push(width);
+          return;
+        }
         if (fn.name === 'prepareImportWidgets') {
           assert.match(fn.toString(), /discardProbeOverlays/);
           assert.match(fn.toString(), /await prepareNavigation\(\);[\s\S]*await extractWidgets\(\);/);
@@ -79,6 +85,52 @@ assert.deepEqual(capture.scenes.phone, [phone]);
 const preview = await captureRenderedPage(url, 1440, 'fixture-token', provider, true);
 assert.deepEqual(preview.scenes, {});
 assert.deepEqual(widgetCaptures, Object.values(devices), 'Extract interactive widgets for every imported viewport only');
+assert.deepEqual(revealCaptures, Object.values(devices), 'Probe scroll reveals before capturing each editable viewport');
+
+{
+  let scrollY = 0;
+  const makeLayer = (reveals: boolean) => {
+    const attrs = new Map<string, string>();
+    const style = new Map<string, string>();
+    return {
+      reveals, attrs, style: Object.assign(style, { setProperty: style.set.bind(style) }),
+      closest: () => null,
+      getAnimations: () => [],
+      getBoundingClientRect: () => ({ top: 1600 - scrollY, bottom: 1750 - scrollY, width: 500, height: 150 }),
+      setAttribute: attrs.set.bind(attrs),
+    };
+  };
+  const card = makeLayer(true);
+  const hidden = makeLayer(false);
+  const mockGlobals = {
+    window: { get scrollY() { return scrollY; }, innerHeight: 900, scrollTo: ({ top }: { top: number }) => { scrollY = top; } },
+    document: { documentElement: { scrollHeight: 2700 }, body: { querySelectorAll: () => [card, hidden] } },
+    requestAnimationFrame: (fn: () => void) => fn(),
+    getComputedStyle: (element: typeof card) => {
+      const revealed = element.reveals && scrollY >= 900;
+      return {
+        display: 'block', position: 'relative', transform: 'none',
+        visibility: 'visible', opacity: revealed ? '1' : '0', transitionProperty: 'opacity', transitionDuration: '0.3s',
+      };
+    },
+  };
+  const globals = globalThis as Record<string, unknown>;
+  const previous = Object.fromEntries(Object.keys(mockGlobals).map((key) => [key, globals[key]]));
+  Object.assign(globals, mockGlobals);
+  try {
+    await prepareScrollReveals();
+    assert.equal(scrollY, 0, 'Capture returns to the top after probing');
+    assert.deepEqual(JSON.parse(card.attrs.get('data-readdy-appear') || 'null'), { opacity: 0, y: '0px', delay: 0 });
+    assert.equal(card.style.get('opacity'), '1', 'Replayable reveal remains visible during scene capture');
+    assert.equal(hidden.attrs.has('data-readdy-appear'), false, 'Permanently hidden layers are not imported as reveals');
+    assert.equal(hidden.style.size, 0);
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete globals[key];
+      else globals[key] = value;
+    }
+  }
+}
 
 {
   const makeStyle = () => {
@@ -3008,7 +3060,7 @@ assert.equal(
     }
     return acc;
   };
-  const runComponent = (bundle: { filePath: string; source: string }, innerWidth: number, props: Record<string, unknown>) => {
+  const runComponent = (bundle: { filePath: string; source: string }, innerWidth: number, props: Record<string, unknown>, scrollY = 0) => {
     const { outputText } = ts.transpileModule(bundle.source, {
       fileName: bundle.filePath,
       compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
@@ -3058,7 +3110,7 @@ assert.equal(
         { body: bodyNode },
         {
           innerWidth,
-          scrollY: 0,
+          scrollY,
           addEventListener: (name: string, fn: (e: Record<string, unknown>) => void) => listeners.set(name, fn),
           removeEventListener: () => {},
         },
@@ -3083,6 +3135,19 @@ assert.equal(
 
   // Desktop navbar: inherits preset, mounts dropdown trigger + portal, respects showDropdowns="hide"
   const desktopNav = runComponent(navBundle, 1440, { locale: 'zh', customCss: '.extra { color: red; }</style>' });
+  const themedNav = runComponent(navBundle, 1440, { locale: 'zh', accentColor: '#583a83' }, 1).rerender();
+  assert.equal(themedNav.props['data-scrolled'], 'true', 'Navbar changes as soon as the page starts scrolling');
+  assert.equal((themedNav.props.style as Record<string, unknown>).backgroundColor, '#583a83');
+  assert.equal((themedNav.props.style as Record<string, unknown>).color, '#ffffff');
+  const disabledNav = runComponent(navBundle, 1440, { locale: 'zh', scrollStyleEnabled: false }, 100).rerender();
+  assert.equal(disabledNav.props['data-scrolled'], 'false');
+  const delayedNav = runComponent(navBundle, 390, { locale: 'zh', scrollOffset: 50 }, 24).rerender();
+  assert.equal(delayedNav.props['data-scrolled'], 'false');
+  const customizedNav = runComponent(navBundle, 390, {
+    locale: 'zh', scrolledBgColor: '#fff', scrolledTextColor: '#333', scrolledBackdropBlur: 0, scrolledShadow: 'none',
+  }, 1).rerender();
+  assert.equal((customizedNav.props.style as Record<string, unknown>).color, '#333');
+  assert.equal((customizedNav.props.style as Record<string, unknown>).backdropFilter, 'none');
   const styleEl = findAll(desktopNav.vnode, (n) => n.type === 'style')[0];
   const styleText = Array.isArray(styleEl?.props.children) ? styleEl.props.children.join('') : String(styleEl?.props.children || '');
   assert.match(styleText, /\.readdy-navbar \{ letter-spacing: 0\.02em; \}/, 'Injects preset customCss');
@@ -3146,7 +3211,7 @@ assert.equal(
     name: 'Site Navbar',
     htmlTag: 'header',
     widget: sharedChrome.navbar.zh,
-    layout: { position: 'fixed' as const, width: '100%', height: '76px', measuredHeight: '76px', top: '0px', left: '0px', zIndex: 50 },
+    layout: { position: 'relative' as const, width: '100%', height: '76px', measuredHeight: '76px' },
   };
   const footerWidgetNode = {
     id: 'dom-9',
@@ -3164,6 +3229,8 @@ assert.equal(
   assert.equal(renderedNavOps[0].attrs.elementId, 'readdy-dom-0');
   assert.equal(renderedNavOps[0].attrs.htmlTag, 'header');
   assert.equal(renderedNavOps[0].attrs.position, 'fixed');
+  assert.equal(renderedNavOps[0].attrs.zIndex, 5);
+  assert.equal(renderedNavOps[0].responsive?.phone?.position, 'fixed');
   assert.equal(renderedNavOps[1].op, 'widget');
   assert.equal(renderedNavOps[1].parent, renderedNavOps[0].id);
 

@@ -1053,6 +1053,13 @@ function buildRenderedOps(
             width: "100%",
             height: "auto",
             overflow: isNavbar ? "visible" : "clip",
+            ...(isNavbar ? {
+              position: "fixed",
+              top: "0px",
+              left: "0px",
+              right: "0px",
+              zIndex: Math.max(5, Number(base.zIndex) || 0),
+            } : {}),
             htmlTag: isNavbar ? "header" : "footer",
           });
         };

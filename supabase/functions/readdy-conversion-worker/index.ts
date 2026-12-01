@@ -13,8 +13,10 @@ import { normalizeChromeLocale, type SharedChromePresets } from "../_shared/read
 import { sendResendEmail } from "../_shared/resend.ts";
 import {
   buildReaddyConversionResultEmail,
+  formatReaddyConversionSummary,
   hongKongDateLabel,
   READDY_CONVERSION_RESULT_TO,
+  shouldSendReaddyConversionEmail,
   type ReaddyConversionPageResult,
 } from "../../../src/lib/readdyConversionMail.ts";
 import { formatFramerPublishNote, type FramerPublishResult } from "../../../src/lib/framerPublish.ts";
@@ -89,6 +91,7 @@ type RunRow = {
       sourceFile?: string;
       sectionCount?: number;
     }>;
+    sendEmail?: boolean;
   };
   progress: RunProgress;
   page_index: number;
@@ -238,36 +241,42 @@ async function finishRun(row: RunRow, progress: RunProgress, cancelled: boolean)
     cancelled,
     error: cancelled ? "已中止" : pages.find((page) => page.status === "failed")?.error,
   };
+  const shouldSend = shouldSendReaddyConversionEmail(row.payload.sendEmail);
   let emailError: string | undefined;
-  try {
-    const email = buildReaddyConversionResultEmail({
-      siteName: row.payload.siteName,
-      readdyCode: row.payload.readdyCode,
-      date: hongKongDateLabel(),
-      framerProjectUrl: row.payload.framerProjectUrl,
-      kind: result.kind,
-      pages: result.pages,
-      unstarted: result.unstarted,
-      cancelled: result.cancelled,
-      error: result.error,
-      publishNote,
-    });
-    await sendResendEmail({
-      to: READDY_CONVERSION_RESULT_TO,
-      subject: email.subject,
-      html: email.html,
-      text: email.text,
-      idempotencyKey: `readdy-conversion/${row.project_key}/${row.id}`.slice(0, 256),
-    });
-  } catch (err) {
-    emailError = err instanceof Error ? err.message : String(err);
+  if (shouldSend) {
+    try {
+      const email = buildReaddyConversionResultEmail({
+        siteName: row.payload.siteName,
+        readdyCode: row.payload.readdyCode,
+        date: hongKongDateLabel(),
+        framerProjectUrl: row.payload.framerProjectUrl,
+        kind: result.kind,
+        pages: result.pages,
+        unstarted: result.unstarted,
+        cancelled: result.cancelled,
+        error: result.error,
+        publishNote,
+      });
+      await sendResendEmail({
+        to: READDY_CONVERSION_RESULT_TO,
+        subject: email.subject,
+        html: email.html,
+        text: email.text,
+        idempotencyKey: `readdy-conversion/${row.project_key}/${row.id}`.slice(0, 256),
+      });
+    } catch (err) {
+      emailError = err instanceof Error ? err.message : String(err);
+    }
   }
   const migrated = pages.filter((page) => page.status === "migrated").length;
   const failedCount = pages.filter((page) => page.status === "failed").length;
-  const publishSuffix = publishNote ? `${publishNote}。` : "";
-  const summary = emailError
-    ? `完成 ${migrated} 頁、失敗 ${failedCount} 頁。${publishSuffix}結果郵件未能寄出：${emailError}`
-    : `完成 ${migrated} 頁、失敗 ${failedCount} 頁。${publishSuffix}結果郵件已寄到 ${READDY_CONVERSION_RESULT_TO}`;
+  const summary = formatReaddyConversionSummary({
+    migrated,
+    failedCount,
+    publishNote,
+    sendEmail: shouldSend,
+    emailError,
+  });
   await saveRun(row.id, {
     status: result.kind === "success" ? "success" : "failed",
     error: result.error ?? null,
