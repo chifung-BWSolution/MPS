@@ -458,7 +458,7 @@ Deno.serve(async (req: Request) => {
     const answers = validateAnswers(fields, body.answers, rawFiles);
     const referrer = cleanText(req.headers.get("referer") || body.referrer, 1000);
     const userAgent = cleanText(req.headers.get("user-agent"), 500);
-    const storedIp = form.notification_include_ip ? ip : null;
+    const storedIp = form.notification_include_ip || form.asana_enabled ? ip : null;
     const submissionId = crypto.randomUUID();
 
     for (const field of fields.filter((item) => item.field_type === "file")) {
@@ -606,14 +606,20 @@ Deno.serve(async (req: Request) => {
             form.asana_task_name_template || "{{form_name}}",
             { formName: form.name, websiteName, answers: tokenAnswers },
           ).replace(/[\r\n]+/g, " ").trim();
-          const notes = tokenAnswers
+          const answerNotes = tokenAnswers
             .map((answer) => `${answer.label}: ${(Array.isArray(answer.value) ? answer.value.join("、") : answer.value) || "—"}`)
             .join("\n");
+          const taskNotes = [
+            form.name,
+            websiteName ? `網站：${websiteName}` : "",
+            `來源頁面：${referrer || "沒有"}`,
+            `訪客 IP：${ip || "沒有"}`,
+          ].filter(Boolean).concat(["", answerNotes]).join("\n");
           asanaTaskGid = await createAsanaTask({
             workspace,
             project,
             name: taskName,
-            notes: [form.name, websiteName ? `網站：${websiteName}` : "", "", notes].filter((line, index) => line || index > 1).join("\n"),
+            notes: taskNotes,
             assignee,
             followers: [...new Set((form.asana_collaborator_gids || [])
               .map((gid) => cleanText(gid, 32))

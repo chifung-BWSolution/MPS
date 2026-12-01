@@ -458,6 +458,73 @@ async function syncByForm(
   return null;
 }
 
+function personLabel(person: AsanaPerson): string {
+  if (person.email && person.name) return `${person.name} · ${person.email}`;
+  return person.name || person.email || person.gid;
+}
+
+function PersonSearch({
+  people,
+  placeholder,
+  disabled,
+  excludeGids = [],
+  onPick,
+}: {
+  people: AsanaPerson[];
+  placeholder: string;
+  disabled?: boolean;
+  excludeGids?: string[];
+  onPick: (person: AsanaPerson) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const needle = query.trim().toLowerCase();
+  const excluded = new Set(excludeGids);
+  const matches = needle
+    ? people
+      .filter((person) => !excluded.has(person.gid) && personLabel(person).toLowerCase().includes(needle))
+      .slice(0, 8)
+    : [];
+
+  return (
+    <div className="relative">
+      <input
+        className={inputClass}
+        value={query}
+        disabled={disabled}
+        placeholder={placeholder}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+      />
+      {open && needle && (
+        <div className="absolute z-20 mt-1 max-h-60 w-full overflow-y-auto rounded-md border border-slate-200 bg-white shadow-md">
+          {matches.length === 0 && <p className="px-3 py-2 text-[14px] text-slate-600">找不到這個人</p>}
+          {matches.map((person) => (
+            <button
+              key={person.gid}
+              type="button"
+              className="block min-h-11 w-full px-3 py-2 text-left hover:bg-sky-50"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                onPick(person);
+                setQuery('');
+                setOpen(false);
+              }}
+            >
+              <span className="block text-[14px] text-slate-950">{person.name || person.email}</span>
+              {person.email && person.name && <span className="block text-[12px] text-slate-600">{person.email}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function WebsiteSearch({
   sites,
   selectedId,
@@ -1076,8 +1143,8 @@ export function FormSettingsPage() {
                 {savingId === form.id ? '儲存中…' : '儲存'}
               </button>
             </div>
-            <div className="grid lg:grid-cols-[176px_minmax(0,1fr)]">
-            <div className="flex gap-1 overflow-x-auto border-b border-slate-200 p-2 lg:flex-col lg:border-b-0 lg:border-r" role="tablist" aria-label={`${form.name || '未命名表格'}設定`}>
+            <div>
+            <div className="flex gap-1 overflow-x-auto border-b border-slate-200 p-2" role="tablist" aria-label={`${form.name || '未命名表格'}設定`}>
               {([
                 ['build', '欄位', FileText],
                 ['settings', '表格設定', Settings2],
@@ -1103,46 +1170,49 @@ export function FormSettingsPage() {
             <div className="min-w-0 p-4">
             {panel === 'build' && (
             <>
-            <div className="mt-4 grid gap-4 lg:grid-cols-2">
+            <div className="grid items-start gap-5 xl:grid-cols-2">
               <div className="space-y-3">
-                <p className="text-[13px] font-semibold text-slate-800">欄位</p>
-                {form.fields.length === 0 && <p className="text-[14px] text-slate-600">未加欄位。按下面加入，例如姓名、電話、查詢內容。</p>}
+                <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 p-3">
+                  <p className="text-[13px] font-semibold text-slate-800">加入欄位</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {INQUIRY_FIELD_TYPES.filter((item) => ['text', 'textarea', 'number', 'checkbox', 'radio', 'select', 'checkboxes'].includes(item.id)).map((type) => (
+                      <button key={type.id} type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-[13px] font-medium text-slate-900 hover:bg-slate-100" onClick={() => addField(form.id, type.id)}>
+                        <Plus size={14} /> {type.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {INQUIRY_FIELD_TYPES.filter((item) => ['email', 'phone', 'address', 'date', 'website', 'file', 'hidden', 'section', 'terms'].includes(item.id)).map((type) => (
+                      <button key={type.id} type="button" className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-[13px] text-slate-700 hover:bg-white" onClick={() => addField(form.id, type.id)}>
+                        <Plus size={13} /> {type.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {form.fields.length === 0 && <p className="text-[14px] text-slate-600">未加欄位。</p>}
+                <div className="divide-y divide-slate-200 overflow-hidden rounded-md border border-slate-200 bg-white">
                 {form.fields.map((field, index) => (
-                  <div key={field.id} className="rounded-md border border-slate-200 bg-slate-50 p-3">
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <p className="text-[13px] font-semibold text-slate-800">欄位 {index + 1}</p>
-                      <div className="flex items-center">
-                        <button type="button" className="inline-flex h-11 w-11 items-center justify-center rounded-md text-slate-700 hover:bg-white" aria-label="上移" onClick={() => moveField(form.id, field.id, -1)}>
-                          <ArrowUp size={16} />
-                        </button>
-                        <button type="button" className="inline-flex h-11 w-11 items-center justify-center rounded-md text-slate-700 hover:bg-white" aria-label="下移" onClick={() => moveField(form.id, field.id, 1)}>
-                          <ArrowDown size={16} />
-                        </button>
-                        <button type="button" className="inline-flex min-h-11 items-center rounded-md px-2 text-[13px] text-slate-700 hover:bg-white" onClick={() => updateForm(form.id, { fields: form.fields.filter((item) => item.id !== field.id) })}>
-                          移除
-                        </button>
-                      </div>
-                    </div>
-                    <label className="block text-[13px] text-slate-700" htmlFor={`field-label-${field.id}`}>欄位名稱</label>
-                    <input
-                      id={`field-label-${field.id}`}
-                      className={`${inputClass} mt-1`}
-                      value={field.label}
-                      placeholder="例如 聯絡電話"
-                      onChange={(event) => updateField(form.id, field.id, { label: event.target.value })}
-                    />
-                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                      <label className="block text-[13px] text-slate-700">
-                        類型
-                        <select
-                          className={`${inputClass} mt-1`}
-                          value={field.fieldType}
-                          onChange={(event) => updateField(form.id, field.id, { fieldType: event.target.value as InquiryFieldType })}
-                        >
-                          {INQUIRY_FIELD_TYPES.map((type) => <option key={type.id} value={type.id}>{type.label}</option>)}
-                        </select>
-                      </label>
-                      <label className="flex min-h-11 items-end gap-2 pb-2 text-[14px] text-slate-900">
+                  <div key={field.id} className="px-2 py-2">
+                    <div className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-center gap-2 sm:grid-cols-[1.5rem_minmax(8rem,1fr)_auto]">
+                      <span className="text-center text-[12px] font-semibold tabular-nums text-slate-500">{index + 1}</span>
+                      <input
+                        id={`field-label-${field.id}`}
+                        aria-label={`欄位 ${index + 1} 名稱`}
+                        className="min-h-11 min-w-0 rounded-md border border-slate-300 bg-white px-3 text-[14px] text-slate-950 outline-none focus:border-sky-600"
+                        value={field.label}
+                        placeholder="欄位名稱"
+                        onChange={(event) => updateField(form.id, field.id, { label: event.target.value })}
+                      />
+                      <div className="col-span-2 flex flex-wrap items-center gap-1 sm:col-span-1 sm:col-start-3 sm:row-start-1">
+                      <select
+                        aria-label={`欄位 ${index + 1} 類型`}
+                        className="min-h-11 rounded-md border border-slate-300 bg-slate-50 px-2 text-[13px] text-slate-900 outline-none focus:border-sky-600"
+                        value={field.fieldType}
+                        onChange={(event) => updateField(form.id, field.id, { fieldType: event.target.value as InquiryFieldType })}
+                      >
+                        {INQUIRY_FIELD_TYPES.map((type) => <option key={type.id} value={type.id}>{type.label}</option>)}
+                      </select>
+                      <label className="inline-flex min-h-11 items-center gap-2 px-1 text-[13px] text-slate-800">
                         <input
                           type="checkbox"
                           className="h-4 w-4"
@@ -1151,19 +1221,31 @@ export function FormSettingsPage() {
                         />
                         必填
                       </label>
+                      <div className="flex items-center">
+                        <button type="button" className="inline-flex h-11 w-11 items-center justify-center rounded-md text-slate-700 hover:bg-slate-100" aria-label="上移" onClick={() => moveField(form.id, field.id, -1)}>
+                          <ArrowUp size={16} />
+                        </button>
+                        <button type="button" className="inline-flex h-11 w-11 items-center justify-center rounded-md text-slate-700 hover:bg-slate-100" aria-label="下移" onClick={() => moveField(form.id, field.id, 1)}>
+                          <ArrowDown size={16} />
+                        </button>
+                        <button type="button" className="inline-flex min-h-11 items-center rounded-md px-2 text-[13px] text-slate-700 hover:bg-rose-50 hover:text-rose-800" onClick={() => updateForm(form.id, { fields: form.fields.filter((item) => item.id !== field.id) })}>
+                          移除
+                        </button>
+                      </div>
+                      </div>
                     </div>
                     {isInquiryChoiceField(field.fieldType) ? (
-                      <label className="mt-3 block text-[13px] text-slate-700">
+                      <label className="mt-2 block pl-8 text-[13px] text-slate-600">
                         選項，一行一個
                         <textarea
-                          className={`${inputClass} mt-1 min-h-24 py-2`}
+                          className="mt-1 w-full min-h-20 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-[13px] text-slate-900 outline-none focus:border-sky-600"
                           value={field.optionsText}
                           placeholder={'報價\n參觀'}
                           onChange={(event) => updateField(form.id, field.id, { optionsText: event.target.value })}
                         />
                       </label>
                     ) : field.fieldType === 'file' ? (
-                      <div className="mt-3 space-y-3 rounded-md border border-sky-200 bg-white p-3">
+                      <div className="mt-2 space-y-3 rounded-md bg-slate-50 p-3 pl-8">
                         <div className="grid gap-3 sm:grid-cols-2">
                           <label className="block text-[13px] text-slate-700">
                             最多檔案數量
@@ -1220,13 +1302,12 @@ export function FormSettingsPage() {
                             <p className="mt-1 text-[12px] text-slate-600">要改回全部格式，請勾選「全部常用格式」。</p>
                           )}
                         </fieldset>
-                        <p className="text-[12px] text-slate-600">選「不限」就沒有檔案數量上限。每次送出全部檔案合計仍然最多 20 MB，檔案只供已登入同事下載。</p>
                       </div>
                     ) : (
-                      <label className="mt-3 block text-[13px] text-slate-700">
+                      <label className="mt-2 block pl-8 text-[13px] text-slate-600">
                         提示文字
                         <input
-                          className={`${inputClass} mt-1`}
+                          className="mt-1 w-full min-h-10 rounded-md border border-slate-200 bg-slate-50 px-3 text-[13px] text-slate-900 outline-none focus:border-sky-600"
                           value={field.placeholder}
                           placeholder="客人未填時見到的提示"
                           onChange={(event) => updateField(form.id, field.id, { placeholder: event.target.value })}
@@ -1235,52 +1316,33 @@ export function FormSettingsPage() {
                     )}
                   </div>
                 ))}
-                <div className="rounded-md border border-slate-200 bg-white p-3">
-                  <p className="text-[13px] font-semibold text-slate-900">加入欄位</p>
-                  <p className="mt-1 text-[12px] text-slate-600">按類型即時加入，之後可改名稱、必填和次序。</p>
-                  <div className="mt-3">
-                    <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-sky-800">基本</p>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      {INQUIRY_FIELD_TYPES.filter((item) => ['text', 'textarea', 'number', 'checkbox', 'radio', 'select', 'checkboxes'].includes(item.id)).map((type) => (
-                        <button key={type.id} type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-sky-200 bg-sky-50 px-3 text-left text-[13px] font-medium text-sky-950 hover:bg-sky-100" onClick={() => addField(form.id, type.id)}>
-                          <Plus size={14} /> {type.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="mt-3">
-                    <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-emerald-800">進階</p>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      {INQUIRY_FIELD_TYPES.filter((item) => ['email', 'phone', 'address', 'date', 'website', 'file', 'hidden', 'section', 'terms'].includes(item.id)).map((type) => (
-                        <button key={type.id} type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-3 text-left text-[13px] font-medium text-emerald-950 hover:bg-emerald-100" onClick={() => addField(form.id, type.id)}>
-                          <Plus size={14} /> {type.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
                 </div>
               </div>
-              <div className="rounded-md border border-sky-200 bg-sky-50/40 p-4 lg:sticky lg:top-20 lg:self-start">
-                <p className="mb-3 text-[13px] font-semibold text-sky-950">客人會見到</p>
-                <InquiryFormView
-                  key={form.fields.map((field) => `${field.id}:${field.fieldType}:${field.label}:${field.required}:${field.optionsText}`).join('|')}
-                  formName={form.name}
-                  description={form.description}
-                  fields={form.fields.filter((field) => field.label.trim()).map((field) => ({
-                    id: field.id,
-                    label: field.label.trim(),
-                    fieldType: field.fieldType,
-                    required: field.required,
-                    placeholder: field.placeholder,
-                    options: splitFieldOptions(field.optionsText),
-                    fileMaxCount: field.fileMaxCount,
-                    fileMaxSizeMb: field.fileMaxSizeMb,
-                    fileAccept: field.fileAccept,
-                  }))}
-                  submitLabel={form.submitButtonText}
-                  labelAlignment={form.labelAlignment}
-                  submitAlignment={form.submitAlignment}
-                />
+              <div className="overflow-hidden rounded-xl border border-slate-300 bg-[#e8eef5] lg:sticky lg:top-20">
+                <p className="border-b border-slate-300/80 px-3 py-2 text-[12px] font-semibold tracking-wide text-slate-600">客人會見到</p>
+                <div className="max-h-[calc(100vh-8rem)] overflow-y-auto p-3">
+                  <div className="pointer-events-none rounded-lg border border-slate-200 bg-white p-4 shadow-sm" aria-hidden="true">
+                    <InquiryFormView
+                      key={form.fields.map((field) => `${field.id}:${field.fieldType}:${field.label}:${field.required}:${field.optionsText}`).join('|')}
+                      formName={form.name}
+                      description={form.description}
+                      fields={form.fields.filter((field) => field.label.trim()).map((field) => ({
+                        id: field.id,
+                        label: field.label.trim(),
+                        fieldType: field.fieldType,
+                        required: field.required,
+                        placeholder: field.placeholder,
+                        options: splitFieldOptions(field.optionsText),
+                        fileMaxCount: field.fileMaxCount,
+                        fileMaxSizeMb: field.fileMaxSizeMb,
+                        fileAccept: field.fileAccept,
+                      }))}
+                      submitLabel={form.submitButtonText}
+                      labelAlignment={form.labelAlignment}
+                      submitAlignment={form.submitAlignment}
+                    />
+                  </div>
+                </div>
               </div>
             </div>
             </>
@@ -1494,7 +1556,7 @@ export function FormSettingsPage() {
                   <div>
                     <h3 className="text-[15px] font-semibold text-slate-950">送出後開 Asana task</h3>
                     <p className="mt-1 max-w-2xl text-[13px] leading-5 text-slate-600">
-                      這份表格的每份回覆會直接開一條 task。不用再讀電郵，也不用關鍵字。專案、負責人和 collaborator 都在這裡設定。
+                      這份表格的每份回覆會直接開一條 task。不用再讀電郵，也不用關鍵字。專案、負責人和 collaborator 都在這裡設定。每條 task 都會寫入來源頁面同訪客 IP。
                     </p>
                   </div>
                   <label className="flex min-h-11 items-center gap-2 text-[14px] text-slate-900">
@@ -1519,27 +1581,39 @@ export function FormSettingsPage() {
                       {asanaProjects.map((project) => <option key={project.gid} value={project.gid}>{project.name}</option>)}
                     </select>
                   </label>
-                  <label className={fieldLabelClass}>
-                    負責人
-                    <select
-                      className={`${inputClass} mt-1`}
-                      disabled={!form.asanaEnabled}
-                      value={form.asanaAssigneeGid}
-                      onChange={(event) => {
-                        const person = asanaPeople.find((item) => item.gid === event.target.value);
-                        updateForm(form.id, {
-                          asanaAssigneeGid: person?.gid || '',
-                          asanaAssigneeName: person?.name || '',
-                          asanaAssigneeEmail: person?.email || '',
-                        });
-                      }}
-                    >
-                      <option value="">{form.asanaAssigneeEmail ? `${form.asanaAssigneeEmail}${form.asanaAssigneeName ? `（${form.asanaAssigneeName}）` : ''}` : '選擇負責人'}</option>
-                      {asanaPeople.map((person) => (
-                        <option key={person.gid} value={person.gid}>{person.email ? `${person.email}（${person.name}）` : person.name}</option>
-                      ))}
-                    </select>
-                  </label>
+                  <div>
+                    <p className={fieldLabelClass}>負責人</p>
+                    {form.asanaAssigneeGid && (
+                      <div className="mt-1 flex min-h-11 items-center justify-between gap-2 rounded-md border border-sky-200 bg-sky-50 px-3">
+                        <p className="text-[14px] text-slate-950">
+                          {form.asanaAssigneeName || form.asanaAssigneeEmail}
+                          {form.asanaAssigneeName && form.asanaAssigneeEmail ? <span className="mt-0.5 block text-[12px] text-slate-600">{form.asanaAssigneeEmail}</span> : null}
+                        </p>
+                        <button
+                          type="button"
+                          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-slate-600 hover:bg-sky-100"
+                          aria-label="清除負責人"
+                          disabled={!form.asanaEnabled}
+                          onClick={() => updateForm(form.id, { asanaAssigneeGid: '', asanaAssigneeName: '', asanaAssigneeEmail: '' })}
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    )}
+                    <div className="mt-2">
+                      <PersonSearch
+                        people={asanaPeople}
+                        disabled={!form.asanaEnabled}
+                        placeholder="搜尋負責人姓名或電郵"
+                        excludeGids={form.asanaAssigneeGid ? [form.asanaAssigneeGid] : []}
+                        onPick={(person) => updateForm(form.id, {
+                          asanaAssigneeGid: person.gid,
+                          asanaAssigneeName: person.name,
+                          asanaAssigneeEmail: person.email,
+                        })}
+                      />
+                    </div>
+                  </div>
                   <div>
                     <p className={fieldLabelClass}>額外 collaborator</p>
                     <div className="mt-2 flex flex-wrap gap-2">
@@ -1549,29 +1623,23 @@ export function FormSettingsPage() {
                           <button
                             key={gid}
                             type="button"
-                            className="inline-flex min-h-9 items-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-[13px] text-slate-900"
+                            className="inline-flex min-h-11 items-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-[13px] text-slate-900"
                             onClick={() => updateForm(form.id, { asanaCollaboratorGids: form.asanaCollaboratorGids.filter((item) => item !== gid) })}
                           >
-                            {person ? (person.name || person.email) : gid} <X size={13} />
+                            {person ? personLabel(person) : gid} <X size={13} />
                           </button>
                         );
                       })}
                     </div>
-                    <select
-                      className={`${inputClass} mt-2`}
-                      disabled={!form.asanaEnabled}
-                      value=""
-                      onChange={(event) => {
-                        const gid = event.target.value;
-                        if (!gid || gid === form.asanaAssigneeGid || form.asanaCollaboratorGids.includes(gid)) return;
-                        updateForm(form.id, { asanaCollaboratorGids: [...form.asanaCollaboratorGids, gid] });
-                      }}
-                    >
-                      <option value="">加入 collaborator</option>
-                      {asanaPeople.filter((person) => person.gid !== form.asanaAssigneeGid && !form.asanaCollaboratorGids.includes(person.gid)).map((person) => (
-                        <option key={person.gid} value={person.gid}>{person.email ? `${person.email}（${person.name}）` : person.name}</option>
-                      ))}
-                    </select>
+                    <div className="mt-2">
+                      <PersonSearch
+                        people={asanaPeople}
+                        disabled={!form.asanaEnabled}
+                        placeholder="搜尋 collaborator 姓名或電郵"
+                        excludeGids={[form.asanaAssigneeGid, ...form.asanaCollaboratorGids].filter(Boolean)}
+                        onPick={(person) => updateForm(form.id, { asanaCollaboratorGids: [...form.asanaCollaboratorGids, person.gid] })}
+                      />
+                    </div>
                   </div>
                   <TokenComposer
                     label="Task 名稱"
