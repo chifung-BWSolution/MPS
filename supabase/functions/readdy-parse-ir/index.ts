@@ -1786,9 +1786,9 @@ Deno.serve(async (req: Request) => {
         renderedPage.images[device as keyof RenderedPage["images"]] = storage.getPublicUrl(path).data.publicUrl;
       });
       const scenesUpload = async () => {
-        await publishCapturedImages(scenes, async (name, bytes) => {
+        await publishCapturedImages(scenes, async (name, bytes, contentType) => {
           const path = `${prefix}/${name}`;
-          const { error } = await storage.upload(path, bytes, { contentType: "image/png" });
+          const { error } = await storage.upload(path, bytes, { contentType });
           if (error) throw new Error("無法儲存來源圖像");
           visualPaths.push(path);
           return storage.getPublicUrl(path).data.publicUrl;

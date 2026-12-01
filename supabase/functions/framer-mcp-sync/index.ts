@@ -2565,15 +2565,17 @@ async function writeSection(sectionSpec) {
     }
     stale = Array.from(staleIds);
   }
-  const assetUrls = [];
+  const imageLayers = new Map();
   for (const op of sectionSpec.ops || []) {
-    if (op.op === "image" && op.url) assetUrls.push(op.url);
-    if (op.backgroundUrl) assetUrls.push(op.backgroundUrl);
-    if (op.replicaImages) assetUrls.push(...Object.values(op.replicaImages));
+    for (const url of [op.op === "image" ? op.url : undefined, op.backgroundUrl, ...Object.values(op.replicaImages || {})]) {
+      if (url && !imageLayers.has(url)) imageLayers.set(url, op.attrs?.name || op.id);
+    }
   }
-  if (sectionSpec.backgroundImage) assetUrls.push(sectionSpec.backgroundImage);
-  const assetFills = {};
-  await Promise.all(assetUrls.filter((url, index) => assetUrls.indexOf(url) === index).map(async (url) => {
+  if (sectionSpec.backgroundImage && !imageLayers.has(sectionSpec.backgroundImage)) {
+    imageLayers.set(sectionSpec.backgroundImage, sectionSpec.marker);
+  }
+  const assetFills = Object.create(null);
+  await Promise.all(Array.from(imageLayers.keys(), async (url) => {
     try {
       assetFills[url] = await tree.assetReference(url);
     } catch (error) {
@@ -2581,8 +2583,10 @@ async function writeSection(sectionSpec) {
       warnings.push("圖片略過 " + url + ": " + error);
     }
   }));
-  if (spec.rendered && assetUrls.some(url => !assetFills[url])) {
-    throw new Error("來源圖層的圖片未能載入，請重試：" + sectionSpec.marker);
+  const failedImage = Array.from(imageLayers.keys()).find(url => !assetFills[url]);
+  if (spec.rendered && failedImage) {
+    const host = /^https?:\\/\\/([^/?#]+)/i.exec(failedImage)?.[1]?.split("@").pop() || "未知來源";
+    throw new Error("來源圖層的圖片未能載入：" + sectionSpec.marker + " · " + imageLayers.get(failedImage) + " (" + host + ")");
   }
   if (!spec.rendered) for (const id of stale) tree.remove(id);
   const ids = { $bp: sectionHost.id };

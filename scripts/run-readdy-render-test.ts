@@ -38,6 +38,7 @@ const phone = {
 const devices = { desktop: 1440, tablet: 834, phone: 390 };
 const widgetCaptures: number[] = [];
 const revealCaptures: number[] = [];
+let mirrorWebp: ((scenes: unknown[]) => Promise<unknown[]>) | undefined;
 const provider: typeof fetch = async (input, init) => {
   assert.equal(new URL(String(input)).pathname, '/function');
   const { code, context } = JSON.parse(String(init?.body));
@@ -59,6 +60,18 @@ const provider: typeof fetch = async (input, init) => {
       goto: async () => ({ ok: () => true }),
       url: () => url.href,
       evaluate: async (fn: () => unknown) => {
+        if (fn.name === 'mirrorCapturedWebp') {
+          mirrorWebp = new Function('location', 'fetch', 'return (' + fn.toString() + ')')(
+            new URL(origin),
+            async (src: string, init: RequestInit) => {
+              assert.equal(src, origin + '/ai/img_res/portrait.webp');
+              assert.equal(init.mode, 'same-origin');
+              assert.equal(init.redirect, 'error');
+              return new Response('RIFF0000WEBPfixture');
+            },
+          );
+          return;
+        }
         if (fn.name === 'prepareImportReveals') {
           assert.match(fn.toString(), /await discardOverlays\(prepareReveals\)/);
           revealCaptures.push(width);
@@ -208,6 +221,25 @@ await publishCapturedImages({ desktop: [{ children: [iconInHeader] }], tablet: [
 assert.equal(iconUploads, 1);
 assert.equal(iconInHeader.src, 'https://example.com/visual-0.png');
 assert.equal(iconOnPhone.src, iconInHeader.src);
+assert.ok(mirrorWebp, 'Browserless runs the same-origin image capture before returning scenes');
+const portraitUrl = origin + '/ai/img_res/portrait.webp';
+const portraitLayer = { src: portraitUrl };
+const paintedPortrait = { style: { backgroundImage: portraitUrl } };
+const externalPortrait = { src: 'https://cdn.example.com/ai/img_res/portrait.webp' };
+const portraitScenes = await mirrorWebp([portraitLayer, paintedPortrait, externalPortrait]);
+assert.match(portraitLayer.src, /^data:image\/webp;base64,/);
+assert.equal(paintedPortrait.style.backgroundImage, portraitLayer.src);
+assert.equal(externalPortrait.src, 'https://cdn.example.com/ai/img_res/portrait.webp');
+let portraitUploads = 0;
+await publishCapturedImages({ desktop: portraitScenes, tablet: [], phone: [] }, async (name, data, contentType) => {
+  assert.equal(contentType, 'image/webp');
+  assert.equal(Buffer.from(data).toString(), 'RIFF0000WEBPfixture');
+  portraitUploads++;
+  return 'https://storage.example.com/' + name;
+});
+assert.equal(portraitUploads, 1);
+assert.equal(portraitLayer.src, 'https://storage.example.com/visual-0.webp');
+assert.equal(paintedPortrait.style.backgroundImage, portraitLayer.src);
 assert.deepEqual(splitCssLayers('linear-gradient(180deg, rgba(0,0,0,.4), transparent), url("https://example.com/a,b.png")'), [
   'linear-gradient(180deg, rgba(0,0,0,.4), transparent)', 'url("https://example.com/a,b.png")',
 ]);
@@ -470,7 +502,7 @@ const previouslyWritten = desktop.children.slice();
 await assert.rejects(() => run({ tree: {
   ...tree,
   assetReference: async () => { throw new Error('fixture asset unavailable'); },
-} }), /圖片未能載入/);
+} }), /圖片未能載入：readdy-dom-0 · .* \(officedesign\.hk\)/);
 assert.deepEqual(desktop.children, previouslyWritten);
 await assert.rejects(() => run({ tree: {
   ...tree,

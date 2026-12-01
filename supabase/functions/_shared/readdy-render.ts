@@ -3940,55 +3940,83 @@ export type RenderedPage = {
   limitations: string[];
 };
 
+function visitRenderedImageRefs(value: unknown, visit: (src: string, replace: (url: string) => void) => void): void {
+  if (!value || typeof value !== "object") return;
+  const record = value as Record<string, unknown>;
+  for (const [key, entry] of Object.entries(record)) {
+    if (typeof entry === "string" && ["src", "backgroundImage", "brandLogoSrc", "thumbnailSrc"].includes(key)) {
+      visit(entry, (url) => { record[key] = url; });
+    } else if (entry && typeof entry === "object") {
+      visitRenderedImageRefs(entry, visit);
+    }
+  }
+}
+
+// Use the source page's connection and referrer to preserve same-origin Readdy WebP assets.
+async function captureSourceWebpAssets(scenes: unknown[], visitRefs: typeof visitRenderedImageRefs): Promise<void> {
+  const refs = new Map<string, Array<(url: string) => void>>();
+  visitRefs(scenes, (src, replace) => {
+    let url: URL;
+    try { url = new URL(src); } catch { return; }
+    if (url.origin !== location.origin || url.protocol !== "https:" || url.username || url.password ||
+      !/^\/ai\/img_res\/[^/]+\.webp$/i.test(url.pathname)) return;
+    const existing = refs.get(src);
+    if (existing) existing.push(replace);
+    else refs.set(src, [replace]);
+  });
+  const maxEncodedSize = 1024 * 1024;
+  let remaining = 4 * maxEncodedSize;
+  const deadline = AbortSignal.timeout(3000);
+  for (const [src, replace] of refs) {
+    if (remaining <= 0 || deadline.aborted) break;
+    try {
+      const signal = AbortSignal.any([deadline, AbortSignal.timeout(1500)]);
+      const response = await fetch(src, { mode: "same-origin", credentials: "omit", redirect: "error", signal });
+      if (!response.ok || !response.body) continue;
+      const reader = response.body.getReader();
+      const maxBytes = Math.floor(Math.min(maxEncodedSize, remaining) * 3 / 4);
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.length;
+        if (size > maxBytes) {
+          await reader.cancel();
+          break;
+        }
+        chunks.push(value);
+      }
+      if (!size || size > maxBytes) continue;
+      const binary = chunks.map((chunk) => Array.from(chunk, (byte) => String.fromCharCode(byte)).join("")).join("");
+      if (!binary.startsWith("RIFF") || binary.slice(8, 12) !== "WEBP") continue;
+      const encoded = btoa(binary);
+      remaining -= encoded.length;
+      for (const set of replace) set("data:image/webp;base64," + encoded);
+    } catch { /* Keep the original URL when the captured copy cannot be read. */ }
+  }
+}
+
 export async function publishCapturedImages(
   scenes: RenderedPage["scenes"],
-  publish: (name: string, png: Uint8Array<ArrayBuffer>) => Promise<string>,
+  publish: (name: string, bytes: Uint8Array<ArrayBuffer>, contentType: "image/png" | "image/webp") => Promise<string>,
 ): Promise<void> {
-  const images = new Map<string, Array<{ get: () => string | undefined; set: (url: string) => void }>>();
-  const track = (raw: string | undefined, setter: (url: string) => void, getter: () => string | undefined) => {
-    if (typeof raw === "string" && raw.startsWith("data:image/png;base64,") && raw.length <= 65536) {
-      const matches = images.get(raw) || [];
-      matches.push({ get: getter, set: setter });
-      images.set(raw, matches);
-    }
-  };
-  const visitTree = (treeNode: unknown) => {
-    if (!treeNode || typeof treeNode !== "object") return;
-    const tn = treeNode as { src?: string; children?: unknown[] };
-    track(tn.src, (url) => { tn.src = url; }, () => tn.src);
-    if (Array.isArray(tn.children)) {
-      for (const kid of tn.children) visitTree(kid);
-    }
-  };
-  const visit = (value: unknown) => {
-    if (!value || typeof value !== "object") return;
-    const node = value as {
-      src?: string;
-      widget?: {
-        brandLogoSrc?: string;
-        desktopTree?: unknown;
-        tabletTree?: unknown;
-        mobileTree?: unknown;
-      };
-      children?: unknown[];
-    };
-    track(node.src, (url) => { node.src = url; }, () => node.src);
-    if (node.widget && typeof node.widget === "object") {
-      const w = node.widget;
-      track(w.brandLogoSrc, (url) => { w.brandLogoSrc = url; }, () => w.brandLogoSrc);
-      if (w.desktopTree) visitTree(w.desktopTree);
-      if (w.tabletTree) visitTree(w.tabletTree);
-      if (w.mobileTree) visitTree(w.mobileTree);
-    }
-    for (const child of node.children || []) visit(child);
-  };
-  Object.values(scenes).forEach((blocks) => blocks.forEach(visit));
+  const images = new Map<string, Array<(url: string) => void>>();
+  visitRenderedImageRefs(scenes, (src, replace) => {
+    const isPng = src.startsWith("data:image/png;base64,") && src.length <= 65536;
+    const isWebp = src.startsWith("data:image/webp;base64,") && src.length <= 1024 * 1024 + 32;
+    if (!isPng && !isWebp) return;
+    const existing = images.get(src);
+    if (existing) existing.push(replace);
+    else images.set(src, [replace]);
+  });
   const entries = Array.from(images.entries());
   for (let start = 0; start < entries.length; start += 8) {
     const batch = await Promise.allSettled(entries.slice(start, start + 8).map(async ([data, targets], index) => {
-      const bytes = Uint8Array.from(atob(data.slice("data:image/png;base64,".length)), (char) => char.charCodeAt(0));
-      const url = await publish(`visual-${start + index}.png`, bytes);
-      targets.forEach((target) => target.set(url));
+      const extension = data.startsWith("data:image/webp;") ? "webp" : "png";
+      const bytes = Uint8Array.from(atob(data.slice(data.indexOf(",") + 1)), (char) => char.charCodeAt(0));
+      const url = await publish(`visual-${start + index}.${extension}`, bytes, `image/${extension}`);
+      targets.forEach((target) => target(url));
     }));
     const failed = batch.find((item) => item.status === "rejected");
     if (failed) throw failed.reason;
@@ -4260,8 +4288,14 @@ export async function captureRenderedPage(
         });
         const result = await page.evaluate(capture, unwrappedIds);
         if (!result.scenes.length) throw new Error("No visible sections");
+        const mirroredScenes = await page.evaluate(async function mirrorCapturedWebp(scenes) {
+          const visitRefs = ${visitRenderedImageRefs.toString()};
+          const mirror = ${captureSourceWebpAssets.toString()};
+          await mirror(scenes, visitRefs);
+          return scenes;
+        }, result.scenes);
         if (unwrappedIds === null && Array.isArray(result.unwrapped)) unwrappedIds = result.unwrapped;
-        scenes[device] = result.scenes;
+        scenes[device] = mirroredScenes || result.scenes;
         result.limitations.forEach(item => limitations.add(item));
       }
     }
