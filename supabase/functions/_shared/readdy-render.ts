@@ -1093,7 +1093,7 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
       text?: string;
       layout?: Record<string, string | number | boolean>;
       style?: { background?: string; backgroundImage?: string; gradient?: string; color?: string };
-      widget?: { kind?: string };
+      widget?: { kind?: string; contrastOverlay?: boolean };
       children?: PaintLayer[];
     };
     const layers = children as PaintLayer[];
@@ -1109,6 +1109,13 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
     const hasPhoto = (layer: PaintLayer): boolean =>
       /^https:\/\//i.test(layer.src || layer.style?.backgroundImage || "") ||
       layer.widget?.kind === "carousel" || Boolean(layer.children?.some(hasPhoto));
+    const shadeCarousel = (layer: PaintLayer): boolean => {
+      if (layer.widget?.kind === "carousel") {
+        layer.widget.contrastOverlay = true;
+        return true;
+      }
+      return Boolean(layer.children?.some(shadeCarousel));
+    };
     const coversSection = (layer: PaintLayer) => {
       const bounds = layer.layout;
       return bounds?.position === "absolute" &&
@@ -1125,9 +1132,10 @@ async function captureVisiblePage(unwrappedIds: string[] | null = null) {
       const backdrop = layers.slice(0, foregroundIndex).filter(coversSection);
       const photo = backdrop.filter(hasPhoto).at(-1);
       const photoIndex = photo ? backdrop.indexOf(photo) : 0;
+      const carouselShaded = backdrop.some(shadeCarousel);
       const cssPhoto = /^https:\/\//i.test(imageUrl || "") ||
         Boolean(paintedBackground?.some((item) => /^https:\/\//i.test(item.src)));
-      if ((photo || cssPhoto) &&
+      if (!carouselShaded && (photo || cssPhoto) &&
         !/gradient\(/.test(css.backgroundImage || "") &&
         !backdrop.slice(photoIndex).some(hasOverlay)) {
         // Keep the translucent gradient in the same asset pipeline as captured CSS gradients.

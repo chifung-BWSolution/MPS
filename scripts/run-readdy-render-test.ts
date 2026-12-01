@@ -1351,10 +1351,31 @@ assert.equal(
     const maskOp = shadedOps.find((op: { attrs: Record<string, unknown> }) => op.attrs.name === 'Text Contrast Overlay');
     assert.equal(maskOp?.backgroundUrl, 'https://cdn.example/overlay.png');
     assert.equal(maskOp?.replicaImages?.phone, 'https://cdn.example/overlay.png');
+    heroBgOverlay.styleMap.backgroundImage = 'none';
+    heroBgOverlay.getAttribute = (attr) => attr === 'data-readdy-widget' ? JSON.stringify({
+      kind: 'carousel', slides: [{ src: 'https://cdn.example/hero.jpg' }],
+    }) : null;
+    const sourceGradient = makeFlowEl('div', heroBgOverlay.rect, {
+      position: 'absolute',
+      backgroundImage: 'linear-gradient(to right, oklch(0.15 0.006 40 / 0.95), oklch(0.15 0.006 40 / 0.05))',
+    });
+    attachFlowProto(sourceGradient);
+    heroSection.childNodes = [heroBgOverlay, sourceGradient, heroContainer];
+    heroSection.children = [heroBgOverlay, sourceGradient, heroContainer];
+    const [carouselHero] = (await captureVisiblePage(null)).scenes as Array<{
+      children: Array<{ name: string; widget?: { contrastOverlay?: boolean } }>;
+    }>;
+    assert.equal(carouselHero.children[0].widget?.contrastOverlay, true, 'the Hero carousel shades its own slides');
+    assert.ok(!carouselHero.children.some((node) => node.name === 'Text Contrast Overlay'), 'the carousel does not need a separate image layer over its controls');
+    const carouselOps = buildRenderedOps({ id: 'carousel-hero', renderedScenes: { desktop: carouselHero } });
+    assert.equal(carouselOps.find((op: { op: string }) => op.op === 'widget')?.widgetProps?.contrastOverlay, true);
     heroTitle.styleMap.color = 'rgb(24, 24, 24)';
     heroCta.styleMap.color = 'rgb(24, 24, 24)';
-    const [darkText] = (await captureVisiblePage(null)).scenes as Array<{ children: Array<{ name: string }> }>;
+    const [darkText] = (await captureVisiblePage(null)).scenes as Array<{
+      children: Array<{ name: string; widget?: { contrastOverlay?: boolean } }>;
+    }>;
     assert.ok(!darkText.children.some((node) => node.name === 'Text Contrast Overlay'), 'dark foreground text is not dimmed');
+    assert.equal(darkText.children[0].widget?.contrastOverlay, undefined);
     assert.equal(capTitleText.type, 'text');
     assert.equal((capTitleText.layout as Record<string, unknown>).position, 'relative');
     assert.equal(capTitleText.text, '讓品牌在香港真正被看見');

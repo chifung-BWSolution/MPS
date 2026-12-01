@@ -25,6 +25,7 @@ export type CarouselSlide = {
 export type CarouselWidgetSpec = {
   kind: "carousel";
   slides: CarouselSlide[];
+  contrastOverlay?: boolean;
   intervalSec?: number;
   autoplay?: boolean;
   showDots?: boolean;
@@ -414,6 +415,7 @@ import { addPropertyControls, ControlType } from "framer"
  */
 export default function ReaddyCarousel(props: {
     slidesJson: string
+    contrastOverlay?: boolean
     intervalSec: number
     autoplay: boolean
     showDots: boolean
@@ -475,6 +477,18 @@ export default function ReaddyCarousel(props: {
                     }}
                 />
             ))}
+            {props.contrastOverlay && slides.length > 0 ? (
+                <div
+                    aria-hidden="true"
+                    data-readdy-carousel-contrast=""
+                    style={{
+                        position: "absolute",
+                        inset: 0,
+                        background: "linear-gradient(90deg, rgba(0, 0, 0, 0.68), rgba(0, 0, 0, 0.59))",
+                        pointerEvents: "none",
+                    }}
+                />
+            ) : null}
             {props.showDots && slides.length > 1 ? (
                 <div
                     style={{
@@ -516,6 +530,7 @@ export default function ReaddyCarousel(props: {
 
 ReaddyCarousel.defaultProps = {
     slidesJson: JSON.stringify([]),
+    contrastOverlay: false,
     intervalSec: 5,
     autoplay: true,
     showDots: true,
@@ -526,6 +541,7 @@ ReaddyCarousel.defaultProps = {
 
 addPropertyControls(ReaddyCarousel, {
     slidesJson: { type: ControlType.String, title: "Slides JSON", displayTextArea: true },
+    contrastOverlay: { type: ControlType.Boolean, title: "Text Contrast", defaultValue: false },
     intervalSec: { type: ControlType.Number, title: "Interval (s)", min: 1.5, max: 20, step: 0.5 },
     autoplay: { type: ControlType.Boolean, title: "Autoplay" },
     showDots: { type: ControlType.Boolean, title: "Show Dots" },
@@ -2258,6 +2274,7 @@ export const WIDGET_CONTROL_TITLES: Record<string, string | string[]> = {
   answerFontSize: "Answer Size",
   // Carousel
   slidesJson: "Slides JSON",
+  contrastOverlay: "Text Contrast",
   intervalSec: "Interval (s)",
   autoplay: "Autoplay",
   showDots: "Show Dots",
@@ -2351,6 +2368,7 @@ export function widgetControlProps(widget: WidgetSpec): Record<string, string | 
   if (widget.kind === "carousel") {
     return {
       slidesJson: JSON.stringify(widget.slides),
+      contrastOverlay: widget.contrastOverlay === true,
       intervalSec: widget.intervalSec ?? 5,
       autoplay: widget.autoplay ?? true,
       showDots: widget.showDots ?? true,
