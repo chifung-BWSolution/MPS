@@ -1,25 +1,27 @@
-# Page Specification — Finance (會計財務)
+# 會計財務
 
-## Route: `/finance`
+## 現行入口與功能
 
-### Sub-routes
-| Path | Label | Description |
-|------|-------|-------------|
-| `/finance/recurring` | 自動續訂管理 | 列出所有 `recurring_expenses` |
+| 路徑 | 頁面 | 功能 |
+| --- | --- | --- |
+| `#finance/bv-allocation` | BV 分配 | 檢視及處理 BV 分配。 |
+| `#finance/due-soon` | 即將到期支出 | 檢視接近到期的支出。 |
+| `#finance/receivables` | 應收未收 | 查看應收未收款項，亦是項目管理「項目AR收款」的目的地。 |
+| `#finance/payables` | 應付未付 | 查看應付未付項目。 |
+| `#finance/bad-debts` | 壞帳列表 | 查看壞帳記錄。 |
+| `#finance/recurring` | 自動續訂管理 | 管理自動續訂及定期支出。 |
+| `#finance/annual-fees` | 年度收費 | 管理年度收費。 |
 
-Legacy hashes `#finance/invoices`, `#finance/payments`, `#finance/credit-cards`, and `#finance/by-company` redirect to `/finance/recurring`. Company credit cards live under 系統設定 → 信用卡管理.
+## 功能描述
 
----
+財務工作依支出、收款、付款、壞帳及定期收費分頁處理。先確認目前分頁與期間；由項目管理進入應收未收時，再核對與來源項目相符的資料。各頁按其資料和操作提供不同欄位及篩選。
 
-## Recurring expenses
+## 驗收項目
 
-Sortable list of credit-card auto-renewal schedules. Default sort is `next_occurrence_date` oldest → newest.
+從市場項目管理和系統開發管理分別開啟「項目AR收款」，應進入同一應收入口。核對續訂項目或年度收費所顯示的日期、款項及狀態。
 
----
+## 修改紀錄
 
-## 組件結構
-
-```
-FinanceModule.tsx
-└── RecurringExpensesPage.tsx
-```
+| 日期 | 摘要 |
+| --- | --- |
+| 2026-12-01 | 按現行頁面、操作流程及資料範圍更新。 |

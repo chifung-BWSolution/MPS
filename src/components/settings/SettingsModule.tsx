@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { lazy, Suspense, useState, useEffect } from 'react';
 import { cn } from '@/lib/utils';
 import { Edit, Trash2, Shield, X, Plus, Save, FileText, UserCircle } from 'lucide-react';
 import { CompanyManagementSettings } from './CompanyManagementSettings';
@@ -17,6 +17,10 @@ import { supabase } from '@/lib/supabase';
 import { canAccessSettings } from '@/lib/permissions';
 import { useSystemOptions } from '@/hooks/useSystemOptions';
 import { toast } from 'sonner';
+
+const PrdSettings = lazy(() => import('./development/PrdSettings'));
+const DailyCommandLogsSettings = lazy(() => import('./development/DailyCommandLogsSettings'));
+const DevelopmentCostSettings = lazy(() => import('./development/DevelopmentCostSettings'));
 
 export function SettingsModule({ subModule }: { subModule?: string }) {
   const { systemUser } = useAuth();
@@ -56,6 +60,9 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
       case 'staff-directory': return { title: '員工列表', subtitle: '查看所有員工資料，資料來源：OTC2 staff_sync（同步至 staffs）。' };
       case 'login-logs': return { title: '登入紀錄', subtitle: '查看用戶登入歷史記錄。' };
       case 'ai-usage': return { title: 'AI 用量統計', subtitle: '按功能、供應商及模型查看調用次數、Token 用量與估算成本。' };
+      case 'prd': return { title: 'PRD功能描述', subtitle: '查閱 MPS 頁面規格和開發需求。' };
+      case 'daily-command-logs': return { title: '每日指令記錄', subtitle: '按香港日期查看開發指令、耗時及工具用量。' };
+      case 'development-cost': return { title: '開發成本', subtitle: '按生效時薪計算已完成指令的記錄工時。' };
       default: return { title: '個人設定', subtitle: '查看個人資料。資料由 OTC2 同步，無法在此修改。' };
     }
   };
@@ -87,6 +94,12 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
         <SystemNotificationsSettings />
       ) : activeTab === 'ai-usage' ? (
         <AiUsageSettings />
+      ) : activeTab === 'prd' || activeTab === 'daily-command-logs' || activeTab === 'development-cost' ? (
+        <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">載入中…</p>}>
+          {activeTab === 'prd' && <PrdSettings />}
+          {activeTab === 'daily-command-logs' && <DailyCommandLogsSettings />}
+          {activeTab === 'development-cost' && <DevelopmentCostSettings />}
+        </Suspense>
       ) : (
         <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-6">
           {activeTab === 'profile' && <ProfileSection />}

@@ -3,7 +3,8 @@
 ## Route: `#website/traffic`
 
 ### 概述
-以 GA4 每日指標彙總各網站流量，版面與 Google Ads Campaign 詳情相同：KPI、趨勢圖、渠道 donut、星期分布、每日表，以及即時細項。
+
+以 GA4 每日指標彙總網站流量。詳情含 KPI、趨勢圖、渠道分佈、星期分佈、每日表及即時細項。從全站 GA4 列表或已綁定 Property 的網站詳情進入。
 
 ### Sub-routes
 | Path | Description |
@@ -36,4 +37,12 @@
 | 細項 | Edge Function `supabase-functions-ga4-breakdowns`（即時 Data API） |
 | 同步 | Edge Function `sync-ga4`（增量 7 日）；歷史回填 `supabase-functions-ga4-backfill-step` |
 
-設定步驟見 [docs/ga4-setup.md](../ga4-setup.md)：重用 **Google Ads** OAuth client，用 [OAuth Playground](https://developers.google.com/oauthplayground/) 取得 Analytics readonly refresh token。旋轉後的 token 存在 `google_oauth_tokens`。
+### 驗收
+
+從已綁定 GA4 的網站詳情進入流量頁，核對 Property 和日期區間。若列表有每日指標而即時細項無資料，分別核查已同步的彙總與外部連線。
+
+## 修改紀錄
+
+| 日期 | 摘要 |
+|---|---|
+| 2026-12-01 | 核對全站與網站詳情的流量入口及驗收流程。 |

@@ -283,6 +283,9 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'system-notifications', label: '系統通知' },
       { id: 'login-logs', label: '登入紀錄' },
       { id: 'ai-usage', label: 'AI 用量統計', adminOnly: true },
+      { id: 'prd', label: 'PRD功能描述', adminOnly: true },
+      { id: 'daily-command-logs', label: '每日指令記錄', adminOnly: true },
+      { id: 'development-cost', label: '開發成本', adminOnly: true },
     ],
   },
 ];

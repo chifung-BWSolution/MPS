@@ -1,47 +1,22 @@
-# Page Specification — Supplier (供應商管理)
+# 供應商
 
-## Route: `/supplier`
+## 現行入口與功能
 
-### Sub-routes
-| Path | Label | Description |
-|------|-------|-------------|
-| `/supplier/web-suppliers` | 網頁供應商 | 反向連結可購買網站主檔 |
+| 路徑 | 頁面 | 功能 |
+| --- | --- | --- |
+| `#supplier/suppliers` | 供應商管理 | 查看與維護供應商資料。 |
+| `#supplier/supplier-types` | 供應商類型 | 管理供應商類型。 |
 
-> 一般「供應商列表／評價」模擬頁面已移除。目前僅保留使用 Supabase 的網頁供應商。
+## 功能描述
 
----
+供應商列表及類型設定為兩個獨立入口。查找或維護供應商時先核對分類；需調整分類本身時使用供應商類型。
 
-## Web Page Suppliers (網頁供應商)
+## 驗收項目
 
-> Supabase 表 `web_page_suppliers`（`useWebPageSuppliers`）。供「行銷管理 → 反向連結」選取。
+以一個現有類型查看相應供應商，核對列表及詳情的名稱和類型。
 
-### 欄位
+## 修改紀錄
 
-| 欄位 | 類型 | 必填 | 說明 |
-|------|------|------|------|
-| 供應商名稱 | Text | ✅ | |
-| 購買平台 | Text | | 例如 GuestPost.io |
-| 網址 | Text (URL) | ✅ | 可購買外鏈的網站 |
-| 購買費用 | Number + 幣別 USD/HKD | | 參考價 |
-| 評分 | 1–5 星 | | 單維度評分 |
-
-### 刪除規則
-- 若仍有反向連結購買紀錄引用，禁止刪除並提示原因。
-
----
-
-## 組件結構
-
-```
-SupplierModule.tsx
-└── WebPageSupplierModule.tsx
-```
-
----
-
-## 數據交互
-
-| 操作 | Source |
-|------|--------|
-| 列表 / CRUD | `web_page_suppliers` via `useWebPageSuppliers` |
-| 刪除前引用檢查 | `backlink_purchases` via `useBacklinkPurchases` |
+| 日期 | 摘要 |
+| --- | --- |
+| 2026-12-01 | 按現行頁面、操作流程及資料範圍更新。 |

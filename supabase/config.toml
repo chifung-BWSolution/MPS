@@ -17,6 +17,14 @@ major_version = 17
 enabled = true
 port = 54323
 
+# Ingest authenticates with a separate collector secret. Export verifies the
+# bearer token and queries the RPCs with that token. The cost endpoint only exports.
+[functions.mps-development-command-logs]
+verify_jwt = false
+
+[functions.mps-development-cost]
+verify_jwt = false
+
 [inbucket]
 enabled = true
 port = 54324
