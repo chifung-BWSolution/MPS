@@ -554,7 +554,8 @@ export async function composeWithGrok(input: SocialLlmInput): Promise<SocialLlmR
           const value = String(rawCopies[platform] ?? "").trim();
           if (value) copies[platform] = value;
         }
-        if (!title || !body || (body.match(/^## /gm) || []).length < 3) {
+        const headings = body.match(/^#{2,3}[ \t]*/gm) || [];
+        if (!title || !body || headings.length < 3) {
           throw new SocialLlmError("invalid_content", "Gemini 回傳的內容不完整（缺標題或小節不足）");
         }
         if (Object.keys(copies).length === 0) {
