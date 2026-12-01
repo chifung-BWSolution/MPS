@@ -10,6 +10,8 @@ import type {
 import {
   analyzeReaddyFileMap,
   assembleReaddyPageCode as assembleFromAnalysis,
+  collectDynamicRouteSupportPaths,
+  extractAllLocalImportPaths,
   extractLocalNamedDataImports,
   extractLocalSectionImports,
   normalizeProjectFileMap,
@@ -23,6 +25,8 @@ export type EdgeProjectAnalysis = ReaddyProjectAnalysis;
 
 export {
   analyzeReaddyFileMap,
+  collectDynamicRouteSupportPaths,
+  extractAllLocalImportPaths,
   extractLocalNamedDataImports,
   extractLocalSectionImports,
   normalizeProjectFileMap,

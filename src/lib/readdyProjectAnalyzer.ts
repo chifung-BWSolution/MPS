@@ -546,12 +546,12 @@ function extractBalancedObjectFromIndex(text: string, openBraceIdx: number): str
 
 function extractStringProp(block: string, prop: string): string | undefined {
   const re = new RegExp(
-    `\\b${prop}\\s*:\\s*(?:'((?:\\\\'|[^'])*)'|"((?:\\\\"|[^"])*)")`,
+    `\\b${prop}\\s*:\\s*(?:'((?:\\\\'|[^'])*)'|"((?:\\\\"|[^"])*)"|\`((?:\\\\\`|[^\`{}$])*)\`)`,
     'm',
   );
   const m = block.match(re);
   if (!m) return undefined;
-  return (m[1] ?? m[2] ?? '').replace(/\\'/g, "'").replace(/\\"/g, '"').trim();
+  return (m[1] ?? m[2] ?? m[3] ?? '').replace(/\\'/g, "'").replace(/\\"/g, '"').replace(/\\`/g, '`').trim();
 }
 
 function extractStringArrayProp(block: string, prop: string): string[] {
@@ -813,6 +813,29 @@ export function extractLocalNamedDataImports(
   return results;
 }
 
+/** Resolve all local module imports (static, re-export, side-effect, dynamic) in a source file. */
+export function extractAllLocalImportPaths(
+  code: string,
+  importerPath: string,
+  allPaths: Set<string>,
+): string[] {
+  const resolved = new Set<string>();
+  const patterns = [
+    /\b(?:import|export)\b[^;]*?\bfrom\s+["']([^"']+)["']/gm,
+    /^\s*import\s+["']([^"']+)["']/gm,
+    /\bimport\(\s*["']([^"']+)["']\s*\)/g,
+  ];
+  for (const re of patterns) {
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(code)) !== null) {
+      const target = resolveProjectModulePath(m[1], importerPath, allPaths);
+      if (target) resolved.add(target);
+    }
+  }
+  return [...resolved];
+}
+
 function extractExportedConstArray(
   moduleCode: string,
   exportName: string,
@@ -1056,14 +1079,14 @@ function extractFieldRecords(
   field: string,
 ): Array<{ value: string; title?: string; description?: string }> {
   const re = new RegExp(
-    `\\b${escapeRegExp(field)}\\s*:\\s*(?:'([^']*)'|"([^"]*)"|(\\d+))`,
+    `\\b${escapeRegExp(field)}\\s*:\\s*(?:'([^']*)'|"([^"]*)"|\`([^\`{}\\\\$]*)\`|(\\d+))`,
     'g',
   );
   const records: Array<{ value: string; title?: string; description?: string }> = [];
   const seen = new Set<string>();
   let match: RegExpExecArray | null;
   while ((match = re.exec(content)) !== null) {
-    const value = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+    const value = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? '').trim();
     if (!isConcreteSegment(value) || seen.has(value)) continue;
     let openIdx = -1;
     let depth = 0;
@@ -1087,13 +1110,130 @@ function extractFieldRecords(
         title = extractStringProp(block, 'title')
           || extractStringProp(block, 'name')
           || extractStringProp(block, 'label');
-        description = extractStringProp(block, 'description') || extractStringProp(block, 'subtitle');
+        description =
+          extractStringProp(block, 'description')
+          || extractStringProp(block, 'subtitle')
+          || extractStringProp(block, 'blurb')
+          || extractStringProp(block, 'excerpt');
       }
     }
     seen.add(value);
     records.push({ value, title, description });
   }
   return records;
+}
+
+function extractDepthOneArraySlices(objectBlock: string): string[] {
+  const slices: string[] = [];
+  let braceDepth = 0;
+  let bracketDepth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inBacktick = false;
+  let escaped = false;
+
+  for (let i = 0; i < objectBlock.length; i += 1) {
+    const ch = objectBlock[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      escaped = true;
+      continue;
+    }
+    if (!inDouble && !inBacktick && ch === "'") {
+      inSingle = !inSingle;
+      continue;
+    }
+    if (!inSingle && !inBacktick && ch === '"') {
+      inDouble = !inDouble;
+      continue;
+    }
+    if (!inSingle && !inDouble && ch === '`') {
+      inBacktick = !inBacktick;
+      continue;
+    }
+    if (inSingle || inDouble || inBacktick) continue;
+
+    if (ch === '{') {
+      braceDepth += 1;
+    } else if (ch === '}') {
+      braceDepth -= 1;
+    } else if (ch === '[') {
+      if (braceDepth === 1 && bracketDepth === 0) {
+        const slice = sliceBalanced(objectBlock, i, '[', ']');
+        if (!slice.endsWith(']')) break;
+        if (slice.length <= 200000) slices.push(slice);
+        i += slice.length - 1;
+        continue;
+      }
+      bracketDepth += 1;
+    } else if (ch === ']') {
+      bracketDepth = Math.max(0, bracketDepth - 1);
+    }
+  }
+  return slices;
+}
+
+function extractScopedDynamicRecords(
+  content: string,
+  pattern: string,
+): Array<{ value: string; title?: string; description?: string }> {
+  const prefixes = templatePrefixes(pattern);
+  const paramName = trailingParamName(pattern);
+  if (!prefixes.length || !paramName) return [];
+  const prefixSet = new Set(prefixes.map(normalizeRoutePath));
+
+  const pathPropRe = /\b(?:path|basePath|route|href|url|prefix)\s*:\s*(?:'([^']+)'|"([^"]+)"|`([^`${}]+)`)/g;
+  const visitedBlocks = new Set<number>();
+  const seenValues = new Map<string, { value: string; title?: string; description?: string }>();
+  let m: RegExpExecArray | null;
+
+  while ((m = pathPropRe.exec(content)) !== null) {
+    const rawPath = (m[1] ?? m[2] ?? m[3] ?? '').trim();
+    if (!rawPath || /^https?:/i.test(rawPath)) continue;
+    if (!prefixSet.has(normalizeRoutePath(rawPath))) continue;
+
+    let openIdx = -1;
+    let depth = 0;
+    for (let index = m.index; index >= 0; index -= 1) {
+      const char = content[index];
+      if (char === '}') depth += 1;
+      else if (char === '{') {
+        if (depth === 0) {
+          openIdx = index;
+          break;
+        }
+        depth -= 1;
+      }
+    }
+    if (openIdx < 0 || visitedBlocks.has(openIdx)) continue;
+    visitedBlocks.add(openIdx);
+
+    const block = extractBalancedObjectFromIndex(content, openIdx);
+    if (!block.endsWith('}') || block.length > 200000) continue;
+
+    for (const arraySlice of extractDepthOneArraySlices(block)) {
+      let found = extractFieldRecords(arraySlice, paramName);
+      if (found.length === 0 && paramName !== 'slug') {
+        found = extractFieldRecords(arraySlice, 'slug');
+      }
+      if (found.length === 0 && paramName !== 'id') {
+        found = extractFieldRecords(arraySlice, 'id');
+      }
+      for (const record of found) {
+        const existing = seenValues.get(record.value);
+        if (!existing) {
+          seenValues.set(record.value, record);
+        } else {
+          if (!existing.title && record.title) existing.title = record.title;
+          if (!existing.description && record.description) existing.description = record.description;
+        }
+      }
+    }
+  }
+  return [...seenValues.values()];
 }
 
 function arrayNameBeforeMap(before: string): string | null {
@@ -1262,6 +1402,15 @@ function discoverConcreteRoutes(
   const labelRe = /(?:to|href)=\{?["'](\/[^"'\\]+)["']\}?[^>]*>([^<{][^<]{0,80})</g;
   for (const content of Object.values(fileMap)) {
     if (!content || content.length > 400000) continue;
+    for (const record of extractScopedDynamicRecords(content, page.path)) {
+      addConcreteRoute(
+        hits,
+        page.path,
+        fillTrailingParam(page.path, record.value),
+        record.title,
+        record.description,
+      );
+    }
     for (const expression of [literalRe, absoluteRe, labelRe]) {
       expression.lastIndex = 0;
       let match: RegExpExecArray | null;
@@ -1316,6 +1465,61 @@ function expandDynamicRoutePages(
     }
   }
   return expanded;
+}
+
+/** Collect repo files needed to expand dynamic routes (page modules, listing pages, data/mocks, and navbar/footer). */
+export function collectDynamicRouteSupportPaths(
+  routerCode: string,
+  routerPath: string,
+  allTreePaths: string[],
+): string[] {
+  const cleanPaths = allTreePaths.map((p) => p.replace(/^\.?\/+/, '').replace(/\\/g, '/'));
+  const allPaths = new Set<string>(cleanPaths);
+  const importMap = parseRouterImports(routerCode, routerPath, allPaths);
+  const routeEntries = parseRoutesFromRouter(routerCode);
+  const dynamicEntries = routeEntries.filter(
+    (entry) => entry.path !== '*' && isDynamicRoutePath(entry.path),
+  );
+  if (dynamicEntries.length === 0) return [];
+
+  const collected: string[] = [];
+  const seen = new Set<string>();
+  const addSupport = (filePath: string | null | undefined) => {
+    if (!filePath || seen.has(filePath) || filePath.endsWith('.d.ts')) return;
+    seen.add(filePath);
+    collected.push(filePath);
+  };
+
+  const dynamicPrefixes = new Set<string>();
+  for (const entry of dynamicEntries) {
+    const normDyn = normalizeRoutePath(entry.path);
+    for (const prefix of templatePrefixes(normDyn)) {
+      dynamicPrefixes.add(prefix);
+    }
+    addSupport(importMap.get(entry.componentName)?.resolvedPath);
+  }
+
+  for (const entry of routeEntries) {
+    if (entry.path === '*' || isDynamicRoutePath(entry.path)) continue;
+    if (dynamicPrefixes.has(normalizeRoutePath(entry.path))) {
+      addSupport(importMap.get(entry.componentName)?.resolvedPath);
+    }
+  }
+
+  for (const p of cleanPaths) {
+    if (/\.d\.ts$/i.test(p) || /articles\/(zh|en)-\d+\.ts$/i.test(p)) continue;
+    if (/^src\/(data|mocks|content|constants|config|lib)\/.*\.(tsx?|jsx?)$/i.test(p)) {
+      addSupport(p);
+    }
+  }
+
+  for (const p of cleanPaths) {
+    if (/(^|\/)(Navbar|Header|Footer)\.(tsx|jsx|ts|js)$/i.test(p)) {
+      addSupport(p);
+    }
+  }
+
+  return collected;
 }
 
 function detectLocaleFromPath(routePath: string, hasChineseProject: boolean): string {

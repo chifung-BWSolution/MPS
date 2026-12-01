@@ -12,6 +12,8 @@ import {
   type EdgeProjectAnalysis,
   analyzeReaddyFileMap,
   assembleReaddyPageCode,
+  collectDynamicRouteSupportPaths,
+  extractAllLocalImportPaths,
   extractLocalNamedDataImports,
   extractLocalSectionImports,
 } from "../_shared/readdy-analyzer.ts";
@@ -501,6 +503,60 @@ Deno.serve(async (req: Request) => {
           if (text !== null) fileMap[p] = text;
         }),
       );
+
+      const routerFile = [
+        "src/router/config.tsx",
+        "src/router/config.ts",
+        "src/router/index.tsx",
+        "src/App.tsx",
+      ].find((p) => p in fileMap);
+
+      if (routerFile) {
+        const supportPaths = collectDynamicRouteSupportPaths(fileMap[routerFile], routerFile, allBlobs)
+          .filter((p) => !(p in fileMap))
+          .slice(0, 30);
+
+        for (let i = 0; i < supportPaths.length; i += 10) {
+          await Promise.all(
+            supportPaths.slice(i, i + 10).map(async (p) => {
+              const text = await fetchRepoTextFile(p, activeBranch);
+              if (text !== null) fileMap[p] = text;
+            }),
+          );
+        }
+
+        const allPathSet = new Set<string>(allBlobs);
+        const hopPaths: string[] = [];
+        const hopSeen = new Set<string>();
+        for (const p of supportPaths) {
+          if (!/^src\/(pages|components)\//i.test(p)) continue;
+          const content = fileMap[p];
+          if (!content) continue;
+          for (const dep of extractAllLocalImportPaths(content, p, allPathSet)) {
+            if (
+              dep in fileMap ||
+              hopSeen.has(dep) ||
+              /\.d\.ts$/i.test(dep) ||
+              /articles\/(zh|en)-\d+\.ts$/i.test(dep)
+            ) {
+              continue;
+            }
+            hopSeen.add(dep);
+            hopPaths.push(dep);
+            if (hopPaths.length >= 15) break;
+          }
+          if (hopPaths.length >= 15) break;
+        }
+
+        for (let i = 0; i < hopPaths.length; i += 10) {
+          await Promise.all(
+            hopPaths.slice(i, i + 10).map(async (p) => {
+              const text = await fetchRepoTextFile(p, activeBranch);
+              if (text !== null) fileMap[p] = text;
+            }),
+          );
+        }
+      }
 
       let commitSha = "";
       if (commitRes.ok) {

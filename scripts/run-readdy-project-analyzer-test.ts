@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import {
   analyzeReaddyFileMap,
   assembleReaddyPageCode,
+  collectDynamicRouteSupportPaths,
   normalizeProjectFileMap,
   oklchToHex,
   parseCssTokensFromStylesheet,
@@ -329,6 +330,114 @@ assert.ok(
 const missingTemplate = dynamicAnalysis.pages.find((page) => page.path === '/missing/:id/');
 assert.equal(missingTemplate?.migrationStatus, 'skipped');
 assert.match(missingTemplate?.lastError || '', /實際 id/);
+
+const scopedTopicRoutes = {
+  'office/src/router/config.tsx': `
+    import { lazy } from "react";
+    const DesignCenter = lazy(() => import("@/pages/design-center/page"));
+    const Renovation = lazy(() => import("@/pages/renovation/page"));
+    const TopicDetail = lazy(() => import("@/pages/topic-detail/page"));
+    export default [
+      { path: "/design-center", element: <DesignCenter /> },
+      { path: "/design-center/:slug", element: <TopicDetail /> },
+      { path: "/renovation", element: <Renovation /> },
+      { path: "/renovation/:slug", element: <TopicDetail /> },
+      { path: "/construction-management/:slug", element: <TopicDetail /> },
+    ];
+  `,
+  'office/src/pages/design-center/page.tsx': 'export default function DesignCenter() { return <h1>Design Center</h1>; }',
+  'office/src/pages/renovation/page.tsx': 'export default function Renovation() { return <h1>Renovation</h1>; }',
+  'office/src/pages/topic-detail/page.tsx': `
+    import { useParams } from "react-router-dom";
+    import { TOPIC_SECTIONS } from "@/data/topics";
+    export default function TopicDetail() {
+      const { slug } = useParams();
+      return <h1>{slug}</h1>;
+    }
+  `,
+  'office/src/data/topics.ts': `
+    const T = (zh: any, en: any) => zh;
+    export const TOPIC_SECTIONS = {
+      design: T(
+        {
+          key: \`design\`,
+          path: \`/design-center\`,
+          title: \`辦公室設計\`,
+          topics: [
+            { slug: \`commercial-interior-design\`, label: \`商業室內設計\`, title: \`商業室內設計\`, blurb: \`為寫字樓、商舖與展廳而設的商業空間設計方案。\` },
+            { slug: \`enterprise-brand-upgrade\`, label: \`企業品牌升級\`, title: \`企業品牌升級\`, blurb: \`重塑企業視覺與空間識別。\` },
+          ],
+        },
+        {
+          key: \`design\`,
+          path: \`/design-center\`,
+          title: \`Office Design\`,
+          topics: [
+            { slug: \`commercial-interior-design\`, label: \`Commercial Interior Design\`, title: \`Commercial Interior Design\`, blurb: \`Commercial interiors.\` },
+          ],
+        },
+      ),
+      renovation: {
+        key: 'renovation',
+        path: '/renovation',
+        title: '裝修工程',
+        topics: [
+          { slug: 'owner-occupied-office-renovation', title: '自用寫字樓裝修', blurb: '自用寫字樓設計及工程。' },
+        ],
+      },
+    };
+  `,
+  'office/src/components/Navbar.tsx': 'export default function Navbar() { return null; }',
+};
+const scopedTopicAnalysis = analyzeReaddyFileMap(scopedTopicRoutes, {
+  sourceType: 'upload',
+  projectName: 'scoped-topics',
+});
+assert.equal(
+  scopedTopicAnalysis.pages.find((page) => page.path === '/design-center/commercial-interior-design/')?.title,
+  '商業室內設計',
+);
+assert.equal(
+  scopedTopicAnalysis.pages.find((page) => page.path === '/design-center/commercial-interior-design/')?.sourceFile,
+  'src/pages/topic-detail/page.tsx',
+);
+assert.equal(
+  scopedTopicAnalysis.pages.find((page) => page.path === '/design-center/enterprise-brand-upgrade/')?.title,
+  '企業品牌升級',
+);
+assert.equal(
+  scopedTopicAnalysis.pages.find((page) => page.path === '/renovation/owner-occupied-office-renovation/')?.title,
+  '自用寫字樓裝修',
+);
+assert.equal(
+  scopedTopicAnalysis.pages.some((page) => page.path === '/design-center/owner-occupied-office-renovation/'),
+  false,
+  'Scoped topic records must not bleed across sections',
+);
+const supportPaths = collectDynamicRouteSupportPaths(
+  scopedTopicRoutes['office/src/router/config.tsx'],
+  'src/router/config.tsx',
+  [
+    'src/router/config.tsx',
+    'src/pages/design-center/page.tsx',
+    'src/pages/renovation/page.tsx',
+    'src/pages/topic-detail/page.tsx',
+    'src/data/topics.ts',
+    'src/components/Navbar.tsx',
+  ],
+);
+assert.ok(supportPaths.includes('src/pages/topic-detail/page.tsx'));
+assert.ok(supportPaths.includes('src/pages/design-center/page.tsx'));
+assert.ok(supportPaths.includes('src/data/topics.ts'));
+assert.ok(supportPaths.includes('src/components/Navbar.tsx'));
+assert.deepEqual(
+  collectDynamicRouteSupportPaths(
+    'export default [{ path: "/", element: <Home /> }];',
+    'src/router/config.tsx',
+    ['src/router/config.tsx', 'src/data/topics.ts', 'src/components/Navbar.tsx'],
+  ),
+  [],
+);
 
 // 3. Real uploaded Readdy ZIP verification (if present on local machine)
 const realZipPath =
