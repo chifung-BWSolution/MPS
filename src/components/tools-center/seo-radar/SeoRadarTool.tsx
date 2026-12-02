@@ -9,7 +9,7 @@
  *   - 勾了也只影響本次採納、且目前是 NULL / backlog 的詞
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   DatabaseZap,
@@ -162,6 +162,7 @@ export function SeoRadarTool() {
   const [adoptOpen, setAdoptOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [scanAllOpen, setScanAllOpen] = useState(false);
+  const scanAllMountedRef = useRef(true);
   const [dailyOpen, setDailyOpen] = useState(false);
   const [scanNotes, setScanNotes] = useState<string[]>([]);
 
@@ -207,6 +208,14 @@ export function SeoRadarTool() {
     setFilter('hold');
     setScanNotes([]);
   }, [siteId]);
+
+  // 全站抓取的完成提示只在這個工具還掛著時出現；離開頁面不把人拉回來
+  useEffect(() => {
+    scanAllMountedRef.current = true;
+    return () => {
+      scanAllMountedRef.current = false;
+    };
+  }, []);
 
   // 網址是分頁的單一真相：上一頁／分享連結都靠 hashchange 同步
   useEffect(() => {
@@ -313,6 +322,7 @@ export function SeoRadarTool() {
 
   const handleScanAll = useCallback(async () => {
     const result = await scanAll();
+    if (!scanAllMountedRef.current) return;
     setScanAllOpen(false);
     if (!result) return;
     toast.success(
@@ -750,11 +760,12 @@ export function SeoRadarTool() {
         description="系統將依各站點近 28 日搜尋數據，更新可處理的搜尋詞清單。"
         confirmLabel="開始更新"
         busy={scanningAll}
+        dismissWhileBusy
         onClose={() => setScanAllOpen(false)}
         onConfirm={() => void handleScanAll()}
       >
         <p>站點較多時，會先做最久沒更新的；其餘會由每日自動抓取補上。</p>
-        <p>過程大約幾十秒到一兩分鐘，期間你可以繼續使用其他頁面。</p>
+        <p>開始後可以關掉這個視窗，抓取會繼續。你留在這個頁面的話，完成後清單會自己更新。</p>
       </ConfirmActionDialog>
 
       <ConfirmActionDialog

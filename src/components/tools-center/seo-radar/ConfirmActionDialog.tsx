@@ -25,6 +25,11 @@ export interface ConfirmActionDialogProps {
   children?: ReactNode;
   confirmLabel: string;
   busy?: boolean;
+  /**
+   * 工作已經開始時仍可關窗。關窗只收起浮層，onClose 不得拿來中斷請求。
+   * 沒開這個開關時，忙碌中不能關（避免把「取消」誤當成中斷）。
+   */
+  dismissWhileBusy?: boolean;
   tone?: 'default' | 'danger';
   onClose: () => void;
   onConfirm: () => void;
@@ -37,15 +42,17 @@ export function ConfirmActionDialog({
   children,
   confirmLabel,
   busy = false,
+  dismissWhileBusy = false,
   tone = 'default',
   onClose,
   onConfirm,
 }: ConfirmActionDialogProps) {
+  const canDismiss = !busy || dismissWhileBusy;
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next && !busy) onClose();
+        if (!next && canDismiss) onClose();
       }}
     >
       <DialogContent className="max-w-md">
@@ -59,8 +66,8 @@ export function ConfirmActionDialog({
         )}
 
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>
-            取消
+          <Button variant="outline" size="sm" onClick={onClose} disabled={!canDismiss}>
+            {busy && dismissWhileBusy ? '關閉' : '取消'}
           </Button>
           <Button
             size="sm"

@@ -341,7 +341,15 @@ export function useSeoRadar(siteId: string | null) {
     [siteId, refresh],
   );
 
-  /** 手動「全站自動抓取」：一次處理最久沒更新的若干站點 */
+  // 全站抓取可能跨過換站。完成時用當下的 refresh，重查人正在看的站，而不是開工時那一站。
+  const refreshRef = useRef(refresh);
+  const refreshDailyStatusRef = useRef(refreshDailyStatus);
+  useEffect(() => {
+    refreshRef.current = refresh;
+    refreshDailyStatusRef.current = refreshDailyStatus;
+  }, [refresh, refreshDailyStatus]);
+
+  /** 手動「全站自動抓取」：一次處理最久沒更新的若干站點。關浮層不會進到這裡，也不會中斷這次請求。 */
   const scanAll = useCallback(async (): Promise<RadarScanAllResponse | null> => {
     setScanningAll(true);
     setError(null);
@@ -349,8 +357,8 @@ export function useSeoRadar(siteId: string | null) {
       const result = await invokeContentFunction<RadarScanAllResponse>('seo-radar', {
         action: 'scan_all',
       });
-      await refresh();
-      await refreshDailyStatus();
+      await refreshRef.current();
+      await refreshDailyStatusRef.current();
       return result;
     } catch (err) {
       setError(contentErrorMessage(err));
@@ -358,7 +366,7 @@ export function useSeoRadar(siteId: string | null) {
     } finally {
       setScanningAll(false);
     }
-  }, [refresh, refreshDailyStatus]);
+  }, []);
 
   /** 開／關每日自動抓取 */
   const setDaily = useCallback(

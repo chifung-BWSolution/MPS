@@ -659,6 +659,28 @@ check('點擊後有二次確認浮層，且說明文字不含技術詞', () => {
   }
 });
 
+check('全站抓取開工後可關浮層，每日開關仍要等做完才能關', () => {
+  const dialogSource = readFileSync(
+    join(root, 'src/components/tools-center/seo-radar/ConfirmActionDialog.tsx'),
+    'utf8',
+  );
+  assert.match(dialogSource, /dismissWhileBusy/);
+  assert.match(dialogSource, /const canDismiss = !busy \|\| dismissWhileBusy/);
+  assert.match(dialogSource, /busy && dismissWhileBusy \? '關閉' : '取消'/);
+  const dialogs = [
+    ...toolSource.matchAll(/<ConfirmActionDialog[\s\S]*?<\/ConfirmActionDialog>/g),
+  ].map((m) => m[0]);
+  const scanAllDialog = dialogs.find((dialog) => dialog.includes('scanAllOpen'));
+  const dailyDialog = dialogs.find((dialog) => dialog.includes('dailyOpen'));
+  assert.ok(scanAllDialog, '找不到全站抓取確認框');
+  assert.match(scanAllDialog, /dismissWhileBusy/);
+  assert.match(scanAllDialog, /抓取會繼續/);
+  assert.ok(dailyDialog, '找不到每日自動抓取確認框');
+  assert.doesNotMatch(dailyDialog, /dismissWhileBusy/);
+  assert.match(toolSource, /if \(!scanAllMountedRef\.current\) return/);
+  assert.match(hookSrc, /refreshRef\.current\(\)/);
+});
+
 check('每日自動抓取只有管理層可切換（前端與後端一致）', () => {
   assert.match(toolSource, /canManageDaily = can\(\{ role: systemUser\?\.role \?\? null \}, 'manage_settings'\)/);
   assert.match(functionSource, /ADMIN_ONLY_ACTIONS = new Set\(\["set_daily"\]\)/);
