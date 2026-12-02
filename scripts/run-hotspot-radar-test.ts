@@ -2124,11 +2124,12 @@ if (!SKIP_WIRING) {
   });
 
   check('榜單種子資料與 HOTSPOT_BOARD_SEEDS 一致（六項配置逐項比對）', () => {
+    const readerQuestions = read('supabase/migrations/20261202131000_hotspot_board_reader_questions.sql');
     for (const seed of HOTSPOT_BOARD_SEEDS) {
+      assert.ok(readerQuestions.includes("SET reader_question = '" + seed.reader_question + "'"));
       for (const value of [
         seed.slug,
         seed.name,
-        seed.reader_question,
         ...seed.search_terms,
         ...seed.seed_sources,
         ...seed.facts_to_verify,

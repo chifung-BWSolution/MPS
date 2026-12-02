@@ -138,6 +138,7 @@ export function buildGatePrompt(
     '1. 題材相關：從貼文本身指出具體對象（品牌＋產品／款式／事件）與香港讀者會問的問題。作者身分、命中關鍵字、知名品牌都不足以單獨通過。',
     '2. 證據充分：核心事實要能對回原文的句子，或可辨讀的圖片／影片具體位置。數字、單位、人物、型號逐項核對；品牌自己的說法要保留歸屬（寫成「品牌稱…」）。',
     '3. 足以開稿：能提出具體擬題與至少三段文章骨架；移走所有待查事項後，選題仍然成立。',
+    '榜單列出的事實是按題材選用的例子。活動可用時間、地點和安排立題；人物、技法和設計消息可用相關事件與細節立題。不得因缺少與該題無關的售價、色號或門市而降級。',
     '',
     '必須遵守：',
     '- 純表情、品牌玩笑、抽獎、迷因、沒有具體資訊的貼文一律 excluded。',
@@ -191,7 +192,8 @@ async function loadCandidates(
     .select(GATE_COLUMNS)
     .or(`gate_version.is.null,gate_version.neq.${HOTSPOT_GATE_VERSION}`)
     .is('origin_item_id', null)
-    .order('first_seen_at', { ascending: false })
+    .order('posted_at', { ascending: false, nullsFirst: false })
+    .order('id')
     .limit(options.limit);
   if (error) throw error;
   const seen = new Set(priority.map(item => item.id));

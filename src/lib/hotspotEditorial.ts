@@ -38,7 +38,7 @@ import type {
 // ============================================================
 
 /** 規則版本。改動任何判讀規則都要遞增，舊卡才會被重新判讀。 */
-export const HOTSPOT_GATE_VERSION = 'v2.2.0';
+export const HOTSPOT_GATE_VERSION = 'v2.2.1';
 
 /** 「今日」＝判讀或發布在 24 小時內 */
 export const HOTSPOT_TODAY_HOURS = 24;
@@ -66,7 +66,7 @@ export const HOTSPOT_TITLE_MAX_CHARS = 60;
 export const HOTSPOT_OUTLINE_MIN_SECTIONS = 3;
 
 /** 每批判讀幾則（控制 LLM 呼叫成本） */
-export const HOTSPOT_GATE_BATCH_SIZE = 3;
+export const HOTSPOT_GATE_BATCH_SIZE = 1;
 
 /** 每次掃描最多判讀幾則（其餘留給下一次或手動） */
 export const HOTSPOT_GATE_MAX_PER_SCAN = 12;
@@ -121,7 +121,7 @@ export const HOTSPOT_BOARD_SEEDS: readonly HotspotBoardSeed[] = [
     name: '美妝',
     parent_slug: null,
     domain: '美妝',
-    reader_question: '香港讀者想買這件美妝產品時，哪個色號、價位與試色渠道最值得？',
+    reader_question: '美妝產品、妝容、護膚或品牌活動有甚麼具體變化？香港讀者能從中了解或實際體驗甚麼？',
     search_terms: ['粉底', '遮瑕', '唇膏', '眼影', '氣墊', '胭脂', '防曬', '護膚', '美妝'],
     seed_sources: ['sephorahk', 'hkwatsons', 'be_hk'],
     facts_to_verify: ['品牌', '產品名', '色號', '香港售價', '發售日', '試色渠道'],
@@ -134,7 +134,7 @@ export const HOTSPOT_BOARD_SEEDS: readonly HotspotBoardSeed[] = [
     name: '時尚',
     parent_slug: null,
     domain: '時尚',
-    reader_question: '這件單品在香港怎樣穿、哪裡買、值不值得這個價？',
+    reader_question: '新系列、設計、造型或品牌合作帶來甚麼變化？哪個細節值得香港讀者留意？',
     search_terms: ['穿搭', '手袋', '鞋', '外套', '牛仔褲', '聯乘', '時裝'],
     seed_sources: ['hypebeasthk', 'hokkfabrica'],
     facts_to_verify: ['品牌', '單品名', '材質', '香港售價', '發售日', '門市'],
