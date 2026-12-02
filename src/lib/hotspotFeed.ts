@@ -310,6 +310,10 @@ export function feedItemVisible(
     if (!item.favorite) return false;
   } else if (filters.view === 'ungated') {
     if (item.gate_version) return false;
+  } else if (filters.view === 'needs_evidence') {
+    // 未判讀項目的預設 verdict 也是 needs_evidence；沒有 gate_version 就不算「待補」
+    if (!item.gate_version) return false;
+    if (effectiveVerdict(item) !== 'needs_evidence') return false;
   } else {
     const verdict = viewVerdict(filters.view);
     if (verdict && effectiveVerdict(item) !== verdict) return false;

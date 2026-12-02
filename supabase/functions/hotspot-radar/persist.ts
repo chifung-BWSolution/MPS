@@ -220,8 +220,8 @@ async function loadRepostCandidates(
   const cutoff = new Date(Date.now() - 120 * 86_400_000).toISOString();
   const rows: RepostCandidateRow[] = [];
   // 分批查：指紋是長字串，一次塞 60 個會讓 PostgREST 的 URL 過長（Kong 8KB 限制）
-  for (let start = 0; start < unique.length; start += 20) {
-    const chunk = unique.slice(start, start + 20);
+  for (let start = 0; start < unique.length; start += 10) {
+    const chunk = unique.slice(start, start + 10);
     const { data, error } = await db
       .from('hotspot_items')
       .select(
@@ -338,7 +338,13 @@ export async function upsertItems(
   }
 
   for (const [platform, groupDrafts] of heatGroups) {
-    const rows = await loadHeatSamples(db, target.id, platform as HotspotPlatform, target.kind);
+    let rows: HeatSampleRow[] = [];
+    try {
+      rows = await loadHeatSamples(db, target.id, platform as HotspotPlatform, target.kind);
+    } catch (error) {
+      // 中位數樣本只是排序參考，讀不到就當沒有樣本，不要讓整個目標失敗
+      console.warn("[hotspot-radar] 讀取中位數樣本失敗:", error instanceof Error ? error.message : String(error));
+    }
     const valuesById = new Map<string, number>();
     for (const row of rows) {
       const sampleDraft: HotspotItemDraft = {
@@ -391,7 +397,13 @@ export async function upsertItems(
     Date.now() < deadline - 10_000 ? await translateCaptions(cached) : cached;
 
   const fingerprints = translated.map((draft) => contentFingerprint(draft.caption));
-  const repostCandidates = await loadRepostCandidates(db, fingerprints);
+  let repostCandidates: RepostCandidateRow[] = [];
+  try {
+    repostCandidates = await loadRepostCandidates(db, fingerprints);
+  } catch (error) {
+    // 轉載合併是加分項；查不到就當這一輪沒有同源資料，不要讓目標失敗
+    console.warn("[hotspot-radar] 讀取轉載候選失敗:", error instanceof Error ? error.message : String(error));
+  }
   const capturedAt = new Date();
   const repostBumps = new Map<string, number>();
   const repostKeys = new Set<string>();
@@ -546,7 +558,12 @@ export async function upsertItems(
   }
 
   // 合併列：解析原始列的 id，累加轉載數，來源關係掛在原始列上
-  const existingSourceKeys = await loadExistingSourceKeys(db, translated);
+  let existingSourceKeys = new Set<string>();
+  try {
+    existingSourceKeys = await loadExistingSourceKeys(db, translated);
+  } catch (error) {
+    console.warn("[hotspot-radar] 讀取既有轉載來源失敗:", error instanceof Error ? error.message : String(error));
+  }
   for (const [key, merge] of mergedTo) {
     const originId =
       merge.originId ??
@@ -561,9 +578,19 @@ export async function upsertItems(
   }
 
   const itemIds = [...idByKey.values()];
-  await upsertItemSources(db, translated, idByKey, target.id, capturedAt, repostKeys, mergedTo);
-  await insertObservations(db, translated, idByKey, capturedAt);
-  await bumpRepostCounts(db, repostBumps);
+  // 來源關係、觀測、轉載計數都是輔助資料：任何一步失敗都不應讓「內容已寫入」的目標變成失敗
+  const auxiliaryJobs: [string, Promise<unknown>][] = [
+    ["來源關係", upsertItemSources(db, translated, idByKey, target.id, capturedAt, repostKeys, mergedTo)],
+    ["觀測快照", insertObservations(db, translated, idByKey, capturedAt)],
+    ["轉載計數", bumpRepostCounts(db, repostBumps)],
+  ];
+  for (const [label, job] of auxiliaryJobs) {
+    try {
+      await job;
+    } catch (error) {
+      console.warn(`[hotspot-radar] 寫入${label}失敗:`, error instanceof Error ? error.message : String(error));
+    }
+  }
 
   // 合併掉的轉載沒有新增列，`items_new` 不可把它們算成新卡
   const insertedFinal = translated.filter((draft) => {

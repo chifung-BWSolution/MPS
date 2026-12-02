@@ -577,7 +577,7 @@ check('列表可見性：今日/近期用時間窗，待補不設窗，收藏只
   const needs = sanitizeHotspotFilters({ view: 'needs_evidence' });
   assert.equal(
     feedItemVisible(
-      { source_kind: 'account', platform: 'instagram', media_type: 'reel', posted_at: null, verdict: 'needs_evidence', favorite: null },
+      { source_kind: 'account', platform: 'instagram', media_type: 'reel', posted_at: null, gate_version: HOTSPOT_GATE_VERSION, verdict: 'needs_evidence', favorite: null },
       needs,
       now,
     ),
@@ -586,6 +586,15 @@ check('列表可見性：今日/近期用時間窗，待補不設窗，收藏只
   assert.equal(
     feedItemVisible(
       { source_kind: 'account', platform: 'instagram', media_type: 'reel', posted_at: null, verdict: 'publishable', favorite: null },
+      needs,
+      now,
+    ),
+    false,
+  );
+  // 未判讀項目的預設 verdict 也是 needs_evidence，但不可算進「待補」
+  assert.equal(
+    feedItemVisible(
+      { source_kind: 'account', platform: 'instagram', media_type: 'reel', posted_at: null, gate_version: null, verdict: 'needs_evidence', favorite: null },
       needs,
       now,
     ),

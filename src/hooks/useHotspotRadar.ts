@@ -105,6 +105,9 @@ function applyFeedFilters(
     next = next.not('favorite_id', 'is', null);
   } else if (filters.view === 'ungated') {
     next = next.is('gate_version', null);
+  } else if (filters.view === 'needs_evidence') {
+    // 未判讀項目的 verdict 預設是 needs_evidence；「待補」只算真正跑過判讀的
+    next = next.not('gate_version', 'is', null).eq('effective_verdict', 'needs_evidence');
   } else {
     const verdict = viewVerdict(filters.view);
     if (verdict) next = next.eq('effective_verdict', verdict);

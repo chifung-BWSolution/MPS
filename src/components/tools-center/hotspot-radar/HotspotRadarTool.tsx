@@ -127,8 +127,8 @@ function describeWarning(code: string): string {
     const count = code.split(':')[1] ?? '';
     return `本月剩餘預算只夠抓 ${count} 個目標，其餘留到下次（或調高月上限）。`;
   }
-  if (code.startsWith('target_failed:')) {
-    return `目標 ${code.slice('target_failed:'.length)} 這次抓取失敗，已記在該目標並排下次重試。`;
+  if (code === 'target_failed' || code.startsWith('target_failed:')) {
+    return '有目標這次抓取失敗，已記在該目標並排下次重試。';
   }
   if (code.startsWith('unsupported_source:')) {
     const kind = code.split(':')[1] ?? '';
@@ -247,7 +247,11 @@ export function HotspotRadarTool() {
 
   const warningGroups = useMemo(() => {
     const grouped = new Map<string, number>();
-    for (const code of warnings) grouped.set(code, (grouped.get(code) ?? 0) + 1);
+    for (const code of warnings) {
+      // 逐個目標的失敗合併成一行，避免一次掃描出現十幾行相同的警告
+      const key = code.startsWith('target_failed:') ? 'target_failed' : code;
+      grouped.set(key, (grouped.get(key) ?? 0) + 1);
+    }
     return [...grouped.entries()];
   }, [warnings]);
 
