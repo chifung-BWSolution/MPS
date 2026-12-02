@@ -363,6 +363,7 @@ export async function generateArticleWithLlm(
 export async function askTextLlmJson(
   prompt: string,
   timeoutMs: number,
+  onSuccess?: (model: string) => void,
 ): Promise<Record<string, unknown> | null> {
   const budgetMs = Math.max(8_000, timeoutMs);
   const startedAt = Date.now();
@@ -383,6 +384,7 @@ export async function askTextLlmJson(
           temperature: 0.2,
         });
       if (result.data && typeof result.data === "object" && !Array.isArray(result.data)) {
+        onSuccess?.(result.usage.model);
         return result.data;
       }
     } catch (error) {

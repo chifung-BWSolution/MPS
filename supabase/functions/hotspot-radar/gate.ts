@@ -1,15 +1,13 @@
 import { askTextLlmJson, callGeminiJson, llmConfigured, parseJsonResponse } from '../_shared/contentLlm.ts';
 import { callOpencodeChat, opencodeApiKey, opencodeModel } from '../_shared/opencode.ts';
 import {
-  HOTSPOT_GATE_BATCH_SIZE,
   HOTSPOT_GATE_MAX_PER_SCAN,
   HOTSPOT_GATE_OUTPUT_CONTRACT,
   HOTSPOT_GATE_VERSION,
-  captionHash,
+  contentFingerprint,
   coerceGateRows,
   normalizeBoardGateBatch,
   toGatePromptItem,
-  type BoardGateOutcome,
   type GateInputItem,
 } from '../../../src/lib/hotspotEditorial.ts';
 import type {
@@ -19,27 +17,13 @@ import type {
   HotspotVerdict,
 } from '../../../src/types/hotspotRadar.ts';
 import { serviceClient } from '../_shared/contentAuth.ts';
+import { readPostForGate } from './public-likes.ts';
 import { listBoards } from './boards.ts';
-
-/**
- * 熱點雷達 v2 · 出卡品質關卡（計劃書 §三）
- *
- * 流程：
- *   1. 挑出「未判讀」或「規則版本過舊」的內容；
- *   2. 連同榜單的六項配置一起送模型，要求結構化輸出；
- *   3. 交由 `normalizeGateResult` 逐項核對（證據、數字、時間、骨架）；
- *   4. 寫回 hotspot_items。**不碰** reviewed_verdict／review_note（人工決定優先）。
- *
- * 模型不可用（未設金鑰、全部供應商失敗）時不改任何結論，回 configured=false，
- * 讓頁面顯示「判讀模型未設定」，而不是把舊卡當成新判讀結果。
- */
 
 type Db = ReturnType<typeof serviceClient>;
 
-const GATE_COLUMNS =
-  'id,platform,source_kind,target_id,external_id,url,media_type,caption,caption_translated,thumbnail_url,author_handle,author_name,author_followers,posted_at,likes,comments,plays,engagement,account_median_engagement,relative_heat,sample_size,low_sample,ad_started_at,ad_active_days,ad_status,first_seen_at,last_seen_at,captured_at,raw,board_id,repost_count';
-
 export interface GateOutcome {
+  models?: string[];
   configured: boolean;
   attempted: number;
   gated: number;
@@ -161,113 +145,6 @@ export function buildGatePrompt(
   ].join('\n');
 }
 
-async function loadCandidates(
-  db: Db,
-  options: { itemIds?: readonly string[]; limit: number },
-): Promise<HotspotItemRow[]> {
-  if (options.itemIds && options.itemIds.length > 0) {
-    const { data, error } = await db
-      .from('hotspot_items')
-      .select(GATE_COLUMNS)
-      .in('id', options.itemIds as string[]);
-    if (error) throw error;
-    return ((data ?? []) as Record<string, unknown>[]).map(toItemRow);
-  }
-
-  const { data: rising, error: risingError } = await db.from('hotspot_rising_evidence')
-    .select('item_id').order('last_at', { ascending: false }).limit(100);
-  if (risingError) throw risingError;
-  const current = () => db.from('hotspot_items').select(GATE_COLUMNS)
-    .or(`gate_version.is.null,gate_version.neq.${HOTSPOT_GATE_VERSION}`).is('origin_item_id', null);
-  let priority: HotspotItemRow[] = [];
-  if (rising?.length) {
-    const { data, error } = await current().in('id', rising.map(row => row.item_id))
-      .order('posted_at', { ascending: false }).limit(options.limit);
-    if (error) throw error;
-    priority = (data ?? []).map(toItemRow);
-  }
-  if (priority.length >= options.limit) return priority;
-  const { data, error } = await db
-    .from('hotspot_items')
-    .select(GATE_COLUMNS)
-    .or(`gate_version.is.null,gate_version.neq.${HOTSPOT_GATE_VERSION}`)
-    .is('origin_item_id', null)
-    .order('posted_at', { ascending: false, nullsFirst: false })
-    .order('id')
-    .limit(options.limit);
-  if (error) throw error;
-  const seen = new Set(priority.map(item => item.id));
-  return priority.concat((data ?? []).map(toItemRow).filter(item => !seen.has(item.id))).slice(0, options.limit);
-}
-
-/**
- * 寫回一則內容的判讀。
- *
- * 主榜結果寫 `hotspot_items`（列表與收藏都以它為準）；
- * 每個榜的結果另寫 `hotspot_item_boards`，讓同帖跨榜各自持有理由與擬題。
- * 先刪後插：同一輪重判時不會殘留舊榜單的結論。
- */
-async function persistGateResult(
-  db: Db,
-  item: HotspotItemRow,
-  outcome: BoardGateOutcome,
-  boardIdBySlug: Map<string, string>,
-): Promise<void> {
-  const primary = outcome.primary;
-  const primaryBoardId = primary.board_slug
-    ? (boardIdBySlug.get(primary.board_slug) ?? null)
-    : null;
-  const patch = {
-    verdict: primary.verdict,
-    verdict_reason: primary.reason,
-    subject: primary.subject || null,
-    reader_question: primary.reader_question || null,
-    draft_title: primary.draft_title || null,
-    verified_points: primary.verified_points,
-    outline: primary.outline,
-    open_questions: primary.open_questions,
-    evidence: primary.evidence,
-    gate_version: primary.gate_version,
-    gate_at: primary.gated_at,
-    gate_caption_hash: captionHash(item.caption),
-    board_id: primaryBoardId,
-  };
-  const { error } = await db.from('hotspot_items').update(patch).eq('id', item.id);
-  if (error) throw error;
-
-  const rows = outcome.perBoard.flatMap(({ board_slug, result }) => {
-    const boardId = boardIdBySlug.get(board_slug);
-    if (!boardId) return [];
-    return [{
-      item_id: item.id,
-      board_id: boardId,
-      verdict: result.verdict,
-      verdict_reason: result.reason,
-      subject: result.subject || null,
-      reader_question: result.reader_question || null,
-      draft_title: result.draft_title || null,
-      verified_points: result.verified_points,
-      outline: result.outline,
-      open_questions: result.open_questions,
-      gate_version: result.gate_version,
-      gated_at: result.gated_at,
-      is_primary: board_slug === primary.board_slug,
-      updated_at: new Date().toISOString(),
-    }];
-  });
-
-  const { error: clearError } = await db
-    .from('hotspot_item_boards')
-    .delete()
-    .eq('item_id', item.id);
-  if (clearError) throw clearError;
-
-  if (rows.length > 0) {
-    const { error: boardError } = await db.from('hotspot_item_boards').insert(rows);
-    if (boardError) throw boardError;
-  }
-}
-
 /** OpenCode Go（DeepSeek）：Gemini／Grok 同時不可用時的第三條路 */
 async function askOpencodeJson(prompt: string, timeoutMs: number): Promise<unknown | null> {
   const apiKey = opencodeApiKey();
@@ -300,7 +177,7 @@ async function askOpencodeJson(prompt: string, timeoutMs: number): Promise<unkno
  * Grok 12 秒上限對這個 payload 太短，會一律變成 network_error。
  * 每次只給單一供應商一部分時間，失敗才換下一條路，避免全部時間花在一個 503。
  */
-async function askGateJson(prompt: string, timeoutMs: number): Promise<unknown | null> {
+async function askGateJson(prompt: string, timeoutMs: number): Promise<{ data: unknown; model: string } | null> {
   const deadline = Date.now() + timeoutMs;
 
   try {
@@ -310,7 +187,7 @@ async function askGateJson(prompt: string, timeoutMs: number): Promise<unknown |
       temperature: 0.2,
       maxOutputTokens: 8_192,
     });
-    if (result.data && typeof result.data === 'object') return result.data;
+    if (result.data && typeof result.data === 'object') return { data: result.data, model: result.usage.model };
   } catch (error) {
     console.warn(
       "[hotspot-gate] gemini 失敗：",
@@ -321,12 +198,14 @@ async function askGateJson(prompt: string, timeoutMs: number): Promise<unknown |
   const afterGemini = deadline - Date.now();
   if (afterGemini > 12_000) {
     const data = await askOpencodeJson(prompt, Math.min(30_000, afterGemini - 2_000));
-    if (data) return data;
+    if (data) return { data, model: opencodeModel() };
   }
 
   const remaining = deadline - Date.now();
   if (remaining < 10_000) return null;
-  return askTextLlmJson(prompt, remaining);
+  let model = '';
+  const data = await askTextLlmJson(prompt, remaining, used => { model = used; });
+  return data && model ? { data, model } : null;
 }
 
 /**
@@ -346,91 +225,62 @@ export async function runEditorialGate(
   const now = options.now ?? new Date();
   const limit = Math.max(1, Math.min(options.limit ?? HOTSPOT_GATE_MAX_PER_SCAN, 40));
   const boards = await listBoards(db, { activeOnly: true });
-  const boardIdBySlug = new Map(boards.map((board) => [board.slug, board.id]));
-
-  const rows = await loadCandidates(db, { itemIds: options.itemIds, limit });
-  if (rows.length === 0) return { ...emptyOutcome(null, true), pending: 0 };
-
-  const byVerdict: Record<HotspotVerdict, number> = {
-    publishable: 0,
-    needs_evidence: 0,
-    excluded: 0,
-  };
-  let gated = 0;
-  let attempted = 0;
-  let reason: string | null = null;
-  const deadline = options.deadlineMs ?? Number.POSITIVE_INFINITY;
-
-  for (let start = 0; start < rows.length; start += HOTSPOT_GATE_BATCH_SIZE) {
-    if (deadline - Date.now() < 10_000) {
-      reason = 'time_budget_exhausted';
-      break;
+  let query = db.from('hotspot_gate_queue').select('*')
+    .order('next_try_at').order('last_at', { ascending: false }).limit(limit);
+  if (options.itemIds?.length) query = query.in('id', options.itemIds as string[]);
+  const { data: rows, error } = await query;
+  if (error) throw error;
+  const summary = emptyOutcome(null, true);
+  const models = new Set<string>();
+  for (const row of rows ?? []) {
+    const remaining = (options.deadlineMs ?? now.getTime() + 60_000) - Date.now();
+    if (remaining < 15_000) { summary.reason = 'time_budget_exhausted'; break; }
+    // Only one worker reopens the permalink / spends tokens during the retry interval.
+    const lease = await db.from('hotspot_receipts')
+      .update({ next_try_at: new Date(Date.now() + 5 * 60_000).toISOString() })
+      .eq('id', row.id).eq('state', 'watch').lte('next_try_at', new Date().toISOString()).select('id');
+    if (lease.error) throw lease.error;
+    if (!lease.data?.length) continue;
+    const post = await readPostForGate(row.url, row.platform).catch(() => null);
+    if (!post) { summary.reason = 'original_unavailable'; continue; }
+    const item = toItemRow({ ...row, ...post, raw: { engagement_available: false } });
+    const id = 'item-1';
+    const input: GateInputItem = { ...item, id, board_slug: null };
+    const budget = Math.min(40_000, (options.deadlineMs ?? now.getTime()+60_000) - Date.now());
+    if (budget < 10_000) { summary.reason = 'time_budget_exhausted'; break; }
+    summary.attempted++;
+    const reply = await askGateJson(buildGatePrompt([toGatePromptItem(item, id)], boards), budget);
+    if (!reply) { summary.reason = 'llm_unavailable'; break; }
+    const result = coerceGateRows(reply.data).find(value => (value as {id?: string}).id === id) as
+      { verdict?: string; reason?: string } | undefined;
+    if (!result?.verdict || !['publishable','needs_evidence','excluded'].includes(result.verdict) ||
+        !String(result.reason ?? '').trim()) {
+      summary.reason = 'invalid_gate_response';
+      continue;
     }
-
-    const batch = rows.slice(start, start + HOTSPOT_GATE_BATCH_SIZE);
-    // 用短 id 送模型（UUID 太長，模型容易抄錯）；回來再對回真實列
-    const promptIds = batch.map((_, index) => `item-${start + index + 1}`);
-    const promptItems = batch.map((item, index) => toGatePromptItem(item, promptIds[index]));
-    attempted += batch.length;
-
-    const timeoutMs = Number.isFinite(deadline)
-      ? Math.max(8_000, Math.min(40_000, deadline - Date.now()))
-      : 30_000;
-    const raw = await askGateJson(buildGatePrompt(promptItems, boards), timeoutMs);
-    if (!raw) {
-      reason = 'llm_unavailable';
-      break;
-    }
-
-    const gateItems: GateInputItem[] = batch.map((item, index) => ({
-      id: promptIds[index],
-      platform: item.platform,
-      url: item.url,
-      caption: item.caption,
-      posted_at: item.posted_at,
-      first_seen_at: item.first_seen_at,
-      media_type: item.media_type,
-      author_handle: item.author_handle,
-      board_slug: item.board_id
-        ? (boards.find((board) => board.id === item.board_id)?.slug ?? null)
-        : null,
-    }));
-
-    const results = normalizeBoardGateBatch(gateItems, raw, { boards, now });
-    // 模型漏掉某一則時，保留它上一次的判讀，不要用 fallback 把已核實的卡洗成待補
-    const returnedIds = new Set(
-      coerceGateRows(raw)
-        .map((row) => String((row as Record<string, unknown>).id ?? '').trim())
-        .filter(Boolean),
-    );
-
-    for (let index = 0; index < batch.length; index += 1) {
-      const item = batch[index];
-      if (!returnedIds.has(promptIds[index])) continue;
-      const outcome = results.get(promptIds[index]);
-      if (!outcome) continue;
-      await persistGateResult(db, item, outcome, boardIdBySlug);
-      byVerdict[outcome.primary.verdict] += 1;
-      gated += 1;
-    }
+    models.add(reply.model);
+    const outcome = normalizeBoardGateBatch([input], reply.data, { boards, now }).get(id);
+    if (!outcome) continue;
+    const accepted = outcome.primary.verdict === 'publishable';
+    const saved = await db.rpc('hotspot_finish_gate', {
+      p_id: item.id, p_model: reply.model,
+      p_caption: accepted ? post.caption : null, p_thumbnail: accepted ? post.thumbnail_url : null,
+      p_fingerprint: accepted ? contentFingerprint(post.caption) : null,
+      p_result: accepted ? outcome.primary : { verdict: outcome.primary.verdict },
+      p_boards: accepted ? outcome.perBoard : [],
+    });
+    if (saved.error) throw saved.error;
+    if (saved.data === 'skipped') continue;
+    summary.gated++;
+    const verdict = saved.data === 'rejected' && accepted ? 'excluded' : outcome.primary.verdict;
+    summary.byVerdict[verdict]++;
+    if (saved.data === 'admitted') summary.publishable++;
   }
-
-  const pendingQuery = await db
-    .from('hotspot_items')
-    .select('id', { count: 'exact', head: true })
-    .or(`gate_version.is.null,gate_version.neq.${HOTSPOT_GATE_VERSION}`)
-    .is('origin_item_id', null);
-  const pending = pendingQuery.error ? 0 : (pendingQuery.count ?? 0);
-
-  return {
-    configured: true,
-    attempted,
-    gated,
-    byVerdict,
-    publishable: byVerdict.publishable,
-    pending,
-    reason,
-  };
+  summary.models = [...models];
+  const pending = await db.from('hotspot_gate_queue').select('id', { count: 'exact', head: true });
+  if (pending.error) throw pending.error;
+  summary.pending = pending.count ?? 0;
+  return summary;
 }
 
 /** 給「來源狀態」用的判讀版本說明 */

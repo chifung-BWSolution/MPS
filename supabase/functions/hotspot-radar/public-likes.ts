@@ -1,18 +1,25 @@
 import type { serviceClient } from '../_shared/contentAuth.ts';
 
+import { decodeHtmlEntities } from '../../../src/lib/altText.ts';
+
 const CODE = /^[\w-]{5,32}$/;
 
-/** Only accept exact counters from the metadata of the requested permalink. */
-export function instagramCounters(html: string, code: string) {
-  if (!CODE.test(code)) return null;
+function postMeta(html: string) {
   const meta = new Map<string, string>();
   for (const [tag] of html.matchAll(/<meta\b[^>]*>/gi)) {
     const attrs = new Map<string, string>();
     for (const [, key, , value] of tag.matchAll(/([\w:-]+)\s*=\s*(["'])([\s\S]*?)\2/g)) {
       attrs.set(key.toLowerCase(), value);
     }
-    meta.set(attrs.get('property') || attrs.get('name') || '', attrs.get('content') || '');
+    meta.set(attrs.get('property') || attrs.get('name') || '', decodeHtmlEntities(attrs.get('content') || ''));
   }
+  return meta;
+}
+
+/** Only accept exact counters from the metadata of the requested permalink. */
+export function instagramCounters(html: string, code: string) {
+  if (!CODE.test(code)) return null;
+  const meta = postMeta(html);
   const permalink = meta.get('og:url')?.match(/^https:\/\/(?:www\.)?instagram\.com\/(?:[\w.]+\/)?(?:p|reels?)\/([\w-]+)\/?$/i);
   if (permalink?.[1] !== code) return null;
   const counts = /^(\d{1,3}(?:,\d{3})+|\d+) likes?, (\d{1,3}(?:,\d{3})+|\d+) comments? - /i.exec(meta.get('og:description') ?? '');
@@ -25,8 +32,8 @@ export function instagramCounters(html: string, code: string) {
 /** Revisit a small panel during the existing gate run, independently of the RSS rotation. */
 export async function sampleInstagramLikes(db: ReturnType<typeof serviceClient>) {
   const now = Date.now();
-  const { data: items, error } = await db.from('hotspot_items').select('id,url')
-    .eq('platform', 'instagram').neq('source_kind', 'ad_keyword').is('origin_item_id', null)
+  const { data: items, error } = await db.from('hotspot_receipts').select('id,url')
+    .eq('platform', 'instagram').eq('state', 'watch')
     .gte('posted_at', new Date(now - 7 * 86_400_000).toISOString())
     .lte('posted_at', new Date(now).toISOString())
     .order('posted_at', { ascending: false }).order('id').limit(6);
@@ -63,4 +70,51 @@ export async function sampleInstagramLikes(db: ReturnType<typeof serviceClient>)
     if (writeError) throw writeError;
   }
   return rows.length;
+}
+
+function postKey(value: string, platform: string): string | null {
+  try {
+    const u = new URL(value);
+    if (u.protocol !== 'https:' || u.port || u.username || u.password) return null;
+    const host = u.hostname.replace(/^(www|m)\./, '');
+    if (platform === 'instagram' && host === 'instagram.com')
+      return /^\/(?:[\w.]+\/)?(?:p|reels?)\/([\w-]+)\/?$/.exec(u.pathname)?.[1] ?? null;
+    if (platform === 'threads' && (host === 'threads.com' || host === 'threads.net'))
+      return /^\/(?:t|@[\w.]+\/post)\/([\w-]+)\/?$/.exec(u.pathname)?.[1] ?? null;
+    if (platform === 'facebook' && host === 'facebook.com') {
+      const id = /^\/(?:[\w.-]+\/posts|reel|[\w.-]+\/videos)\/([\w-]+)\/?$/.exec(u.pathname)?.[1];
+      if (id) return id;
+      if (/^\/(?:permalink|story)\.php$/.test(u.pathname)) return u.searchParams.get('story_fbid');
+    }
+  } catch { /* Invalid permalink. */ }
+  return null;
+}
+
+/** Read only the original post; login pages and unrelated redirects remain retryable. */
+export async function readPostForGate(url: string, platform: string) {
+  const key = postKey(url, platform);
+  if (!key) return null;
+  let current = url;
+  for (let n = 0; n < 3; n++) {
+    const res = await fetch(current, { redirect: 'manual', signal: AbortSignal.timeout(4000),
+      headers: { 'accept-language': 'en-US' } });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location');
+      if (!location) return null;
+      current = new URL(location, current).href;
+      if (postKey(current, platform) !== key) return null;
+      continue;
+    }
+    if (!res.ok) return null;
+    const meta = postMeta(await res.text());
+    if (postKey(meta.get('og:url') ?? '', platform) !== key) return null;
+    let caption = (meta.get('og:description') || '').trim();
+    if (platform === 'instagram') {
+      const quote = /(?:^|: )["“]([\s\S]+)["”]\.?$/.exec(caption);
+      if (!quote) return null;
+      caption = quote[1].trim();
+    }
+    return caption ? { caption, thumbnail_url: meta.get('og:image') || null } : null;
+  }
+  return null;
 }

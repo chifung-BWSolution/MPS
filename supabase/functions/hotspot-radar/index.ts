@@ -63,7 +63,7 @@ import {
   loadMonthRuns,
   pruneOldItems,
   startRun,
-  upsertItems,
+  trackPosts,
 } from "./persist.ts";
 
 /**
@@ -513,16 +513,15 @@ async function runScan(options: {
           const drafts = await fetchTargetItems(provider, target, limit);
           counters.apiCalls += 1;
 
-          const result = await upsertItems(
+          const result = await trackPosts(
             db,
-            target,
+            target.id,
             drafts,
             provider.unitPricePer1000(target.kind),
-            { deadlineMs: fetchDeadline },
           );
           counters.fetched += 1;
           counters.itemsNew += result.inserted;
-          counters.upserted += result.upserted;
+          counters.upserted += result.inserted;
           counters.costUsd += result.costUsd;
 
           if (drafts.length > 0 && drafts.every((draft) => draft.platform === drafts[0].platform) &&
@@ -660,12 +659,10 @@ async function runScan(options: {
   }
 }
 
-async function handleScan(body: Record<string, unknown>) {
-  return runScan({ body, trigger: "manual" });
-}
-
-async function handleScanAll(_body: Record<string, unknown>) {
-  return runScan({ body: {}, trigger: "manual" });
+async function handleManualScan(body: Record<string, unknown>, actor: ContentActor) {
+  const scan = await runScan({ body, trigger: "manual" });
+  const gate = await handleRegate({}, actor);
+  return { ...scan, gate };
 }
 
 async function handleCronScan() {
@@ -1078,6 +1075,8 @@ async function handleRegate(body: Record<string, unknown>, actor: ContentActor) 
   });
   try {
     const deadlineMs = Date.now() + HOTSPOT_TIME_BUDGET_MS;
+    const expired = await db.rpc("hotspot_expire_receipts");
+    if (expired.error) throw expired.error;
     const sampled = itemIds.length || Deno.env.get("HOTSPOT_PROVIDER") === "mock" ? 0 :
       await sampleInstagramLikes(db).catch(error => {
         console.warn("[hotspot-radar] counter sample:", errorMessage(error));
@@ -1157,13 +1156,13 @@ async function handleUpdateBoard(body: Record<string, unknown>) {
 }
 
 const ACTION_HANDLERS: Record<string, ActionHandler> = {
-  scan: (body) => handleScan(body),
+  scan: (body, actor) => handleManualScan(body, actor),
   translate_captions: (body) => handleTranslateCaptions(body),
   regate: (body, actor) => handleRegate(body, actor),
   review: (body, actor) => handleReview(body, actor),
   boards: () => handleBoards(),
   update_board: (body) => handleUpdateBoard(body),
-  scan_all: () => handleScanAll({}),
+  scan_all: (_body, actor) => handleManualScan({}, actor),
   test_target: (body) => handleTestTarget(body),
   favorite: (body, actor) => handleFavorite(body, actor),
   unfavorite: (body) => handleUnfavorite(body),

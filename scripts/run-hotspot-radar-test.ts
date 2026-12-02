@@ -580,55 +580,13 @@ check('列表可見性：今日/近期用時間窗，待補不設窗，收藏只
     false,
   );
 
-  const needs = sanitizeHotspotFilters({ view: 'needs_evidence' });
-  assert.equal(
-    feedItemVisible(
-      { source_kind: 'account', platform: 'instagram', media_type: 'reel', posted_at: null, gate_version: HOTSPOT_GATE_VERSION, verdict: 'needs_evidence', favorite: null },
-      needs,
-      now,
-    ),
-    true,
-  );
-  assert.equal(
-    feedItemVisible(
-      { source_kind: 'account', platform: 'instagram', media_type: 'reel', posted_at: null, verdict: 'publishable', favorite: null },
-      needs,
-      now,
-    ),
-    false,
-  );
-  // 未判讀項目的預設 verdict 也是 needs_evidence，但不可算進「待補」
-  assert.equal(
-    feedItemVisible(
-      { source_kind: 'account', platform: 'instagram', media_type: 'reel', posted_at: null, gate_version: null, verdict: 'needs_evidence', favorite: null },
-      needs,
-      now,
-    ),
-    false,
-  );
-
-  const ungated = sanitizeHotspotFilters({ view: 'ungated' });
-  assert.equal(
-    feedItemVisible(
-      { source_kind: 'account', platform: 'instagram', media_type: 'reel', posted_at: null, gate_version: null, verdict: 'needs_evidence', favorite: null },
-      ungated,
-      now,
-    ),
-    true,
-  );
-  assert.equal(
-    feedItemVisible(
-      { source_kind: 'account', platform: 'instagram', media_type: 'reel', posted_at: null, gate_version: HOTSPOT_GATE_VERSION, verdict: 'needs_evidence', favorite: null },
-      ungated,
-      now,
-    ),
-    false,
-  );
-
+  for (const view of ['needs_evidence', 'excluded', 'ungated'] as const) {
+    assert.equal(sanitizeHotspotFilters({view}).view, 'today');
+  }
   const library = sanitizeHotspotFilters({ view: 'library', onlyUnfavorited: true });
   assert.equal(
     feedItemVisible(
-      { source_kind: 'account', platform: 'instagram', media_type: 'reel', posted_at: null, favorite: { id: 'f' } },
+      { source_kind: 'account', platform: 'instagram', media_type: 'reel', posted_at: null, verdict: 'publishable', rising_evidence: {first_at:'2026-11-26T12:00:00Z'}, favorite: { id: 'f' } },
       library,
       now,
     ),
@@ -1747,16 +1705,6 @@ if (!SKIP_WIRING) {
     assert.equal(source.includes("media_type: 'unknown'"), false);
   });
 
-  check('新抓到的候選在待篩選排前面，即使原帖發布較早', () => {
-    const filters = sanitizeHotspotFilters({ view: 'ungated' });
-    assert.deepEqual(hotspotFeedOrder(filters).map((order) => order.column), ['first_seen_at', 'id']);
-    const items = [
-      { id: 'a', posted_at: '2026-12-01', first_seen_at: '2026-12-01', source_kind: 'account' as const, engagement: 0 },
-      { id: 'b', posted_at: '2026-11-30', first_seen_at: '2026-12-02', source_kind: 'account' as const, engagement: 0 },
-    ];
-    assert.deepEqual(sortByFeedRank(items, filters).map((item) => item.id), ['b', 'a']);
-  });
-
   check('package.json 有 hotspot:test script', () => {
     const pkg = JSON.parse(read('package.json')) as { scripts?: Record<string, string> };
     assert.equal(pkg.scripts?.['hotspot:test'], 'node scripts/run-hotspot-radar-test.ts');
@@ -1838,8 +1786,8 @@ if (!SKIP_WIRING) {
   check('列表第一頁走 hotspot_feed，不等設定接口', () => {
     const hook = read('src/hooks/useHotspotRadar.ts');
     const feed = read('supabase/migrations/20261202120000_hotspot_editorial_v2.sql');
-    assert.ok(hook.includes("'hotspot_feed'"));
-    assert.ok(hook.includes("'hotspot_board_feed'"));
+    assert.ok(hook.includes("'hotspot_admitted_feed'"));
+    assert.ok(hook.includes("'hotspot_admitted_board_feed'"));
     assert.ok(hook.includes('feedView(filters)'));
     assert.ok(hook.includes('loadChrome'));
     assert.equal(hook.includes('ITEM_LIMIT'), false);
@@ -2073,7 +2021,7 @@ if (!SKIP_WIRING) {
 
   check('同帖跨榜：前端選了領域就切到榜單 view', () => {
     const hook = read('src/hooks/useHotspotRadar.ts');
-    assert.ok(hook.includes("'hotspot_board_feed'"));
+    assert.ok(hook.includes("'hotspot_admitted_board_feed'"));
     assert.ok(hook.includes('feedView(filters)'));
     assert.ok(hook.includes(".in('board_slug', slugs)"));
   });
@@ -2163,7 +2111,7 @@ if (!SKIP_WIRING) {
   check('列表與判讀都排除已合併的轉載列', () => {
     assert.ok(v2Migration.includes('WHERE i.origin_item_id IS NULL'));
     const gateSource = read('supabase/functions/hotspot-radar/gate.ts');
-    assert.ok(gateSource.includes(".is('origin_item_id', null)"));
+    assert.ok(gateSource.includes(".from('hotspot_gate_queue')"));
     const entry = read('supabase/functions/hotspot-radar/index.ts');
     assert.ok(entry.includes('quota_reserved'));
     assert.ok(entry.includes('planQuotaReservation'));

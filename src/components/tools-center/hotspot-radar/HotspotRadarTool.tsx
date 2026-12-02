@@ -15,7 +15,6 @@ import {
   Play,
   Radar,
   RefreshCw,
-  Sparkles,
   Target,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -140,7 +139,6 @@ export function HotspotRadarTool() {
     error,
     missingSchema,
     scanningAll,
-    gating,
     saving,
     velocities,
     refresh,
@@ -213,7 +211,6 @@ export function HotspotRadarTool() {
   const gateOutage = latestGate?.reason === 'llm_unavailable';
   const demoMode = lastRun?.meta?.provider === 'mock';
   const otherError = error;
-  const ungatedCount = counts?.ungated ?? 0;
 
   const handleScan = useCallback(async () => {
     if (!targetsLoaded) {
@@ -227,35 +224,16 @@ export function HotspotRadarTool() {
     }
     const result = await actions.scanAll();
     if (!result) return;
-    if (result.items_new > 0) {
-      toast.success(`已抓到 ${result.items_new} 則新貼文，可在「待篩選」查看`);
+    if (result.gate?.publishable) {
+      toast.success(`新增 ${result.gate.publishable} 個已核實熱點`);
+    } else if (result.gate?.reason || result.gate?.configured === false) {
+      toast.info('這輪核對尚未完成，系統會在下次排程重試');
     } else if (result.targets_fetched > 0) {
-      toast.info('這次沒有找到新貼文');
+      toast.info('已更新觀測，暫無新增合格熱點');
     } else {
-      toast.error('這次未能更新貼文，請稍後再試');
+      toast.error('這次未能更新來源');
     }
   }, [actions, activeTargetCount, targetsLoaded]);
-
-  const handleRegate = useCallback(async () => {
-    try {
-      const summary = await actions.regate(undefined, 12);
-      if (!summary.configured) {
-        toast.error('選題篩選暫未設定，原帖仍可在「待篩選」查看');
-        return;
-      }
-      if (summary.gated === 0) {
-        toast.error(
-          summary.reason === 'llm_unavailable'
-            ? '暫時無法篩選選題，原帖仍可在「待篩選」查看'
-            : '這次沒有可判讀的內容',
-        );
-        return;
-      }
-      toast.success(`已判讀 ${summary.gated} 則，可開稿 ${summary.publishable} 則`);
-    } catch (thrown) {
-      toast.error(thrown instanceof Error ? thrown.message : '判讀失敗');
-    }
-  }, [actions]);
 
   const handleToggleDaily = useCallback(async () => {
     try {
@@ -411,21 +389,6 @@ export function HotspotRadarTool() {
 
             <Button
               size="sm"
-              variant="outline"
-              className="h-8 gap-1.5 px-3 text-[12px]"
-              onClick={() => void handleRegate()}
-              disabled={!canWrite || gating}
-              title={canWrite ? '檢查已抓到的貼文，找出有足夠材料的選題' : '需要文案／市場推廣／管理層等角色'}
-            >
-              {gating ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-              篩選可寫選題
-              {ungatedCount > 0 ? (
-                <span className="tabular-nums text-amber-700">{ungatedCount}</span>
-              ) : null}
-            </Button>
-
-            <Button
-              size="sm"
               className="h-8 gap-1.5 bg-teal-600 px-3 text-[12px] text-white hover:bg-teal-700"
               onClick={() => void handleScan()}
               disabled={!canWrite || scanningAll}
@@ -487,11 +450,8 @@ export function HotspotRadarTool() {
       {showSources && (
         <HotspotSourceStatus
           runs={runs}
-          ungatedCount={ungatedCount}
           loading={loading}
-          gating={gating}
           onRefresh={() => void refresh()}
-          onRegate={() => void handleRegate()}
         />
       )}
 
@@ -516,7 +476,7 @@ export function HotspotRadarTool() {
       ) : targets.length === 0 && items.length === 0 ? (
         <HotspotEmptyState
           title="先新增一個監測目標"
-          description="例如一個對標帳號（Sephora HK）、一個話題（youtube:#護膚）或一個 Facebook 專頁。加好後按「立即抓取」，抓到的貼文會出現在「待篩選」。"
+          description="新增領域相關的公開帳號或話題。系統會自動觀測升溫情況，再核對原帖。"
           action={
             <Button
               size="sm"
@@ -533,38 +493,19 @@ export function HotspotRadarTool() {
           title={
             filters.view === 'today'
               ? '暫未找到有升溫證據的可開稿選題'
-              : filters.view === 'ungated'
-                ? '沒有等待篩選的貼文'
-                : filters.view === 'library'
+              : filters.view === 'library'
                   ? '收藏庫是空的'
                   : '這個條件下沒有內容'
           }
           description={
             filters.view === 'today'
-              ? gateOutage
-                ? `暫時無法篩選選題，${ungatedCount} 則內容留在「待篩選」。稍後會自動重試，也可按「篩選可寫選題」。`
-                : ungatedCount > 0
-                  ? `已抓到 ${ungatedCount} 則貼文。按「篩選可寫選題」檢查哪些有足夠材料。`
-                  : '可能本輪掃描未查完整，或今日確實沒有合格選題。按「來源狀態」看每個平台的覆蓋。'
-              : filters.view === 'ungated'
-                ? '所有已抓回的內容都跑過判讀。有新的抓取結果時會再出現。'
-                : filters.view === 'library'
+              ? gateOutage ? '系統稍後會自動重試選題核對。' : '通過升溫觀測和內容核對後，選題會自動出現。'
+              : filters.view === 'library'
                   ? '在卡片上按「收藏」就會出現在這裡。'
                   : '試試放寬領域、平台或時間窗。'
           }
           action={
             <div className="flex flex-wrap items-center justify-center gap-2">
-              {filters.view === 'today' && ungatedCount > 0 && (
-                <Button
-                  size="sm"
-                  className="bg-teal-600 text-white hover:bg-teal-700"
-                  onClick={() => void handleRegate()}
-                  disabled={!canWrite || gating}
-                >
-                  {gating ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-                  篩選可寫選題
-                </Button>
-              )}
               <Button size="sm" variant="outline" onClick={() => setShowSources(true)}>
                 看來源狀態
               </Button>

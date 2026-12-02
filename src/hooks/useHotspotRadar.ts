@@ -67,9 +67,6 @@ export const BOARD_COLUMNS =
 const VIEW_TABS: readonly HotspotViewTab[] = [
   'today',
   'recent',
-  'needs_evidence',
-  'ungated',
-  'excluded',
   'library',
 ];
 
@@ -93,7 +90,7 @@ interface FeedFilterBuilder {
  */
 function feedView(filters: HotspotFilters) {
   if (filters.view === 'today') return filters.board === 'all' ? 'hotspot_daily_feed' : 'hotspot_daily_board_feed';
-  return filters.board === 'all' ? 'hotspot_feed' : 'hotspot_board_feed';
+  return filters.board === 'all' ? 'hotspot_admitted_feed' : 'hotspot_admitted_board_feed';
 }
 
 function applyFeedFilters(
@@ -137,7 +134,7 @@ function orderedFeed(
   boards: readonly HotspotBoardRow[],
 ): FeedFilterBuilder {
   let query = applyFeedFilters(
-    supabase.from(feedView(filters)).select(filters.view === 'today' ? FEED_COLUMNS + ',rising_evidence' : FEED_COLUMNS) as unknown as FeedFilterBuilder,
+    supabase.from(feedView(filters)).select(FEED_COLUMNS + ',rising_evidence') as unknown as FeedFilterBuilder,
     filters,
     now,
     boards,
@@ -421,11 +418,10 @@ export interface GateSummary {
 
 export interface HotspotActions {
   scan: (targetIds?: string[]) => Promise<boolean>;
-  scanAll: () => Promise<{ items_new: number; targets_fetched: number } | null>;
+  scanAll: () => Promise<{ items_new: number; targets_fetched: number; gate?: GateSummary | null } | null>;
   favorite: (itemId: string, status: HotspotFavoriteStatus, note?: string | null) => Promise<void>;
   unfavorite: (itemId: string) => Promise<void>;
   review: (itemId: string, verdict: HotspotVerdict | null, note?: string | null) => Promise<void>;
-  regate: (itemIds?: string[], limit?: number) => Promise<GateSummary>;
   saveSettings: (patch: Partial<Pick<HotspotSettings, 'auto_daily' | 'monthly_budget_usd' | 'items_per_target'>>) => Promise<void>;
   setDaily: (enabled: boolean) => Promise<void>;
   createTarget: (input: HotspotTargetInput & { board_slug?: string | null }) => Promise<void>;
@@ -455,7 +451,6 @@ export function useHotspotRadar(filters: HotspotFilters): {
   missingSchema: boolean;
   scanning: boolean;
   scanningAll: boolean;
-  gating: boolean;
   saving: boolean;
   warnings: string[];
   lastGate: GateSummary | null;
@@ -486,7 +481,6 @@ export function useHotspotRadar(filters: HotspotFilters): {
   const [missingSchema, setMissingSchema] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanningAll, setScanningAll] = useState(false);
-  const [gating, setGating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [lastGate, setLastGate] = useState<GateSummary | null>(null);
@@ -863,29 +857,6 @@ export function useHotspotRadar(filters: HotspotFilters): {
     }
   }, [handleActionError, loadFirstPage, reloadRuns, reloadTargets]);
 
-  const regate = useCallback(
-    async (itemIds?: string[], limit?: number): Promise<GateSummary> => {
-      setGating(true);
-      setFeedError(null);
-      try {
-        const response = await invokeContentFunction<GateSummary>('hotspot-radar', {
-          action: 'regate',
-          ...(itemIds && itemIds.length > 0 ? { item_ids: itemIds } : {}),
-          ...(limit ? { limit } : {}),
-        });
-        if (mountedRef.current) setLastGate(response);
-        await Promise.all([loadFirstPage(true), reloadRuns()]);
-        return response;
-      } catch (thrown) {
-        handleActionError(thrown);
-        throw thrown;
-      } finally {
-        if (mountedRef.current) setGating(false);
-      }
-    },
-    [handleActionError, loadFirstPage, reloadRuns],
-  );
-
   const favorite = useCallback(
     async (itemId: string, status: HotspotFavoriteStatus, note?: string | null) => {
       setSaving(true);
@@ -1108,7 +1079,6 @@ export function useHotspotRadar(filters: HotspotFilters): {
       favorite,
       unfavorite,
       review,
-      regate,
       saveSettings,
       setDaily,
       createTarget,
@@ -1121,7 +1091,6 @@ export function useHotspotRadar(filters: HotspotFilters): {
       createTarget,
       deleteTarget,
       favorite,
-      regate,
       review,
       saveBoard,
       saveSettings,
@@ -1185,7 +1154,6 @@ export function useHotspotRadar(filters: HotspotFilters): {
     missingSchema,
     scanning,
     scanningAll,
-    gating,
     saving,
     warnings,
     lastGate,

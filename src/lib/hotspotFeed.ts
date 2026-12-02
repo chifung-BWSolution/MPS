@@ -83,20 +83,10 @@ export const DEFAULT_FILTERS: HotspotFilters = {
 export const HOTSPOT_VIEW_TABS: readonly { id: HotspotViewTab; label: string }[] = [
   { id: 'today', label: '今日可開稿' },
   { id: 'recent', label: '近期可寫' },
-  { id: 'needs_evidence', label: '待補' },
-  { id: 'ungated', label: '待篩選' },
-  { id: 'excluded', label: '排除' },
   { id: 'library', label: '收藏' },
 ];
 
-const VIEWS: readonly HotspotViewTab[] = [
-  'today',
-  'recent',
-  'needs_evidence',
-  'ungated',
-  'excluded',
-  'library',
-];
+const VIEWS = HOTSPOT_VIEW_TABS.map(tab => tab.id);
 const PLATFORMS: readonly HotspotFilters['platform'][] = [
   'all',
   'instagram',
@@ -309,6 +299,7 @@ export function feedItemVisible(
   filters: HotspotFilters,
   now = Date.now(),
 ): boolean {
+  if (!item.rising_evidence || effectiveVerdict(item) !== 'publishable') return false;
   if (filters.view === 'library') {
     if (!item.favorite) return false;
   } else if (filters.view === 'ungated') {

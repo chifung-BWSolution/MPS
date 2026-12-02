@@ -34,15 +34,6 @@ function viewHint(filters: HotspotFilters): string {
   if (filters.view === 'recent') {
     return `近 ${Math.max(7, filters.days)} 日可開稿。移走待查事項後仍然成立，才算可開稿。`;
   }
-  if (filters.view === 'needs_evidence') {
-    return '待補＝有選題價值但缺一項材料；每張卡都寫明缺哪一項。';
-  }
-  if (filters.view === 'ungated') {
-    return '這裡可查看已抓到的原帖。按「篩選可寫選題」，找出有足夠材料的貼文。';
-  }
-  if (filters.view === 'excluded') {
-    return '排除＝題材不相關、沒有具體內容或原帖對不上。保留這個分頁是為了核對錯殺。';
-  }
   return '收藏＝團隊共享的素材庫；規則重跑不會改動你的收藏與更正。';
 }
 

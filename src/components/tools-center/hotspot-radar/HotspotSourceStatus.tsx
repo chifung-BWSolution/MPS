@@ -1,4 +1,4 @@
-import { Activity, Loader2, RefreshCw, ShieldQuestion, Sparkles } from 'lucide-react';
+import { Activity, Loader2, RefreshCw, ShieldQuestion } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { HotspotPlatformCoverage, HotspotRunRow } from '@/types/hotspotRadar';
@@ -61,19 +61,12 @@ function readGateMeta(run: HotspotRunRow | null): GateMeta | null {
 
 export function HotspotSourceStatus({
   runs,
-  ungatedCount,
   loading,
-  gating,
   onRefresh,
-  onRegate,
 }: {
   runs: readonly HotspotRunRow[];
-  /** 目前待篩選的內容數（判讀模型不可用時，這個數字才說得清狀況） */
-  ungatedCount: number;
   loading: boolean;
-  gating: boolean;
   onRefresh: () => void;
-  onRegate: () => void;
 }) {
   const scanRun =
     runs.find((run) => run.meta?.kind !== 'test' && run.meta?.kind !== 'gate' && (run.coverage?.length ?? 0) > 0) ??
@@ -115,16 +108,7 @@ export function HotspotSourceStatus({
             {loading ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
             重新整理
           </Button>
-          <Button
-            size="sm"
-            className="h-7 gap-1 bg-teal-600 px-2 text-[11.5px] text-white hover:bg-teal-700"
-            onClick={onRegate}
-            disabled={gating}
-            title="檢查已抓到的貼文，找出有足夠材料的選題"
-          >
-            {gating ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
-            篩選可寫選題
-          </Button>
+
         </div>
       </div>
 
@@ -155,23 +139,21 @@ export function HotspotSourceStatus({
           gate.configured === false ? (
             <span className="inline-flex items-center gap-1 text-amber-700">
               <ShieldQuestion size={12} />
-              選題篩選暫未設定，原帖留在「待篩選」。
+              選題模型尚未設定。
             </span>
           ) : gate.reason === 'llm_unavailable' ? (
             <span className="inline-flex items-center gap-1 text-amber-700">
               <ShieldQuestion size={12} />
-              暫時無法篩選選題，原帖留在「待篩選」（
-              {ungatedCount} 則）。
+              選題模型暫時無法回覆，系統會自動重試。
             </span>
           ) : (
             <span>
-              上次判讀：{gate.gated ?? 0} 則（可開稿 {gate.publishable ?? 0}）；待篩選{' '}
-              {ungatedCount || (gate.pending ?? 0)} 則
+              上次判讀：{gate.gated ?? 0} 則（可開稿 {gate.publishable ?? 0}）；等待自動核對 {gate.pending ?? 0} 則
             </span>
           )
         ) : (
           <span className="text-muted-foreground">
-            還沒有判讀紀錄；待篩選 {ungatedCount} 則，可按「篩選可寫選題」。
+            尚無自動核對紀錄。
           </span>
         )}
         {insufficient.length > 0 && (
