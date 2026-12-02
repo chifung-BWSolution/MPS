@@ -4,8 +4,12 @@ import {
   DEFAULT_UNIT_PRICE_USD_PER_1000,
   type HotspotItemDraft,
   type HotspotKind,
+  type HotspotPlatform,
 } from '../../../../src/lib/hotspotRadar.ts';
 import { HotspotProviderError, mapItems, type HotspotProvider } from './types.ts';
+import { fetchThreadsTopic } from './threads-search.ts';
+import { fetchThreadsAccount } from './threads.ts';
+import { fetchYouTubeTopic } from './youtube.ts';
 
 /**
  * Apify provider（run-sync-get-dataset-items）
@@ -17,12 +21,13 @@ import { HotspotProviderError, mapItems, type HotspotProvider } from './types.ts
  *
  * 必要 secrets：
  *   HOTSPOT_APIFY_TOKEN            （必需）
- *   HOTSPOT_APIFY_ACTOR_ACCOUNT    （帳號類；未設 → 該類回 provider_not_configured）
- *   HOTSPOT_APIFY_ACTOR_HASHTAG
- *   HOTSPOT_APIFY_ACTOR_ADS
+ *   HOTSPOT_APIFY_ACTOR_ACCOUNT    （IG 帳號；未設 → 該類回 provider_not_configured）
+ *   HOTSPOT_APIFY_ACTOR_HASHTAG    （IG 標籤）
+ *   HOTSPOT_APIFY_ACTOR_ADS        （Meta 廣告庫）
+ *   HOTSPOT_APIFY_ACTOR_PAGE       （Facebook 公開專頁自然帖；未設 → FB 專頁回 503）
  * 可選：
  *   HOTSPOT_APIFY_TIMEOUT_MS
- *   HOTSPOT_APIFY_INPUT_ACCOUNT_JSON / _HASHTAG_JSON / _ADS_JSON
+ *   HOTSPOT_APIFY_INPUT_ACCOUNT_JSON / _HASHTAG_JSON / _ADS_JSON / _PAGE_JSON
  *   HOTSPOT_UNIT_PRICE_USD_PER_1000 / HOTSPOT_UNIT_PRICE_ADS_USD_PER_1000
  */
 
@@ -32,7 +37,7 @@ const MAX_TIMEOUT_MS = 60_000;
 
 interface ApifyConfig {
   token: string;
-  actors: { account: string; hashtag: string; ads: string };
+  actors: { account: string; hashtag: string; ads: string; page: string };
   timeoutMs: number;
   prices: { standard: number; ads: number };
 }
@@ -157,6 +162,7 @@ function readConfig(): ApifyConfig {
       account: readEnv('HOTSPOT_APIFY_ACTOR_ACCOUNT'),
       hashtag: readEnv('HOTSPOT_APIFY_ACTOR_HASHTAG'),
       ads: readEnv('HOTSPOT_APIFY_ACTOR_ADS'),
+      page: readEnv('HOTSPOT_APIFY_ACTOR_PAGE'),
     },
     timeoutMs,
     prices: {
@@ -174,28 +180,51 @@ export function createApifyProvider(): HotspotProvider {
     actorId: string,
     input: Record<string, unknown>,
     limit: number,
+    platform?: HotspotPlatform,
   ): Promise<HotspotItemDraft[]> {
     const payload = await runActorSync(config, actorId, input);
-    return mapItems(payload, kind, limit);
+    return mapItems(payload, kind, limit, platform);
   }
 
   return {
     name: 'apify',
 
-    async fetchAccount(handle: string, limit: number): Promise<HotspotItemDraft[]> {
+    async fetchAccount(
+      handle: string,
+      limit: number,
+      platform?: HotspotPlatform,
+    ): Promise<HotspotItemDraft[]> {
+      // 已核實的 Facebook 公開專頁：用專頁 actor 取自然帖（不是廣告庫）
+      if (platform === 'facebook') {
+        const input = buildInput(
+          {
+            startUrls: [{ url: handle }],
+            resultsLimit: limit,
+            onlyPostsNewerThan: '30 days',
+          },
+          'HOTSPOT_APIFY_INPUT_PAGE_JSON',
+        );
+        return fetchKind('account', config.actors.page, input, limit, 'facebook');
+      }
+      // Threads 帳號走公開 RSS，不是 IG actor
+      if (platform === 'threads') return fetchThreadsAccount(handle, limit);
       const input = buildInput(
         { username: [handle], resultsType: 'posts', resultsLimit: limit },
         'HOTSPOT_APIFY_INPUT_ACCOUNT_JSON',
       );
-      return fetchKind('account', config.actors.account, input, limit);
+      return fetchKind('account', config.actors.account, input, limit, 'instagram');
     },
 
-    async fetchHashtag(tag: string, limit: number): Promise<HotspotItemDraft[]> {
+    async fetchHashtag(tag: string, limit: number, platform?: HotspotPlatform): Promise<HotspotItemDraft[]> {
+      // 公開話題不經 Apify：YouTube 免 key、Threads 用 Browserless 登出渲染，
+      // 這樣切到 Apify 也不會讓已有的話題榜停擺。
+      if (platform === 'youtube') return fetchYouTubeTopic(tag, limit);
+      if (platform === 'threads') return fetchThreadsTopic(tag, limit);
       const input = buildInput(
         { hashtags: [tag], resultsType: 'posts', resultsLimit: limit },
         'HOTSPOT_APIFY_INPUT_HASHTAG_JSON',
       );
-      return fetchKind('hashtag', config.actors.hashtag, input, limit);
+      return fetchKind('hashtag', config.actors.hashtag, input, limit, 'instagram');
     },
 
     async fetchAds(keyword: string, limit: number): Promise<HotspotItemDraft[]> {

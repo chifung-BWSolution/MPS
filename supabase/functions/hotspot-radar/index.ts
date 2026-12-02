@@ -1,4 +1,4 @@
-﻿import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {
   failJson,
   guardMethod,
@@ -20,7 +20,7 @@ import {
   HOTSPOT_TEST_TARGET_PREVIEW,
   HOTSPOT_TIME_BUDGET_MS,
   budgetPercent,
-  computeTargetsRemaining,
+  clampInt,
   estimateCostUsd,
   isHotspotKind,
   itemsForKind,
@@ -36,13 +36,25 @@ import {
   type HotspotSettings,
 } from "../../../src/lib/hotspotRadar.ts";
 import { fetchTargetItems, HotspotProviderError, resolveProvider } from "./providers/index.ts";
+import { translateCaptionTexts } from "./translate.ts";
+import { shouldTranslateCaption } from "../../../src/lib/hotspotTranslate.ts";
 import {
-  countActiveTargets,
+  HOTSPOT_GATE_MAX_PER_SCAN,
+  HOTSPOT_PROVIDER_QUOTAS,
+  classifyRunOutcome,
+  planQuotaReservation,
+  summarizeCoverage,
+  type FailureKind,
+  type TargetAttempt,
+} from "../../../src/lib/hotspotEditorial.ts";
+import { runEditorialGate } from "./gate.ts";
+import { boardIdForSlug, listBoards, upsertBoard } from "./boards.ts";
+import {
+  listActiveTargetBriefs,
   listCandidateTargets,
   listTargetsByIds,
   markTargetFailed,
   markTargetFetched,
-  type HotspotTargetRecord,
 } from "./targets.ts";
 import {
   finishRun,
@@ -82,10 +94,11 @@ const ACTION_ADMIN_ONLY = new Set([
   "create_target",
   "update_target",
   "delete_target",
+  "update_board",
 ]);
 
-/** 只讀動作：任何已登入者都可以看設定與用量（PRD §9） */
-const ACTION_VIEW_ONLY = new Set(["settings"]);
+/** 只讀動作：任何已登入者都可以看設定、榜單與用量（PRD §9） */
+const ACTION_VIEW_ONLY = new Set(["settings", "translate_captions", "boards"]);
 
 const FAVORITE_STATUSES: readonly HotspotFavoriteStatus[] = ["saved", "used", "dropped"];
 
@@ -270,7 +283,9 @@ function mapRunRow(row: Record<string, unknown> | null): HotspotRunRow | null {
   if (!row) return null;
   const trigger = row.trigger === "cron" ? "cron" : "manual";
   const status =
-    row.status === "success" || row.status === "error" ? row.status : ("running" as const);
+    row.status === "success" || row.status === "partial" || row.status === "error"
+      ? row.status
+      : ("running" as const);
   return {
     id: String(row.id),
     trigger,
@@ -284,6 +299,16 @@ function mapRunRow(row: Record<string, unknown> | null): HotspotRunRow | null {
     meta: (row.meta as Record<string, unknown> | null) ?? null,
     started_at: String(row.started_at ?? ""),
     finished_at: row.finished_at == null ? null : String(row.finished_at),
+    targets_attempted: Math.max(0, Math.floor(toFiniteNumber(row.targets_attempted))),
+    targets_failed: Math.max(0, Math.floor(toFiniteNumber(row.targets_failed))),
+    uncovered_targets: Math.max(0, Math.floor(toFiniteNumber(row.uncovered_targets))),
+    coverage: Array.isArray(row.coverage)
+      ? (row.coverage as HotspotRunRow["coverage"])
+      : null,
+    failure_summary:
+      row.failure_summary && typeof row.failure_summary === "object"
+        ? (row.failure_summary as Record<string, number>)
+        : null,
   };
 }
 
@@ -308,12 +333,19 @@ interface ScanCounters {
 function emptyScan(warning: string) {
   return {
     run: null,
+    status: "success" as const,
     targets_fetched: 0,
+    targets_attempted: 0,
+    targets_failed: 0,
     targets_remaining: 0,
+    uncovered_targets: 0,
     items_new: 0,
     items_upserted: 0,
     cost_usd: 0,
     warnings: [warning],
+    coverage: [],
+    outcome: null,
+    gate: null,
   };
 }
 
@@ -324,17 +356,47 @@ async function assertNoRunningScan(db: Db): Promise<void> {
   }
 }
 
+/** 本輪沒有嘗試到的啟用目標，按平台分組（失敗的目標算「已嘗試」，不算未覆蓋） */
+function countUncoveredByPlatform(
+  briefs: readonly { id: string; platform: string }[],
+  attemptedIds: ReadonlySet<string>,
+): Partial<Record<string, number>> {
+  const uncovered: Partial<Record<string, number>> = {};
+  for (const brief of briefs) {
+    if (attemptedIds.has(brief.id)) continue;
+    uncovered[brief.platform] = (uncovered[brief.platform] ?? 0) + 1;
+  }
+  return uncovered;
+}
+
+/**
+ * 一輪抓取＋判讀。
+ *
+ * 與 v1 的分別：
+ *   - 逐個目標記錄「嘗試／成功／失敗原因」，失敗目標退避，其餘繼續輪查
+ *   - 任務狀態由嘗試結果決定（全數失敗＝error、有失敗或未覆蓋＝partial），
+ *     不再出現「0 個目標成功卻顯示 success」
+ *   - 逐平台覆蓋寫進 run.coverage；頁面用它區分「覆蓋不足」與「本輪無新題」
+ *   - 抓完之後跑一次出卡判讀（受時間預算與每輪上限所限）
+ */
 async function runScan(options: {
   body: Record<string, unknown>;
   trigger: "manual" | "cron";
 }): Promise<{
   run: HotspotRunRow | null;
+  status: "success" | "partial" | "error";
   targets_fetched: number;
+  targets_attempted: number;
+  targets_failed: number;
   targets_remaining: number;
+  uncovered_targets: number;
   items_new: number;
   items_upserted: number;
   cost_usd: number;
   warnings: string[];
+  coverage: unknown;
+  outcome: ReturnType<typeof classifyRunOutcome> | null;
+  gate: Awaited<ReturnType<typeof runEditorialGate>> | null;
 }> {
   const db = serviceClient();
   const settings = await loadSettings(db);
@@ -352,7 +414,25 @@ async function runScan(options: {
   await assertNoRunningScan(db);
 
   const provider = resolveProvider();
+  /**
+   * 免費容量預留（計劃書 §二）：
+   * 付費供應商（Apify）每次執行前，先扣住「直到重置日每天基本掃描」的成本，
+   * 剩下的才分配給翻頁、重抓與手動掃描；只夠基本掃描就擋下這一輪的加大用量。
+   * 免費路由（單價 0）不受此限。
+   */
+  const isPaidProvider =
+    provider.unitPricePer1000("account") > 0 || provider.unitPricePer1000("ad_keyword") > 0;
+  const apifyQuotaPlan = HOTSPOT_PROVIDER_QUOTAS.find((plan) => plan.id === "apify");
+  const quota =
+    isPaidProvider && apifyQuotaPlan
+      ? planQuotaReservation(apifyQuotaPlan, usage.month_spend_usd)
+      : null;
+  if (quota?.blocked) {
+    fail(402, "quota_reserved", `免費額度只剩基本掃描的預留：${quota.message}`, { quota });
+  }
+
   const requestedIds = parseTargetIds(options.body.target_ids);
+  const startedAt = Date.now();
 
   const targets = requestedIds
     ? await listTargetsByIds(db, requestedIds)
@@ -365,7 +445,7 @@ async function runScan(options: {
     return emptyScan("no_targets");
   }
 
-  const totalActive = await countActiveTargets(db);
+  const activeBriefs = await listActiveTargetBriefs(db);
   const prices = {
     standardUsd: provider.unitPricePer1000("account"),
     adsUsd: provider.unitPricePer1000("ad_keyword"),
@@ -400,15 +480,18 @@ async function runScan(options: {
   });
 
   const counters: ScanCounters = { fetched: 0, itemsNew: 0, upserted: 0, apiCalls: 0, costUsd: 0 };
-  const deadline = Date.now() + HOTSPOT_TIME_BUDGET_MS;
+  const attempts: TargetAttempt[] = [];
+  const failureSummary: Partial<Record<FailureKind, number>> = {};
+  /** 抓取階段預算（60 秒）；判讀已拆成獨立排程（hotspot-radar-gate），各自有 150 秒可用 */
+  const fetchDeadline = startedAt + HOTSPOT_TIME_BUDGET_MS;
+  let timeBudgetExhausted = false;
+  let fatalError: unknown = null;
 
   try {
     // 並行抓取（供應商自訂上限；免費路由=3）：避免逐個 timeout 疊加耗盡 90 秒時間預算。
-    // 不支援的類型跳過，不讓整批失敗。
+    // 不支援的類型記為失敗（覆蓋不足要說得出原因），不讓整批失敗。
     const concurrency = Math.max(1, Math.min(provider.maxConcurrency ?? 1, selected.length || 1));
     let cursor = 0;
-    let budgetExhausted = false;
-    let fatalError: unknown = null;
 
     const worker = async (): Promise<void> => {
       while (!fatalError) {
@@ -416,16 +499,27 @@ async function runScan(options: {
         const target = selected[cursor];
         cursor += 1;
 
-        if (budgetExhausted || Date.now() > deadline) {
-          if (!budgetExhausted) {
-            budgetExhausted = true;
-            warnings.push("time_budget_exhausted");
-          }
+        if (Date.now() > fetchDeadline) {
+          timeBudgetExhausted = true;
           continue;
         }
 
         if (provider.supports && !provider.supports(target.kind)) {
-          warnings.push(`unsupported_source:${target.kind}`);
+          const message = `unsupported_source:${target.kind}`;
+          warnings.push(message);
+          const failure = await markTargetFailed(
+            db,
+            target.id,
+            message,
+            target.failure_count ?? 0,
+          );
+          attempts.push({
+            targetId: target.id,
+            platform: target.platform,
+            ok: false,
+            failureKind: failure.kind,
+          });
+          failureSummary[failure.kind] = (failureSummary[failure.kind] ?? 0) + 1;
           continue;
         }
 
@@ -439,6 +533,7 @@ async function runScan(options: {
             target,
             drafts,
             provider.unitPricePer1000(target.kind),
+            { deadlineMs: fetchDeadline },
           );
           counters.fetched += 1;
           counters.itemsNew += result.inserted;
@@ -446,9 +541,25 @@ async function runScan(options: {
           counters.costUsd += result.costUsd;
 
           await markTargetFetched(db, target.id);
+          attempts.push({ targetId: target.id, platform: target.platform, ok: true });
         } catch (error) {
+          const message = errorMessage(error);
           warnings.push(`target_failed:${target.value}`.slice(0, 120));
-          await markTargetFailed(db, target.id, errorMessage(error));
+
+          let kind: FailureKind = "unknown";
+          try {
+            const failure = await markTargetFailed(db, target.id, message, target.failure_count ?? 0);
+            kind = failure.kind;
+          } catch (recordError) {
+            console.error("[hotspot-radar] 寫入失敗狀態時出錯:", errorMessage(recordError));
+          }
+          attempts.push({
+            targetId: target.id,
+            platform: target.platform,
+            ok: false,
+            failureKind: kind,
+          });
+          failureSummary[kind] = (failureSummary[kind] ?? 0) + 1;
 
           // 供應商層級錯誤（token 壞、被限流）不該繼續打其他目標
           if (error instanceof HotspotProviderError && !error.retryable) {
@@ -462,49 +573,89 @@ async function runScan(options: {
     await Promise.all(Array.from({ length: concurrency }, () => worker()));
     if (fatalError) throw fatalError;
 
-    const remaining = computeTargetsRemaining({
-      scope: requestedIds ? "selected" : "all",
-      totalActive,
-      selected: selected.length,
-      fetched: counters.fetched,
-    });
-    const costUsd = roundTo(counters.costUsd, 4);
+    const attemptedIds = new Set(attempts.map((attempt) => attempt.targetId));
+    const uncoveredByPlatform = countUncoveredByPlatform(
+      requestedIds ? activeBriefs.filter((brief) => requestedIds.includes(brief.id)) : activeBriefs,
+      attemptedIds,
+    );
+    const uncoveredTotal = Object.values(uncoveredByPlatform).reduce(
+      (sum, value) => sum + Math.max(0, Math.floor(toFiniteNumber(value))),
+      0,
+    );
+    const coverage = summarizeCoverage({ attempts, uncovered: uncoveredByPlatform });
+    const succeeded = attempts.filter((attempt) => attempt.ok).length;
+    const failed = attempts.length - succeeded;
 
+    // 判讀由獨立排程（hotspot-radar-gate）或手動「立即判讀」執行：
+    // 掃描本身已經用掉大部分牆鐘，留在同一請求內跑判讀只會被平台中止。
+    const gate = null;
+
+    const outcome = classifyRunOutcome({
+      attempted: attempts.length,
+      succeeded,
+      failed,
+      uncovered: uncoveredTotal,
+      failureKinds: Object.keys(failureSummary) as FailureKind[],
+      timeBudgetExhausted,
+    });
+
+    const costUsd = roundTo(counters.costUsd, 4);
     await finishRun(db, runId, {
-      status: "success",
+      status: outcome.status,
       targets_fetched: counters.fetched,
+      targets_attempted: attempts.length,
+      targets_failed: failed,
+      uncovered_targets: uncoveredTotal,
       items_new: counters.itemsNew,
       items_upserted: counters.upserted,
       api_calls: counters.apiCalls,
       cost_usd: costUsd,
       error_message: warnings.length > 0 ? warnings.join(" · ").slice(0, 500) : null,
+      coverage,
+      failure_summary: failureSummary as Record<string, number>,
       meta: {
         provider: provider.name,
         scope: requestedIds ? "selected" : "all",
         trimmed: plan.trimmed,
-        remaining,
+        remaining: uncoveredTotal,
         warnings,
+        time_budget_exhausted: timeBudgetExhausted,
+        outcome: outcome.summary,
+        complete_without_topics: outcome.completeWithoutTopics,
+        quota,
+        gate,
       },
     });
 
+    const run = await loadRun(db, runId);
     return {
-      run: await loadRun(db, runId),
+      run,
+      status: outcome.status,
       targets_fetched: counters.fetched,
-      targets_remaining: remaining,
+      targets_attempted: attempts.length,
+      targets_failed: failed,
+      targets_remaining: uncoveredTotal,
+      uncovered_targets: uncoveredTotal,
       items_new: counters.itemsNew,
       items_upserted: counters.upserted,
       cost_usd: costUsd,
       warnings,
+      coverage,
+      outcome,
+      gate,
     };
   } catch (error) {
     await finishRun(db, runId, {
       status: "error",
       targets_fetched: counters.fetched,
+      targets_attempted: attempts.length,
+      targets_failed: attempts.length - counters.fetched,
       items_new: counters.itemsNew,
       items_upserted: counters.upserted,
       api_calls: counters.apiCalls,
       cost_usd: roundTo(counters.costUsd, 4),
       error_message: errorMessage(error).slice(0, 500),
+      failure_summary: failureSummary as Record<string, number>,
     }).catch(() => undefined);
     throw error;
   }
@@ -766,7 +917,7 @@ async function handleCreateTarget(body: Record<string, unknown>, actor: ContentA
       400,
       "invalid_request",
       kind === "account"
-        ? "Instagram 帳號格式不正確（只接受英數、點、底線，最多 30 字）"
+        ? "帳號格式不正確（IG handle、threads.com URL 或 facebook.com 專頁 URL）"
         : kind === "hashtag"
           ? "Hashtag 格式不正確（不可含空白，最多 50 字）"
           : "廣告關鍵字格式不正確（2–80 字，需含文字或數字）",
@@ -777,8 +928,12 @@ async function handleCreateTarget(body: Record<string, unknown>, actor: ContentA
   const notes = optionalText(body.notes, 500, "notes");
   const brandId = optionalUuid(body.brand_id, "brand_id");
   const active = body.active === undefined ? true : body.active === true;
+  const boardSlug = optionalText(body.board_slug, 60, "board_slug");
 
   const db = serviceClient();
+  const boardId = boardSlug ? await boardIdForSlug(db, boardSlug) : null;
+  if (boardSlug && !boardId) fail(400, "invalid_request", "找不到指定的榜單");
+
   const { data, error } = await db
     .from("hotspot_targets")
     .insert({
@@ -790,6 +945,7 @@ async function handleCreateTarget(body: Record<string, unknown>, actor: ContentA
       brand_id: brandId,
       notes,
       active,
+      board_id: boardId,
       created_by: actor.userId,
     })
     .select("*")
@@ -827,9 +983,20 @@ async function handleUpdateTarget(body: Record<string, unknown>) {
     patch.active = body.active;
   }
 
+  const db = serviceClient();
+  if (Object.prototype.hasOwnProperty.call(body, "board_slug")) {
+    const boardSlug = optionalText(body.board_slug, 60, "board_slug");
+    if (boardSlug) {
+      const boardId = await boardIdForSlug(db, boardSlug);
+      if (!boardId) fail(400, "invalid_request", "找不到指定的榜單");
+      patch.board_id = boardId;
+    } else {
+      patch.board_id = null;
+    }
+  }
+
   if (Object.keys(patch).length <= 1) fail(400, "invalid_request", "沒有可更新的欄位");
 
-  const db = serviceClient();
   const { data, error } = await db
     .from("hotspot_targets")
     .update(patch)
@@ -856,8 +1023,140 @@ async function handleDeleteTarget(body: Record<string, unknown>) {
 
 type ActionHandler = (body: Record<string, unknown>, actor: ContentActor) => Promise<unknown>;
 
+/**
+ * 只翻譯、不改原文。
+ *
+ * 計劃書 §三要求「採集後保留原文，譯文另存」，所以這裡寫 `caption_translated`；
+ * 若日後有人手動改了原文（caption 不再等於送來的那一份），就不覆蓋譯文。
+ */
+async function handleTranslateCaptions(body: Record<string, unknown>) {
+  const rows = Array.isArray(body.items) ? body.items.slice(0, 30) : [];
+  const pending = rows.flatMap((row) => {
+    if (!row || typeof row !== "object") return [];
+    const record = row as Record<string, unknown>;
+    const id = typeof record.id === "string" ? record.id.trim() : "";
+    const caption = typeof record.caption === "string" ? record.caption : "";
+    if (!UUID_PATTERN.test(id) || !shouldTranslateCaption(caption)) return [];
+    return [{ id, caption }];
+  });
+  if (pending.length === 0) return { items: [] };
+
+  const translated = await translateCaptionTexts(pending.map((row) => row.caption));
+  const db = serviceClient();
+  const items: { id: string; caption_translated: string }[] = [];
+  for (let index = 0; index < pending.length; index += 1) {
+    const captionTranslated = translated[index];
+    const row = pending[index];
+    if (!captionTranslated || !row) continue;
+    const { error } = await db
+      .from("hotspot_items")
+      .update({ caption_translated: captionTranslated })
+      .eq("id", row.id)
+      .eq("caption", row.caption);
+    if (error) throw error;
+    items.push({ id: row.id, caption_translated: captionTranslated });
+  }
+  return { items };
+}
+
+/** 手動補判讀（首頁空狀態、或剛抓完還沒輪到判讀時用） */
+async function handleRegate(body: Record<string, unknown>, actor: ContentActor) {
+  const rawIds = Array.isArray(body.item_ids) ? body.item_ids : [];
+  const itemIds = rawIds
+    .map((value) => (typeof value === "string" ? value.trim() : ""))
+    .filter((value) => UUID_PATTERN.test(value))
+    .slice(0, 40);
+  const limit = clampInt(body.limit, 1, 40, HOTSPOT_GATE_MAX_PER_SCAN);
+
+  const db = serviceClient();
+  // 抓取進行中時不要同時判讀同一批內容（會互相覆寫判讀欄位）
+  await assertNoRunningScan(db);
+
+  // 判讀也留一筆 run：來源狀態才看得到「上次判讀幾則、為甚麼停」
+  const runId = await startRun(db, actor.kind === "service" ? "cron" : "manual", {
+    kind: "gate",
+    limit,
+  });
+  try {
+    const outcome = await runEditorialGate(db, {
+      limit,
+      ...(itemIds.length > 0 ? { itemIds } : {}),
+    });
+    await finishRun(db, runId, {
+      status: outcome.gated > 0 || !outcome.reason ? "success" : "partial",
+      items_upserted: outcome.gated,
+      meta: { kind: "gate", limit, gate: outcome },
+    });
+    return { ...outcome };
+  } catch (error) {
+    await finishRun(db, runId, {
+      status: "error",
+      error_message: errorMessage(error).slice(0, 500),
+      meta: { kind: "gate" },
+    }).catch(() => undefined);
+    throw error;
+  }
+}
+
+/** 編輯更正判斷（人工結論優先，規則重跑不得覆蓋） */
+async function handleReview(body: Record<string, unknown>, actor: ContentActor) {
+  const itemId = requireUuid(body.item_id, "item_id");
+  const rawVerdict = body.verdict;
+  const verdict =
+    rawVerdict === null || rawVerdict === undefined || rawVerdict === ""
+      ? null
+      : rawVerdict === "publishable" ||
+          rawVerdict === "needs_evidence" ||
+          rawVerdict === "excluded"
+        ? rawVerdict
+        : null;
+  if (rawVerdict !== null && rawVerdict !== undefined && rawVerdict !== "" && verdict === null) {
+    fail(400, "invalid_request", "verdict 只接受 publishable / needs_evidence / excluded / null");
+  }
+  const noteProvided = Object.prototype.hasOwnProperty.call(body, "note");
+  const note = noteProvided ? optionalText(body.note, 500, "note") : undefined;
+
+  const db = serviceClient();
+  const { data, error } = await db
+    .from("hotspot_items")
+    .update({
+      reviewed_verdict: verdict,
+      reviewed_by: actor.userId,
+      reviewed_at: new Date().toISOString(),
+      ...(noteProvided ? { review_note: note ?? null } : {}),
+    })
+    .eq("id", itemId)
+    .select("id,verdict,reviewed_verdict,review_note,reviewed_at,effective_verdict")
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) fail(404, "item_not_found", "找不到這則內容（可能已被清理）");
+  return { item: data };
+}
+
+async function handleBoards() {
+  return { boards: await listBoards(serviceClient()) };
+}
+
+async function handleUpdateBoard(body: Record<string, unknown>) {
+  const result = await upsertBoard(serviceClient(), body);
+  if (!result.board) {
+    fail(
+      400,
+      result.missing.some((item) => item.includes("slug")) ? "invalid_request" : "board_incomplete",
+      `榜單設定未齊：${result.missing.join("、")}`,
+      { missing: result.missing },
+    );
+  }
+  return { board: result.board };
+}
+
 const ACTION_HANDLERS: Record<string, ActionHandler> = {
   scan: (body) => handleScan(body),
+  translate_captions: (body) => handleTranslateCaptions(body),
+  regate: (body, actor) => handleRegate(body, actor),
+  review: (body, actor) => handleReview(body, actor),
+  boards: () => handleBoards(),
+  update_board: (body) => handleUpdateBoard(body),
   scan_all: () => handleScanAll({}),
   test_target: (body) => handleTestTarget(body),
   favorite: (body, actor) => handleFavorite(body, actor),

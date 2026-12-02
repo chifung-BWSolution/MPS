@@ -21,7 +21,7 @@ export interface HotspotProvider {
   /** 是否支援某類目標（免費 RSS 渠道只支援帳號，其餘要由其他來源補） */
   supports?(kind: HotspotKind): boolean;
   fetchAccount(handle: string, limit: number, platform?: HotspotPlatform): Promise<HotspotItemDraft[]>;
-  fetchHashtag(tag: string, limit: number): Promise<HotspotItemDraft[]>;
+  fetchHashtag(tag: string, limit: number, platform?: HotspotPlatform): Promise<HotspotItemDraft[]>;
   fetchAds(keyword: string, limit: number): Promise<HotspotItemDraft[]>;
   /** 每 1,000 筆的美元單價；IG 與廣告不同價 */
   unitPricePer1000(kind: HotspotKind): number;
@@ -52,11 +52,12 @@ export function mapItems(
   payload: readonly unknown[],
   kind: HotspotKind,
   limit: number,
+  platform?: HotspotPlatform,
 ): HotspotItemDraft[] {
   const drafts: HotspotItemDraft[] = [];
   const seen = new Set<string>();
   for (const row of payload) {
-    const draft = mapProviderItem(row, { kind });
+    const draft = mapProviderItem(row, { kind, ...(platform ? { platform } : {}) });
     if (!draft) continue;
     const key = `${draft.platform}:${draft.external_id}`;
     if (seen.has(key)) continue;

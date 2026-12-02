@@ -20,8 +20,13 @@ import type {
 
 /** 單次 run 最多處理幾個目標 */
 export const HOTSPOT_MAX_TARGETS_PER_RUN = 40;
-/** Edge Function 牆鐘預算（留 buffer 給平台 150 秒上限） */
-export const HOTSPOT_TIME_BUDGET_MS = 90_000;
+/**
+ * 抓取階段預算（毫秒）。
+ *
+ * 平台牆鐘上限 150 秒；60 秒抓取＋約 55 秒判讀／收尾，才不會在最後一刻被中止
+ * （被判讀卡住的掃描會留下永遠 running 的 run，且完全沒有判讀結果）。
+ */
+export const HOTSPOT_TIME_BUDGET_MS = 60_000;
 /** 帳號類每次抓幾則（要算中位數，最少 5） */
 export const HOTSPOT_ACCOUNT_ITEMS = 12;
 /** Hashtag 類每次抓幾則 */
@@ -32,6 +37,8 @@ export const HOTSPOT_AD_ITEMS = 20;
 export const HOTSPOT_MEDIAN_WINDOW_DAYS = 30;
 /** 少於這個樣本數就不算相對熱度（避免 1 則貼文算出 10× 的假爆款） */
 export const HOTSPOT_MEDIAN_MIN_SAMPLE = 5;
+/** 話題熱榜只用這個天數內的貼文當中位數樣本 */
+export const HOTSPOT_TOPIC_HEAT_DAYS = 7;
 /** 算中位數時最多取幾則 */
 export const HOTSPOT_MEDIAN_SAMPLE_CAP = 50;
 /** 出廠月費上限（US$） */
@@ -69,7 +76,7 @@ export const HOTSPOT_SORT_KEYS: readonly HotspotSortKey[] = [
 /** 來源類型中文標籤（UI 與 Edge Function 共用，避免各寫一份） */
 export const HOTSPOT_KIND_LABEL: Record<HotspotKind, string> = {
   account: '貼文',
-  hashtag: '標籤',
+  hashtag: '話題',
   ad_keyword: '廣告關鍵字',
 };
 
@@ -172,6 +179,41 @@ export function normalizeAdKeyword(raw: unknown): string {
   return text;
 }
 
+/**
+ * Facebook 公開專頁。計劃書 §二要求「FB 按已核實專頁 URL 取自然帖」。
+ *
+ * 接受：`facebook.com/<slug>`、`fb.com/<slug>`、`facebook:<slug>`、
+ *       `facebook.com/profile.php?id=<digits>`。
+ * 拒絕：廣告庫、搜尋、群組等非專頁路徑（避免把廣告頁當專頁抓）。
+ */
+const FACEBOOK_RESERVED = new Set([
+  'ads', 'ad', 'search', 'watch', 'groups', 'events', 'marketplace', 'reel', 'reels',
+  'share', 'sharer', 'photo', 'photos', 'story', 'stories', 'login', 'help', 'privacy',
+]);
+
+export function parseFacebookPage(raw: unknown): { value: string; normalized: string } | null {
+  const text = String(raw ?? '').trim();
+  if (!text) return null;
+
+  const fromPrefix = text.match(/^facebook\s*[:：]\s*(.+)$/i);
+  const fromUrl = text.match(/(?:www\.)?(?:facebook|fb)\.com\/(.+)$/i);
+  const candidate = (fromUrl?.[1] ?? fromPrefix?.[1] ?? '').trim().replace(/^@+/, '');
+  if (!candidate) return null;
+
+  const profile = candidate.match(/^profile\.php\?id=(\d{5,})$/i);
+  if (profile) {
+    const url = `https://www.facebook.com/profile.php?id=${profile[1]}`;
+    return { value: url, normalized: url.toLowerCase() };
+  }
+
+  const slug = candidate.replace(/^\/+|\/+$/g, '').split(/[/?#]/)[0];
+  if (!/^[A-Za-z0-9._-]{2,80}$/.test(slug)) return null;
+  if (FACEBOOK_RESERVED.has(slug.toLowerCase())) return null;
+
+  const url = `https://www.facebook.com/${slug}`;
+  return { value: url, normalized: url.toLowerCase() };
+}
+
 /** 單一入口：kind + 使用者輸入 → 正規化結果（前端與 Edge Function 共用） */
 export function normalizeTarget(kind: HotspotKind, raw: unknown): NormalizedTarget {
   const platform = platformForKind(kind);
@@ -195,12 +237,32 @@ export function normalizeTarget(kind: HotspotKind, raw: unknown): NormalizedTarg
         valid: true,
       };
     }
+    const facebook = parseFacebookPage(raw);
+    if (facebook) {
+      return {
+        ...base,
+        platform: 'facebook',
+        value: facebook.value,
+        value_normalized: facebook.normalized,
+        valid: true,
+      };
+    }
     const handle = normalizeHandle(raw);
     if (!handle) return { ...base, reason: 'handle_invalid' };
     return { ...base, value: handle, value_normalized: handle.toLowerCase(), valid: true };
   }
 
   if (kind === 'hashtag') {
+    const topic = parseTopicQuery(raw);
+    if (topic) {
+      return {
+        ...base,
+        platform: topic.platform,
+        value: topic.value,
+        value_normalized: topic.value.toLowerCase(),
+        valid: true,
+      };
+    }
     const hashtag = normalizeHashtag(raw);
     if (!hashtag) return { ...base, reason: 'hashtag_invalid' };
     return { ...base, value: hashtag, value_normalized: hashtag.toLowerCase(), valid: true };
@@ -232,17 +294,61 @@ export function engagementOf(likes: unknown, comments: unknown): number {
   return Math.max(0, Math.floor(toFiniteNumber(likes))) + Math.max(0, Math.floor(toFiniteNumber(comments)));
 }
 
-/** 入庫與相對熱度用的熱度數。目前就是讚＋留言。 */
+/** 入庫與相對熱度用的熱度數。觀看數榜用 plays；其餘是讚＋留言。 */
 export function itemEngagement(draft: {
   likes?: unknown;
   comments?: unknown;
+  plays?: unknown;
+  raw?: Record<string, unknown> | null;
 }): number {
+  if (draft.raw?.engagement_metric === 'views') {
+    return Math.max(0, Math.floor(toFiniteNumber(draft.plays)));
+  }
   return engagementOf(draft.likes, draft.comments);
 }
 
 export function asHotspotPlatform(value: unknown): HotspotPlatform {
-  if (value === 'facebook' || value === 'threads' || value === 'instagram') return value;
+  if (value === 'facebook' || value === 'threads' || value === 'instagram' || value === 'youtube') return value;
   return 'instagram';
+}
+
+/**
+ * `youtube:#護膚`、`threads:#護膚` 是話題榜。
+ * 純 hashtag 仍是 Instagram，而且沒有免登入互動數，不進熱榜。
+ */
+export function parseTopicQuery(raw: unknown): { platform: 'youtube' | 'threads'; value: string } | null {
+  const text = String(raw ?? '').trim();
+  const match = /^(youtube|threads)\s*[:：]\s*#?\s*(.+)$/i.exec(text);
+  if (!match) return null;
+  const value = match[2].trim().replace(/\s+/g, ' ');
+  if (value.length < AD_KEYWORD_MIN || value.length > AD_KEYWORD_MAX) return null;
+  if (!/[\p{L}\p{N}]/u.test(value)) return null;
+  return { platform: match[1].toLowerCase() === 'youtube' ? 'youtube' : 'threads', value };
+}
+
+/**
+ * 可以拿來算中位數與爆款的貼文。
+ * Instagram 與明確標成沒有互動數的來源一律排除，避免假 0 抬高倍數。
+ */
+export function rankableHotspotDraft(draft: {
+  source_kind: HotspotKind;
+  platform?: HotspotPlatform;
+  raw?: Record<string, unknown> | null;
+}): boolean {
+  if (draft.source_kind === 'ad_keyword') return false;
+  if (draft.platform === 'instagram') return false;
+  if (draft.raw?.engagement_available === false) return false;
+  if (draft.source_kind === 'account') return true;
+  return draft.source_kind === 'hashtag' && (draft.platform === 'youtube' || draft.platform === 'threads');
+}
+
+/** 話題中位數只看這個時間窗裡的貼文。沒有時間的不進樣本。 */
+export function inTopicHeatWindow(postedAt: string | null | undefined, now = Date.now()): boolean {
+  if (!postedAt) return false;
+  const time = Date.parse(postedAt);
+  if (!Number.isFinite(time)) return false;
+  const age = now - time;
+  return age >= -3_600_000 && age <= HOTSPOT_TOPIC_HEAT_DAYS * 86_400_000;
 }
 
 /**
@@ -288,9 +394,11 @@ export function computeRelativeHeat(
  */
 export function isHotItem(item: {
   source_kind: HotspotKind;
+  platform?: HotspotPlatform;
   relative_heat?: number | null;
   ad_active_days?: number | null;
 }): boolean {
+  if (item.platform === 'instagram') return false;
   if (item.source_kind === 'ad_keyword') {
     return toFiniteNumber(item.ad_active_days) >= HOTSPOT_AD_LONG_RUNNING_DAYS;
   }
@@ -584,6 +692,8 @@ export interface HotspotItemDraft {
   url: string;
   media_type: HotspotMediaType;
   caption: string | null;
+  /** 外語正文的譯文（原文留在 caption；判讀與核對一律用原文） */
+  caption_translated?: string | null;
   thumbnail_url: string | null;
   author_handle: string | null;
   author_name: string | null;
@@ -598,15 +708,15 @@ export interface HotspotItemDraft {
   raw: Record<string, unknown>;
 }
 
-const ID_KEYS = ['id', 'shortcode', 'shortCode', 'code', 'pk', 'adArchiveId', 'ad_archive_id', 'archiveId', 'adId', 'ad_id'];
-const URL_KEYS = ['url', 'permalink', 'postUrl', 'post_url', 'link', 'adUrl', 'ad_url', 'snapshotUrl', 'snapshot_url', 'displayUrl'];
-const CAPTION_KEYS = ['caption', 'text', 'adText', 'ad_text', 'body', 'title', 'description'];
+const ID_KEYS = ['id', 'shortcode', 'shortCode', 'code', 'pk', 'postId', 'post_id', 'adArchiveId', 'ad_archive_id', 'archiveId', 'adId', 'ad_id'];
+const URL_KEYS = ['url', 'permalink', 'permalink_url', 'postUrl', 'post_url', 'link', 'adUrl', 'ad_url', 'snapshotUrl', 'snapshot_url', 'displayUrl'];
+const CAPTION_KEYS = ['caption', 'text', 'message', 'adText', 'ad_text', 'body', 'title', 'description'];
 const THUMB_KEYS = ['displayUrl', 'thumbnailUrl', 'thumbnail_url', 'thumbnail', 'thumb', 'previewImage', 'imageUrl'];
 const AUTHOR_HANDLE_KEYS = ['ownerUsername', 'owner_username', 'username', 'authorUsername', 'author_username', 'pageName', 'page_name', 'owner'];
 const AUTHOR_NAME_KEYS = ['ownerFullName', 'owner_full_name', 'fullName', 'authorName', 'author_name', 'advertiserName', 'advertiser'];
 const FOLLOWERS_KEYS = ['ownerFollowers', 'owner_followers', 'followersCount', 'followers_count', 'followers'];
-const DATE_KEYS = ['timestamp', 'takenAt', 'taken_at', 'createTime', 'createdAt', 'created_at', 'publishedAt', 'published_at', 'date', 'startDate', 'start_date', 'startedAt'];
-const LIKES_KEYS = ['likes', 'like_count', 'likeCount', 'likesCount', 'likes_count', 'reactions'];
+const DATE_KEYS = ['timestamp', 'takenAt', 'taken_at', 'createTime', 'createdAt', 'created_at', 'publishedAt', 'published_at', 'date', 'time', 'startDate', 'start_date', 'startedAt'];
+const LIKES_KEYS = ['likes', 'like_count', 'likeCount', 'likesCount', 'likes_count', 'reactions', 'reactions_count'];
 const COMMENTS_KEYS = ['comments', 'comment_count', 'commentCount', 'commentsCount', 'comments_count'];
 const PLAYS_KEYS = ['plays', 'videoPlayCount', 'video_play_count', 'play_count', 'playCount', 'videoViewCount', 'viewCount', 'views'];
 const MEDIA_TYPE_KEYS = ['mediaType', 'media_type', 'productType', 'product_type', 'type'];
@@ -762,11 +872,20 @@ export function safeExternalUrl(value: unknown): string | null {
 }
 
 function buildItemUrl(platform: HotspotPlatform, kind: HotspotKind, externalId: string): string {
-  if (kind === 'ad_keyword' || platform === 'facebook') {
+  if (kind === 'ad_keyword') {
     return `https://www.facebook.com/ads/library/?id=${encodeURIComponent(externalId)}`;
+  }
+  // 公開專頁自然帖：external_id 是貼文 id（只有數字或帶底線），退回帖子網址
+  if (platform === 'facebook') {
+    return /^[A-Za-z0-9_-]{5,80}$/.test(externalId)
+      ? `https://www.facebook.com/${encodeURIComponent(externalId)}`
+      : '';
   }
   if (platform === 'threads' && /^[\w-]{5,20}$/.test(externalId)) {
     return `https://www.threads.com/t/${encodeURIComponent(externalId)}`;
+  }
+  if (platform === 'youtube' && /^[\w-]{11}$/.test(externalId)) {
+    return `https://www.youtube.com/watch?v=${encodeURIComponent(externalId)}`;
   }
   if (/^[A-Za-z0-9_-]{5,30}$/.test(externalId)) {
     return `https://www.instagram.com/p/${encodeURIComponent(externalId)}/`;
@@ -878,18 +997,18 @@ export interface HotspotComputedFields {
 
 /**
  * 算出一則內容的衍生欄位。
- * - 帳號類才會有 median／relative_heat；非帳號類一律 NULL（樣本 0、low_sample false）
- * - 帳號類樣本 <5 → low_sample true
+ * - 可排名的來源才有 median／relative_heat；Instagram、廣告、沒有互動數的來源一律 NULL
+ * - 樣本 <5 → low_sample true
  */
 export function computeItemComputed(
   draft: Pick<HotspotItemDraft, 'source_kind' | 'likes' | 'comments'> &
-    Partial<Pick<HotspotItemDraft, 'plays' | 'raw'>>,
+    Partial<Pick<HotspotItemDraft, 'plays' | 'raw' | 'platform'>>,
   median: number | null,
   sample: number,
 ): HotspotComputedFields {
   const engagement = itemEngagement(draft);
 
-  if (draft.source_kind !== 'account' || median === null) {
+  if (!rankableHotspotDraft(draft) || median === null) {
     return {
       engagement,
       account_median_engagement: null,
@@ -911,15 +1030,30 @@ export function computeItemComputed(
 
 /**
  * upsert 用的 payload。
- * 刻意不含 `first_seen_at`（保留首次）與 `captured_at`；也不含任何 favorites／status 欄位，
+ * 刻意不含 `first_seen_at`（保留首次）與 `captured_at`；也不含任何 favorites／判讀人工欄位，
  * 否則會把使用者已做的判斷覆蓋掉。
  */
+export interface HotspotItemExtras {
+  /** 正規化文案指紋（同源轉載合併用） */
+  content_fingerprint?: string | null;
+  /** 原始發布時間（轉載時取最早那一則） */
+  first_posted_at?: string | null;
+  /** 同源轉載的原始列 */
+  origin_item_id?: string | null;
+  /** 同源來源數（含自己，最少 1） */
+  repost_count?: number;
+  /** 舊帖今天才被發現 */
+  backfilled?: boolean;
+}
+
 export function buildItemPayload(
   draft: HotspotItemDraft,
   computed: HotspotComputedFields,
   targetId: string | null = null,
   capturedAt: Date = new Date(),
+  extras: HotspotItemExtras = {},
 ): Record<string, unknown> {
+  const repostCount = Math.floor(toFiniteNumber(extras.repost_count ?? 1));
   return {
     platform: draft.platform,
     source_kind: draft.source_kind,
@@ -928,6 +1062,7 @@ export function buildItemPayload(
     url: draft.url,
     media_type: draft.media_type,
     caption: draft.caption,
+    caption_translated: draft.caption_translated ?? null,
     thumbnail_url: draft.thumbnail_url,
     author_handle: draft.author_handle,
     author_name: draft.author_name,
@@ -945,6 +1080,11 @@ export function buildItemPayload(
     ad_active_days: draft.ad_active_days,
     ad_status: draft.ad_status,
     last_seen_at: capturedAt.toISOString(),
+    content_fingerprint: extras.content_fingerprint ?? null,
+    first_posted_at: extras.first_posted_at ?? draft.posted_at,
+    origin_item_id: extras.origin_item_id ?? null,
+    repost_count: repostCount >= 1 ? repostCount : 1,
+    backfilled: extras.backfilled === true,
     raw: draft.raw,
   };
 }

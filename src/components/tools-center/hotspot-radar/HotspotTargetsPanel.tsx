@@ -21,15 +21,27 @@ import {
 import { HOTSPOT_KIND_LABEL } from '@/lib/hotspotRadar';
 import { cn } from '@/lib/utils';
 import type {
+  HotspotBoardRow,
   HotspotKind,
   HotspotTargetInput,
   HotspotTargetRow,
 } from '@/types/hotspotRadar';
 
 const KIND_HINT: Record<HotspotKind, string> = {
-  account: 'IG：@brand_hk。Threads：threads.com/@brand_hk',
-  hashtag: '例：#護膚（只抓 Instagram，需要 Apify 每月免費額度）',
-  ad_keyword: '例：護膚（只抓 Facebook 廣告庫）',
+  account: 'IG：@brand_hk。Threads：threads.com/@brand_hk。FB 公開專頁：facebook.com/專頁（需 Apify 專頁 actor）。',
+  hashtag: 'YouTube：youtube:#護膚。Threads：threads:#護膚。#標籤 需要 Apify 標籤 actor 才抓得到。',
+  ad_keyword: '例：護膚（Facebook 公開廣告庫，按投放天數；沒有讚數）',
+};
+
+const FAILURE_KIND_LABEL: Record<string, string> = {
+  auth: '授權失敗',
+  rate_limit: '額度或限流',
+  timeout: '超時',
+  not_found: '找不到來源',
+  unsupported: '來源尚未接入',
+  empty: '回應沒有內容',
+  conflict: '同時有其他抓取',
+  unknown: '其他錯誤',
 };
 
 function formatDate(iso: string | null): string {
@@ -49,6 +61,7 @@ export function HotspotTargetsPanel({
   open,
   onClose,
   targets,
+  boards,
   canManage,
   saving,
   onCreate,
@@ -59,23 +72,31 @@ export function HotspotTargetsPanel({
   open: boolean;
   onClose: () => void;
   targets: HotspotTargetRow[];
+  boards: readonly HotspotBoardRow[];
   canManage: boolean;
   saving: boolean;
-  onCreate: (input: HotspotTargetInput) => Promise<void>;
-  onUpdate: (id: string, patch: Partial<HotspotTargetInput>) => Promise<void>;
+  onCreate: (input: HotspotTargetInput & { board_slug?: string | null }) => Promise<void>;
+  onUpdate: (id: string, patch: Partial<HotspotTargetInput> & { board_slug?: string | null }) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onTest: (kind: HotspotKind, value: string) => Promise<{ valid: boolean; preview_count: number; cost_usd: number }>;
 }) {
   const [kind, setKind] = useState<HotspotKind>('account');
   const [value, setValue] = useState('');
   const [label, setLabel] = useState('');
+  const [boardSlug, setBoardSlug] = useState('none');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ valid: boolean; preview_count: number; cost_usd: number } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  const boardName = (boardId: string | null | undefined): string | null => {
+    if (!boardId) return null;
+    return boards.find((board) => board.id === boardId)?.name ?? null;
+  };
+
   const resetForm = () => {
     setValue('');
     setLabel('');
+    setBoardSlug('none');
     setTestResult(null);
   };
 
@@ -99,7 +120,12 @@ export function HotspotTargetsPanel({
   const handleCreate = async () => {
     if (!canManage || !value.trim()) return;
     try {
-      await onCreate({ kind, value: value.trim(), label: label.trim() || null });
+      await onCreate({
+        kind,
+        value: value.trim(),
+        label: label.trim() || null,
+        ...(boardSlug !== 'none' ? { board_slug: boardSlug } : {}),
+      });
       toast.success('已新增監測目標');
       resetForm();
     } catch (error) {
@@ -186,6 +212,23 @@ export function HotspotTargetsPanel({
             />
           </label>
 
+          <label className="flex w-[140px] flex-col gap-1">
+            <span className="text-[11px] font-medium text-slate-500">歸屬榜單（選填）</span>
+            <Select value={boardSlug} onValueChange={setBoardSlug}>
+              <SelectTrigger className="h-8 bg-white text-[12px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">（不分榜）</SelectItem>
+                {boards.map((board) => (
+                  <SelectItem key={board.slug} value={board.slug}>
+                    {board.parent_slug ? `　${board.name}` : board.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
+
           <Button
             size="sm"
             variant="outline"
@@ -235,17 +278,59 @@ export function HotspotTargetsPanel({
               >
                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600">
                   {HOTSPOT_KIND_LABEL[target.kind]}
-                  {target.platform === 'threads' ? ' · Threads' : target.platform === 'facebook' ? ' · Facebook' : ''}
+                  {target.platform === 'threads'
+                    ? ' · Threads'
+                    : target.platform === 'facebook'
+                      ? ' · Facebook'
+                      : target.platform === 'youtube'
+                        ? ' · YouTube'
+                        : target.platform === 'instagram'
+                          ? ' · Instagram'
+                          : ''}
                 </span>
+                {boardName(target.board_id) && (
+                  <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10.5px] font-medium text-teal-700">
+                    {boardName(target.board_id)}
+                  </span>
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13px] font-medium text-[#0d1a2d]">
                     {target.label ? `${target.label}（${target.value}）` : target.value}
                   </div>
                   <div className="truncate text-[11px] text-muted-foreground">
                     {formatDate(target.last_fetched_at)}
-                    {target.last_error ? ` · 上次失敗：${target.last_error}` : ''}
+                    {target.last_error
+                      ? ` · 上次失敗：${FAILURE_KIND_LABEL[target.last_error_kind ?? ''] ?? ''}${
+                          target.failure_count ? `（連續 ${target.failure_count} 次）` : ''
+                        } ${target.last_error}`
+                      : ''}
+                    {target.next_retry_at && (target.failure_count ?? 0) > 0
+                      ? ` · 下次重試 ${formatDate(target.next_retry_at)}`
+                      : ''}
                   </div>
                 </div>
+                {canManage && (
+                  <Select
+                    value={target.board_id ? boards.find((board) => board.id === target.board_id)?.slug ?? 'none' : 'none'}
+                    onValueChange={(next) =>
+                      void onUpdate(target.id, { board_slug: next === 'none' ? null : next }).catch((error) =>
+                        toast.error(error instanceof Error ? error.message : '更新失敗'),
+                      )
+                    }
+                  >
+                    <SelectTrigger className="h-7 w-[112px] text-[11px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">（不分榜）</SelectItem>
+                      {boards.map((board) => (
+                        <SelectItem key={board.slug} value={board.slug}>
+                          {board.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
                 <label className="inline-flex items-center gap-1 text-[11px] text-slate-500">
                   <input
                     type="checkbox"

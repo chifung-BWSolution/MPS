@@ -31,7 +31,7 @@ export async function fetchMetaAds(keyword: string, limit: number): Promise<Hots
   if (!token) {
     throw new HotspotProviderError(
       'provider_not_configured',
-      '廣告來源未設定：需要 BROWSERLESS_TOKEN（Browserless 月額度）或 HOTSPOT_APIFY_ACTOR_ADS（Apify 每月 US$5 免費額度）',
+      '廣告來源未設定：需要 BROWSERLESS_TOKEN 渲染公開廣告庫。不使用登入 cookie。',
       503,
       true,
     );
@@ -59,13 +59,13 @@ export async function fetchMetaAds(keyword: string, limit: number): Promise<Hots
   }
 
   if (!response.ok) {
+    const authFailed = response.status === 401 || response.status === 403;
+    const limited = response.status === 429;
     throw new HotspotProviderError(
-      response.status === 429 || response.status === 401 || response.status === 403
-        ? 'provider_rate_limited'
-        : 'provider_unavailable',
+      authFailed ? 'provider_auth_failed' : limited ? 'provider_rate_limited' : 'provider_unavailable',
       `Browserless 回應 ${response.status}（廣告庫這輪先跳過，避免把月額度打光）`,
-      response.status === 429 ? 429 : 502,
-      true,
+      authFailed ? response.status : limited ? 429 : 502,
+      !authFailed,
     );
   }
 

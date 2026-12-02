@@ -37,6 +37,6 @@ export async function fetchTargetItems(
   limit: number,
 ): Promise<HotspotItemDraft[]> {
   if (target.kind === 'account') return provider.fetchAccount(target.value, limit, target.platform);
-  if (target.kind === 'hashtag') return provider.fetchHashtag(target.value, limit);
+  if (target.kind === 'hashtag') return provider.fetchHashtag(target.value, limit, target.platform);
   return provider.fetchAds(target.value, limit);
 }

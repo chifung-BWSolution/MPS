@@ -1,4 +1,4 @@
-import { Flame } from 'lucide-react';
+import { Activity, Flame } from 'lucide-react';
 import {
   Select,
   SelectContent,
@@ -6,76 +6,132 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import type { HotspotSortKey } from '@/types/hotspotRadar';
+import type { HotspotBoardRow, HotspotSortKey } from '@/types/hotspotRadar';
 import { cn } from '@/lib/utils';
-import { type HotspotFilters, type HotspotSourceTab } from '@/lib/hotspotFeed';
+import {
+  HOTSPOT_VIEW_TABS,
+  boardDomainOptions,
+  isRankView,
+  type HotspotFeedCounts,
+  type HotspotFilters,
+} from '@/lib/hotspotFeed';
 
-export type { HotspotFilters, HotspotSourceTab } from '@/lib/hotspotFeed';
+export type { HotspotFilters } from '@/lib/hotspotFeed';
 export { DEFAULT_FILTERS } from '@/lib/hotspotFeed';
-
-const SOURCE_TABS: { id: HotspotSourceTab; label: string }[] = [
-  { id: 'all', label: '全部' },
-  { id: 'account', label: '貼文' },
-  { id: 'hashtag', label: '標籤' },
-  { id: 'ad_keyword', label: '廣告' },
-  { id: 'library', label: '⭐ 靈感庫' },
-];
 
 const SORT_LABEL: Record<HotspotSortKey, string> = {
   composite: '綜合',
-  engagement: '絕對互動',
+  engagement: '熱度總量',
   relative: '相對熱度',
   newest: '最新',
   ad_days: '廣告投放天數',
 };
 
+function viewHint(filters: HotspotFilters): string {
+  if (filters.view === 'today') {
+    return '今日可開稿＝判讀或發布在 24 小時內、證據與數字都對得回原帖的選題。';
+  }
+  if (filters.view === 'recent') {
+    return `近 ${Math.max(7, filters.days)} 日可開稿。移走待查事項後仍然成立，才算可開稿。`;
+  }
+  if (filters.view === 'needs_evidence') {
+    return '待補＝有選題價值但缺一項材料；每張卡都寫明缺哪一項。';
+  }
+  if (filters.view === 'ungated') {
+    return '未判讀＝已抓回來但還沒跑品質關卡。可按「立即判讀」補跑，或等下一次掃描。';
+  }
+  if (filters.view === 'excluded') {
+    return '排除＝題材不相關、沒有具體內容或原帖對不上。保留這個分頁是為了核對錯殺。';
+  }
+  return '收藏＝團隊共享的素材庫；規則重跑不會改動你的收藏與更正。';
+}
+
 export function HotspotFilterBar({
   filters,
   counts,
+  boards,
   onChange,
+  onShowSources,
 }: {
   filters: HotspotFilters;
-  counts: Partial<Record<HotspotSourceTab, number>> | null;
+  counts: HotspotFeedCounts | null;
+  boards: readonly HotspotBoardRow[];
   onChange: (patch: Partial<HotspotFilters>) => void;
+  onShowSources: () => void;
 }) {
+  const domains = boardDomainOptions(boards);
+  const rankMode = isRankView(filters);
+  const chronologicalOnly = filters.platform === 'instagram';
+  const sortKeys = (Object.keys(SORT_LABEL) as HotspotSortKey[]).filter((key) => {
+    if (chronologicalOnly) return key === 'newest';
+    if (filters.platform === 'facebook') return key === 'ad_days' || key === 'newest';
+    return true;
+  });
+  if (!sortKeys.includes(filters.sort)) sortKeys.push(filters.sort);
+
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-1.5">
-        {SOURCE_TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => onChange({ source: tab.id })}
-            className={cn(
-              'rounded-full border px-2.5 py-1 text-[12px] transition-colors',
-              filters.source === tab.id
-                ? 'border-teal-600 bg-teal-600 text-white'
-                : 'border-border bg-white text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {tab.label}
-            <span className="ml-1 tabular-nums opacity-70">
-              {counts ? (counts[tab.id] ?? 0) : '–'}
-            </span>
-          </button>
-        ))}
+        {HOTSPOT_VIEW_TABS.map((tab) => {
+          const active = filters.view === tab.id;
+          const count = counts ? (counts[tab.id] ?? 0) : null;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => onChange({ view: tab.id })}
+              className={cn(
+                'rounded-full border px-2.5 py-1 text-[12px] transition-colors',
+                active
+                  ? 'border-teal-600 bg-teal-600 text-white'
+                  : 'border-border bg-white text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {tab.label}
+              <span className={cn('ml-1 tabular-nums', active ? 'text-white/80' : 'opacity-70')}>
+                {count === null ? '–' : count}
+              </span>
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={onShowSources}
+          className="ml-auto inline-flex items-center gap-1 rounded-full border border-border bg-white px-2.5 py-1 text-[12px] text-muted-foreground hover:text-foreground"
+        >
+          <Activity size={12} />
+          來源狀態
+        </button>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <Select value={filters.board} onValueChange={(value) => onChange({ board: value })}>
+          <SelectTrigger className="h-8 w-[210px] text-[12px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {domains.map((domain) => (
+              <SelectItem key={domain.slug} value={domain.slug}>
+                {domain.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
         <Select
           value={filters.platform}
-          onValueChange={(value) =>
-            onChange({ platform: value as HotspotFilters['platform'] })
-          }
+          onValueChange={(value) => onChange({ platform: value as HotspotFilters['platform'] })}
         >
           <SelectTrigger className="h-8 w-[132px] text-[12px]">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">全部平台</SelectItem>
-            <SelectItem value="instagram">Instagram</SelectItem>
-            <SelectItem value="facebook">Facebook</SelectItem>
+            <SelectItem value="youtube">YouTube</SelectItem>
             <SelectItem value="threads">Threads</SelectItem>
+            <SelectItem value="instagram">Instagram（無互動數）</SelectItem>
+            <SelectItem value="facebook">Facebook</SelectItem>
           </SelectContent>
         </Select>
 
@@ -87,6 +143,7 @@ export function HotspotFilterBar({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
+            <SelectItem value="1">24 小時</SelectItem>
             <SelectItem value="7">近 7 天</SelectItem>
             <SelectItem value="30">近 30 天</SelectItem>
             <SelectItem value="90">近 90 天</SelectItem>
@@ -110,10 +167,17 @@ export function HotspotFilterBar({
           </SelectContent>
         </Select>
 
-        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-[rgba(13,26,45,0.08)] bg-white px-2 py-1 text-[12px] text-slate-600">
+        <label
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded border border-[rgba(13,26,45,0.08)] bg-white px-2 py-1 text-[12px] text-slate-600',
+            chronologicalOnly ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
+          )}
+          title="只看相對熱度 ≥2×（廣告：投放 ≥21 天）"
+        >
           <input
             type="checkbox"
-            checked={filters.onlyHot}
+            checked={chronologicalOnly ? false : filters.onlyHot}
+            disabled={chronologicalOnly}
             onChange={(event) => onChange({ onlyHot: event.target.checked })}
             className="h-3.5 w-3.5 accent-teal-600"
           />
@@ -135,11 +199,11 @@ export function HotspotFilterBar({
           value={filters.sort}
           onValueChange={(value) => onChange({ sort: value as HotspotSortKey })}
         >
-          <SelectTrigger className="ml-auto h-8 w-[150px] text-[12px]">
+          <SelectTrigger className={cn('ml-auto h-8 w-[150px] text-[12px]', !rankMode && 'opacity-70')}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {(Object.keys(SORT_LABEL) as HotspotSortKey[]).map((key) => (
+            {sortKeys.map((key) => (
               <SelectItem key={key} value={key}>
                 排序：{SORT_LABEL[key]}
               </SelectItem>
@@ -147,6 +211,11 @@ export function HotspotFilterBar({
           </SelectContent>
         </Select>
       </div>
+
+      <p className="text-[12px] leading-relaxed text-muted-foreground">
+        {viewHint(filters)}
+        {rankMode ? ' 目前用熱榜排序（選了非綜合排序或特定平台）；切回全部平台＋綜合即回到出卡順序。' : ''}
+      </p>
     </div>
   );
 }
