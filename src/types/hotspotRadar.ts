@@ -346,6 +346,17 @@ export interface HotspotTargetResponse {
 }
 
 /** 前端用來組卡片／排序的合併列（item + 收藏狀態） */
+export interface HotspotRisingEvidence {
+  first_at: string;
+  middle_at: string;
+  last_at: string;
+  first_likes: number;
+  middle_likes: number;
+  last_likes: number;
+  likes_source: string;
+}
+
 export interface HotspotFeedItem extends HotspotItemRow {
+  rising_evidence?: HotspotRisingEvidence;
   favorite: HotspotFavoriteRow | null;
 }

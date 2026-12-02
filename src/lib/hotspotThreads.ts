@@ -92,58 +92,40 @@ export interface ThreadsSearchPost {
   commentsKnown: boolean;
 }
 
-function decodeJsonString(raw: string): string {
-  try {
-    return JSON.parse(`"${raw}"`) as string;
-  } catch {
-    return raw.replace(/\\u0026/g, '&').replace(/\\\//g, '/').replace(/\\"/g, '"');
-  }
-}
-
-/**
- * 登出渲染頁才可能有讚數。整頁沒有 `like_count`，或某則貼文對不到讚數，就不產出那一則。
- * 不准把缺少的讚數寫成 0。
- */
+/** Only use counters in the same JSON object as the post code. */
 export function parseThreadsSearchHtml(html: string, limit: number): ThreadsSearchPost[] {
-  if (!html || !html.includes('"like_count":')) return [];
+  if (!html.includes('"like_count"')) return [];
+  const payloads = html.trimStart().startsWith('<')
+    ? Array.from(html.matchAll(/<script\b[^>]*\btype=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi), match => match[1])
+    : [html];
   const posts: ThreadsSearchPost[] = [];
   const seen = new Set<string>();
-  const cap = Math.max(1, limit);
-
-  for (const match of html.matchAll(/"code":"([\w-]{8,15})"/g)) {
-    if (posts.length >= cap) break;
-    const code = match[1];
-    if (seen.has(code)) continue;
-    const at = match.index ?? 0;
-    const window = html.slice(Math.max(0, at - 600), at + 2800);
-    const likesMatch = /"like_count":(\d+)/.exec(window);
-    if (!likesMatch) continue;
-    seen.add(code);
-
-    const commentsMatch = /"direct_reply_count":(\d+)/.exec(window);
-    const captionMatch = /"caption":\{"text":"((?:\\.|[^"\\])*)"/.exec(window);
-    const authorMatch = /"username":"([\w.]{1,30})"/.exec(window);
-    const takenMatch = /"taken_at":(\d{10})/.exec(window);
-    const imageMatch = /"url":"(https:[^"]+)"/.exec(window);
-    let thumbnailUrl: string | null = null;
-    if (imageMatch) {
-      const decoded = decodeJsonString(imageMatch[1]);
-      if (decoded.startsWith('https://')) thumbnailUrl = decoded;
+  for (const payload of payloads) {
+    let root: unknown;
+    try { root = JSON.parse(payload); } catch { continue; }
+    const queue = [root];
+    while (queue.length && posts.length < Math.max(1, limit)) {
+      const value = queue.pop();
+      if (!value || typeof value !== 'object') continue;
+      const row = value as Record<string, unknown>;
+      for (const child of Object.values(row).reverse()) {
+        if (child && typeof child === 'object') queue.push(child);
+      }
+      const code = row.code;
+      if (typeof code !== 'string' || !/^[\w-]{8,15}$/.test(code) || seen.has(code)) continue;
+      if (typeof row.like_count !== 'number' || !Number.isSafeInteger(row.like_count) || row.like_count < 0) continue;
+      const caption = (row.caption as { text?: unknown } | null)?.text;
+      const author = (row.user as { username?: unknown } | null)?.username ?? row.username;
+      const commentsKnown = typeof row.direct_reply_count === 'number' && Number.isSafeInteger(row.direct_reply_count) && row.direct_reply_count >= 0;
+      const timestamp = typeof row.taken_at === 'number' && row.taken_at > 0 && row.taken_at < 1e11 ? row.taken_at * 1000 : null;
+      seen.add(code);
+      posts.push({ code, caption: typeof caption === 'string' ? caption : '',
+        author: typeof author === 'string' ? author : null,
+        publishedAt: timestamp === null ? null : new Date(timestamp).toISOString(),
+        thumbnailUrl: typeof row.url === 'string' && row.url.startsWith('https://') ? row.url : null,
+        url: 'https://www.threads.com/t/' + code, likes: row.like_count,
+        comments: commentsKnown ? Number(row.direct_reply_count) : 0, commentsKnown });
     }
-    const takenSec = takenMatch ? Number(takenMatch[1]) : Number.NaN;
-
-    posts.push({
-      code,
-      caption: captionMatch ? decodeJsonString(captionMatch[1]) : '',
-      author: authorMatch?.[1] ?? null,
-      publishedAt: Number.isFinite(takenSec) ? new Date(takenSec * 1000).toISOString() : null,
-      thumbnailUrl,
-      url: `https://www.threads.com/t/${code}`,
-      likes: Number(likesMatch[1]),
-      comments: commentsMatch ? Number(commentsMatch[1]) : 0,
-      commentsKnown: Boolean(commentsMatch),
-    });
   }
-
   return posts;
 }

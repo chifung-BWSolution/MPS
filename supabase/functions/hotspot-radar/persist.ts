@@ -688,6 +688,8 @@ async function insertObservations(
       item_id: itemId,
       observed_at: observedAt,
       engagement: itemEngagement(draft),
+      likes_source: draft.raw?.likes_source === 'apify' || draft.raw?.likes_source === 'threads_search'
+        ? draft.raw.likes_source : null,
       likes: draft.likes,
       comments: draft.comments,
       plays: draft.plays,

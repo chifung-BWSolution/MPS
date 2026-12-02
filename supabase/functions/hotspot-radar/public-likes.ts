@@ -1,0 +1,66 @@
+import type { serviceClient } from '../_shared/contentAuth.ts';
+
+const CODE = /^[\w-]{5,32}$/;
+
+/** Only accept exact counters from the metadata of the requested permalink. */
+export function instagramCounters(html: string, code: string) {
+  if (!CODE.test(code)) return null;
+  const meta = new Map<string, string>();
+  for (const [tag] of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const attrs = new Map<string, string>();
+    for (const [, key, , value] of tag.matchAll(/([\w:-]+)\s*=\s*(["'])([\s\S]*?)\2/g)) {
+      attrs.set(key.toLowerCase(), value);
+    }
+    meta.set(attrs.get('property') || attrs.get('name') || '', attrs.get('content') || '');
+  }
+  const permalink = meta.get('og:url')?.match(/^https:\/\/(?:www\.)?instagram\.com\/(?:[\w.]+\/)?(?:p|reels?)\/([\w-]+)\/?$/i);
+  if (permalink?.[1] !== code) return null;
+  const counts = /^(\d{1,3}(?:,\d{3})+|\d+) likes?, (\d{1,3}(?:,\d{3})+|\d+) comments? - /i.exec(meta.get('og:description') ?? '');
+  if (!counts) return null;
+  const likes = Number(counts[1].replaceAll(',', ''));
+  const comments = Number(counts[2].replaceAll(',', ''));
+  return likes + comments <= 2_147_483_647 ? { likes, comments } : null;
+}
+
+/** Revisit a small panel during the existing gate run, independently of the RSS rotation. */
+export async function sampleInstagramLikes(db: ReturnType<typeof serviceClient>) {
+  const now = Date.now();
+  const { data: items, error } = await db.from('hotspot_items').select('id,url')
+    .eq('platform', 'instagram').neq('source_kind', 'ad_keyword').is('origin_item_id', null)
+    .gte('posted_at', new Date(now - 7 * 86_400_000).toISOString())
+    .lte('posted_at', new Date(now).toISOString())
+    .order('posted_at', { ascending: false }).order('id').limit(6);
+  if (error) throw error;
+  if (!items?.length) return 0;
+  const { data: recent, error: recentError } = await db.from('hotspot_observations')
+    .select('item_id').eq('likes_source', 'instagram_permalink')
+    .in('item_id', items.map(item => item.id))
+    .gte('observed_at', new Date(now - 15 * 60_000).toISOString());
+  if (recentError) throw recentError;
+  const sampled = new Set(recent?.map(row => row.item_id));
+  const rows = [];
+  for (let start = 0; start < items.length; start += 3) {
+    const results = await Promise.all(items.slice(start, start + 3).map(async item => {
+      const code = /^https:\/\/(?:www\.)?instagram\.com\/(?:[\w.]+\/)?(?:p|reels?)\/([\w-]{5,32})\/?$/i.exec(item.url)?.[1];
+      if (!code || sampled.has(item.id)) return null;
+      try {
+        const response = await fetch('https://www.instagram.com/p/' + code + '/', {
+          headers: { 'accept-language': 'en-US' }, signal: AbortSignal.timeout(5_000),
+        });
+        if (!response.ok) return null;
+        const counts = instagramCounters(await response.text(), code);
+        if (!counts) return null;
+        return { item_id: item.id, observed_at: new Date().toISOString(), ...counts,
+          engagement: counts.likes + counts.comments, likes_source: 'instagram_permalink', source: 'scan' };
+      } catch {
+        return null;
+      }
+    }));
+    for (const row of results) if (row) rows.push(row);
+  }
+  if (rows.length) {
+    const { error: writeError } = await db.from('hotspot_observations').insert(rows);
+    if (writeError) throw writeError;
+  }
+  return rows.length;
+}

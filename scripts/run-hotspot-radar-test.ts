@@ -103,6 +103,7 @@ import {
 import { activeDaysFromDate, parseAdLibraryHtml } from '../src/lib/hotspotAds.ts';
 import { mapItems } from '../supabase/functions/hotspot-radar/providers/types.ts';
 import { parseThreadsFeed, parseThreadsSearchHtml } from '../src/lib/hotspotThreads.ts';
+import { instagramCounters } from '../supabase/functions/hotspot-radar/public-likes.ts';
 import { parseRelativePostedAt, parseViewCount, parseYouTubeSearchHtml } from '../src/lib/hotspotYoutube.ts';
 import {
   formatTranslatedCaption,
@@ -287,6 +288,17 @@ check('Threads RSS 抽出貼文代碼、作者與時間', () => {
   assert.equal(found[0].likes, 18);
   assert.equal(found[0].caption, '熱貼');
   assert.equal(found[0].thumbnailUrl, 'https://cdn.example/a.jpg?x=1&y=2');
+});
+
+check('只記可對回同一原帖的實測互動數', () => {
+  const meta = '<meta property="og:url" content="https://www.instagram.com/brand/p/ABCD12345/">' +
+    '<meta property="og:description" content="1,234 likes, 0 comments - brand on Monday">';
+  assert.deepEqual(instagramCounters(meta, 'ABCD12345'), { likes: 1234, comments: 0 });
+  assert.equal(instagramCounters(meta, 'OTHER12345'), null);
+  assert.equal(instagramCounters(meta.replace('1,234', '1.2K'), 'ABCD12345'), null);
+  assert.equal(instagramCounters('<html>log in</html>', 'ABCD12345'), null);
+  const posts = parseThreadsSearchHtml('[{"code":"AAAA12345"},{"code":"BBBB12345","like_count":5}]', 5);
+  assert.deepEqual(posts.map(post => post.code), ['BBBB12345']);
 });
 
 check('YouTube 公開搜尋抽出觀看數與穩定縮圖', () => {
@@ -540,14 +552,8 @@ check('相對熱度的第二鍵在 NULL 時不比互動；排序鍵欄位正確'
 check('今日可開稿：時間窗看判讀或原始發布；爆款條件另組 AND', () => {
   const now = Date.parse('2026-11-27T00:00:00.000Z');
   const plain = feedOrFilter({ view: 'today', days: 30, onlyHot: false }, now);
-  assert.equal(
-    plain,
-    'gate_at.gte."2026-11-26T00:00:00.000Z",first_posted_at.gte."2026-11-26T00:00:00.000Z",posted_at.gte."2026-11-26T00:00:00.000Z"',
-  );
-  const hot = feedOrFilter({ view: 'today', days: 7, onlyHot: true }, now);
-  assert.ok(hot?.startsWith('and(or('));
-  assert.ok(hot.includes('source_kind.eq.ad_keyword,ad_active_days.gte.21'));
-  assert.ok(hot.includes('source_kind.neq.ad_keyword,platform.neq.instagram,relative_heat.gte.2'));
+  assert.equal(plain, null);
+  assert.equal(feedOrFilter({ view: 'today', days: 7, onlyHot: true }, now), null);
   // 待補／排除／未判讀不設時間窗（要能翻查舊的錯收與錯殺）
   assert.equal(feedOrFilter({ view: 'needs_evidence', days: 7, onlyHot: false }, now), null);
   assert.equal(feedOrFilter({ view: 'excluded', days: 7, onlyHot: false }, now), null);
@@ -559,7 +565,7 @@ check('列表可見性：今日/近期用時間窗，待補不設窗，收藏只
   const today = sanitizeHotspotFilters({ view: 'today' });
   assert.equal(
     feedItemVisible(
-      { source_kind: 'account', platform: 'instagram', media_type: 'reel', posted_at: '2026-11-26T12:00:00.000Z', gate_at: null, verdict: 'publishable', favorite: null },
+      { source_kind: 'account', platform: 'instagram', media_type: 'reel', posted_at: '2026-11-26T12:00:00.000Z', rising_evidence: { first_at: '2026-11-26T12:00:00.000Z' }, verdict: 'publishable', favorite: null },
       today,
       now,
     ),
@@ -1205,6 +1211,15 @@ check('可開稿：有原文引用的要點、三段骨架、數字對得上', (
   assert.equal(result.gate_version, HOTSPOT_GATE_VERSION);
 });
 
+check('來源標籤或未讀取的圖片位置都不能單獨通過出卡檢查', () => {
+  const ctx = { boards: [{ slug: 'beauty', name: '美妝', parent_slug: null }], now: GATE_NOW };
+  assert.equal(normalizeGateResult(gateItem({ board_slug: 'beauty' }),
+    publishableRow({ board_slug: null }), ctx).verdict, 'needs_evidence');
+  assert.equal(normalizeGateResult(gateItem(), publishableRow({
+    verified_points: [{ point: '新品香港上市', evidence: '圖片第 1 張' }],
+  }), ctx).verdict, 'needs_evidence');
+});
+
 check('品牌玩笑：模型判排除就排除，並保留原因', () => {
   const result = normalizeGateResult(
     gateItem({ caption: '今日個粉底色號笑死，呢個世界真有呢種色。' }),
@@ -1497,8 +1512,8 @@ check('免費容量：按餘下日數預留，不能用光基本掃描的量', (
 });
 
 check('榜單六項配置：缺一項就不能儲存', () => {
-  assert.equal(HOTSPOT_BOARD_SEEDS.length, 5);
-  const seed = HOTSPOT_BOARD_SEEDS.find((board) => board.slug === 'furniture-dining-table');
+  assert.deepEqual(HOTSPOT_BOARD_SEEDS.map((board) => board.slug), ['beauty', 'fashion']);
+  const seed = HOTSPOT_BOARD_SEEDS[0];
   assert.ok(seed);
   const valid = validateBoardConfig(seed as never);
   assert.equal(valid.ok, true);
@@ -1526,7 +1541,11 @@ check('榜單六項配置：缺一項就不能儲存', () => {
 
 check('分類路徑：家具 → 小戶型家具 → 伸縮餐桌', () => {
   assert.deepEqual(
-    boardCategoryPath(HOTSPOT_BOARD_SEEDS, 'furniture-dining-table'),
+    boardCategoryPath([
+      { slug: 'furniture', name: '家具', parent_slug: null },
+      { slug: 'small', name: '小戶型家具', parent_slug: 'furniture' },
+      { slug: 'table', name: '伸縮餐桌', parent_slug: 'small' },
+    ], 'table'),
     ['家具', '小戶型家具', '伸縮餐桌'],
   );
   assert.deepEqual(boardCategoryPath(HOTSPOT_BOARD_SEEDS, 'beauty'), ['美妝']);
@@ -1579,11 +1598,10 @@ check('文案版本雜湊：內容不變（含 hashtag／空白差異）就不�
   assert.equal(captionHash(null), captionHash(''));
 });
 
-check('今日判定：判讀或原始發布在 24 小時內', () => {
+check('每日選題須有 24 小時內的升溫證據', () => {
   const now = new Date('2026-12-02T04:00:00.000Z');
-  assert.equal(inEditorialToday({ gate_at: '2026-12-02T03:00:00.000Z' }, now), true);
-  assert.equal(inEditorialToday({ posted_at: '2026-12-01T20:00:00.000Z' }, now), true);
-  assert.equal(inEditorialToday({ posted_at: '2026-11-30T20:00:00.000Z' }, now), false);
+  assert.equal(inEditorialToday({ rising_evidence: { first_at: '2026-12-02T03:00:00Z' } }, now), true);
+  assert.equal(inEditorialToday({ rising_evidence: { first_at: '2026-11-30T20:00:00Z' } }, now), false);
   assert.equal(inEditorialToday({}, now), false);
 });
 

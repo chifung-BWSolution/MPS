@@ -47,6 +47,7 @@ import {
   type FailureKind,
   type TargetAttempt,
 } from "../../../src/lib/hotspotEditorial.ts";
+import { sampleInstagramLikes } from "./public-likes.ts";
 import { runEditorialGate } from "./gate.ts";
 import { boardIdForSlug, listBoards, upsertBoard } from "./boards.ts";
 import {
@@ -1076,15 +1077,21 @@ async function handleRegate(body: Record<string, unknown>, actor: ContentActor) 
     limit,
   });
   try {
+    const deadlineMs = Date.now() + HOTSPOT_TIME_BUDGET_MS;
+    const sampled = itemIds.length || Deno.env.get("HOTSPOT_PROVIDER") === "mock" ? 0 :
+      await sampleInstagramLikes(db).catch(error => {
+        console.warn("[hotspot-radar] counter sample:", errorMessage(error));
+        return 0;
+      });
     const outcome = await runEditorialGate(db, {
       limit,
-      deadlineMs: Date.now() + HOTSPOT_TIME_BUDGET_MS,
+      deadlineMs,
       ...(itemIds.length > 0 ? { itemIds } : {}),
     });
     await finishRun(db, runId, {
       status: outcome.gated > 0 || !outcome.reason ? "success" : "partial",
       items_upserted: outcome.gated,
-      meta: { kind: "gate", limit, gate: outcome },
+      meta: { kind: "gate", limit, sampled, gate: outcome },
     });
     return { ...outcome };
   } catch (error) {

@@ -22,7 +22,6 @@ import {
   type HotspotSortableItem,
 } from './hotspotRadar.ts';
 import {
-  HOTSPOT_TODAY_HOURS,
   boardCategoryPath,
   effectiveVerdict,
   inEditorialToday,
@@ -39,7 +38,7 @@ export const HOTSPOT_PAGE_SIZE = 30;
 
 /**
  * 視圖分頁：
- *   today          今日可開稿（判讀或發布在 24 小時內）
+ *   today          今日可開稿（最近 24 小時有升溫證據）
  *   recent         近期可寫（7 日內可開稿）
  *   needs_evidence 待補（已判讀但缺材料）
  *   ungated        未判讀（尚未跑品質關卡）
@@ -261,8 +260,7 @@ export function feedOrFilter(
 ): string | null {
   let window: string | null = null;
   if (filters.view === 'today') {
-    const cutoff = new Date(now - HOTSPOT_TODAY_HOURS * 3_600_000).toISOString();
-    window = `gate_at.gte."${cutoff}",first_posted_at.gte."${cutoff}",posted_at.gte."${cutoff}"`;
+    return null; // 今日的升溫證據與時間窗均由每日選題 view 核對。
   } else if (filters.view === 'recent' || filters.view === 'library') {
     const cutoff = new Date(now - Math.max(7, filters.days) * 86_400_000).toISOString();
     window = `first_posted_at.is.null,first_posted_at.gte."${cutoff}"`;
@@ -292,6 +290,7 @@ export interface HotspotFeedVisibleItem {
   posted_at: string | null;
   first_posted_at?: string | null;
   gate_at?: string | null;
+  rising_evidence?: { first_at: string };
   gate_version?: string | null;
   verdict?: HotspotVerdict | null;
   reviewed_verdict?: HotspotVerdict | null;
@@ -326,7 +325,7 @@ export function feedItemVisible(
   if (filters.view !== 'library' && filters.onlyUnfavorited && item.favorite) return false;
   if (filters.platform !== 'all' && item.platform !== filters.platform) return false;
   if (filters.media !== 'all' && item.media_type !== filters.media) return false;
-  if (filters.onlyHot && !isHotItem(item)) return false;
+  if (filters.view !== 'today' && filters.onlyHot && !isHotItem(item)) return false;
 
   if (filters.view === 'today') {
     return inEditorialToday(item, new Date(now));

@@ -29,7 +29,7 @@ const SORT_LABEL: Record<HotspotSortKey, string> = {
 
 function viewHint(filters: HotspotFilters): string {
   if (filters.view === 'today') {
-    return '今日可開稿＝判讀或發布在 24 小時內、證據與數字都對得回原帖的選題。';
+    return '每日選題須符合領域、可開稿，並有同一原帖三次實測，顯示最近一段時間的讚數增長加快。';
   }
   if (filters.view === 'recent') {
     return `近 ${Math.max(7, filters.days)} 日可開稿。移走待查事項後仍然成立，才算可開稿。`;
@@ -167,7 +167,7 @@ export function HotspotFilterBar({
           </SelectContent>
         </Select>
 
-        <label
+        {filters.view !== 'today' && <label
           className={cn(
             'inline-flex items-center gap-1.5 rounded border border-[rgba(13,26,45,0.08)] bg-white px-2 py-1 text-[12px] text-slate-600',
             chronologicalOnly ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
@@ -183,7 +183,7 @@ export function HotspotFilterBar({
           />
           <Flame size={12} className="text-rose-500" />
           只看爆款
-        </label>
+        </label>}
 
         <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-[rgba(13,26,45,0.08)] bg-white px-2 py-1 text-[12px] text-slate-600">
           <input

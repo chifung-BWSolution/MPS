@@ -206,7 +206,7 @@ export function HotspotBoardDialog({
                 className="mt-1 h-8 text-[12px]"
                 value={form.slug}
                 disabled={Boolean(current)}
-                placeholder="例：furniture-dining-table"
+                placeholder="例：lip-colour"
                 onChange={(event) => setForm({ ...form, slug: event.target.value.trim().toLowerCase() })}
               />
               {!slugValid && <p className="mt-1 text-[11px] text-rose-600">只接受小寫英數與連字號（2–60 字）</p>}
@@ -219,7 +219,7 @@ export function HotspotBoardDialog({
               <Input
                 className="mt-1 h-8 text-[12px]"
                 value={form.name}
-                placeholder="例：伸縮餐桌"
+                placeholder="例：唇妝"
                 onChange={(event) => setForm({ ...form, name: event.target.value })}
               />
             </div>
@@ -251,7 +251,7 @@ export function HotspotBoardDialog({
             <Textarea
               className="mt-1 min-h-[52px] text-[12px]"
               value={form.reader_question}
-              placeholder="例：一張可以收合又展開的餐桌，香港細單位值得買哪一款？"
+              placeholder="例：今季推出了哪些新色？香港哪裡可以試色？"
               onChange={(event) => setForm({ ...form, reader_question: event.target.value })}
             />
           </div>
@@ -262,7 +262,7 @@ export function HotspotBoardDialog({
               <Textarea
                 className="mt-1 min-h-[52px] text-[12px]"
                 value={form.search_terms}
-                placeholder="伸縮餐桌、摺疊餐桌、延伸餐桌"
+                placeholder="唇膏、唇釉、唇彩"
                 onChange={(event) => setForm({ ...form, search_terms: event.target.value })}
               />
             </div>
@@ -271,7 +271,7 @@ export function HotspotBoardDialog({
               <Textarea
                 className="mt-1 min-h-[52px] text-[12px]"
                 value={form.seed_sources}
-                placeholder="例：ikeahongkong、已核實的 Facebook 專頁 URL"
+                placeholder="例：sephorahk、已核實的 Facebook 專頁 URL"
                 onChange={(event) => setForm({ ...form, seed_sources: event.target.value })}
               />
             </div>
@@ -282,7 +282,7 @@ export function HotspotBoardDialog({
             <Textarea
               className="mt-1 min-h-[52px] text-[12px]"
               value={form.facts_to_verify}
-              placeholder="收合尺寸、展開尺寸、材質、香港售價、門市展示"
+              placeholder="系列、色號、香港售價、發售日"
               onChange={(event) => setForm({ ...form, facts_to_verify: event.target.value })}
             />
           </div>
@@ -293,7 +293,7 @@ export function HotspotBoardDialog({
               <Textarea
                 className="mt-1 min-h-[52px] text-[12px]"
                 value={form.positive_samples}
-                placeholder="餐桌由 80 cm 延伸至 140 cm，附展開示意"
+                placeholder="公布新色號並附發售日期及試色圖"
                 onChange={(event) => setForm({ ...form, positive_samples: event.target.value })}
               />
             </div>
@@ -302,7 +302,7 @@ export function HotspotBoardDialog({
               <Textarea
                 className="mt-1 min-h-[52px] text-[12px]"
                 value={form.negative_samples}
-                placeholder="二手放盤、沒有尺寸的「北歐風餐桌」招徠"
+                placeholder="抽獎、沒有產品資料的品牌玩笑"
                 onChange={(event) => setForm({ ...form, negative_samples: event.target.value })}
               />
             </div>

@@ -92,6 +92,7 @@ export async function fetchThreadsTopic(query: string, limit: number): Promise<H
     ad_status: null,
     raw: {
       provider: 'threads_search',
+      likes_source: 'threads_search',
       query,
       engagement_available: true,
       comments_available: post.commentsKnown,

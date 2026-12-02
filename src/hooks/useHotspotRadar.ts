@@ -91,7 +91,8 @@ interface FeedFilterBuilder {
  * 選了領域就用榜單視圖（每個榜一列、以該榜的判讀為準）；
  * 「全部領域」用主視圖（一則內容一列，主榜判讀）。
  */
-function feedView(filters: HotspotFilters): 'hotspot_feed' | 'hotspot_board_feed' {
+function feedView(filters: HotspotFilters) {
+  if (filters.view === 'today') return filters.board === 'all' ? 'hotspot_daily_feed' : 'hotspot_daily_board_feed';
   return filters.board === 'all' ? 'hotspot_feed' : 'hotspot_board_feed';
 }
 
@@ -136,7 +137,7 @@ function orderedFeed(
   boards: readonly HotspotBoardRow[],
 ): FeedFilterBuilder {
   let query = applyFeedFilters(
-    supabase.from(feedView(filters)).select(FEED_COLUMNS) as unknown as FeedFilterBuilder,
+    supabase.from(feedView(filters)).select(filters.view === 'today' ? FEED_COLUMNS + ',rising_evidence' : FEED_COLUMNS) as unknown as FeedFilterBuilder,
     filters,
     now,
     boards,
@@ -180,7 +181,7 @@ async function fetchFeedCounts(
   const entries = await Promise.all(
     VIEW_TABS.map(async (view) => {
       const query = applyFeedFilters(
-        supabase.from(feedView(filters)).select('id', { count: 'exact', head: true }) as unknown as FeedFilterBuilder,
+        supabase.from(feedView({ ...filters, view })).select('id', { count: 'exact', head: true }) as unknown as FeedFilterBuilder,
         { ...filters, view },
         now,
         boards,
@@ -289,7 +290,7 @@ function mapFavorite(row: Record<string, unknown>): HotspotFavoriteRow {
 }
 
 function mapFeedRow(row: Record<string, unknown>): HotspotFeedItem {
-  const item = mapItem(row);
+  const item = { ...mapItem(row), rising_evidence: row.rising_evidence as HotspotFeedItem['rising_evidence'] };
   if (row.favorite_id == null) return { ...item, favorite: null };
   return {
     ...item,

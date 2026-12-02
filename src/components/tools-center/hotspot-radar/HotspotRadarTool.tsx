@@ -167,6 +167,13 @@ export function HotspotRadarTool() {
     });
   }, []);
 
+  useEffect(() => {
+    if (boardsLoaded && boards.length && filters.board !== 'all' &&
+        !boards.some((board) => board.active && board.slug === filters.board)) {
+      updateFilters({ board: 'all' });
+    }
+  }, [boardsLoaded, boards, filters.board, updateFilters]);
+
   const activeTargetCount = useMemo(
     () => targets.filter((target) => target.active).length,
     [targets],
@@ -221,7 +228,6 @@ export function HotspotRadarTool() {
     const result = await actions.scanAll();
     if (!result) return;
     if (result.items_new > 0) {
-      setFilters({ ...DEFAULT_FILTERS, view: 'ungated' });
       toast.success(`已抓到 ${result.items_new} 則新貼文，可在「待篩選」查看`);
     } else if (result.targets_fetched > 0) {
       toast.info('這次沒有找到新貼文');
@@ -351,8 +357,7 @@ export function HotspotRadarTool() {
             )}
           </h1>
           <p className="mt-1 max-w-[720px] text-[14px] leading-relaxed text-muted-foreground">
-            按領域看今日可開稿的選題。每題都附原帖、已核實要點、文章骨架與待查事項；
-            互動數「未提供」就照實寫，不用 0 假裝。
+            今日選題只收錄有原帖、可開稿，而且最近 24 小時錄得升溫的內容。
           </p>
         </div>
 
@@ -527,7 +532,7 @@ export function HotspotRadarTool() {
         <HotspotEmptyState
           title={
             filters.view === 'today'
-              ? '今日暫時沒有可開稿選題'
+              ? '暫未找到有升溫證據的可開稿選題'
               : filters.view === 'ungated'
                 ? '沒有等待篩選的貼文'
                 : filters.view === 'library'

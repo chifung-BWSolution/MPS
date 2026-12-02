@@ -38,7 +38,7 @@ import type {
 // ============================================================
 
 /** 規則版本。改動任何判讀規則都要遞增，舊卡才會被重新判讀。 */
-export const HOTSPOT_GATE_VERSION = 'v2.1.0';
+export const HOTSPOT_GATE_VERSION = 'v2.2.0';
 
 /** 「今日」＝判讀或發布在 24 小時內 */
 export const HOTSPOT_TODAY_HOURS = 24;
@@ -141,45 +141,6 @@ export const HOTSPOT_BOARD_SEEDS: readonly HotspotBoardSeed[] = [
     positive_samples: ['明確列出單品、價格與香港發售安排'],
     negative_samples: ['明星婚訊', '訂餐 App 推介', '純品牌口號'],
     sort_order: 20,
-  },
-  {
-    slug: 'furniture',
-    name: '家具',
-    parent_slug: null,
-    domain: '家具',
-    reader_question: '香港住得細，這件家具解決哪個實際收納或動線問題？',
-    search_terms: ['家具', '傢俬', '收納', '電視櫃', '床架', '書桌'],
-    seed_sources: ['ikeahongkong', 'francfranc_hk'],
-    facts_to_verify: ['系列名', '尺寸', '材質', '香港售價', '組裝方式'],
-    positive_samples: ['列出尺寸與材質的產品貼文'],
-    negative_samples: ['放盤廣告', '籠統裝修招徠'],
-    sort_order: 30,
-  },
-  {
-    slug: 'furniture-small-space',
-    name: '小戶型家具',
-    parent_slug: 'furniture',
-    domain: '家具',
-    reader_question: '三百呎單位可以放下哪種尺寸、哪種變形的家具？',
-    search_terms: ['小戶型', '蝸居', '納米樓', '摺疊', '伸縮', '多功能家具'],
-    seed_sources: ['ikeahongkong'],
-    facts_to_verify: ['收合尺寸', '展開尺寸', '材質', '香港售價', '門市示範'],
-    positive_samples: ['同時列出收合與展開尺寸'],
-    negative_samples: ['只寫「適合小空間」而沒有尺寸'],
-    sort_order: 31,
-  },
-  {
-    slug: 'furniture-dining-table',
-    name: '伸縮餐桌',
-    parent_slug: 'furniture-small-space',
-    domain: '家具',
-    reader_question: '一張可以收合又展開的餐桌，香港細單位值得買哪一款？',
-    search_terms: ['伸縮餐桌', '摺疊餐桌', '延伸餐桌', '餐桌', '飯桌'],
-    seed_sources: ['ikeahongkong'],
-    facts_to_verify: ['收合尺寸', '展開尺寸', '材質', '香港售價', '發售日', '門市展示'],
-    positive_samples: ['餐桌由 80 cm 延伸至 140 cm，附展開示意'],
-    negative_samples: ['二手放盤', '沒有尺寸的「北歐風餐桌」招徠'],
-    sort_order: 32,
   },
 ];
 
@@ -626,7 +587,6 @@ export function normalizeGateResult(
       continue;
     }
     if (MEDIA_EVIDENCE_HINT.test(point.evidence)) {
-      verifiedPoints.push(point);
       openQuestions.push(`需人工覆核圖片／影片證據：${point.evidence}`);
       continue;
     }
@@ -661,9 +621,7 @@ export function normalizeGateResult(
   const modelBoard = cleanText(record.board_slug);
   const boardSlug = modelBoard && boardSlugs.has(modelBoard)
     ? modelBoard
-    : item.board_slug && boardSlugs.has(item.board_slug)
-      ? item.board_slug
-      : null;
+    : null;
 
   const missing: string[] = [];
   let resolved = verdict;
@@ -674,6 +632,7 @@ export function normalizeGateResult(
       `貼文只有 ${substance.chars} 個可核對字（少於 ${HOTSPOT_MIN_CAPTION_CHARS} 字且沒有具體數字），沒有可寫的具體資訊`,
     );
   } else if (verdict === 'publishable') {
+    if (!boardSlug) missing.push('貼文未能對應啟用中的領域');
     if (!item.posted_at) missing.push('原帖沒有發布時間');
     if (!subject) missing.push('未能指出具體對象');
     if (!readerQuestion) missing.push('未能指出讀者的問題');
@@ -1382,16 +1341,10 @@ export function sortByEditorialRank<T extends EditorialSortable>(items: readonly
   return [...items].sort(compareEditorial);
 }
 
-/** 「今日」＝判讀或原始發布在 24 小時內 */
-export function inEditorialToday(
-  item: { gate_at?: string | null; first_posted_at?: string | null; posted_at?: string | null },
-  now: Date = new Date(),
-): boolean {
-  const cutoff = now.getTime() - HOTSPOT_TODAY_HOURS * 3_600_000;
-  const times = [item.gate_at, item.first_posted_at || item.posted_at]
-    .map((value) => (value ? Date.parse(value) : Number.NaN))
-    .filter((value) => Number.isFinite(value));
-  return times.some((time) => time >= cutoff);
+/** 每日選題 view 已核實三次觀測，頁面停留期間亦須檢查證據時效。 */
+export function inEditorialToday(item: { rising_evidence?: { first_at: string } }, now = new Date()): boolean {
+  const first = Date.parse(item.rising_evidence?.first_at ?? '');
+  return first >= now.getTime() - HOTSPOT_TODAY_HOURS * 3_600_000 && first <= now.getTime();
 }
 
 function formatDateTime(iso: string | null | undefined): string {

@@ -926,7 +926,11 @@ export function mapProviderItem(
     const adStartedAt = kind === 'ad_keyword' ? pickDate(source, DATE_KEYS) : null;
     const adStartDate = adStartedAt ? adStartedAt.slice(0, 10) : null;
 
-    const likes = Math.max(0, Math.floor(pickNumber(source, LIKES_KEYS) ?? 0));
+    const measuredLikes = LIKES_KEYS.map(key => source[key]).find(value =>
+      (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) ||
+      (typeof value === 'string' && /^\d+$/.test(value) && Number.isSafeInteger(Number(value))),
+    );
+    const likes = Number(measuredLikes ?? 0);
     const comments = Math.max(0, Math.floor(pickNumber(source, COMMENTS_KEYS) ?? 0));
     const playsRaw = pickNumber(source, PLAYS_KEYS);
 
@@ -954,7 +958,8 @@ export function mapProviderItem(
       ad_started_at: adStartDate,
       ad_active_days: adStartDate ? daysBetween(`${adStartDate}T00:00:00.000Z`, nowMs) : null,
       ad_status: kind === 'ad_keyword' ? normalizeAdStatus(pickStatusSource(source)) : null,
-      raw: source,
+      raw: { ...source, engagement_available: measuredLikes !== undefined,
+        likes_source: measuredLikes === undefined ? null : 'apify' },
     };
   } catch {
     return null;

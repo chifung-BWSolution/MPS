@@ -391,7 +391,19 @@ export function HotspotCard({
               · 證據 {evidence.length}
             </span>
           )}
-          {velocity && (
+          {item.rising_evidence && (
+            <span className="text-teal-700">
+              升溫依據（香港時間）{' '}
+              {[
+                [item.rising_evidence.first_at, item.rising_evidence.first_likes],
+                [item.rising_evidence.middle_at, item.rising_evidence.middle_likes],
+                [item.rising_evidence.last_at, item.rising_evidence.last_likes],
+              ].map(([at, likes]) =>
+                new Date(at).toLocaleString('zh-HK', { timeZone: 'Asia/Hong_Kong', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' ' + likes + ' 讚'
+              ).join(' → ')}
+            </span>
+          )}
+          {velocity && !item.rising_evidence && (
             <span className="inline-flex items-center gap-1 text-teal-700">
               · 增速 +{formatCompact(velocity.per_hour)}／小時（{velocity.hours} 小時兩次觀測）
             </span>
