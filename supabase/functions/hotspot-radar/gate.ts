@@ -345,7 +345,7 @@ export async function runEditorialGate(
   const deadline = options.deadlineMs ?? Number.POSITIVE_INFINITY;
 
   for (let start = 0; start < rows.length; start += HOTSPOT_GATE_BATCH_SIZE) {
-    if (Date.now() > deadline) {
+    if (deadline - Date.now() < 10_000) {
       reason = 'time_budget_exhausted';
       break;
     }

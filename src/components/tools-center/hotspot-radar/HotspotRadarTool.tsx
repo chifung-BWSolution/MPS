@@ -115,37 +115,6 @@ function writeStoredFilters(filters: HotspotFilters): void {
   }
 }
 
-/** 把 Edge Function 的 warning code 轉成看得懂的一句話 */
-function describeWarning(code: string): string {
-  if (code === 'no_targets') return '還沒有啟用中的監測目標，請先按「監測目標」新增。';
-  if (code === 'auto_daily_off') return '每日自動抓取已關閉，這次是刻意跳過的。';
-  if (code === 'time_budget_exhausted') return '這次時間用完，剩下的目標會留到下一輪。';
-  if (code === 'gate_deferred:time') return '這次時間不夠跑判讀，內容會留在「未判讀」。';
-  if (code === 'gate_failed') return '判讀關卡出錯，內容會留在「未判讀」；可稍後按「立即判讀」。';
-  if (code === 'gate_unavailable') return '判讀模型暫時不可用，內容會留在「未判讀」。';
-  if (code.startsWith('budget_trimmed:')) {
-    const count = code.split(':')[1] ?? '';
-    return `本月剩餘預算只夠抓 ${count} 個目標，其餘留到下次（或調高月上限）。`;
-  }
-  if (code === 'target_failed' || code.startsWith('target_failed:')) {
-    return '有目標這次抓取失敗，已記在該目標並排下次重試。';
-  }
-  if (code.startsWith('unsupported_source:')) {
-    const kind = code.split(':')[1] ?? '';
-    const label = kind === 'hashtag' ? '話題' : kind === 'ad_keyword' ? '廣告' : kind;
-    return `${label} 來源尚未接入，這個目標會算「覆蓋不足」，不會當成沒有內容。`;
-  }
-  return code;
-}
-
-function runStatusLabel(run: HotspotRunRow | null): string {
-  if (!run) return '尚未抓取';
-  if (run.status === 'running') return '執行中';
-  if (run.status === 'error') return '全數失敗';
-  if (run.status === 'partial') return '部分成功';
-  return '全數成功';
-}
-
 export function HotspotRadarTool() {
   const { systemUser } = useAuth();
   const canWrite = can({ role: systemUser?.role ?? null }, 'write');
@@ -173,7 +142,6 @@ export function HotspotRadarTool() {
     scanningAll,
     gating,
     saving,
-    warnings,
     velocities,
     refresh,
     loadMore,
@@ -232,28 +200,13 @@ export function HotspotRadarTool() {
       ) ?? null,
     [runs],
   );
-  const gateOutage = useMemo(
-    () =>
-      runs.some((run) => {
-        if (run.meta?.kind !== 'gate') return false;
-        const gate = run.meta?.gate as { reason?: string } | undefined;
-        return gate?.reason === 'llm_unavailable';
-      }),
-    [runs],
-  );
+  const latestGate = runs.find((run) => run.meta?.kind === 'gate')?.meta?.gate as
+    | { reason?: string }
+    | undefined;
+  const gateOutage = latestGate?.reason === 'llm_unavailable';
   const demoMode = lastRun?.meta?.provider === 'mock';
   const otherError = error;
   const ungatedCount = counts?.ungated ?? 0;
-
-  const warningGroups = useMemo(() => {
-    const grouped = new Map<string, number>();
-    for (const code of warnings) {
-      // 逐個目標的失敗合併成一行，避免一次掃描出現十幾行相同的警告
-      const key = code.startsWith('target_failed:') ? 'target_failed' : code;
-      grouped.set(key, (grouped.get(key) ?? 0) + 1);
-    }
-    return [...grouped.entries()];
-  }, [warnings]);
 
   const handleScan = useCallback(async () => {
     if (!targetsLoaded) {
@@ -265,21 +218,29 @@ export function HotspotRadarTool() {
       setTargetsOpen(true);
       return;
     }
-    const ok = await actions.scanAll();
-    if (ok) toast.success('已更新內容');
-  }, [actions, activeTargetCount, runs, targetsLoaded]);
+    const result = await actions.scanAll();
+    if (!result) return;
+    if (result.items_new > 0) {
+      setFilters({ ...DEFAULT_FILTERS, view: 'ungated' });
+      toast.success(`已抓到 ${result.items_new} 則新貼文，可在「待篩選」查看`);
+    } else if (result.targets_fetched > 0) {
+      toast.info('這次沒有找到新貼文');
+    } else {
+      toast.error('這次未能更新貼文，請稍後再試');
+    }
+  }, [actions, activeTargetCount, targetsLoaded]);
 
   const handleRegate = useCallback(async () => {
     try {
       const summary = await actions.regate(undefined, 12);
       if (!summary.configured) {
-        toast.error('判讀模型未設定，無法判讀；內容會留在「未判讀」');
+        toast.error('選題篩選暫未設定，原帖仍可在「待篩選」查看');
         return;
       }
       if (summary.gated === 0) {
         toast.error(
           summary.reason === 'llm_unavailable'
-            ? '判讀模型暫時不可用（供應商 503／逾時），內容留在「未判讀」；稍後會自動重試'
+            ? '暫時無法篩選選題，原帖仍可在「待篩選」查看'
             : '這次沒有可判讀的內容',
         );
         return;
@@ -449,10 +410,10 @@ export function HotspotRadarTool() {
               className="h-8 gap-1.5 px-3 text-[12px]"
               onClick={() => void handleRegate()}
               disabled={!canWrite || gating}
-              title={canWrite ? '為尚未判讀的內容補跑品質關卡' : '需要文案／市場推廣／管理層等角色'}
+              title={canWrite ? '檢查已抓到的貼文，找出有足夠材料的選題' : '需要文案／市場推廣／管理層等角色'}
             >
               {gating ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-              立即判讀
+              篩選可寫選題
               {ungatedCount > 0 ? (
                 <span className="tabular-nums text-amber-700">{ungatedCount}</span>
               ) : null}
@@ -463,7 +424,7 @@ export function HotspotRadarTool() {
               className="h-8 gap-1.5 bg-teal-600 px-3 text-[12px] text-white hover:bg-teal-700"
               onClick={() => void handleScan()}
               disabled={!canWrite || scanningAll}
-              title={canWrite ? '立即為所有啟用中的目標更新內容並判讀' : '需要文案／市場推廣／管理層等角色'}
+              title={canWrite ? '從啟用中的來源抓取最新貼文' : '需要文案／市場推廣／管理層等角色'}
             >
               {scanningAll ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
               {scanningAll ? '抓取中…' : '立即抓取'}
@@ -479,26 +440,6 @@ export function HotspotRadarTool() {
                   ? '上次抓取未完成'
                   : `上次抓取 ${formatRelative(fetchRun?.started_at ?? null)}`}
             </div>
-            {lastRun && (
-              <div
-                className={cn(
-                  'mt-1 text-[11.5px]',
-                  lastRun.status === 'error'
-                    ? 'text-rose-600'
-                    : lastRun.status === 'partial'
-                      ? 'text-amber-700'
-                      : 'text-muted-foreground',
-                )}
-              >
-                {lastRun.meta?.skipped === 'auto_daily_off'
-                  ? '本輪跳過（每日自動抓取已關閉）'
-                  : `${runStatusLabel(lastRun)}${
-                      typeof lastRun.meta?.outcome === 'string' && lastRun.meta.outcome
-                        ? `：${lastRun.meta.outcome}`
-                        : ''
-                    }`}
-              </div>
-            )}
           </div>
         </div>
       </div>
@@ -538,17 +479,6 @@ export function HotspotRadarTool() {
         </div>
       )}
 
-      {warnings.length > 0 && (
-        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] leading-relaxed text-amber-800">
-          {warningGroups.map(([code, count]) => (
-            <div key={code}>
-              {describeWarning(code)}
-              {count > 1 ? `（${count} 個目標）` : ''}
-            </div>
-          ))}
-        </div>
-      )}
-
       {showSources && (
         <HotspotSourceStatus
           runs={runs}
@@ -581,7 +511,7 @@ export function HotspotRadarTool() {
       ) : targets.length === 0 && items.length === 0 ? (
         <HotspotEmptyState
           title="先新增一個監測目標"
-          description="例如一個對標帳號（Sephora HK）、一個話題（youtube:#護膚）或一個 Facebook 專頁。加好後按「立即抓取」，判讀會自動跑。"
+          description="例如一個對標帳號（Sephora HK）、一個話題（youtube:#護膚）或一個 Facebook 專頁。加好後按「立即抓取」，抓到的貼文會出現在「待篩選」。"
           action={
             <Button
               size="sm"
@@ -599,7 +529,7 @@ export function HotspotRadarTool() {
             filters.view === 'today'
               ? '今日暫時沒有可開稿選題'
               : filters.view === 'ungated'
-                ? '沒有未判讀的內容'
+                ? '沒有等待篩選的貼文'
                 : filters.view === 'library'
                   ? '收藏庫是空的'
                   : '這個條件下沒有內容'
@@ -607,9 +537,9 @@ export function HotspotRadarTool() {
           description={
             filters.view === 'today'
               ? gateOutage
-                ? `判讀模型暫時不可用（供應商 503／逾時），${ungatedCount} 則內容留在「未判讀」。稍後會自動重試，也可按「立即判讀」。`
+                ? `暫時無法篩選選題，${ungatedCount} 則內容留在「待篩選」。稍後會自動重試，也可按「篩選可寫選題」。`
                 : ungatedCount > 0
-                  ? `有 ${ungatedCount} 則已抓回來但未判讀。按「立即判讀」補跑品質關卡。`
+                  ? `已抓到 ${ungatedCount} 則貼文。按「篩選可寫選題」檢查哪些有足夠材料。`
                   : '可能本輪掃描未查完整，或今日確實沒有合格選題。按「來源狀態」看每個平台的覆蓋。'
               : filters.view === 'ungated'
                 ? '所有已抓回的內容都跑過判讀。有新的抓取結果時會再出現。'
@@ -627,7 +557,7 @@ export function HotspotRadarTool() {
                   disabled={!canWrite || gating}
                 >
                   {gating ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-                  立即判讀
+                  篩選可寫選題
                 </Button>
               )}
               <Button size="sm" variant="outline" onClick={() => setShowSources(true)}>

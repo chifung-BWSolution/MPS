@@ -1720,13 +1720,23 @@ if (!SKIP_WIRING) {
     assert.ok(section.includes('verify_jwt = false'));
   });
 
-  check('IG RSS 寫入前會分類，不再把媒體類型寫死 unknown', () => {
+  check('IG RSS 使用 feed 線索分類，貼文入庫不需要額外 oEmbed 查詢', () => {
     const source = read('supabase/functions/hotspot-radar/providers/ig-rss.ts');
     assert.ok(source.includes('classifyInstagramMediaType'));
-    assert.ok(source.includes('instagramPermalinkFromOEmbedHtml'));
-    assert.ok(source.includes('lookupIgMedia'));
+    assert.ok(source.includes('permalink: post.url'));
+    assert.equal(source.includes('lookupIgMedia'), false);
     assert.equal(source.includes('media_type: "unknown"'), false);
     assert.equal(source.includes("media_type: 'unknown'"), false);
+  });
+
+  check('新抓到的候選在待篩選排前面，即使原帖發布較早', () => {
+    const filters = sanitizeHotspotFilters({ view: 'ungated' });
+    assert.deepEqual(hotspotFeedOrder(filters).map((order) => order.column), ['first_seen_at', 'id']);
+    const items = [
+      { id: 'a', posted_at: '2026-12-01', first_seen_at: '2026-12-01', source_kind: 'account' as const, engagement: 0 },
+      { id: 'b', posted_at: '2026-11-30', first_seen_at: '2026-12-02', source_kind: 'account' as const, engagement: 0 },
+    ];
+    assert.deepEqual(sortByFeedRank(items, filters).map((item) => item.id), ['b', 'a']);
   });
 
   check('package.json 有 hotspot:test script', () => {

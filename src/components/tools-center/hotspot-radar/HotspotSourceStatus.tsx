@@ -68,7 +68,7 @@ export function HotspotSourceStatus({
   onRegate,
 }: {
   runs: readonly HotspotRunRow[];
-  /** 目前未判讀的內容數（判讀模型不可用時，這個數字才說得清狀況） */
+  /** 目前待篩選的內容數（判讀模型不可用時，這個數字才說得清狀況） */
   ungatedCount: number;
   loading: boolean;
   gating: boolean;
@@ -120,45 +120,13 @@ export function HotspotSourceStatus({
             className="h-7 gap-1 bg-teal-600 px-2 text-[11.5px] text-white hover:bg-teal-700"
             onClick={onRegate}
             disabled={gating}
-            title="為尚未判讀的內容補跑品質關卡"
+            title="檢查已抓到的貼文，找出有足夠材料的選題"
           >
             {gating ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
-            立即判讀
+            篩選可寫選題
           </Button>
         </div>
       </div>
-
-      {scanRun && (
-        <p className="mt-2 text-[12px] leading-relaxed text-slate-600">
-          <span
-            className={cn(
-              'mr-1.5 inline-flex rounded px-1.5 py-0.5 text-[10.5px] font-semibold',
-              scanRun.status === 'success'
-                ? 'bg-teal-50 text-teal-700'
-                : scanRun.status === 'partial'
-                  ? 'bg-amber-50 text-amber-700'
-                  : scanRun.status === 'error'
-                    ? 'bg-rose-50 text-rose-700'
-                    : 'bg-slate-100 text-slate-600',
-            )}
-          >
-            {scanRun.status === 'success'
-              ? '全數成功'
-              : scanRun.status === 'partial'
-                ? '部分成功'
-                : scanRun.status === 'error'
-                  ? '全數失敗'
-                  : '執行中'}
-          </span>
-          {String(scanRun.meta?.outcome ?? '') ||
-            `嘗試 ${scanRun.targets_attempted ?? 0}／成功 ${scanRun.targets_fetched}`}
-          {scanRun.failure_summary && Object.keys(scanRun.failure_summary).length > 0
-            ? `（失敗原因：${Object.entries(scanRun.failure_summary)
-                .map(([kind, count]) => `${kind} ${count}`)
-                .join('、')}）`
-            : ''}
-        </p>
-      )}
 
       <div className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         {coverage.length === 0 ? (
@@ -177,14 +145,6 @@ export function HotspotSourceStatus({
                   {STATE_LABEL[row.state]}
                 </span>
               </div>
-              <div className="mt-0.5 opacity-90">
-                嘗試 {row.attempted}／成功 {row.succeeded}
-                {row.failed > 0 ? `／失敗 ${row.failed}` : ''}
-                {row.uncovered > 0 ? `／未輪到 ${row.uncovered}` : ''}
-              </div>
-              {row.reasons.length > 0 && (
-                <div className="mt-0.5 opacity-80">{row.reasons.join('、')}</div>
-              )}
             </div>
           ))
         )}
@@ -195,23 +155,23 @@ export function HotspotSourceStatus({
           gate.configured === false ? (
             <span className="inline-flex items-center gap-1 text-amber-700">
               <ShieldQuestion size={12} />
-              判讀模型未設定（{gate.reason ?? 'llm_not_configured'}）：內容會留在「未判讀」。
+              選題篩選暫未設定，原帖留在「待篩選」。
             </span>
           ) : gate.reason === 'llm_unavailable' ? (
             <span className="inline-flex items-center gap-1 text-amber-700">
               <ShieldQuestion size={12} />
-              判讀模型暫時不可用（供應商 503／逾時）：這輪沒有新判讀，內容留在「未判讀」（
+              暫時無法篩選選題，原帖留在「待篩選」（
               {ungatedCount} 則）。
             </span>
           ) : (
             <span>
-              上次判讀：{gate.gated ?? 0} 則（可開稿 {gate.publishable ?? 0}）；未判讀{' '}
+              上次判讀：{gate.gated ?? 0} 則（可開稿 {gate.publishable ?? 0}）；待篩選{' '}
               {ungatedCount || (gate.pending ?? 0)} 則
             </span>
           )
         ) : (
           <span className="text-muted-foreground">
-            還沒有判讀紀錄；未判讀 {ungatedCount} 則，可按「立即判讀」。
+            還沒有判讀紀錄；待篩選 {ungatedCount} 則，可按「篩選可寫選題」。
           </span>
         )}
         {insufficient.length > 0 && (

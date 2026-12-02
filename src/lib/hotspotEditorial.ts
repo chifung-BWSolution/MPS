@@ -66,7 +66,7 @@ export const HOTSPOT_TITLE_MAX_CHARS = 60;
 export const HOTSPOT_OUTLINE_MIN_SECTIONS = 3;
 
 /** 每批判讀幾則（控制 LLM 呼叫成本） */
-export const HOTSPOT_GATE_BATCH_SIZE = 8;
+export const HOTSPOT_GATE_BATCH_SIZE = 3;
 
 /** 每次掃描最多判讀幾則（其餘留給下一次或手動） */
 export const HOTSPOT_GATE_MAX_PER_SCAN = 12;

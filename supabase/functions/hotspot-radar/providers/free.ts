@@ -1,12 +1,8 @@
-import {
-  type HotspotItemDraft,
-  type HotspotKind,
-  type HotspotPlatform,
-} from '../../../../src/lib/hotspotRadar.ts';
+import { type HotspotItemDraft, type HotspotKind, type HotspotPlatform } from '../../../../src/lib/hotspotRadar.ts';
 import { createIgRssProvider } from './ig-rss.ts';
 import { browserlessConfigured, fetchMetaAds } from './meta-ads.ts';
 import { fetchThreadsTopic, threadsSearchConfigured } from './threads-search.ts';
-import { fetchThreadsAccount } from './threads.ts';
+import { fetchThreadsAccount, fetchThreadsBackupAccount } from './threads.ts';
 import { fetchYouTubeTopic } from './youtube.ts';
 import { HotspotProviderError, type HotspotProvider } from './types.ts';
 
@@ -53,8 +49,12 @@ export function createFreeProvider(): HotspotProvider {
     name: 'free',
     maxConcurrency: 3,
 
-    supports(): boolean {
-      return true;
+    supports(kind, platform): boolean {
+      if (kind === 'account') return platform !== 'facebook';
+      if (kind === 'hashtag') {
+        return platform === 'youtube' || (platform === 'threads' && threadsSearchConfigured());
+      }
+      return browserlessConfigured();
     },
 
     async fetchAccount(handle: string, limit: number, platform?: HotspotPlatform): Promise<HotspotItemDraft[]> {
@@ -68,19 +68,14 @@ export function createFreeProvider(): HotspotProvider {
       }
       if (platform === 'threads') return fetchThreadsAccount(handle, limit);
 
-      const [igResult, threadsResult] = await Promise.allSettled([
-        instagram.fetchAccount(handle, limit),
-        fetchThreadsAccount(handle, limit),
-      ]);
-      const items = [
-        ...(igResult.status === 'fulfilled' ? igResult.value : []),
-        ...(threadsResult.status === 'fulfilled' ? threadsResult.value : []),
-      ];
-      if (items.length > 0) return items;
-      if (igResult.status === 'rejected') throw igResult.reason;
-      throw threadsResult.status === 'rejected'
-        ? threadsResult.reason
-        : new HotspotProviderError('provider_unavailable', `沒有抓到 @${handle}`, 502, true);
+      try {
+        return await instagram.fetchAccount(handle, limit);
+      } catch (instagramError) {
+        // 帳號目標歷來也可收錄同帳號名的 Threads 原帖。IG 失效時改用不同 RSS 主機。
+        return fetchThreadsBackupAccount(handle, limit).catch(() => {
+          throw instagramError;
+        });
+      }
     },
 
     async fetchHashtag(tag: string, limit: number, platform?: HotspotPlatform): Promise<HotspotItemDraft[]> {

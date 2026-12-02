@@ -38,7 +38,7 @@ function viewHint(filters: HotspotFilters): string {
     return '待補＝有選題價值但缺一項材料；每張卡都寫明缺哪一項。';
   }
   if (filters.view === 'ungated') {
-    return '未判讀＝已抓回來但還沒跑品質關卡。可按「立即判讀」補跑，或等下一次掃描。';
+    return '這裡可查看已抓到的原帖。按「篩選可寫選題」，找出有足夠材料的貼文。';
   }
   if (filters.view === 'excluded') {
     return '排除＝題材不相關、沒有具體內容或原帖對不上。保留這個分頁是為了核對錯殺。';

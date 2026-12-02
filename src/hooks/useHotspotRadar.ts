@@ -420,7 +420,7 @@ export interface GateSummary {
 
 export interface HotspotActions {
   scan: (targetIds?: string[]) => Promise<boolean>;
-  scanAll: () => Promise<boolean>;
+  scanAll: () => Promise<{ items_new: number; targets_fetched: number } | null>;
   favorite: (itemId: string, status: HotspotFavoriteStatus, note?: string | null) => Promise<void>;
   unfavorite: (itemId: string) => Promise<void>;
   review: (itemId: string, verdict: HotspotVerdict | null, note?: string | null) => Promise<void>;
@@ -836,12 +836,14 @@ export function useHotspotRadar(filters: HotspotFilters): {
     [handleActionError, loadFirstPage, reloadRuns],
   );
 
-  const scanAll = useCallback(async (): Promise<boolean> => {
+  const scanAll = useCallback(async () => {
     setScanningAll(true);
     setFeedError(null);
     setWarnings([]);
     try {
       const response = await invokeContentFunction<{
+        items_new: number;
+        targets_fetched: number;
         warnings: string[];
         outcome?: { status: string; summary: string } | null;
         gate?: GateSummary | null;
@@ -850,15 +852,15 @@ export function useHotspotRadar(filters: HotspotFilters): {
         setWarnings(response.warnings ?? []);
         if (response.gate) setLastGate(response.gate);
       }
-      await Promise.all([loadFirstPage(true), reloadRuns()]);
-      return true;
+      await Promise.all([loadFirstPage(true), reloadRuns(), reloadTargets()]);
+      return response;
     } catch (thrown) {
       handleActionError(thrown);
-      return false;
+      return null;
     } finally {
       if (mountedRef.current) setScanningAll(false);
     }
-  }, [handleActionError, loadFirstPage, reloadRuns]);
+  }, [handleActionError, loadFirstPage, reloadRuns, reloadTargets]);
 
   const regate = useCallback(
     async (itemIds?: string[], limit?: number): Promise<GateSummary> => {

@@ -434,15 +434,17 @@ async function runScan(options: {
   const requestedIds = parseTargetIds(options.body.target_ids);
   const startedAt = Date.now();
 
-  const targets = requestedIds
+  const candidates = requestedIds
     ? await listTargetsByIds(db, requestedIds)
-    : await listCandidateTargets(db, HOTSPOT_MAX_TARGETS_PER_RUN);
+    : await listCandidateTargets(db, 500);
 
-  if (requestedIds && targets.length === 0) {
+  if (requestedIds && candidates.length === 0) {
     fail(404, "target_not_found", "找不到指定的監測目標（可能已被刪除）");
   }
+  const supported = candidates.filter((target) => provider.supports?.(target.kind, target.platform) !== false);
+  const targets = supported.slice(0, HOTSPOT_MAX_TARGETS_PER_RUN);
   if (targets.length === 0) {
-    return emptyScan("no_targets");
+    return emptyScan(candidates.length > 0 ? "no_supported_targets" : "no_eligible_targets");
   }
 
   const activeBriefs = await listActiveTargetBriefs(db);
@@ -481,6 +483,7 @@ async function runScan(options: {
 
   const counters: ScanCounters = { fetched: 0, itemsNew: 0, upserted: 0, apiCalls: 0, costUsd: 0 };
   const attempts: TargetAttempt[] = [];
+  const fallbackPlatforms = new Map<string, HotspotTargetRecord["platform"]>();
   const failureSummary: Partial<Record<FailureKind, number>> = {};
   /** 抓取階段預算（60 秒）；判讀已拆成獨立排程（hotspot-radar-gate），各自有 150 秒可用 */
   const fetchDeadline = startedAt + HOTSPOT_TIME_BUDGET_MS;
@@ -488,40 +491,21 @@ async function runScan(options: {
   let fatalError: unknown = null;
 
   try {
-    // 並行抓取（供應商自訂上限；免費路由=3）：避免逐個 timeout 疊加耗盡 90 秒時間預算。
-    // 不支援的類型記為失敗（覆蓋不足要說得出原因），不讓整批失敗。
+    // 免費來源每平台同時只處理一個目標，保留其他工作槽給不同平台。
     const concurrency = Math.max(1, Math.min(provider.maxConcurrency ?? 1, selected.length || 1));
-    let cursor = 0;
+    const pending = [...selected];
+    const busyPlatforms = new Set<HotspotTargetRecord["platform"]>();
 
     const worker = async (): Promise<void> => {
-      while (!fatalError) {
-        if (cursor >= selected.length) return;
-        const target = selected[cursor];
-        cursor += 1;
-
-        if (Date.now() > fetchDeadline) {
+      while (!fatalError && pending.length > 0) {
+        if (Date.now() >= fetchDeadline - 5_000) {
           timeBudgetExhausted = true;
-          continue;
+          return;
         }
-
-        if (provider.supports && !provider.supports(target.kind)) {
-          const message = `unsupported_source:${target.kind}`;
-          warnings.push(message);
-          const failure = await markTargetFailed(
-            db,
-            target.id,
-            message,
-            target.failure_count ?? 0,
-          );
-          attempts.push({
-            targetId: target.id,
-            platform: target.platform,
-            ok: false,
-            failureKind: failure.kind,
-          });
-          failureSummary[failure.kind] = (failureSummary[failure.kind] ?? 0) + 1;
-          continue;
-        }
+        const next = pending.findIndex((target) => provider.name !== "free" || !busyPlatforms.has(target.platform));
+        if (next < 0) return;
+        const [target] = pending.splice(next, 1);
+        busyPlatforms.add(target.platform);
 
         try {
           const limit = itemsForKind(target.kind, settings.items_per_target);
@@ -540,8 +524,14 @@ async function runScan(options: {
           counters.upserted += result.upserted;
           counters.costUsd += result.costUsd;
 
-          await markTargetFetched(db, target.id);
+          if (drafts.length > 0 && drafts.every((draft) => draft.platform === drafts[0].platform) &&
+              drafts[0].platform !== target.platform) {
+            fallbackPlatforms.set(target.id, drafts[0].platform);
+          }
           attempts.push({ targetId: target.id, platform: target.platform, ok: true });
+          await markTargetFetched(db, target.id).catch((error) => {
+            console.warn("[hotspot-radar] 更新目標狀態失敗:", errorMessage(error));
+          });
         } catch (error) {
           const message = errorMessage(error);
           warnings.push(`target_failed:${target.value}`.slice(0, 120));
@@ -562,10 +552,12 @@ async function runScan(options: {
           failureSummary[kind] = (failureSummary[kind] ?? 0) + 1;
 
           // 供應商層級錯誤（token 壞、被限流）不該繼續打其他目標
-          if (error instanceof HotspotProviderError && !error.retryable) {
+          if (provider.name !== "free" && error instanceof HotspotProviderError && !error.retryable) {
             fatalError = error;
             return;
           }
+        } finally {
+          busyPlatforms.delete(target.platform);
         }
       }
     };
@@ -582,7 +574,13 @@ async function runScan(options: {
       (sum, value) => sum + Math.max(0, Math.floor(toFiniteNumber(value))),
       0,
     );
-    const coverage = summarizeCoverage({ attempts, uncovered: uncoveredByPlatform });
+    const coverageAttempts = attempts.flatMap((attempt): TargetAttempt[] => {
+      const fallback = fallbackPlatforms.get(attempt.targetId);
+      return fallback
+        ? [{ ...attempt, ok: false }, { ...attempt, platform: fallback }]
+        : [attempt];
+    });
+    const coverage = summarizeCoverage({ attempts: coverageAttempts, uncovered: uncoveredByPlatform });
     const succeeded = attempts.filter((attempt) => attempt.ok).length;
     const failed = attempts.length - succeeded;
 
@@ -723,7 +721,7 @@ async function handleTestTarget(body: Record<string, unknown>) {
   }
 
   const provider = resolveProvider();
-  if (provider.supports && !provider.supports(kind)) {
+  if (provider.supports && !provider.supports(kind, normalized.platform)) {
     const label = kind === "hashtag" ? "Hashtag" : kind === "ad_keyword" ? "廣告" : kind;
     fail(
       400,
@@ -1080,6 +1078,7 @@ async function handleRegate(body: Record<string, unknown>, actor: ContentActor) 
   try {
     const outcome = await runEditorialGate(db, {
       limit,
+      deadlineMs: Date.now() + HOTSPOT_TIME_BUDGET_MS,
       ...(itemIds.length > 0 ? { itemIds } : {}),
     });
     await finishRun(db, runId, {

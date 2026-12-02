@@ -85,7 +85,7 @@ export const HOTSPOT_VIEW_TABS: readonly { id: HotspotViewTab; label: string }[]
   { id: 'today', label: '今日可開稿' },
   { id: 'recent', label: '近期可寫' },
   { id: 'needs_evidence', label: '待補' },
-  { id: 'ungated', label: '未判讀' },
+  { id: 'ungated', label: '待篩選' },
   { id: 'excluded', label: '排除' },
   { id: 'library', label: '收藏' },
 ];
@@ -202,6 +202,10 @@ export function hotspotFeedOrder(filters: HotspotFilters): readonly HotspotFeedO
       { column: 'favorite_updated_at', ascending: false, nullsFirst: false },
       id,
     ];
+  }
+
+  if (filters.view === 'ungated') {
+    return [{ column: 'first_seen_at', ascending: false, nullsFirst: false }, id];
   }
 
   if (!isRankView(filters)) {
@@ -375,6 +379,9 @@ export function feedSortTuple(
   filters: HotspotFilters,
   now = Date.now(),
 ): ReadonlyArray<number | string> {
+  if (filters.view === 'ungated') {
+    return [-postedKey(item.first_seen_at), String(item.id ?? '')];
+  }
   if (!isRankView(filters) && filters.view !== 'library') return editorialTuple(item);
 
   const sort = filters.sort;

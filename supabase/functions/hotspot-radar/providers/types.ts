@@ -19,7 +19,7 @@ export interface HotspotProvider {
   /** 同一輪最多同時抓幾個目標（預設 1=逐個）；免費 RSS 渠道可用並行縮短總耗時 */
   readonly maxConcurrency?: number;
   /** 是否支援某類目標（免費 RSS 渠道只支援帳號，其餘要由其他來源補） */
-  supports?(kind: HotspotKind): boolean;
+  supports?(kind: HotspotKind, platform?: HotspotPlatform): boolean;
   fetchAccount(handle: string, limit: number, platform?: HotspotPlatform): Promise<HotspotItemDraft[]>;
   fetchHashtag(tag: string, limit: number, platform?: HotspotPlatform): Promise<HotspotItemDraft[]>;
   fetchAds(keyword: string, limit: number): Promise<HotspotItemDraft[]>;

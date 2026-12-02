@@ -59,21 +59,30 @@ function dedupeDrafts(drafts: readonly HotspotItemDraft[]): HotspotItemDraft[] {
   return unique;
 }
 
-async function loadExistingExternalIds(
+interface ExistingItem extends RepostCandidateRow {
+  caption: string | null;
+  caption_translated: string | null;
+  thumbnail_url: string | null;
+  media_type: HotspotItemDraft['media_type'];
+}
+
+async function loadExistingItems(
   db: Db,
   platform: HotspotPlatform,
   externalIds: readonly string[],
-): Promise<Set<string>> {
-  const found = new Set<string>();
+): Promise<ExistingItem[]> {
+  const found: ExistingItem[] = [];
   for (let start = 0; start < externalIds.length; start += HOTSPOT_CHUNK_SIZE) {
     const chunk = externalIds.slice(start, start + HOTSPOT_CHUNK_SIZE);
     const { data, error } = await db
       .from('hotspot_items')
-      .select('external_id')
+      .select(
+        'id,platform,external_id,posted_at,first_posted_at,first_seen_at,origin_item_id,repost_count,content_fingerprint,caption,caption_translated,thumbnail_url,media_type',
+      )
       .eq('platform', platform)
       .in('external_id', chunk as string[]);
     if (error) throw error;
-    for (const row of (data ?? []) as { external_id: string }[]) found.add(row.external_id);
+    found.push(...((data ?? []) as ExistingItem[]));
   }
   return found;
 }
@@ -167,7 +176,11 @@ async function cacheThreadsThumbnail(
   return data?.publicUrl || null;
 }
 
-async function stabilizeThreadsThumbnails(db: Db, drafts: readonly HotspotItemDraft[]): Promise<HotspotItemDraft[]> {
+async function stabilizeThreadsThumbnails(
+  db: Db,
+  drafts: readonly HotspotItemDraft[],
+  deadline: number,
+): Promise<HotspotItemDraft[]> {
   const next = drafts.slice();
   const jobs: number[] = [];
   next.forEach((draft, index) => {
@@ -178,11 +191,11 @@ async function stabilizeThreadsThumbnails(db: Db, drafts: readonly HotspotItemDr
 
   let cursor = 0;
   const workers = Array.from({ length: Math.min(4, jobs.length) }, async () => {
-    while (cursor < jobs.length) {
+    while (cursor < jobs.length && Date.now() < deadline) {
       const index = jobs[cursor];
       cursor += 1;
       const draft = next[index];
-      const stable = await cacheThreadsThumbnail(db, draft.external_id, draft.thumbnail_url ?? '');
+      const stable = await cacheThreadsThumbnail(db, draft.external_id, draft.thumbnail_url ?? '').catch(() => null);
       if (!stable) continue;
       next[index] = {
         ...draft,
@@ -306,21 +319,38 @@ export async function upsertItems(
   unitPricePer1000: number,
   options: { deadlineMs?: number } = {},
 ): Promise<HotspotUpsertResult> {
-  const unique = dedupeDrafts(drafts);
-  if (unique.length === 0) return { inserted: 0, upserted: 0, costUsd: 0, itemIds: [] };
+  const deduped = dedupeDrafts(drafts);
+  if (deduped.length === 0) return { inserted: 0, upserted: 0, costUsd: 0, itemIds: [] };
 
-  // 同一個 Instagram 目標會同時帶回 Threads 貼文，唯一鍵是 (platform, external_id)。
-  const existing = new Set<string>();
+  const existing = new Map<string, ExistingItem>();
   const byPlatform = new Map<string, string[]>();
-  for (const draft of unique) {
+  for (const draft of deduped) {
     const ids = byPlatform.get(draft.platform) ?? [];
     ids.push(draft.external_id);
     byPlatform.set(draft.platform, ids);
   }
   for (const [platform, ids] of byPlatform) {
-    const found = await loadExistingExternalIds(db, platform as HotspotPlatform, ids);
-    for (const id of found) existing.add(`${platform}:${id}`);
+    const found = await loadExistingItems(db, platform as HotspotPlatform, ids);
+    for (const item of found) existing.set(`${platform}:${item.external_id}`, item);
   }
+  const unique = deduped.map((draft) => {
+    const previous = existing.get(`${draft.platform}:${draft.external_id}`);
+    if (!previous) return draft;
+    const caption = draft.caption || previous.caption;
+    return {
+      ...draft,
+      caption,
+      caption_translated: draft.caption_translated ??
+        (caption === previous.caption ? previous.caption_translated : null),
+      thumbnail_url: previous.thumbnail_url?.includes('/hotspot-thumbs/')
+        ? previous.thumbnail_url
+        : draft.thumbnail_url ?? previous.thumbnail_url,
+      media_type: draft.raw?.provider === 'ig_rss' && draft.media_type === 'image' &&
+          previous.media_type !== 'unknown'
+        ? previous.media_type
+        : draft.media_type,
+    };
+  });
 
   const now = Date.now();
   const inHeatSample = (postedAt: string | null, kind: HotspotKind): boolean => {
@@ -339,11 +369,12 @@ export async function upsertItems(
 
   for (const [platform, groupDrafts] of heatGroups) {
     let rows: HeatSampleRow[] = [];
-    try {
-      rows = await loadHeatSamples(db, target.id, platform as HotspotPlatform, target.kind);
-    } catch (error) {
-      // 中位數樣本只是排序參考，讀不到就當沒有樣本，不要讓整個目標失敗
-      console.warn("[hotspot-radar] 讀取中位數樣本失敗:", error instanceof Error ? error.message : String(error));
+    if (groupDrafts.some(rankableHotspotDraft)) {
+      try {
+        rows = await loadHeatSamples(db, target.id, platform as HotspotPlatform, target.kind);
+      } catch (error) {
+        console.warn("[hotspot-radar] 讀取中位數樣本失敗:", error instanceof Error ? error.message : String(error));
+      }
     }
     const valuesById = new Map<string, number>();
     for (const row of rows) {
@@ -390,11 +421,11 @@ export async function upsertItems(
   const deadline = options.deadlineMs ?? Number.POSITIVE_INFINITY;
   const cached =
     Date.now() < deadline - 15_000
-      ? await stabilizeThreadsThumbnails(db, unique)
+      ? await stabilizeThreadsThumbnails(db, unique, Math.min(Date.now() + 1_000, deadline - 15_000))
       : unique;
   // 譯文另存：caption 保持原文，判讀與核對一律對原文
-  const translated =
-    Date.now() < deadline - 10_000 ? await translateCaptions(cached) : cached;
+  // 掃描優先寫入原帖。頁面載入時，現有 translate_captions 流程會補上譯文。
+  const translated = options.deadlineMs === undefined ? await translateCaptions(cached) : cached;
 
   const fingerprints = translated.map((draft) => contentFingerprint(draft.caption));
   let repostCandidates: RepostCandidateRow[] = [];
@@ -437,9 +468,7 @@ export async function upsertItems(
   const payloads = translated.flatMap((draft, index) => {
     const fingerprint = fingerprints[index];
     const key = keyByIndex[index];
-    const ownRow = repostCandidates.find(
-      (row) => row.platform === draft.platform && row.external_id === draft.external_id,
-    );
+    const ownRow = existing.get(key);
     const otherRows = repostCandidates.filter(
       (row) => !(row.platform === draft.platform && row.external_id === draft.external_id),
     );
@@ -584,13 +613,13 @@ export async function upsertItems(
     ["觀測快照", insertObservations(db, translated, idByKey, capturedAt)],
     ["轉載計數", bumpRepostCounts(db, repostBumps)],
   ];
-  for (const [label, job] of auxiliaryJobs) {
+  await Promise.all(auxiliaryJobs.map(async ([label, job]) => {
     try {
       await job;
     } catch (error) {
       console.warn(`[hotspot-radar] 寫入${label}失敗:`, error instanceof Error ? error.message : String(error));
     }
-  }
+  }));
 
   // 合併掉的轉載沒有新增列，`items_new` 不可把它們算成新卡
   const insertedFinal = translated.filter((draft) => {
