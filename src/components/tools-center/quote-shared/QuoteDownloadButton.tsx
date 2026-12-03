@@ -12,8 +12,8 @@ export type QuoteDownloadFormat = 'pdf' | 'docx' | 'xlsx' | 'png' | 'jpg' | 'bmp
 
 const FORMATS: Array<{ value: QuoteDownloadFormat; label: string; short: string }> = [
   { value: 'pdf', label: 'PDF', short: 'PDF' },
-  { value: 'docx', label: 'Word (.docx)', short: 'DOCX' },
-  { value: 'xlsx', label: 'Excel (.xlsx)', short: 'XLSX' },
+  { value: 'docx', label: 'DOCX', short: 'DOCX' },
+  { value: 'xlsx', label: 'XLSX', short: 'XLSX' },
   { value: 'png', label: 'PNG', short: 'PNG' },
   { value: 'jpg', label: 'JPG', short: 'JPG' },
   { value: 'bmp', label: 'BMP', short: 'BMP' },
