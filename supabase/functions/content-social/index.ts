@@ -519,6 +519,8 @@ interface SocialPostView {
   /** template｜gemini｜grok：讓 UI 誠實標示這篇是 AI 還是模板 */
   generator: string;
   domains: string[];
+  /** 熱點原文；審核工作室用來打開洗稿參考 */
+  event_url: string | null;
   media_manifest: MediaManifest;
   enrich_note: string | null;
   targets: SocialTargetView[];
@@ -658,6 +660,7 @@ function toPostView(
     created_at: post.created_at,
     generator: post.generator ?? "template",
     domains: Array.isArray(post.domains) ? post.domains.filter((item) => typeof item === "string") : [],
+    event_url: post.event_id ? eventsById.get(post.event_id)?.url ?? null : null,
     media_manifest: parseMediaManifest(post.media_manifest),
     enrich_note: post.enrich_note ?? null,
     targets: sortTargetViews(
@@ -2166,13 +2169,15 @@ async function generateOneSlot(
   const source = await articleSourceForPost(db, post);
   const plan = planArticleImages(title, source).find((item) => item.slotId === slot.id);
   const alt = plan?.alt || slot.alt;
+  // 提到 try 外面：生圖失敗也要把這次提交的提示詞寫回去，重開視窗才讀得到。
+  let prompt = "";
   try {
     const paragraph = paragraphBeforeImage(source, slot.id, title);
     const submitted = (promptOverride || "").trim();
     if (submitted && imagePromptCopiesSource(submitted, paragraph)) {
       throw new Error("提示詞不能直接貼上正文，請先按「重新生成 Prompt」");
     }
-    let prompt = submitted;
+    if (submitted) prompt = submitted;
     if (!prompt) {
       const stored = (slot.prompt || "").trim();
       if (stored && !imagePromptCopiesSource(stored, paragraph)) prompt = stored;
@@ -2208,6 +2213,7 @@ async function generateOneSlot(
           prompt,
           status: "queued",
           error: null,
+          generating_at: null,
           // 重新排到隊尾：RunningHub 繁忙時不要一直佔住最舊的位置，
           // 否則其他已排隊的圖片會被這一張卡住。
           queued_at: new Date().toISOString(),
@@ -2246,11 +2252,14 @@ async function generateOneSlot(
       await db.from("content_social_posts").update({ cover_asset_id: assetId }).eq("id", post.id);
     }
     if (plan) await placeSlotInDocuments(db, post, { ...plan, alt, prompt }, assetId);
-    return { ...slot, alt, prompt, status: "ok", asset_id: assetId, error: null };
+    return { ...slot, alt, prompt, status: "ok", asset_id: assetId, error: null, generating_at: null };
   } catch (error) {
     return {
       ...slot,
+      alt,
+      prompt: prompt || slot.prompt || null,
       status: "failed",
+      generating_at: null,
       // 失敗的重生不應清掉之前已成功的圖片；保留舊 asset_id，前端仍可看到舊圖並再試。
       asset_id: slot.asset_id ?? null,
       error: (error instanceof Error ? error.message : "生圖失敗").slice(0, 300),
@@ -2292,8 +2301,8 @@ async function handleGenerateMedia(
         await placeSlotInDocuments(db, post, { ...plan, alt: slot.alt || plan.alt, prompt: slot.prompt || plan.prompt }, slot.asset_id);
         continue;
       }
-      if (slot.status === "queued") {
-        queued += 1;
+      if (slot.status === "queued" || slot.status === "generating") {
+        if (slot.status === "queued") queued += 1;
         continue;
       }
       manifest.slots[index] = {
@@ -2341,10 +2350,14 @@ async function handleGenerateMedia(
   if (!slotId && !failedOnly) fail(400, "invalid_slot", "請指定要生成的圖片");
   if (chosen.length === 0) fail(400, "no_slot", failedOnly ? "沒有失敗的圖片" : "找不到這個圖片位置");
 
+  await failStaleGenerating(db);
   let finishedOne = false;
   let queuedOne = false;
   for (const slot of chosen) {
-    const result = await generateOneSlot(db, post, slot, slotId ? promptOverride : null);
+    const override = slotId ? promptOverride : null;
+    // 先寫成 generating，刷新後才查得到「還在生圖」與這次的提示詞。
+    const marked = await markSlotGenerating(db, postId, slot, override);
+    const result = await generateOneSlot(db, post, marked, override);
     await mergeMediaSlot(db, postId, result);
     if (result.status === "ok" || result.status === "failed") finishedOne = true;
     if (result.status === "queued") queuedOne = true;
@@ -2361,7 +2374,11 @@ async function mergeMediaSlot(db: Db, postId: string, slot: MediaSlot): Promise<
     const current = await fetchPostRow(db, postId);
     if (!current) throw new Error("找不到這篇社媒稿");
     const manifest = parseMediaManifest(current.media_manifest);
-    const next = manifest.slots.map((item) => item.id === stored.id ? { ...item, ...stored } : item);
+    const next = manifest.slots.map((item) => {
+      const merged = item.id === stored.id ? { ...item, ...stored } : { ...item };
+      delete merged.signed_url;
+      return merged;
+    });
     let query = db.from("content_social_posts").update({ media_manifest: { slots: next } }).eq("id", postId);
     if (current.updated_at) query = query.eq("updated_at", current.updated_at);
     const { data, error } = await query.select("id");
@@ -2392,8 +2409,63 @@ async function findNextQueued(
   return best ? { postId: best.postId, slotId: best.slotId, queuedAt: best.at } : null;
 }
 
+const GENERATING_STALE_MS = 4 * 60 * 1000;
+
+/** 生圖開始前先落庫，讓刷新後的列表仍能讀到 generating 與本次提示詞。 */
+async function markSlotGenerating(
+  db: Db,
+  postId: string,
+  slot: MediaSlot,
+  prompt: string | null,
+): Promise<MediaSlot> {
+  const next: MediaSlot = {
+    ...slot,
+    status: "generating",
+    error: null,
+    queued_at: null,
+    generating_at: new Date().toISOString(),
+    prompt: (prompt || slot.prompt || "").trim() || null,
+  };
+  delete next.signed_url;
+  await mergeMediaSlot(db, postId, next);
+  return next;
+}
+
+/** 函式中途崩潰會把槽位留在 generating；逾時改失敗，避免動畫一直轉。 */
+async function failStaleGenerating(db: Db): Promise<void> {
+  const { data, error } = await db
+    .from("content_social_posts")
+    .select("id, updated_at, media_manifest")
+    .order("updated_at", { ascending: false })
+    .limit(200);
+  if (error || !data) return;
+  const cutoff = Date.now() - GENERATING_STALE_MS;
+  for (const row of data as { id: string; updated_at?: string; media_manifest: unknown }[]) {
+    const manifest = parseMediaManifest(row.media_manifest);
+    let changed = false;
+    for (const slot of manifest.slots) {
+      if (slot.status !== "generating") continue;
+      const started = Date.parse(slot.generating_at || "");
+      if (Number.isFinite(started) && started > cutoff) continue;
+      slot.status = "failed";
+      slot.generating_at = null;
+      slot.error = slot.error || "生圖逾時，請再試一次";
+      changed = true;
+    }
+    if (!changed) continue;
+    for (const item of manifest.slots) delete item.signed_url;
+    let query = db
+      .from("content_social_posts")
+      .update({ media_manifest: { slots: manifest.slots } })
+      .eq("id", row.id);
+    if (row.updated_at) query = query.eq("updated_at", row.updated_at);
+    const { error: updateError } = await query;
+    if (updateError) console.warn(`[content-social] 清理逾時生圖失敗（${row.id}）：${updateError.message}`);
+  }
+}
+
 /**
- * 先認領排隊中的圖片（原子地把 queued_at 換成現在時間）才開始生成。
+ * 先認領排隊中的圖片（原子地改成 generating）才開始生成。
  * 沒有這一步，兩個 resume_queue 請求會同時揀到同一張，後完成的一個
  * 會用 failed 覆蓋已成功的圖片。認領失敗代表別人已接手，直接返回。
  */
@@ -2411,7 +2483,11 @@ async function claimQueuedSlot(
     if (!slot || slot.status !== "queued" || (slot.queued_at || "9999") !== expectedQueuedAt) {
       return false;
     }
-    slot.queued_at = new Date().toISOString();
+    slot.status = "generating";
+    slot.queued_at = null;
+    slot.generating_at = new Date().toISOString();
+    slot.error = null;
+    for (const item of manifest.slots) delete item.signed_url;
     let query = db
       .from("content_social_posts")
       .update({ media_manifest: { slots: manifest.slots } })
@@ -2444,6 +2520,7 @@ function continueQueuedMedia(delayMs = 0): void {
 }
 
 async function resumeQueuedMedia(db: Db): Promise<void> {
+  await failStaleGenerating(db);
   const next = await findNextQueued(db);
   if (!next) return;
   // 認領失敗＝另一個請求已經接手同一張，這輪不再重複生成。
@@ -2451,7 +2528,7 @@ async function resumeQueuedMedia(db: Db): Promise<void> {
   const post = await fetchPostRow(db, next.postId);
   if (!post) return;
   const slot = parseMediaManifest(post.media_manifest).slots.find((item) => item.id === next.slotId);
-  if (!slot || slot.status !== "queued") return;
+  if (!slot || slot.status !== "generating") return;
   const result = await generateOneSlot(db, post, slot, slot.prompt);
   await mergeMediaSlot(db, next.postId, result);
   if (result.status === "ok" || result.status === "failed") continueQueuedMedia();

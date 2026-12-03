@@ -25,7 +25,7 @@ import {
   invokeContentFunction,
   isContentSchemaMissing,
 } from '@/lib/contentApi.ts';
-import type { MediaManifest } from '@/lib/contentDomains.ts';
+import { parseMediaManifest, type MediaManifest } from '@/lib/contentDomains.ts';
 
 /** Edge Function 名稱（前端不得直接 fetch，一律走 invokeContentFunction） */
 const SOCIAL_FUNCTION = 'content-social';
@@ -105,6 +105,8 @@ export interface SocialDeskPost {
   /** template｜gemini｜grok：這篇是 AI 生成還是模板草稿 */
   generator: string;
   domains?: string[];
+  /** 熱點原文連結；審核工作室「參考來源」用它跳去洗稿原文 */
+  event_url?: string | null;
   media_manifest?: MediaManifest;
   enrich_note?: string | null;
   site_articles: SocialDeskSiteArticle[];
@@ -265,6 +267,8 @@ function normalizePost(raw: unknown): SocialDeskPost {
     created_at: asString(row.created_at),
     generator: asString(row.generator, 'template'),
     domains,
+    event_url: asNullableString(row.event_url),
+    media_manifest: parseMediaManifest(row.media_manifest),
     enrich_note: asNullableString(row.enrich_note),
     site_articles: asArray(row.site_articles)
       .map(normalizeSiteArticle)

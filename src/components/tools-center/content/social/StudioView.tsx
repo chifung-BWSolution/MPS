@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowUpRight,
   Check,
-  Clock,
   Copy,
   Download,
   ExternalLink,
@@ -48,6 +48,7 @@ import { socialPostStatusMeta } from './socialStatus';
 import {
   mediaHasFailure,
   parseMediaManifest,
+  slotImageInFlight,
   type MediaSlot,
 } from '@/lib/contentDomains.ts';
 import { imagePromptCopiesSource, paragraphBeforeImage } from '@/lib/contentImagePlacement';
@@ -55,6 +56,30 @@ import { ImagePromptRewriteFields, requestImagePromptRewrite } from '../ImagePro
 import { RegenerateContentDialog } from '../RegenerateContentDialog';
 
 type PlatformGroup = ReturnType<typeof groupTargetsByPlatform>[number];
+
+function sourceArticleUrl(value: string | null | undefined): string | null {
+  const raw = (value || '').trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/** 由中心向外擴散的等待動畫；生圖未完成時放在圖片正中 */
+function RadialPulse() {
+  return (
+    <span className="relative flex size-16 items-center justify-center" aria-hidden>
+      <span className="absolute inset-0 animate-ping rounded-full bg-teal-400/40" />
+      <span className="absolute inset-[6px] animate-ping rounded-full bg-teal-500/35 [animation-delay:350ms]" />
+      <span className="absolute inset-3 animate-ping rounded-full bg-teal-600/30 [animation-delay:700ms]" />
+      <span className="relative size-2.5 rounded-full bg-teal-600 shadow-[0_0_14px_rgba(13,148,136,0.9)]" />
+    </span>
+  );
+}
 
 function MediaFrame({
   slot,
@@ -68,12 +93,19 @@ function MediaFrame({
   onGenerate: () => void;
 }) {
   const ready = Boolean(slot.signed_url);
+  const inFlight = busy || slotImageInFlight(slot);
+  const staleGenerating = slot.status === 'generating' && !slotImageInFlight(slot);
+  const label = slot.status === 'queued'
+    ? '排隊中，上一張完成後自動生成'
+    : inFlight
+      ? '生成中'
+      : '此處應為圖片';
   return (
     <button
       type="button"
       onClick={onGenerate}
-      disabled={busy || disabled}
-      title={ready ? '點擊重新生成這張圖' : '點擊生成圖片'}
+      disabled={busy || disabled || inFlight}
+      title={inFlight ? '圖片生成中' : ready ? '點擊重新生成這張圖' : '點擊生成圖片'}
       className={cn(
         'block w-full overflow-hidden rounded-md border text-left transition-colors',
         ready
@@ -85,17 +117,25 @@ function MediaFrame({
       {ready ? (
         <span className="relative block">
           <img src={slot.signed_url ?? undefined} alt={slot.alt} className="aspect-video w-full object-cover" />
-          {slot.status === 'queued' && (
-            <span className="absolute bottom-2 left-2 rounded bg-slate-900/80 px-2 py-0.5 text-[11px] text-white">排隊中</span>
+          {inFlight && (
+            <span className="absolute inset-0 flex items-center justify-center bg-slate-900/20">
+              <RadialPulse />
+            </span>
+          )}
+          {slot.status === 'failed' && slot.error && (
+            <span className="absolute bottom-2 left-2 right-2 line-clamp-2 rounded bg-rose-700/90 px-2 py-1 text-[10.5px] text-white">{slot.error}</span>
           )}
         </span>
       ) : (
-        <span className="flex aspect-video flex-col items-center justify-center gap-1 px-3 text-center">
-          {busy || slot.status === 'queued' ? <Loader2 size={16} className="animate-spin text-teal-700" /> : <ImagePlus size={16} className="text-slate-500" />}
-          <span className="text-[12px] font-semibold text-slate-700">{slot.status === 'queued' ? '排隊中，上一張完成後自動生成' : '此處應為圖片'}</span>
+        <span className="flex aspect-video flex-col items-center justify-center gap-2 px-3 text-center">
+          {inFlight ? <RadialPulse /> : <ImagePlus size={16} className="text-slate-500" />}
+          <span className="text-[12px] font-semibold text-slate-700">{label}</span>
           <span className="text-[11px] text-slate-500">{slot.alt}</span>
           {slot.status === 'failed' && slot.error && (
             <span className="line-clamp-2 text-[10.5px] text-rose-700">{slot.error}</span>
+          )}
+          {staleGenerating && (
+            <span className="line-clamp-2 text-[10.5px] text-rose-700">生圖逾時，請再試一次</span>
           )}
         </span>
       )}
@@ -171,6 +211,7 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
   const [promptDraft, setPromptDraft] = useState('');
   const [promptDirection, setPromptDirection] = useState('');
   const [rewritingPrompt, setRewritingPrompt] = useState(false);
+  const [submittedPrompts, setSubmittedPrompts] = useState<Record<string, string>>({});
   const promptRequestRef = useRef(0);
 
   useEffect(() => {
@@ -178,6 +219,7 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
     setBodyMd(post.body_md);
     setEditing(false);
     setCopies({});
+    setSubmittedPrompts({});
     // 只在切換批次時重置；輪詢更新不覆蓋正在編輯的內容
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [post.id]);
@@ -206,11 +248,24 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
   const reviewBusy = acting === `review:${post.id}`;
   const packageBusy = acting === `package:${post.id}`;
   const manifest = parseMediaManifest(post.media_manifest);
+  const imagePending = manifest.slots.some((slot) => slotImageInFlight(slot));
   const mediaFailed = mediaHasFailure(manifest);
+
+  // 生圖還在排隊或生成時加密輪詢，完成後封面會自己換上，動畫也會停。
+  useEffect(() => {
+    if (!imagePending) return;
+    const timer = window.setInterval(() => {
+      void refresh();
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [imagePending, refresh]);
   const retryingFailed = mediaActing.has(`media:failed:${post.id}`);
   const slotBusy = (slotId: string) => mediaActing.has(`media:${slotId}:${post.id}`);
   const mediaEditable = !['published', 'publishing', 'cancelled'].includes(post.status);
   const regeneratingContent = acting === `regenerate:${post.id}`;
+  const sourceUrl = sourceArticleUrl(
+    post.event_url || workspace.data?.events.find((event) => event.id === post.event_id)?.url,
+  );
 
   const rewritePrompt = async (slotId: string, direction: string) => {
     const requestId = promptRequestRef.current + 1;
@@ -235,7 +290,7 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
 
   const openRegenerate = (slotId: string) => {
     const slot = manifest.slots.find((item) => item.id === slotId);
-    setPromptDraft(slot?.prompt?.trim() || '');
+    setPromptDraft(slot?.prompt?.trim() || submittedPrompts[slotId] || '');
     setPromptDirection('');
     setPendingSlotId(slotId);
   };
@@ -255,6 +310,7 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
       toast.error('提示詞不能直接貼上正文，請先按「重新生成 Prompt」');
       return;
     }
+    setSubmittedPrompts((previous) => ({ ...previous, [slotId]: prompt }));
     setPendingSlotId(null);
     void generateMedia(post.id, { slotId, prompt }).catch((thrown) => {
       toast.error(thrown instanceof Error ? thrown.message : '生成圖片失敗');
@@ -417,8 +473,23 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
           </div>
         }
         actions={
-          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => void refresh()}>
-            <Clock size={13} /> 重新整理
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            disabled={!sourceUrl}
+            title={sourceUrl ? '打開這篇用來參考、洗稿的原文' : '這篇沒有參考來源連結'}
+            asChild={Boolean(sourceUrl)}
+          >
+            {sourceUrl ? (
+              <a href={sourceUrl} target="_blank" rel="noopener noreferrer">
+                <ArrowUpRight size={13} /> 參考來源
+              </a>
+            ) : (
+              <>
+                <ArrowUpRight size={13} /> 參考來源
+              </>
+            )}
           </Button>
         }
       />
@@ -461,9 +532,8 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
               </Button>
               {canWrite && (
                 <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-7 gap-1 border-teal-200 px-2 text-[11.5px] text-teal-700 hover:bg-teal-50"
+                  type="button"
+                  className="h-9 gap-2 bg-[#0D9488] px-4 text-white hover:bg-[#0b8076]"
                   disabled={!!acting || regeneratingContent || editing || !mediaEditable}
                   onClick={openContentRegenerate}
                   title={
@@ -474,7 +544,7 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
                         : '用同一個熱點重寫這篇長文，並一併重寫各平台導流文案'
                   }
                 >
-                  {regeneratingContent ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                  {regeneratingContent ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
                   內容重新生成
                 </Button>
               )}

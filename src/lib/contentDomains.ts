@@ -67,8 +67,11 @@ export function truncateCopyPreview(
   return `${head}…`;
 }
 
-export type MediaSlotStatus = 'empty' | 'ok' | 'failed' | 'queued';
+export type MediaSlotStatus = 'empty' | 'ok' | 'failed' | 'queued' | 'generating';
 export type MediaSlotRole = 'cover' | 'inline';
+
+/** 生圖超過這段時間仍停在 generating，視為逾時，不再播等待動畫 */
+export const MEDIA_GENERATING_STALE_MS = 4 * 60 * 1000;
 
 export interface MediaSlot {
   id: string;
@@ -81,6 +84,8 @@ export interface MediaSlot {
   error: string | null;
   /** 進入 MPS 排隊的時間，用來決定下一張何時提交 */
   queued_at?: string | null;
+  /** 開始呼叫生圖的時間；刷新後靠它判斷動畫還要不要播 */
+  generating_at?: string | null;
   /** 讀取時現簽，不寫進資料庫 */
   signed_url?: string | null;
 }
@@ -93,7 +98,7 @@ export interface MediaSlotView extends MediaSlot {
   signed_url: string | null;
 }
 
-const SLOT_STATUSES: readonly MediaSlotStatus[] = ['empty', 'ok', 'failed', 'queued'];
+const SLOT_STATUSES: readonly MediaSlotStatus[] = ['empty', 'ok', 'failed', 'queued', 'generating'];
 
 export function emptyMediaManifest(): MediaManifest {
   return {
@@ -113,16 +118,28 @@ function parseSlot(value: unknown, fallback: MediaSlot): MediaSlot {
     : 'empty';
   const role: MediaSlotRole = row.role === 'cover' || fallback.role === 'cover' ? 'cover' : 'inline';
   const assetId = typeof row.asset_id === 'string' && row.asset_id.trim() ? row.asset_id.trim() : null;
+  const signedUrl = typeof row.signed_url === 'string' && row.signed_url.trim() ? row.signed_url.trim() : null;
   return {
     id: typeof row.id === 'string' && row.id.trim() ? row.id.trim() : fallback.id,
     role: row.role === 'inline' ? 'inline' : role,
     alt: typeof row.alt === 'string' && row.alt.trim() ? row.alt.trim() : fallback.alt,
     prompt: typeof row.prompt === 'string' && row.prompt.trim() ? row.prompt.trim() : null,
     status: status === 'ok' && !assetId ? 'empty' : status,
-    asset_id: status === 'failed' ? null : assetId,
+    asset_id: assetId,
     error: typeof row.error === 'string' && row.error.trim() ? row.error.trim() : null,
     queued_at: status === 'queued' && typeof row.queued_at === 'string' ? row.queued_at : null,
+    generating_at: status === 'generating' && typeof row.generating_at === 'string' ? row.generating_at : null,
+    signed_url: signedUrl,
   };
+}
+
+/** 排隊中，或生成尚未逾時：封面中央要播放射動畫，刷新後仍可從 status 判斷 */
+export function slotImageInFlight(slot: MediaSlot, now = Date.now()): boolean {
+  if (slot.status === 'queued') return true;
+  if (slot.status !== 'generating') return false;
+  const started = Date.parse(slot.generating_at || '');
+  if (!Number.isFinite(started)) return true;
+  return now - started < MEDIA_GENERATING_STALE_MS;
 }
 
 export function parseMediaManifest(value: unknown): MediaManifest {
