@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { History as HistoryIcon, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
 import { useApp } from '@/context/AppContext';
 import { useCrosspostSets } from '@/hooks/useCrosspostSets';
 import { normalizeBrief, validateBrief, type CopyBrief } from '@/lib/crosspost';
@@ -12,7 +13,6 @@ import {
   type CrosspostServiceStatus,
   type SavedCopySet,
 } from '@/lib/crosspostApi';
-import { cn } from '@/lib/utils';
 import { ModelUsagePill } from '@/components/tools-center/ModelUsagePill';
 import { CrosspostComposer } from './CrosspostComposer';
 import { CrosspostHistoryView } from './CrosspostHistoryView';
@@ -272,62 +272,22 @@ export function CrosspostModule() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="tablist"
-          aria-label="AI跨平台一稿多發頁籤"
-          className="inline-flex items-center gap-1 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-1 shadow-card"
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {mode === 'compose' && (
+          <p className="text-[11px] text-muted-foreground">
+            生成後自動存入歷史；字數超標只提示，不會自動裁剪。
+          </p>
+        )}
+        <ModelUsagePill modelUsage={modelUsage} />
+        <Button
+          type="button"
+          size="sm"
+          className="h-8 gap-1.5 bg-teal-600 px-3 text-[12px] text-white hover:bg-teal-700"
+          onClick={() => setMode((current) => (current === 'history' ? 'compose' : 'history'))}
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'compose'}
-            onClick={() => setMode('compose')}
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-semibold transition-colors',
-              mode === 'compose'
-                ? 'bg-[#0d1a2d] text-white'
-                : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
-            )}
-          >
-            <Sparkles size={14} />
-            生成文案
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'history'}
-            onClick={() => setMode('history')}
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-semibold transition-colors',
-              mode === 'history'
-                ? 'bg-[#0d1a2d] text-white'
-                : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
-            )}
-          >
-            <HistoryIcon size={14} />
-            歷史紀錄
-            {sets.length > 0 && (
-              <span
-                className={cn(
-                  'inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold leading-4',
-                  mode === 'history' ? 'bg-white/15 text-white' : 'bg-amber-50 text-amber-700',
-                )}
-              >
-                {sets.length > 99 ? '99+' : sets.length}
-              </span>
-            )}
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-end gap-3">
-          {mode === 'compose' && (
-            <p className="text-[11px] text-muted-foreground">
-              生成後自動存入歷史；字數超標只提示，不會自動裁剪。
-            </p>
-          )}
-          <ModelUsagePill modelUsage={modelUsage} />
-        </div>
+          {mode === 'history' ? <Sparkles size={13} /> : <HistoryIcon size={13} />}
+          {mode === 'history' ? '返回生成' : '歷史紀錄'}
+        </Button>
       </div>
 
       {serviceStatus === 'missing' && (

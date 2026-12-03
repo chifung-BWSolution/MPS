@@ -136,12 +136,12 @@ export function CrosspostHistoryView({
             {sets.length === 0 ? '還沒有生成紀錄' : '沒有符合搜尋的紀錄'}
           </p>
           <p className="mt-1 text-[12px] text-muted-foreground">
-            {sets.length === 0 ? '回到「生成文案」填三個必填欄位即可開始。' : '試試其他關鍵字。'}
+            {sets.length === 0 ? '按右上角「返回生成」填好資料即可開始。' : '試試其他關鍵字。'}
           </p>
         </div>
       ) : (
         <div className="overflow-x-auto rounded-md border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
-          <table className="w-full min-w-[860px] text-[13px]">
+          <table className="w-full min-w-[720px] text-[13px]">
             <thead>
               <tr className="border-b border-border bg-muted/30 text-left text-[12px] text-muted-foreground">
                 <th className="px-3 py-2 font-medium">標題</th>
@@ -149,7 +149,6 @@ export function CrosspostHistoryView({
                 <th className="px-3 py-2 font-medium">受眾</th>
                 <th className="px-3 py-2 font-medium">平台</th>
                 <th className="px-3 py-2 font-medium">建立時間</th>
-                <th className="px-3 py-2 font-medium">建立人</th>
                 <th className="px-3 py-2 text-right font-medium">操作</th>
               </tr>
             </thead>
@@ -174,7 +173,6 @@ export function CrosspostHistoryView({
                   <td className="whitespace-nowrap px-3 py-2 text-[12px] text-muted-foreground">
                     {formatDateTime(set.createdAt)}
                   </td>
-                  <td className="px-3 py-2 text-[#0d1a2d]/75">{set.createdByName || '—'}</td>
                   <td className="whitespace-nowrap px-3 py-2">
                     <div className="flex items-center justify-end gap-1">
                       <button
