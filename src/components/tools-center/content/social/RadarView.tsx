@@ -453,7 +453,7 @@ function HeatBadge({ heat }: { heat: number }) {
     <span
       title={`熱度 ${heat}`}
       className={cn(
-        'inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-1 text-[11px] font-bold tabular-nums',
+        'inline-flex w-14 shrink-0 items-center justify-center gap-1 rounded-md border px-1.5 py-1 text-[11px] font-bold tabular-nums',
         tone,
       )}
     >
