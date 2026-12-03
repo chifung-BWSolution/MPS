@@ -22,6 +22,7 @@ import {
   type SocialDeskPost,
   type SocialDeskTarget,
 } from './useSocialDesk.ts';
+import type { ContentRegenerateResult } from '@/lib/contentTypes.ts';
 
 export interface SocialAlertItem {
   kind: string;
@@ -83,6 +84,8 @@ export interface UseSocialWorkspaceResult {
   schedulePost: (postId: string, scheduledAt: string | null) => Promise<void>;
   buildPackage: (postId: string) => Promise<SocialPackageResult>;
   generateMedia: (postId: string, input: { slotId?: string; failedOnly?: boolean; prompt?: string }) => Promise<void>;
+  /** 審核工作室「內容重新生成」：重寫長文＋所有平台導流；成功後自動 refresh */
+  regenerateContent: (postId: string, direction?: string) => Promise<ContentRegenerateResult>;
 }
 
 const POLL_MS = 30_000;
@@ -323,6 +326,20 @@ export function useSocialWorkspace(): UseSocialWorkspaceResult {
     [run],
   );
 
+  const regenerateContent = useCallback(
+    async (postId: string, direction?: string) =>
+      run(`regenerate:${postId}`, async () => {
+        const result = await invokeContentFunction<ContentRegenerateResult>('content-social', {
+          action: 'regenerate_content',
+          post_id: postId,
+          ...(direction ? { direction } : {}),
+        });
+        await refresh();
+        return result;
+      }),
+    [refresh, run],
+  );
+
   return {
     data,
     loading,
@@ -345,6 +362,7 @@ export function useSocialWorkspace(): UseSocialWorkspaceResult {
     schedulePost,
     buildPackage,
     generateMedia,
+    regenerateContent,
   };
 }
 

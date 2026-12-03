@@ -16,9 +16,17 @@ import {
   type ContentActor,
 } from "../_shared/contentAuth.ts";
 import { renderMarkdownToHtml } from "../../../src/lib/contentGenerate.ts";
-import { estimateLlmCostUsd } from "../../../src/lib/contentFormat.ts";
+import {
+  DEFAULT_BRAND_VOICE,
+  DEFAULT_SEO_DEFAULTS,
+  HONG_KONG_TIME_ZONE,
+  estimateLlmCostUsd,
+} from "../../../src/lib/contentFormat.ts";
 import {
   emptyMediaManifest,
+  intersectDomains,
+  normalizeContentDomains,
+  parseEditorialProfile,
   parseMediaManifest,
   type MediaManifest,
   type MediaSlot,
@@ -56,6 +64,7 @@ import {
   composeSocialImagePrompt,
   composeWithGrok,
   SocialLlmError,
+  generateSocialSiteArticle,
   grokConfigured,
   grokModel,
   judgeEventRelation,
@@ -83,6 +92,8 @@ import { CANONICAL_SITE_URL } from "../../../src/lib/siteUrl.ts";
 import {
   CONTENT_NOT_ENABLED_MESSAGE,
   type ContentAction,
+  type ContentBrief,
+  type ContentGeneratedArticle,
 } from "../../../src/lib/contentTypes.ts";
 
 /**
@@ -103,6 +114,8 @@ import {
  *   import_events write    熱點匯入（≤200 列；dedupeKey + 文字近似去重，逐列回報錯誤）— M4-04
  *   update_post   approve  工作室改標題／正文（重算 body_html 與去重指紋）— M4-07
  *   update_target write    改單一帳號的導流文案 — M4-07
+ *   regenerate_content write 審核工作室「內容重新生成」：重寫長文＋各平台文案；
+ *                          帶 article_id 時連站內文章一起重寫（expected_version 樂觀鎖）
  *   schedule_post approve  日曆排期／取消排期（approved ⇄ scheduled）— M4-08
  *   social_package approve 手動發佈包 zip + 1 小時下載連結 — M4-09
  *
@@ -1974,6 +1987,7 @@ async function placeSlotInDocuments(
   post: SocialPostRow,
   plan: PlannedSlotImage,
   assetId: string,
+  options?: { onlyArticleId?: string },
 ): Promise<void> {
   if (plan.slotId !== "cover") {
     const socialPlan = planArticleImages(post.title || "文章", post.body_md)
@@ -1994,6 +2008,7 @@ async function placeSlotInDocuments(
     .select("article_id")
     .eq("post_id", post.id);
   for (const link of (links ?? []) as { article_id: string }[]) {
+    if (options?.onlyArticleId && link.article_id !== options.onlyArticleId) continue;
     const { data } = await db
       .from("content_articles")
       .select("id, title, body_md, version, cover_asset_id, image_asset_ids")
@@ -4323,6 +4338,8 @@ const ACTION_PERMISSIONS: Record<string, ContentAction> = {
   update_target: "write",
   generate_media: "write",
   rewrite_image_prompt: "write",
+  // 審核工作室「內容重新生成」：重寫草稿內容，與 save_draft 同級（不改狀態、不批准）
+  regenerate_content: "write",
   // M4-08：排期會決定「什麼時候發出去」，視同批准
   schedule_post: "approve",
   // M4-09：發佈包是對外交付物，視同批准
@@ -4334,38 +4351,99 @@ const ACTION_PERMISSIONS: Record<string, ContentAction> = {
 
 const LOCKED_POST_STATUSES = new Set(["published", "publishing", "cancelled"]);
 
-/** 用現行港式粵語鏈路重寫一篇已有社媒稿，並覆寫已關聯的站內文章。已發佈的稿不改。 */
-async function handleRewritePost(db: Db, body: Record<string, unknown>): Promise<unknown> {
-  const postId = asTrimmedString(body.post_id);
-  if (!postId) fail(400, "invalid_post", "缺少 post_id");
-  const { data: postRow, error: postError } = await db
-    .from("content_social_posts")
-    .select("id, event_id, title, status")
-    .eq("id", postId)
-    .maybeSingle();
-  throwDb(postError, "讀取社媒稿失敗");
-  const post = postRow as { id: string; event_id: string | null; title: string | null; status: string } | null;
-  if (!post) fail(404, "post_not_found", "找不到此社媒稿");
-  if (LOCKED_POST_STATUSES.has(post.status)) {
-    fail(409, "post_locked", "已發佈或已取消的稿不能重寫");
+/** 可被「內容重新生成」覆寫的文章狀態：與工作室的 SAVEABLE_STATUSES 一致。 */
+const REWRITABLE_ARTICLE_STATUSES: ReadonlySet<string> = new Set([
+  "draft",
+  "pending_review",
+  "changes_requested",
+  "held",
+  "approved",
+  "scheduled",
+  "publish_failed",
+  "verify_failed",
+]);
+
+const MAX_REWRITE_DIRECTION_LENGTH = 200;
+/**
+ * 兩次 LLM 呼叫各自的預算（55s＋55s）。
+ * Supabase Edge Function 的 request idle timeout 是 150s；留約 35s 給 DB 寫入與網路。
+ */
+const REGENERATE_COMPOSE_TIMEOUT_MS = 55_000;
+const REGENERATE_ARTICLE_TIMEOUT_MS = 55_000;
+/** service-only 的 rewrite_post 沿用原本較寬的預算（手動維運用，不在 UI 等待）。 */
+const SERVICE_REWRITE_TIMEOUT_MS = 90_000;
+
+interface RewriteEventSource {
+  title: string;
+  summary: string | null;
+  url: string | null;
+}
+
+interface RewriteTargetRow {
+  id: string;
+  account_id: string;
+  status: string;
+}
+
+interface RewriteTargetContext {
+  targets: RewriteTargetRow[];
+  platformByAccount: Map<string, string>;
+}
+
+interface RewriteArticleRow {
+  id: string;
+  site_id: string;
+  version: number;
+  status: string;
+  title: string | null;
+  slug: string | null;
+  canonical: string | null;
+}
+
+interface RegenerateContentResult {
+  post_id: string;
+  post_title: string;
+  platforms: string[];
+  /** 實際寫入的平台文案（給工作室右欄立即換上新稿，不必等下一次輪詢） */
+  copies: Record<string, string>;
+  target_count: number;
+  post_updated: boolean;
+  article_updated: number;
+  article_version: number | null;
+}
+
+/**
+ * 熱點被刪（event_id 變成 NULL）時，用社媒稿本身當素材，讓重寫仍可運作。
+ * 回傳的 title 一律非空，避免 prompt 出現空標題。
+ */
+async function loadRewriteEventSource(db: Db, post: SocialPostRow): Promise<RewriteEventSource> {
+  if (post.event_id) {
+    const { data, error } = await db
+      .from("content_hot_events")
+      .select("title, summary, url")
+      .eq("id", post.event_id)
+      .maybeSingle();
+    throwDb(error, "讀取熱點失敗");
+    const event = data as { title?: string | null; summary?: string | null; url?: string | null } | null;
+    const title = asTrimmedString(event?.title);
+    if (title) {
+      return { title, summary: event?.summary ?? null, url: event?.url ?? null };
+    }
   }
-  if (!post.event_id) fail(409, "event_missing", "這篇稿沒有對應熱點");
+  return {
+    title: post.title || "今日熱點",
+    summary: (post.body_md || "").replace(/\s+/g, " ").trim().slice(0, 400) || null,
+    url: null,
+  };
+}
 
-  const { data: eventRow, error: eventError } = await db
-    .from("content_hot_events")
-    .select("id, title, summary, url")
-    .eq("id", post.event_id)
-    .maybeSingle();
-  throwDb(eventError, "讀取熱點失敗");
-  const event = eventRow as { id: string; title: string; summary: string | null; url: string | null } | null;
-  if (!event?.title) fail(404, "event_not_found", "找不到對應熱點");
-
+async function loadRewriteTargets(db: Db, postId: string): Promise<RewriteTargetContext> {
   const { data: targetRows, error: targetError } = await db
     .from("content_social_targets")
     .select("id, account_id, status")
-    .eq("post_id", post.id);
+    .eq("post_id", postId);
   throwDb(targetError, "讀取導流失敗");
-  const targets = (targetRows ?? []) as { id: string; account_id: string; status: string }[];
+  const targets = (targetRows ?? []) as RewriteTargetRow[];
   const accountIds = [...new Set(targets.map((target) => target.account_id).filter(Boolean))];
   const { data: accountRows, error: accountError } = accountIds.length === 0
     ? { data: [], error: null }
@@ -4377,32 +4455,372 @@ async function handleRewritePost(db: Db, body: Record<string, unknown>): Promise
       account.platform || "other",
     ]),
   );
-  const platforms = [...new Set([...platformByAccount.values()])];
-  if (platforms.length === 0) platforms.push("instagram", "threads", "facebook", "xiaohongshu");
+  return { targets, platformByAccount };
+}
 
-  let llm: SocialLlmResult;
+/**
+ * 重寫正文後把「已經生成好的」內文圖插回 Markdown。
+ * 舊流程靠 enrich 之後的 kickAutomaticImages 才補回，這裡先補，避免工作室預覽短暫缺圖。
+ */
+function restoreInlineImageMarkers(title: string, bodyMd: string, manifest: MediaManifest): string {
+  const plans = planArticleImages(title, bodyMd);
+  let next = bodyMd;
+  for (const slot of manifest.slots) {
+    if (slot.role !== "inline" || slot.status !== "ok" || !slot.asset_id) continue;
+    const plan = plans.find((item) => item.slotId === slot.id);
+    if (!plan) continue;
+    next = upsertSlotImage(
+      next,
+      { ...plan, alt: slot.alt || plan.alt, prompt: slot.prompt || plan.prompt },
+      slot.asset_id,
+    );
+  }
+  return next;
+}
+
+/** 一次生成新的長文＋各平台文案；失敗一律轉成 502，呼叫端不會把 SocialHttpError 當 LLM 錯誤。 */
+async function composeRewrittenPost(input: {
+  event: RewriteEventSource;
+  platforms: string[];
+  direction: string;
+  timeoutMs: number;
+}): Promise<SocialLlmResult> {
+  const platforms = input.platforms.length > 0
+    ? input.platforms
+    : ["instagram", "threads", "facebook", "xiaohongshu"];
   try {
-    llm = await composeWithGrok({
-      eventTitle: event.title,
-      eventSummary: event.summary,
-      eventUrl: event.url,
+    return await composeWithGrok({
+      eventTitle: input.event.title,
+      eventSummary: input.event.summary,
+      eventUrl: input.event.url,
       platforms,
-      timeoutMs: 90_000,
+      timeoutMs: input.timeoutMs,
       maxTokens: 8_192,
+      regenerate: true,
+      direction: input.direction || undefined,
     });
   } catch (error) {
     const message = error instanceof SocialLlmError ? error.message : errorMessage(error);
-    fail(502, "rewrite_failed", message);
+    fail(502, "regenerate_failed", message);
+  }
+}
+
+async function loadRewriteArticle(db: Db, articleId: string): Promise<RewriteArticleRow> {
+  const { data, error } = await db
+    .from("content_articles")
+    .select("id, site_id, version, status, title, slug, canonical")
+    .eq("id", articleId)
+    .maybeSingle();
+  throwDb(error, "讀取文章失敗");
+  if (!data) fail(404, "article_not_found", "找不到這篇文章");
+  return data as RewriteArticleRow;
+}
+
+/** 文章可能由舊版 enrich 建立（只有 checks.post_id）或新版（link table）；兩邊都查。 */
+async function resolvePostIdForArticle(db: Db, articleId: string): Promise<string | null> {
+  const { data: link, error: linkError } = await db
+    .from("content_social_site_articles")
+    .select("post_id")
+    .eq("article_id", articleId)
+    .limit(1)
+    .maybeSingle();
+  if (!linkError) {
+    const linkedPostId = asTrimmedString((link as { post_id?: unknown } | null)?.post_id);
+    if (linkedPostId) return linkedPostId;
+  }
+  const { data: article, error: articleError } = await db
+    .from("content_articles")
+    .select("checks")
+    .eq("id", articleId)
+    .maybeSingle();
+  if (articleError) return null;
+  const checks = (article as { checks?: unknown } | null)?.checks;
+  if (!checks || typeof checks !== "object" || Array.isArray(checks)) return null;
+  return asTrimmedString((checks as { post_id?: unknown }).post_id);
+}
+
+/**
+ * 站內文章 brief。與 contentSocialEnrich 的 brief 同源（站點語氣／SEO／欄目／最近標題），
+ * 額外加入「重新生成」要求與使用者方向，並把舊文章標題放進 existingTitles 避免重生後一模一樣。
+ */
+async function buildRewrittenSiteArticleBrief(
+  db: Db,
+  post: SocialPostRow,
+  article: RewriteArticleRow,
+  event: RewriteEventSource,
+  rewritten: { title: string; bodyMd: string },
+  direction: string,
+): Promise<ContentBrief> {
+  const { data: siteRow, error: siteError } = await db
+    .from("content_sites")
+    .select("website_profile_id, adapter, status, health, domains, editorial_profile, locale, timezone, seo_defaults, brand_voice")
+    .eq("website_profile_id", article.site_id)
+    .maybeSingle();
+  throwDb(siteError, "讀取站點設定失敗");
+  if (!siteRow) fail(409, "site_missing", "找不到文章所屬的站點設定，無法重新生成");
+  const raw = siteRow as Record<string, unknown>;
+
+  const { data: profileRow, error: profileError } = await db
+    .from("webandsystem_list")
+    .select("website_name, domain_url")
+    .eq("id", article.site_id)
+    .maybeSingle();
+  throwDb(profileError, "讀取站點資料失敗");
+  const profileSource = profileRow as { website_name?: string | null; domain_url?: string | null } | null;
+  const siteName = asTrimmedString(profileSource?.website_name) || article.site_id;
+  const domain = asTrimmedString(profileSource?.domain_url);
+
+  const { data: sectionRows, error: sectionError } = await db
+    .from("content_site_sections")
+    .select("id, name")
+    .eq("site_id", article.site_id)
+    .limit(10);
+  throwDb(sectionError, "讀取站點欄目失敗");
+  const section = ((sectionRows ?? []) as { id: string; name: string }[])[0] ?? null;
+
+  const profile = parseEditorialProfile(raw.editorial_profile);
+  const voiceSource = (raw.brand_voice && typeof raw.brand_voice === "object"
+    ? raw.brand_voice
+    : {}) as Partial<typeof DEFAULT_BRAND_VOICE>;
+  const voice = { ...DEFAULT_BRAND_VOICE, ...voiceSource };
+  const seoSource = (raw.seo_defaults && typeof raw.seo_defaults === "object"
+    ? raw.seo_defaults
+    : {}) as Partial<typeof DEFAULT_SEO_DEFAULTS>;
+  const seo = { ...DEFAULT_SEO_DEFAULTS, ...seoSource };
+
+  const postDomains = normalizeContentDomains(post.domains);
+  const siteDomains = normalizeContentDomains(raw.domains);
+  const matched = intersectDomains(postDomains, siteDomains);
+  const cluster = (matched.length > 0 ? matched : postDomains.length > 0 ? postDomains : siteDomains).join(",");
+
+  const language = asTrimmedString(raw.locale) || "zh-HK";
+  const existingTitles = [...new Set([...profile.sampleTitles, article.title || ""].filter(Boolean))]
+    .filter((title) => title !== rewritten.title)
+    .slice(0, 30);
+  const writingDirection = [
+    profile.summary,
+    profile.preferences,
+    profile.note,
+    "這是重新生成：請換一個切入角度與句式，不要沿用上一篇文章的標題與段落標題。",
+    direction ? `編輯指定方向：${direction}` : "",
+  ].filter(Boolean).join("\n");
+
+  return {
+    siteId: article.site_id,
+    siteName,
+    domain,
+    locale: language,
+    timezone: asTrimmedString(raw.timezone) || HONG_KONG_TIME_ZONE,
+    keyword: rewritten.title.trim() || event.title,
+    keywordIntent: null,
+    cluster: cluster || null,
+    audience: voice.audience,
+    tone: voice.tone,
+    cta: voice.cta,
+    factBoundaries: voice.factBoundaries,
+    bannedWords: voice.bannedWords,
+    sectionName: section?.name ?? null,
+    wordCountMin: seo.wordCountMin,
+    wordCountMax: seo.wordCountMax,
+    internalLinksMin: 0,
+    internalLinksMax: seo.internalLinksMax,
+    internalLinkCandidates: [],
+    existingTitles,
+    publishAt: null,
+    language,
+    writingDirection,
+    sourceMaterial: [
+      `熱點原題：${event.title}`,
+      `社媒標題：${rewritten.title}`,
+      `摘要：${rewritten.bodyMd.replace(/\s+/g, " ").slice(0, 400)}`,
+    ].join("\n"),
+  };
+}
+
+async function composeRewrittenSiteArticle(
+  db: Db,
+  post: SocialPostRow,
+  article: RewriteArticleRow,
+  event: RewriteEventSource,
+  rewritten: { title: string; bodyMd: string },
+  direction: string,
+): Promise<ContentGeneratedArticle> {
+  const brief = await buildRewrittenSiteArticleBrief(db, post, article, event, rewritten, direction);
+  try {
+    const result = await generateSocialSiteArticle(brief, REGENERATE_ARTICLE_TIMEOUT_MS);
+    return result.generated;
+  } catch (error) {
+    fail(502, "regenerate_article_failed", error instanceof SocialLlmError ? error.message : errorMessage(error));
+  }
+}
+
+/** 樂觀鎖寫入文章：只在 version 仍等於 expectedVersion 時更新，並補一筆版本快照。 */
+async function writeRewrittenSiteArticle(
+  db: Db,
+  article: RewriteArticleRow,
+  generated: ContentGeneratedArticle,
+  expectedVersion: number,
+  actorId: string | null,
+): Promise<number> {
+  const { data: latest, error: latestError } = await db
+    .from("content_articles")
+    .select("id, status, version, slug, canonical")
+    .eq("id", article.id)
+    .maybeSingle();
+  throwDb(latestError, "讀取文章失敗");
+  if (!latest) fail(404, "article_not_found", "找不到這篇文章");
+  const current = latest as {
+    id: string;
+    status: string;
+    version: number;
+    slug: string | null;
+    canonical: string | null;
+  };
+  if (!REWRITABLE_ARTICLE_STATUSES.has(current.status)) {
+    fail(409, "article_locked", `文章目前狀態（${current.status}）不可重新生成`);
+  }
+  if (current.version !== expectedVersion) {
+    fail(409, "version_conflict", "文章在重新生成期間被其他人修改，請重新載入後再試");
   }
 
+  const nextVersion = current.version + 1;
+  const bodyHtml = renderMarkdownToHtml(generated.body_md);
+  const { data: updated, error: updateError } = await db
+    .from("content_articles")
+    .update({
+      title: generated.title,
+      excerpt: generated.excerpt,
+      body_md: generated.body_md,
+      body_html: bodyHtml,
+      meta_title: generated.meta_title,
+      meta_description: generated.meta_description,
+      version: nextVersion,
+    })
+    .eq("id", article.id)
+    .eq("version", current.version)
+    .in("status", [...REWRITABLE_ARTICLE_STATUSES])
+    .select("id, version")
+    .maybeSingle();
+  if (updateError) throwDb(updateError, "更新文章失敗");
+  if (!updated) fail(409, "version_conflict", "文章剛被其他人修改，請重新載入後再試");
+
+  // 版本快照：與 content-publish save_draft 相同的寫法；快照失敗不推翻已完成的改稿。
+  const { error: revisionError } = await db.from("content_article_revisions").insert({
+    article_id: article.id,
+    version: nextVersion,
+    snapshot: {
+      title: generated.title,
+      slug: current.slug,
+      excerpt: generated.excerpt,
+      body_md: generated.body_md,
+      body_html: bodyHtml,
+      meta_title: generated.meta_title,
+      meta_description: generated.meta_description,
+      canonical: current.canonical,
+    },
+    actor_id: actorId,
+  });
+  if (revisionError) {
+    const code = String((revisionError as { code?: string }).code ?? "");
+    if (code !== "23505" && !SCHEMA_MISSING_CODES.has(code)) {
+      console.warn(`[content-social] 文章版本快照失敗（${article.id}）：${dbError(revisionError)}`);
+    }
+  }
+  return nextVersion;
+}
+
+/**
+ * 只把內文圖補回「這一篇」文章（避免動到同一個 post 底下其他站點的文章）。
+ * 封面不動：尊重使用者可能在圖片面板手選的封面。
+ */
+async function reapplyInlineMediaForArticle(
+  db: Db,
+  post: SocialPostRow,
+  title: string,
+  bodyMd: string,
+  articleId: string,
+): Promise<void> {
+  const manifest = parseMediaManifest(post.media_manifest);
+  const plans = planArticleImages(title, bodyMd);
+  for (const slot of manifest.slots) {
+    if (slot.role !== "inline" || slot.status !== "ok" || !slot.asset_id) continue;
+    const plan = plans.find((item) => item.slotId === slot.id);
+    if (!plan) continue;
+    try {
+      await placeSlotInDocuments(
+        db,
+        { ...post, title, body_md: bodyMd },
+        { ...plan, alt: slot.alt || plan.alt, prompt: slot.prompt || plan.prompt },
+        slot.asset_id,
+        { onlyArticleId: articleId },
+      );
+    } catch (error) {
+      console.warn(`[content-social] 重插內文圖失敗（${articleId}／${slot.id}）：${errorMessage(error)}`);
+    }
+  }
+}
+
+/**
+ * 只重寫站內文章（不動已發佈的社媒稿／平台文案）。
+ * 文章頁在「post 已發佈」或「生成期間 post 被發佈」時都走這裡。
+ */
+async function applyArticleOnlyRewrite(
+  db: Db,
+  post: SocialPostRow,
+  article: RewriteArticleRow,
+  generated: ContentGeneratedArticle,
+  expectedVersion: number,
+  actorId: string | null,
+): Promise<number> {
+  const articleVersion = await writeRewrittenSiteArticle(
+    db,
+    article,
+    generated,
+    expectedVersion,
+    actorId,
+  );
+  await reapplyInlineMediaForArticle(db, post, generated.title, generated.body_md, article.id);
+  return articleVersion;
+}
+
+/** 用現行港式粵語鏈路重寫一篇已有社媒稿，並覆寫已關聯的站內文章。已發佈的稿不改。 */
+async function handleRewritePost(
+  db: Db,
+  body: Record<string, unknown>,
+  options: { timeoutMs?: number } = {},
+): Promise<unknown> {
+  const postId = asTrimmedString(body.post_id);
+  if (!postId) fail(400, "invalid_post", "缺少 post_id");
+  const post = await fetchPostRow(db, postId);
+  if (!post) fail(404, "post_not_found", "找不到此社媒稿");
+  if (LOCKED_POST_STATUSES.has(post.status)) {
+    fail(409, "post_locked", "已發佈或已取消的稿不能重寫");
+  }
+
+  const direction = (asTrimmedString(body.direction) ?? "").slice(0, MAX_REWRITE_DIRECTION_LENGTH);
+  const event = await loadRewriteEventSource(db, post);
+  const { targets, platformByAccount } = await loadRewriteTargets(db, post.id);
+  const llm = await composeRewrittenPost({
+    event,
+    platforms: [...new Set([...platformByAccount.values()])],
+    direction,
+    timeoutMs: options.timeoutMs ?? SERVICE_REWRITE_TIMEOUT_MS,
+  });
+
+  const finalTitle = llm.longform.title;
+  const finalBody = restoreInlineImageMarkers(
+    finalTitle,
+    llm.longform.body_md,
+    parseMediaManifest(post.media_manifest),
+  );
   const { error: updateError } = await db
     .from("content_social_posts")
     .update({
-      title: llm.longform.title,
-      body_md: llm.longform.body_md,
-      body_html: renderMarkdownToHtml(llm.longform.body_md),
+      title: finalTitle,
+      body_md: finalBody,
+      body_html: renderMarkdownToHtml(finalBody),
       generator: "gemini",
-      content_fingerprint: contentFingerprint(llm.longform.title, llm.longform.body_md),
+      content_fingerprint: contentFingerprint(finalTitle, finalBody),
     })
     .eq("id", post.id);
   throwDb(updateError, "更新社媒稿失敗");
@@ -4412,19 +4830,232 @@ async function handleRewritePost(db: Db, body: Record<string, unknown>): Promise
     const platform = platformByAccount.get(target.account_id) || "other";
     const copy = llm.copies[platform];
     if (!copy) continue;
+    // 條件更新：即使 target 在生成期間被標記已發，也不覆寫它的文案。
     const { error: copyError } = await db
       .from("content_social_targets")
       .update({ copy_text: copy })
-      .eq("id", target.id);
+      .eq("id", target.id)
+      .neq("status", "published");
     if (copyError) console.warn(`[content-social] 更新導流失敗（${target.id}）：${dbError(copyError)}`);
   }
+
+  await recordSocialUsage(db, post.id, llm.usage);
 
   const enrich = await enrichSocialPost(db, post.id, Date.now(), { rewriteExisting: true });
   return {
     post_id: post.id,
     event_title: event.title,
-    post_title: llm.longform.title,
+    post_title: finalTitle,
     enrich,
+  };
+}
+
+/**
+ * 審核工作室「內容重新生成」：
+ *   - article_id：重寫站內文章＋對應社媒長文＋所有平台文案（post 已發佈時只重寫文章）。
+ *   - post_id：重寫社媒長文＋所有平台文案（站內文章由文章頁的同一按鈕處理）。
+ * 兩次 LLM 生成都完成後才寫 DB；失敗時原內容不變。
+ */
+async function handleRegenerateContent(
+  db: Db,
+  actor: ContentActor,
+  body: Record<string, unknown>,
+): Promise<RegenerateContentResult> {
+  const direction = (asTrimmedString(body.direction) ?? "").slice(0, MAX_REWRITE_DIRECTION_LENGTH);
+  const postIdInput = asTrimmedString(body.post_id);
+  const articleIdInput = asTrimmedString(body.article_id);
+  if (!postIdInput && !articleIdInput) {
+    fail(400, "invalid_target", "請提供 post_id 或 article_id");
+  }
+
+  let targetArticle: RewriteArticleRow | null = null;
+  let expectedArticleVersion: number | null = null;
+  let postId = "";
+
+  if (articleIdInput) {
+    const articleId = requireUuid(articleIdInput, "invalid_article_id", "缺少有效的 article_id");
+    targetArticle = await loadRewriteArticle(db, articleId);
+    if (!REWRITABLE_ARTICLE_STATUSES.has(targetArticle.status)) {
+      fail(409, "article_locked", `文章目前狀態（${targetArticle.status}）不可重新生成`);
+    }
+    const expectedVersion = Number(body.expected_version);
+    if (!Number.isInteger(expectedVersion) || expectedVersion <= 0) {
+      fail(400, "version_required", "重新生成文章內容必須帶 expected_version");
+    }
+    if (targetArticle.version !== expectedVersion) {
+      fail(409, "version_conflict", "文章已被其他人修改，請重新載入後再試");
+    }
+    expectedArticleVersion = expectedVersion;
+    // 一律由 article_id 反查它自己的社媒稿，不信任前端同時帶來的 post_id（避免文章與 post 對不上）。
+    const resolved = await resolvePostIdForArticle(db, articleId);
+    if (!resolved) {
+      fail(409, "no_social_post", "這篇文章沒有對應的社媒稿，沒有可同步重寫的社媒內容");
+    }
+    postId = resolved;
+  } else if (postIdInput) {
+    postId = requireUuid(postIdInput, "invalid_post_id", "缺少有效的 post_id");
+  }
+
+  if (!postId) fail(400, "invalid_post", "缺少 post_id 或 article_id");
+  const post = await fetchPostRow(db, postId);
+  if (!post) fail(404, "post_not_found", "找不到此社媒稿");
+
+  const event = await loadRewriteEventSource(db, post);
+  const postLocked = LOCKED_POST_STATUSES.has(post.status);
+
+  // 文章頁：社媒稿已發佈（平台文案已鎖）時，只重寫站內文章，不碰已發佈的文案。
+  if (targetArticle && postLocked) {
+    const generated = await composeRewrittenSiteArticle(
+      db,
+      post,
+      targetArticle,
+      event,
+      { title: post.title || event.title, bodyMd: post.body_md || "" },
+      direction,
+    );
+    const articleVersion = await applyArticleOnlyRewrite(
+      db,
+      post,
+      targetArticle,
+      generated,
+      expectedArticleVersion as number,
+      actorUserId(actor),
+    );
+    return {
+      post_id: post.id,
+      post_title: post.title || "",
+      platforms: [],
+      copies: {},
+      target_count: 0,
+      post_updated: false,
+      article_updated: 1,
+      article_version: articleVersion,
+    };
+  }
+  if (postLocked) {
+    fail(409, "post_locked", "已發佈或已取消的稿不能重寫");
+  }
+
+  const { targets, platformByAccount } = await loadRewriteTargets(db, post.id);
+  const llm = await composeRewrittenPost({
+    event,
+    platforms: [...new Set([...platformByAccount.values()])],
+    direction,
+    timeoutMs: REGENERATE_COMPOSE_TIMEOUT_MS,
+  });
+
+  let generatedArticle: ContentGeneratedArticle | null = null;
+  if (targetArticle) {
+    generatedArticle = await composeRewrittenSiteArticle(
+      db,
+      post,
+      targetArticle,
+      event,
+      { title: llm.longform.title, bodyMd: llm.longform.body_md },
+      direction,
+    );
+  }
+
+  const finalTitle = llm.longform.title;
+  const finalBody = restoreInlineImageMarkers(
+    finalTitle,
+    llm.longform.body_md,
+    parseMediaManifest(post.media_manifest),
+  );
+
+  // 生成期間可能有人把這批發佈了：文章頁只寫文章，社媒頁直接 409；兩者都不覆寫已發佈文案。
+  const freshPost = await fetchPostRow(db, post.id);
+  if (!freshPost) fail(404, "post_not_found", "找不到此社媒稿");
+  if (LOCKED_POST_STATUSES.has(freshPost.status)) {
+    if (!targetArticle || !generatedArticle) {
+      fail(409, "post_locked", "社媒稿在生成期間已發佈，平台文案未改動；請重新載入後再試");
+    }
+    const articleVersion = await applyArticleOnlyRewrite(
+      db,
+      freshPost,
+      targetArticle as RewriteArticleRow,
+      generatedArticle as ContentGeneratedArticle,
+      expectedArticleVersion as number,
+      actorUserId(actor),
+    );
+    return {
+      post_id: freshPost.id,
+      post_title: freshPost.title || finalTitle,
+      platforms: [],
+      copies: {},
+      target_count: 0,
+      post_updated: false,
+      article_updated: 1,
+      article_version: articleVersion,
+    };
+  }
+
+  // 文章先做樂觀鎖寫入：若生成期間有人改稿，整次重生不寫入，直接 409。
+  let articleVersion: number | null = null;
+  if (targetArticle && generatedArticle) {
+    articleVersion = await writeRewrittenSiteArticle(
+      db,
+      targetArticle,
+      generatedArticle,
+      expectedArticleVersion as number,
+      actorUserId(actor),
+    );
+  }
+
+  const { error: postError } = await db
+    .from("content_social_posts")
+    .update({
+      title: finalTitle,
+      body_md: finalBody,
+      body_html: renderMarkdownToHtml(finalBody),
+      generator: "gemini",
+      content_fingerprint: contentFingerprint(finalTitle, finalBody),
+    })
+    .eq("id", post.id);
+  throwDb(postError, "更新社媒稿失敗");
+
+  const updatedPlatforms = new Set<string>();
+  for (const target of targets) {
+    if (LOCKED_POST_STATUSES.has(target.status)) continue;
+    const platform = platformByAccount.get(target.account_id) || "other";
+    const copy = llm.copies[platform];
+    if (!copy) continue;
+    // 條件更新：target 在生成期間被標記已發時，DB 不會讓我們覆寫（回 0 列）。
+    const { data: updatedRows, error: copyError } = await db
+      .from("content_social_targets")
+      .update({ copy_text: copy })
+      .eq("id", target.id)
+      .neq("status", "published")
+      .select("id");
+    if (copyError) {
+      console.warn(`[content-social] 更新導流失敗（${target.id}）：${dbError(copyError)}`);
+      continue;
+    }
+    if (!updatedRows || updatedRows.length === 0) continue;
+    updatedPlatforms.add(platform);
+  }
+
+  const updatedCopies: Record<string, string> = {};
+  for (const platform of updatedPlatforms) {
+    const copy = llm.copies[platform];
+    if (copy) updatedCopies[platform] = copy;
+  }
+
+  await recordSocialUsage(db, post.id, llm.usage);
+
+  if (targetArticle && generatedArticle) {
+    await reapplyInlineMediaForArticle(db, freshPost, finalTitle, finalBody, targetArticle.id);
+  }
+
+  return {
+    post_id: post.id,
+    post_title: finalTitle,
+    platforms: [...updatedPlatforms].sort((left, right) => platformOrder(left) - platformOrder(right)),
+    copies: updatedCopies,
+    target_count: targets.length,
+    post_updated: true,
+    article_updated: targetArticle && generatedArticle ? 1 : 0,
+    article_version: articleVersion,
   };
 }
 
@@ -4446,6 +5077,7 @@ const ACTION_HANDLERS: Record<string, ActionHandler> = {
   update_target: (db, _actor, body) => handleUpdateTarget(db, body),
   generate_media: (db, _actor, body) => handleGenerateMedia(db, body),
   rewrite_image_prompt: (_db, _actor, body) => handleRewriteImagePrompt(body),
+  regenerate_content: (db, actor, body) => handleRegenerateContent(db, actor, body),
   schedule_post: (db, _actor, body) => handleSchedulePost(db, body),
   social_package: (db, actor, body) => handleSocialPackage(db, actor, body),
   autopilot_status: (db) => handleAutopilotStatus(db),

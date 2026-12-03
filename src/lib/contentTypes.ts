@@ -463,6 +463,22 @@ export interface ContentArticleDetail {
   publishLogs: ContentPublishLog[];
 }
 
+/**
+ * 審核工作室「內容重新生成」（content-social:regenerate_content）的回應。
+ * platforms 只列實際被改寫的平台；post 已發佈、只重寫站內文章時 post_updated=false。
+ */
+export interface ContentRegenerateResult {
+  post_id: string;
+  post_title: string;
+  platforms: string[];
+  /** 實際寫入的平台文案（工作室右欄可立即換上新稿） */
+  copies: Record<string, string>;
+  target_count: number;
+  post_updated: boolean;
+  article_updated: number;
+  article_version: number | null;
+}
+
 // ============================================================
 // SEO QA（frontend 面板與 generate_article job 共用）
 // ============================================================

@@ -26,13 +26,14 @@ import {
   Save,
   Send,
   ShieldCheck,
+  Sparkles,
   ThumbsDown,
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import type { ContentViewProps } from '@/lib/contentNavigation.ts';
-import type { ContentArticle } from '@/lib/contentTypes.ts';
+import type { ContentArticle, ContentRegenerateResult } from '@/lib/contentTypes.ts';
 import {
   DEFAULT_BRAND_VOICE,
   DEFAULT_SEO_DEFAULTS,
@@ -77,6 +78,7 @@ import {
 import { SeoQaPanel } from './SeoQaPanel';
 import { ImagePickerPanel } from './ImagePickerPanel';
 import { ConfirmDialog } from './ConfirmDialog';
+import { RegenerateContentDialog } from '../RegenerateContentDialog';
 
 /** 這些狀態仍可存草稿／編輯（已發佈、取消等終態不給改） */
 const SAVEABLE_STATUSES = new Set<string>([
@@ -134,6 +136,10 @@ function SiteLayoutPreview({
   onCoverClick,
   assetUrls,
   onImageClick,
+  onRegenerateContent,
+  regenerateContentDisabled = false,
+  regenerateContentBusy = false,
+  regenerateContentTitle,
 }: {
   article: ContentArticle;
   coverUrl: string | null;
@@ -143,6 +149,10 @@ function SiteLayoutPreview({
   onCoverClick?: () => void;
   assetUrls?: Record<string, string>;
   onImageClick?: (slotId: string) => void;
+  onRegenerateContent?: () => void;
+  regenerateContentDisabled?: boolean;
+  regenerateContentBusy?: boolean;
+  regenerateContentTitle?: string;
 }) {
   const cover = coverUrl ? (
     <img src={coverUrl} alt={article.title} className="h-full w-full object-cover" />
@@ -163,9 +173,23 @@ function SiteLayoutPreview({
           <span className="h-1.5 w-1.5 rounded-full bg-teal-500" />
           站點版式預覽
         </div>
-        <div className="flex items-center gap-2 text-[10.5px] text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-end gap-2 text-[10.5px] text-muted-foreground">
           <span className="rounded bg-white px-1.5 py-0.5 font-mono">{domain || 'your-site.com'}</span>
           <span>820px 正文寬</span>
+          {onRegenerateContent && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-6 gap-1 border-teal-200 px-1.5 text-[10.5px] text-teal-700 hover:bg-teal-50"
+              disabled={regenerateContentDisabled || regenerateContentBusy}
+              onClick={onRegenerateContent}
+              title={regenerateContentTitle}
+            >
+              {regenerateContentBusy ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />}
+              內容重新生成
+            </Button>
+          )}
         </div>
       </div>
 
@@ -264,6 +288,8 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [rightTab, setRightTab] = useState<'qa' | 'images'>('qa');
   const [regenSlot, setRegenSlot] = useState<string | null>(null);
+  const [contentRegenOpen, setContentRegenOpen] = useState(false);
+  const [regeneratingContent, setRegeneratingContent] = useState(false);
   const [promptDraft, setPromptDraft] = useState('');
   const [promptDirection, setPromptDirection] = useState('');
   const [rewritingPrompt, setRewritingPrompt] = useState(false);
@@ -274,7 +300,35 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
   const [seoColumnHeight, setSeoColumnHeight] = useState(0);
 
   const loadedVersionRef = useRef<string | null>(null);
-  const linkedPostId = socialPostId(detail?.article);
+  const articleId = detail?.article?.id ?? '';
+  const checksPostId = socialPostId(detail?.article);
+  const [linkLookup, setLinkLookup] = useState<{ articleId: string; postId: string } | null>(null);
+  const linkedPostId =
+    checksPostId || (linkLookup?.articleId === articleId ? linkLookup.postId : '');
+
+  // 舊版文章只有 checks.post_id；新版是 content_social_site_articles 關聯。
+  // checks 沒有值時才查關聯表，查到才放進 state（用 articleId 綁定，避免換文章時沿用上一篇）。
+  useEffect(() => {
+    if (checksPostId || !articleId) {
+      setLinkLookup(null);
+      return;
+    }
+    let cancelled = false;
+    void supabase
+      .from('content_social_site_articles')
+      .select('post_id')
+      .eq('article_id', articleId)
+      .limit(1)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (cancelled) return;
+        const postId = data && typeof data.post_id === 'string' ? data.post_id : '';
+        setLinkLookup(postId ? { articleId, postId } : null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [articleId, checksPostId]);
 
   useEffect(() => {
     if (!linkedPostId) {
@@ -664,7 +718,7 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
       return;
     }
     setGeneratingSlots((current) => new Set(current).add(slotId));
-    const postId = socialPostId(article);
+    const postId = linkedPostId;
     const task = postId
       ? invokeContentFunction('content-social', {
           action: 'generate_media',
@@ -688,6 +742,68 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
           return next;
         });
       });
+  };
+
+  const openRegenerateContent = () => {
+    if (dirty) {
+      toast.info('請先儲存草稿，再重新生成內容。');
+      return;
+    }
+    if (!linkedPostId) {
+      toast.error('這篇文章沒有對應的社媒稿，沒有可同步重寫的社媒內容。');
+      return;
+    }
+    setContentRegenOpen(true);
+  };
+
+  const handleRegenerateContent = async (direction: string) => {
+    if (!detail || !article) return;
+    if (dirty) {
+      toast.info('請先儲存草稿，再重新生成內容。');
+      return;
+    }
+    if (!linkedPostId) {
+      toast.error('這篇文章沒有對應的社媒稿，沒有可同步重寫的社媒內容。');
+      return;
+    }
+    setRegeneratingContent(true);
+    try {
+      const result = await invokeContentFunction<ContentRegenerateResult>('content-social', {
+        action: 'regenerate_content',
+        article_id: article.id,
+        expected_version: article.version,
+        direction,
+      });
+      // 版本會 +1；強制編輯器以最新版本重設，避免畫面停留在舊草稿。
+      loadedVersionRef.current = null;
+      await refresh();
+      setContentRegenOpen(false);
+      if (result.article_updated === 0) {
+        toast.warning('內容已重寫，但站內文章未更新', {
+          description: '文章在生成期間被其他人修改或狀態已改變，請重新載入後再試。',
+        });
+      } else if (!result.post_updated) {
+        toast.success('已重新生成內容', {
+          description: '社媒稿已發佈，平台文案保持不變；站內文章已更新。',
+        });
+      } else {
+        toast.success('已重新生成內容', {
+          description:
+            result.platforms.length > 0
+              ? `站內文章、社媒長文與 ${result.platforms.length} 個平台導流已更新。`
+              : '站內文章與社媒長文已更新；這批尚未綁定平台帳號。',
+        });
+      }
+    } catch (error: unknown) {
+      if (isVersionConflictError(error)) {
+        setContentRegenOpen(false);
+        handleVersionConflict();
+        return;
+      }
+      toast.error(contentErrorMessage(error));
+    } finally {
+      setRegeneratingContent(false);
+    }
   };
 
   return (
@@ -804,6 +920,16 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
             assetUrls={assetUrls}
             onImageClick={canWrite && saveable ? openRegenerate : undefined}
             onCoverClick={canWrite && saveable ? () => openRegenerate('cover') : undefined}
+            onRegenerateContent={canWrite && saveable ? openRegenerateContent : undefined}
+            regenerateContentDisabled={!linkedPostId || busy}
+            regenerateContentBusy={regeneratingContent}
+            regenerateContentTitle={
+              !linkedPostId
+                ? '這篇文章不是由社媒熱點生成，沒有可同步重寫的社媒文案'
+                : dirty
+                  ? '有未保存變更；請先存草稿或重新載入，再重新生成內容'
+                  : '用同一個熱點重寫站內文章，並一併更新社媒長文與各平台導流'
+            }
           />
         </div>
 
@@ -1169,6 +1295,14 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <RegenerateContentDialog
+        open={contentRegenOpen}
+        onOpenChange={setContentRegenOpen}
+        busy={regeneratingContent}
+        includesSiteArticle
+        onConfirm={handleRegenerateContent}
+      />
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
   Loader2,
   Pencil,
   Send,
+  Sparkles,
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -26,6 +27,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { contentErrorMessage } from '@/lib/contentApi';
+import { can } from '@/lib/contentPermissions.ts';
+import { useAuth } from '@/context/AuthContext';
 import { cn } from '@/lib/utils';
 import { formatZoneDateTime, HONG_KONG_TIME_ZONE } from '@/lib/contentFormat.ts';
 import { nextPublishAtHkt, socialPlatformLabel } from '@/lib/contentSocialGenerate.ts';
@@ -49,6 +52,7 @@ import {
 } from '@/lib/contentDomains.ts';
 import { imagePromptCopiesSource, paragraphBeforeImage } from '@/lib/contentImagePlacement';
 import { ImagePromptRewriteFields, requestImagePromptRewrite } from '../ImagePromptRewrite';
+import { RegenerateContentDialog } from '../RegenerateContentDialog';
 
 type PlatformGroup = ReturnType<typeof groupTargetsByPlatform>[number];
 
@@ -145,7 +149,9 @@ interface StudioBodyProps {
 }
 
 function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
-  const { acting, mediaActing, refresh, updatePost, updateTarget, review, buildPackage, markPublished, generateMedia } = workspace;
+  const { systemUser } = useAuth();
+  const canWrite = can({ role: systemUser?.role ?? null }, 'write');
+  const { acting, mediaActing, refresh, updatePost, updateTarget, review, buildPackage, markPublished, generateMedia, regenerateContent } = workspace;
   const meta = socialPostStatusMeta(post.status);
   const groups = useMemo(() => groupTargetsByPlatform(post.targets), [post.targets]);
   const [editing, setEditing] = useState(false);
@@ -153,6 +159,7 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
   const [bodyMd, setBodyMd] = useState(post.body_md);
   const [copies, setCopies] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState<string | null>(null);
+  const [contentRegenOpen, setContentRegenOpen] = useState(false);
 
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduleValue, setScheduleValue] = useState('');
@@ -175,6 +182,14 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [post.id]);
 
+  // 內容被重新生成／其他使用者改稿後，非編輯狀態要同步本地草稿；
+  // 否則再按「編輯長文」會拿到上一版，儲存時把新內容蓋回去。
+  useEffect(() => {
+    if (editing) return;
+    setTitle(post.title);
+    setBodyMd(post.body_md);
+  }, [post.title, post.body_md, editing]);
+
   useEffect(() => {
     setCopies((previous) => {
       const next: Record<string, string> = {};
@@ -195,6 +210,7 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
   const retryingFailed = mediaActing.has(`media:failed:${post.id}`);
   const slotBusy = (slotId: string) => mediaActing.has(`media:${slotId}:${post.id}`);
   const mediaEditable = !['published', 'publishing', 'cancelled'].includes(post.status);
+  const regeneratingContent = acting === `regenerate:${post.id}`;
 
   const rewritePrompt = async (slotId: string, direction: string) => {
     const requestId = promptRequestRef.current + 1;
@@ -243,6 +259,43 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
     void generateMedia(post.id, { slotId, prompt }).catch((thrown) => {
       toast.error(thrown instanceof Error ? thrown.message : '生成圖片失敗');
     });
+  };
+
+  const openContentRegenerate = () => {
+    if (!canWrite) {
+      toast.error('你的角色沒有重新生成內容的權限。');
+      return;
+    }
+    if (editing) {
+      toast.info('請先儲存或取消編輯，再重新生成內容。');
+      return;
+    }
+    if (!mediaEditable) {
+      toast.info('已發佈或已取消的批次不能重新生成內容。');
+      return;
+    }
+    setContentRegenOpen(true);
+  };
+
+  const submitContentRegenerate = async (direction: string) => {
+    try {
+      const result = await regenerateContent(post.id, direction || undefined);
+      // 右欄的 textarea 有自己的本地 state；用回應的新文案直接覆蓋，
+      // 避免下一次 groups 同步時把舊文案保留成「使用者未儲存的編輯」。
+      if (result.copies && Object.keys(result.copies).length > 0) {
+        setCopies(result.copies);
+      }
+      const labels = result.platforms.map((platform) => socialPlatformLabel(platform));
+      const description = !result.post_updated
+        ? '社媒稿已發佈，平台文案保持不變。'
+        : labels.length > 0
+          ? `長文與 ${labels.length} 個平台文案已更新：${labels.join('、')}。`
+          : '長文已更新；這批尚未綁定平台帳號。';
+      toast.success('已重新生成內容', { description });
+      setContentRegenOpen(false);
+    } catch (thrown) {
+      toast.error(contentErrorMessage(thrown));
+    }
   };
 
   const saveArticle = async () => {
@@ -393,18 +446,39 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)]">
         <section className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-4 shadow-card">
-          <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-1.5 text-[13px] font-bold text-[#0d1a2d]">
               <FileText size={14} className="text-teal-600" /> 站內長文
             </h2>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 px-2 text-[11.5px]"
-              onClick={() => setEditing((current) => !current)}
-            >
-              <Pencil size={12} /> {editing ? '取消編輯' : '編輯長文'}
-            </Button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 px-2 text-[11.5px]"
+                onClick={() => setEditing((current) => !current)}
+              >
+                <Pencil size={12} /> {editing ? '取消編輯' : '編輯長文'}
+              </Button>
+              {canWrite && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1 border-teal-200 px-2 text-[11.5px] text-teal-700 hover:bg-teal-50"
+                  disabled={!!acting || regeneratingContent || editing || !mediaEditable}
+                  onClick={openContentRegenerate}
+                  title={
+                    !mediaEditable
+                      ? '已發佈或已取消的批次不能重新生成內容'
+                      : editing
+                        ? '請先儲存或取消編輯，再重新生成內容'
+                        : '用同一個熱點重寫這篇長文，並一併重寫各平台導流文案'
+                  }
+                >
+                  {regeneratingContent ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                  內容重新生成
+                </Button>
+              )}
+            </div>
           </div>
           {editing ? (
             <div className="space-y-2">
@@ -657,6 +731,14 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <RegenerateContentDialog
+        open={contentRegenOpen}
+        onOpenChange={setContentRegenOpen}
+        busy={regeneratingContent}
+        platforms={groups.map((group) => group.platform)}
+        onConfirm={submitContentRegenerate}
+      />
     </div>
   );
 }

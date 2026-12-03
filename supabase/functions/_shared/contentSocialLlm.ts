@@ -126,6 +126,14 @@ export interface SocialLlmInput {
   model?: string;
   /** 覆寫輸出上限（推理型模型太大會很慢） */
   maxTokens?: number;
+  /**
+   * 重新生成（審核工作室「內容重新生成」）。
+   * 只有 true 才會在 prompt 加入「換角度、換標題與段落結構」的要求；
+   * 初始產稿（create_event）不傳，維持原本 prompt 不變。
+   */
+  regenerate?: boolean;
+  /** 這次重新生成的編輯方向（可選，最多 200 字） */
+  direction?: string;
 }
 
 export interface SocialLlmResult {
@@ -291,6 +299,7 @@ export async function listImageModels(timeoutMs = 20_000): Promise<{
 
 function buildPrompt(input: SocialLlmInput): string {
   const platforms = [...new Set(input.platforms.filter(Boolean))];
+  const direction = (input.direction || "").replace(/\s+/g, " ").trim().slice(0, 200);
   const copySpec = platforms
     .map((platform) => `  "${platform}": "${PLATFORM_RULES[platform] || PLATFORM_RULES.other}"`)
     .join(",\n");
@@ -304,6 +313,14 @@ function buildPrompt(input: SocialLlmInput): string {
     input.groupName ? `品牌組：${input.groupName}` : "",
     input.eventUrl ? `原文連結：${input.eventUrl}` : "",
     "",
+    ...(input.regenerate
+      ? [
+          "## 這次是重新生成",
+          "請換一個切入角度、標題與段落結構重寫；標題與各平台文案都要和上一版不同，不要沿用上一版的段落標題。",
+          direction ? `編輯指定方向：${direction}` : "",
+          "",
+        ]
+      : []),
     "## 語言與標題",
     HK_WRITTEN_RULES,
     "",
