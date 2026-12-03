@@ -73,6 +73,16 @@ import { AltRunHistory } from './AltRunHistory';
 import { FramerPasteGuide } from './FramerPasteGuide';
 import { PageSummaryCard } from './PageSummaryCard';
 
+function canonicalPageUrl(raw: string): string {
+  try {
+    const url = new URL(normalizePageUrl(raw));
+    if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, '');
+    return url.href;
+  } catch {
+    return raw.trim();
+  }
+}
+
 function runMatchesSite(
   run: Pick<AltRunRow, 'site_id' | 'page_host' | 'page_url'>,
   site: { id: string; domainUrl?: string },
@@ -551,6 +561,34 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   );
   const exportableCount = liveSuggestions.filter(isExportableSuggestion).length;
   const failedCount = suggestions.filter((suggestion) => suggestion.status === 'failed').length;
+
+  const openInventoryRun = useCallback(
+    async (runId: string) => {
+      latestRequestRef.current += 1;
+      applyingRunRef.current = true;
+      setView('single');
+      replaceAltPilotView('single');
+      setRunLoading(true);
+      setError(null);
+      try {
+        const bundle = await fetchAltRunBundle(runId);
+        const pageKey = canonicalPageUrl(bundle.run.page_url);
+        const history =
+          bundle.run.generated_count > 0
+            ? bundle.run
+            : (await listAltRuns(100, bundle.run.site_id)).find(
+                (row) => row.generated_count > 0 && canonicalPageUrl(row.page_url) === pageKey,
+              );
+        await loadRun((history || bundle.run).id);
+      } catch (openError) {
+        applyingRunRef.current = false;
+        setRunLoading(false);
+        if (isAltSchemaMissing(openError)) setSchemaMissing(true);
+        else setError(altErrorMessage(openError));
+      }
+    },
+    [loadRun],
+  );
 
   const handleSiteChange = (nextSiteId: string) => {
     if (applyingRunRef.current) {
@@ -1095,10 +1133,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
                 void refreshRuns();
               }}
               onOpenRun={(runId) => {
-                setView('single');
-                replaceAltPilotView('single');
-                replaceRunHash(runId);
-                void loadRun(runId);
+                void openInventoryRun(runId);
               }}
               disabled={Boolean(settings && !settings.enabled)}
               viewSwitch={viewTabs}
