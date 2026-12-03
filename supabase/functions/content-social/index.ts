@@ -2176,7 +2176,8 @@ async function generateOneSlot(
     return {
       ...slot,
       status: "failed",
-      asset_id: null,
+      // 失敗的重生不應清掉之前已成功的圖片；保留舊 asset_id，前端仍可看到舊圖並再試。
+      asset_id: slot.asset_id ?? null,
       error: (error instanceof Error ? error.message : "生圖失敗").slice(0, 300),
     };
   }
@@ -2295,7 +2296,9 @@ async function mergeMediaSlot(db: Db, postId: string, slot: MediaSlot): Promise<
   throw new Error("配圖狀態剛被另一張圖更新，請再試一次");
 }
 
-async function findNextQueued(db: Db): Promise<{ postId: string; slotId: string } | null> {
+async function findNextQueued(
+  db: Db,
+): Promise<{ postId: string; slotId: string; queuedAt: string } | null> {
   const { data, error } = await db
     .from("content_social_posts")
     .select("id, media_manifest")
@@ -2311,7 +2314,39 @@ async function findNextQueued(db: Db): Promise<{ postId: string; slotId: string 
       if (!best || at < best.at) best = { postId: row.id, slotId: slot.id, at };
     }
   }
-  return best ? { postId: best.postId, slotId: best.slotId } : null;
+  return best ? { postId: best.postId, slotId: best.slotId, queuedAt: best.at } : null;
+}
+
+/**
+ * 先認領排隊中的圖片（原子地把 queued_at 換成現在時間）才開始生成。
+ * 沒有這一步，兩個 resume_queue 請求會同時揀到同一張，後完成的一個
+ * 會用 failed 覆蓋已成功的圖片。認領失敗代表別人已接手，直接返回。
+ */
+async function claimQueuedSlot(
+  db: Db,
+  postId: string,
+  slotId: string,
+  expectedQueuedAt: string,
+): Promise<boolean> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const post = await fetchPostRow(db, postId);
+    if (!post) return false;
+    const manifest = parseMediaManifest(post.media_manifest);
+    const slot = manifest.slots.find((item) => item.id === slotId);
+    if (!slot || slot.status !== "queued" || (slot.queued_at || "9999") !== expectedQueuedAt) {
+      return false;
+    }
+    slot.queued_at = new Date().toISOString();
+    let query = db
+      .from("content_social_posts")
+      .update({ media_manifest: { slots: manifest.slots } })
+      .eq("id", postId);
+    if (post.updated_at) query = query.eq("updated_at", post.updated_at);
+    const { data, error } = await query.select("id");
+    if (error) throw new Error(error.message);
+    if (data && data.length > 0) return true;
+  }
+  return false;
 }
 
 function continueQueuedMedia(delayMs = 0): void {
@@ -2336,6 +2371,8 @@ function continueQueuedMedia(delayMs = 0): void {
 async function resumeQueuedMedia(db: Db): Promise<void> {
   const next = await findNextQueued(db);
   if (!next) return;
+  // 認領失敗＝另一個請求已經接手同一張，這輪不再重複生成。
+  if (!(await claimQueuedSlot(db, next.postId, next.slotId, next.queuedAt))) return;
   const post = await fetchPostRow(db, next.postId);
   if (!post) return;
   const slot = parseMediaManifest(post.media_manifest).slots.find((item) => item.id === next.slotId);
