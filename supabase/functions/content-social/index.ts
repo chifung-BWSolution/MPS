@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import JSZip from "npm:jszip@3.10.1";
+import { Image, decode as decodeImage } from "npm:imagescript@4.2.1";
 import {
   actorUserId,
   dbError,
@@ -215,7 +216,7 @@ const READY_STATUS_SET: ReadonlySet<string> = new Set(READY_STATUSES);
 /** 建熱點卻沒有任何可產稿的組／帳號時的回應（第一次使用最常撞到，訊息要說真話） */
 const NO_ACCOUNTS_MESSAGE = "請先建立品牌組與社群帳號";
 
-const SERVICE_ACTIONS = new Set(["auto_tick", "llm_check", "dedupe_cleanup", "rewrite_post"]);
+const SERVICE_ACTIONS = new Set(["auto_tick", "llm_check", "dedupe_cleanup", "rewrite_post", "backfill_scores"]);
 
 /** 自動營運總開關（存在 content_settings.feature_flags.social_autopilot；缺省＝開啟） */
 const AUTOPILOT_FLAG = "social_autopilot";
@@ -1016,6 +1017,32 @@ async function loadRoster(db: Db): Promise<GroupWithAccounts[]> {
  *
  * 回傳「本次新建」的稿件；既有稿件不回傳（維持原本 API 語義）。
  */
+/**
+ * 產稿前強制評分：沒有分數就不建卡片，確保每張新卡片都有話題評分。
+ * 評分失敗會拋錯，呼叫端（auto_tick／手動生成）保留事件，下一輪再試。
+ */
+async function ensureEventScored(db: Db, event: HotEventRow): Promise<void> {
+  if (Number(event.score) > 0) return;
+  const scores = await scoreSocialTopics(
+    [{
+      id: event.id,
+      title: event.title,
+      summary: event.summary,
+      heat: event.heat,
+      source: event.source,
+    }],
+    15_000,
+  );
+  const score = scores.get(event.id);
+  if (!score) throw new Error("話題評分失敗，已停止產稿");
+  const { error } = await db
+    .from("content_hot_events")
+    .update({ score })
+    .eq("id", event.id);
+  throwDb(error, "寫入話題評分失敗");
+  event.score = score;
+}
+
 async function generateForEvent(
   db: Db,
   event: HotEventRow,
@@ -1042,6 +1069,9 @@ async function generateForEvent(
     await markEventUsed(db, event);
     return [];
   }
+
+  // 建立新卡片前先確保有話題評分；沒有分數就不產稿。
+  await ensureEventScored(db, event);
 
   // 2) 第一次產稿：整件事只呼叫一次模型、只寫一篇稿
   const accounts = uniqueRosterAccounts(eligible);
@@ -2159,6 +2189,33 @@ async function generateSlotImage(
   }
 }
 
+/** 第一次生成與重新生成共用：圖片高度超過 960p 時，等比例縮到 960p。 */
+const MAX_GENERATED_IMAGE_HEIGHT = 960;
+
+async function limitGeneratedImageTo960p(image: GeneratedSlotImage): Promise<GeneratedSlotImage> {
+  if (!image.height || image.height <= MAX_GENERATED_IMAGE_HEIGHT) return image;
+  const targetHeight = MAX_GENERATED_IMAGE_HEIGHT;
+  const targetWidth = Math.max(
+    1,
+    Math.round((Number(image.width) || 1) * targetHeight / image.height),
+  );
+  try {
+    const decoded = await decodeImage(image.bytes);
+    if (!(decoded instanceof Image)) throw new Error("不是靜態圖片");
+    decoded.resize(targetWidth, targetHeight);
+    const bytes = await decoded.encodeJPEG({ quality: 85 });
+    return {
+      ...image,
+      bytes,
+      mimeType: "image/jpeg",
+      width: targetWidth,
+      height: targetHeight,
+    };
+  } catch (error) {
+    throw new Error(`圖片壓縮至 960p 失敗：${errorMessage(error)}`);
+  }
+}
+
 async function generateOneSlot(
   db: Db,
   post: SocialPostRow,
@@ -2221,6 +2278,7 @@ async function generateOneSlot(
       }
       throw error;
     }
+    image = await limitGeneratedImageTo960p(image);
     const extension = image.mimeType.includes("jpeg") ? "jpg" : "png";
     const storagePath = `social/${post.id}/${slot.id}-${Date.now()}.${extension}`;
     const blob = new Blob([image.bytes], { type: image.mimeType });
@@ -3001,6 +3059,82 @@ async function handleAutoTick(
  * 會實際打一次小請求，回傳模型、token 用量與樣本標題；
  * 失敗時回 ok:false 但不拋錯，方便維運一眼看出是 key、額度還是格式問題。
  */
+/**
+ * 服務專用：補評分所有未評分熱點（含已生成／已忽略），每次最多 20 個。
+ * 回傳 scored 與 remaining，呼叫端重複呼叫直到 remaining = 0。
+ */
+async function handleBackfillScores(db: Db): Promise<unknown> {
+  const { data, error } = await db
+    .from("content_hot_events")
+    .select("id, title, summary, heat, source, score, status, created_at")
+    .or("score.is.null,score.eq.0")
+    .order("created_at", { ascending: true })
+    .limit(10);
+  throwDb(error, "讀取未評分熱點失敗");
+  const rows = (data ?? []) as HotEventRow[];
+  if (rows.length === 0) return { ok: true, scored: 0, remaining: 0 };
+
+  let scores = new Map<string, number>();
+  let batchError: string | null = null;
+  try {
+    scores = await scoreSocialTopics(
+      rows.map((event) => ({
+        id: event.id,
+        title: event.title,
+        summary: event.summary,
+        heat: event.heat,
+        source: event.source,
+      })),
+      12_000,
+    );
+  } catch (error) {
+    batchError = errorMessage(error);
+    console.warn(`[content-social] 批次評分失敗，改為逐篇：${batchError}`);
+    // 批次失敗時逐篇補救；每篇最多 4 秒 × 2 模型，避免拖過 Edge 時限。
+    for (const event of rows) {
+      try {
+        const one = await scoreSocialTopics(
+          [{
+            id: event.id,
+            title: event.title,
+            summary: event.summary,
+            heat: event.heat,
+            source: event.source,
+          }],
+          4_000,
+        );
+        for (const [id, score] of one) scores.set(id, score);
+      } catch (oneError) {
+        console.warn(`[content-social] 單篇評分失敗（${event.id}）：${errorMessage(oneError)}`);
+      }
+    }
+  }
+
+  for (const [id, score] of scores) {
+    const { error: updateError } = await db
+      .from("content_hot_events")
+      .update({ score })
+      .eq("id", id);
+    if (updateError) throwDb(updateError, "寫入話題評分失敗");
+  }
+
+  const { count, error: countError } = await db
+    .from("content_hot_events")
+    .select("id", { count: "exact", head: true })
+    .or("score.is.null,score.eq.0");
+  throwDb(countError, "統計未評分熱點失敗");
+  return {
+    ok: scores.size > 0,
+    scored: scores.size,
+    remaining: count ?? 0,
+    ...(batchError ? { batch_error: batchError.slice(0, 200) } : {}),
+  };
+}
+
+
+
+
+
 async function handleLlmCheck(body: Record<string, unknown> = {}): Promise<unknown> {
   const configured = grokConfigured();
   const mode = asTrimmedString(body.mode) || "generate";
@@ -5409,6 +5543,7 @@ const ACTION_HANDLERS: Record<string, ActionHandler> = {
   autopilot_status: (db) => handleAutopilotStatus(db),
   set_autopilot: (db, _actor, body) => handleSetAutopilot(db, body),
   auto_tick: (db) => handleAutoTick(db),
+  backfill_scores: (db) => handleBackfillScores(db),
   dedupe_cleanup: (db, _actor, body) => handleDedupeCleanup(db, body),
   llm_check: (_db, _actor, body) => handleLlmCheck(body),
   rewrite_post: (db, _actor, body) => handleRewritePost(db, body),
