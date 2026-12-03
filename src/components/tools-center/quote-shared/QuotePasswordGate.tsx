@@ -98,23 +98,32 @@ export function QuotePasswordGate({ variant, children }: Props) {
   }
 
   return (
-    <div className="flex min-h-[calc(100vh-160px)] items-center justify-center rounded-xl bg-neutral-50 px-4">
+    <div className="flex min-h-[calc(100vh-160px)] items-center justify-center rounded-xl bg-[#f6f5f2] p-6">
       <form
         onSubmit={submit}
-        className="w-full max-w-sm space-y-4 rounded-xl border border-neutral-200 bg-white p-8"
+        className="w-full max-w-sm rounded-2xl bg-white p-8 text-center shadow-sm"
       >
-        <h1 className="text-lg font-semibold">我們的目標是</h1>
-        <Input
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-stone-900 text-white">
+          <Lock className="h-5 w-5" />
+        </div>
+        <h1 className="mt-5 text-3xl" style={{ fontFamily: 'Georgia, serif' }}>BW</h1>
+        <p className="mt-1 text-xs text-stone-500">提示：我們的目標是</p>
+        <input
           autoFocus
+          type="password"
+          placeholder="請輸入密碼"
           value={value}
           onChange={(event) => {
             setValue(event.target.value);
             setError(false);
           }}
-          placeholder="請輸入答案"
+          className="mt-8 w-full border-0 border-b border-stone-300 bg-transparent pb-2 text-center text-sm text-stone-800 outline-none placeholder:text-stone-400 focus:border-stone-900"
         />
-        {error && <p className="text-sm text-destructive">答案錯誤，無法進入</p>}
-        <Button type="submit" className="w-full">
+        {error && <p className="mt-2 text-xs text-red-500">密碼錯誤</p>}
+        <Button
+          type="submit"
+          className="mt-6 w-full rounded-full bg-stone-900 text-white hover:bg-stone-700"
+        >
           進入
         </Button>
       </form>

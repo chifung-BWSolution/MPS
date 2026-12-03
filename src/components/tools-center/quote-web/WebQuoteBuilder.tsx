@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
-import { ArrowLeft, Download, Eye, Loader2, Save } from 'lucide-react';
+import { ArrowLeft, Eye, Loader2, Printer, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { invokeContentFunction } from '@/lib/contentApi';
+import { printQuoteElement } from '@/lib/quotePrint';
 import {
   defaultTerms,
   emptyWebQuoteForm,
@@ -11,7 +12,7 @@ import {
   todayISO,
   webQuoteTotal,
 } from '@/lib/webQuoteTemplates';
-import { exportWebQuotePdf, waitForWebQuoteImages } from '@/lib/webQuotePdf';
+import { exportWebQuoteImage, exportWebQuotePdf, waitForWebQuoteImages } from '@/lib/webQuotePdf';
 import type { PriceItem, QuoteGalleryImage, QuoteImageCategory } from '@/types/quoteResources';
 import type { WebQuote, WebQuoteForm as WebQuoteFormState, WebQuoteItem } from '@/types/webQuote';
 import { A4PreviewModal } from './A4PreviewModal';
@@ -21,6 +22,7 @@ import { WebQuotePreview } from './WebQuotePreview';
 import { WebTermsEditor } from './WebTermsEditor';
 import { QuoteSection } from '../quote-shared/QuoteSection';
 import { EventAppendixPicker } from '../quote-event/EventAppendixPicker';
+import { QuoteDownloadButton, type QuoteDownloadFormat } from '../quote-shared/QuoteDownloadButton';
 
 interface Props {
   quote: WebQuote | null;
@@ -138,7 +140,7 @@ export function WebQuoteBuilder({
     setBusy('');
   };
 
-  const download = async () => {
+  const download = async (format: QuoteDownloadFormat) => {
     if (!previewRef.current) {
       toast.error('預覽尚未準備好，請稍後再試');
       return;
@@ -147,17 +149,39 @@ export function WebQuoteBuilder({
     try {
       await waitForWebQuoteImages(previewRef.current);
       const safeClient = (form.client || 'client').replace(/[\\/:*?"<>|]+/g, '-');
-      const filename = `BWTQuote-${safeClient}-${form.no.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
-      await exportWebQuotePdf(
-        previewRef.current,
-        filename,
-        `BW Solution Limited  |  Quotation No. ${form.no}`,
-      );
-      toast.success('PDF 已匯出');
+      const safeNo = form.no.replace(/[\\/:*?"<>|]+/g, '-');
+      const filenameBase = `BWTQuote-${safeClient}-${safeNo}`;
+      if (format === 'pdf') {
+        await exportWebQuotePdf(
+          previewRef.current,
+          `${filenameBase}.pdf`,
+          `BW Solution Limited  |  Quotation No. ${form.no}`,
+        );
+        toast.success('PDF 已匯出');
+      } else {
+        await exportWebQuoteImage(
+          previewRef.current,
+          `${filenameBase}.${format === 'jpg' ? 'jpg' : 'png'}`,
+          format,
+        );
+        toast.success(`${format.toUpperCase()} 已匯出`);
+      }
     } catch (pdfError) {
-      toast.error(pdfError instanceof Error ? pdfError.message : 'PDF 匯出失敗');
+      toast.error(pdfError instanceof Error ? pdfError.message : '匯出失敗');
     }
     setBusy('');
+  };
+
+  const printQuote = () => {
+    if (!previewRef.current) {
+      toast.error('預覽尚未準備好，請稍後再試');
+      return;
+    }
+    try {
+      printQuoteElement(previewRef.current);
+    } catch (printError) {
+      toast.error(printError instanceof Error ? printError.message : '打印失敗');
+    }
   };
 
   return (
@@ -177,9 +201,13 @@ export function WebQuoteBuilder({
           {busy === 'save' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4 mr-1" />}
           儲存
         </Button>
-        <Button onClick={() => void download()} disabled={!!busy}>
-          {busy === 'pdf' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4 mr-1" />}
-          PDF
+        <QuoteDownloadButton
+          disabled={!!busy}
+          loading={busy === 'pdf'}
+          onDownload={(format) => void download(format)}
+        />
+        <Button variant="outline" onClick={printQuote} disabled={!!busy}>
+          <Printer className="w-4 h-4 mr-1" />打印
         </Button>
       </div>
 

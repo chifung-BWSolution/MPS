@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
-import { ArrowLeft, Download, Eye, Loader2, Save, Sparkles } from 'lucide-react';
+import { ArrowLeft, Eye, Loader2, Printer, Save, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { emptyQuote, normalizeEventQuote, withTermDefaults } from '@/lib/eventQuote';
-import { exportQuotePdf, waitForPreviewImages } from '@/lib/eventQuotePdf';
+import { exportQuoteImage, exportQuotePdf, waitForPreviewImages } from '@/lib/eventQuotePdf';
+import { printQuoteElement } from '@/lib/quotePrint';
 import type {
   EventQuote,
   EventQuoteItem,
@@ -21,6 +22,7 @@ import { EventQuotePreview } from './EventQuotePreview';
 import { EventQuotePreviewDialog } from './EventQuotePreviewDialog';
 import { EventTermsEditor } from './EventTermsEditor';
 import { QuoteSection } from '../quote-shared/QuoteSection';
+import { QuoteDownloadButton, type QuoteDownloadFormat } from '../quote-shared/QuoteDownloadButton';
 
 interface Props {
   quote: EventQuote | null;
@@ -42,7 +44,7 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
 
   const set = (patch: Partial<EventQuote>) => setQ((prev) => ({ ...prev, ...patch }));
   const paySum = Number(q.payment_1) + (q.installments === 2 ? Number(q.payment_2) : 0);
-  const filename = `BWLQuote-${(q.title || 'quote').replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
+  const filenameBase = `BWLQuote-${(q.title || 'quote').replace(/[\\/:*?"<>|]+/g, '-')}`;
 
   const validate = (): boolean => {
     if (paySum !== 100) {
@@ -65,7 +67,7 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
     setBusy('');
   };
 
-  const download = async () => {
+  const download = async (format: QuoteDownloadFormat) => {
     if (!validate()) return;
     if (!previewRef.current) {
       toast.error('預覽尚未準備好，請稍後再試');
@@ -74,12 +76,33 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
     setBusy('pdf');
     try {
       await waitForPreviewImages(previewRef.current);
-      await exportQuotePdf(previewRef.current, filename);
-      toast.success('PDF 已匯出');
+      if (format === 'pdf') {
+        await exportQuotePdf(previewRef.current, `${filenameBase}.pdf`);
+        toast.success('PDF 已匯出');
+      } else {
+        await exportQuoteImage(
+          previewRef.current,
+          `${filenameBase}.${format === 'jpg' ? 'jpg' : 'png'}`,
+          format,
+        );
+        toast.success(`${format.toUpperCase()} 已匯出`);
+      }
     } catch (pdfError) {
-      toast.error(pdfError instanceof Error ? pdfError.message : 'PDF 匯出失敗');
+      toast.error(pdfError instanceof Error ? pdfError.message : '匯出失敗');
     }
     setBusy('');
+  };
+
+  const printQuote = () => {
+    if (!previewRef.current) {
+      toast.error('預覽尚未準備好，請稍後再試');
+      return;
+    }
+    try {
+      printQuoteElement(previewRef.current);
+    } catch (printError) {
+      toast.error(printError instanceof Error ? printError.message : '打印失敗');
+    }
   };
 
   const importAi = (result: { overview: string; items: EventQuoteItem[] }) => {
@@ -111,9 +134,13 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
           {busy === 'save' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4 mr-1" />}
           儲存
         </Button>
-        <Button onClick={() => void download()} disabled={!!busy}>
-          {busy === 'pdf' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4 mr-1" />}
-          PDF
+        <QuoteDownloadButton
+          disabled={!!busy}
+          loading={busy === 'pdf'}
+          onDownload={(format) => void download(format)}
+        />
+        <Button variant="outline" onClick={printQuote} disabled={!!busy}>
+          <Printer className="w-4 h-4 mr-1" />打印
         </Button>
       </div>
 
@@ -169,7 +196,7 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
         onOpenChange={setPreviewOpen}
         previewRef={previewRef}
         quote={q}
-        filename={filename}
+        filename={`${filenameBase}.pdf`}
       />
     </div>
   );

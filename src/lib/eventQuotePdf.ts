@@ -17,6 +17,37 @@ export async function exportQuotePdf(root: HTMLElement, filename: string): Promi
   pdf.save(filename);
 }
 
+/** 匯出整份報價預覽為 PNG／JPG（隱藏未填提示） */
+export async function exportQuoteImage(
+  root: HTMLElement,
+  filename: string,
+  format: 'png' | 'jpg',
+): Promise<void> {
+  await waitForPreviewImages(root);
+  const added = !root.classList.contains('quote-pdf-mode');
+  root.classList.add('quote-pdf-mode');
+  try {
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    const canvas = await html2canvas(root, {
+      scale: 2,
+      useCORS: true,
+      backgroundColor: '#ffffff',
+    });
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, format === 'png' ? 'image/png' : 'image/jpeg', 0.95),
+    );
+    if (!blob) throw new Error('圖片生成失敗');
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  } finally {
+    if (added) root.classList.remove('quote-pdf-mode');
+  }
+}
+
 function requireElement<T extends Element>(root: HTMLElement, selector: string): T {
   const el = root.querySelector<T>(selector);
   if (!el) throw new Error(`報價預覽缺少必要區塊：${selector}`);

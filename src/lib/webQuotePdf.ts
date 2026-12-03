@@ -103,6 +103,37 @@ async function exportWebQuotePdfClean(
   pdf.save(filename);
 }
 
+/** 匯出整份報價預覽為 PNG／JPG（隱藏未填提示） */
+export async function exportWebQuoteImage(
+  el: HTMLElement,
+  filename: string,
+  format: 'png' | 'jpg',
+): Promise<void> {
+  await waitForWebQuoteImages(el);
+  const added = !el.classList.contains('quote-pdf-mode');
+  el.classList.add('quote-pdf-mode');
+  try {
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    const canvas = await html2canvas(el, {
+      scale: 2,
+      useCORS: true,
+      backgroundColor: '#ffffff',
+    });
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, format === 'png' ? 'image/png' : 'image/jpeg', 0.95),
+    );
+    if (!blob) throw new Error('圖片生成失敗');
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  } finally {
+    if (added) el.classList.remove('quote-pdf-mode');
+  }
+}
+
 /** 等圖片完成載入（logo／印章）；個別圖片卡住時最多等 timeoutMs */
 export async function waitForWebQuoteImages(root: HTMLElement, timeoutMs = 8_000): Promise<void> {
   const images = [...root.querySelectorAll('img')];
