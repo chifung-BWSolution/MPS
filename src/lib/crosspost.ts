@@ -187,6 +187,108 @@ export const BRIEF_LIMITS = {
   extraNotes: 1000,
 } as const;
 
+/**
+ * 目標受眾的儲存句式（歷史與 prompt 仍用一段文字，不改資料表）：
+ * `{年齡}，{性別}，關注{關注1、關注2}`
+ * 分隔符不可出現在選項文字裡，否則無法還原下拉選項。
+ */
+const AUDIENCE_FIELD_SEP = '，';
+const AUDIENCE_INTEREST_MARK = '關注';
+const AUDIENCE_INTEREST_SEP = '、';
+
+export interface AudienceOption {
+  id: string;
+  label: string;
+}
+
+export interface AudienceInterestGroup {
+  id: string;
+  label: string;
+  options: readonly AudienceOption[];
+}
+
+/** 年齡階段：互斥，決定稱呼與例子的生活階段 */
+export const AUDIENCE_AGE_OPTIONS: readonly AudienceOption[] = [
+  { id: '18-24', label: '18–24 歲' },
+  { id: '25-34', label: '25–34 歲' },
+  { id: '35-44', label: '35–44 歲' },
+  { id: '45-54', label: '45–54 歲' },
+  { id: '55-plus', label: '55 歲或以上' },
+  { id: 'age-any', label: '不限年齡' },
+];
+
+/** 性別：互斥；「不限」表示文案不要假設性別 */
+export const AUDIENCE_GENDER_OPTIONS: readonly AudienceOption[] = [
+  { id: 'female', label: '女性' },
+  { id: 'male', label: '男性' },
+  { id: 'gender-any', label: '不限性別' },
+];
+
+/**
+ * 興趣關注：可多選，但最多 3 項。
+ * 再多的話五個平台會各自平均著墨，同一則文案不再對準一群人。
+ */
+export const MAX_AUDIENCE_INTERESTS = 3;
+
+export const AUDIENCE_INTEREST_GROUPS: readonly AudienceInterestGroup[] = [
+  {
+    id: 'beauty',
+    label: '美容',
+    options: [
+      { id: 'skincare', label: '護膚保養' },
+      { id: 'makeup', label: '彩妝化妝' },
+      { id: 'treatment', label: '醫美療程' },
+      { id: 'hair', label: '頭髮造型' },
+    ],
+  },
+  {
+    id: 'style',
+    label: '時尚與家居',
+    options: [
+      { id: 'outfit', label: '穿搭時尚' },
+      { id: 'accessories', label: '鞋履配飾' },
+      { id: 'furniture', label: '家居傢俬' },
+    ],
+  },
+  {
+    id: 'life',
+    label: '生活關注',
+    options: [
+      { id: 'deals', label: '優惠折扣' },
+      { id: 'gift', label: '送禮選品' },
+      { id: 'work', label: '職場形象' },
+      { id: 'family', label: '親子家庭' },
+      { id: 'wellness', label: '健康生活' },
+    ],
+  },
+];
+
+export const AUDIENCE_INTEREST_OPTIONS: readonly AudienceOption[] = AUDIENCE_INTEREST_GROUPS.flatMap(
+  (group) => group.options,
+);
+
+export interface AudienceSelection {
+  ageId: string;
+  genderId: string;
+  interestIds: string[];
+}
+
+/** 下拉第一個選項。選它才顯示輸入框；預設句本身不含優惠碼、價格、日期或連結。 */
+export const CTA_CUSTOM_ID = '__custom__';
+
+export const CTA_PRESETS: readonly AudienceOption[] = [
+  { id: 'book', label: '立即預約' },
+  { id: 'buy', label: '立即選購' },
+  { id: 'dm', label: '私訊查詢詳情' },
+  { id: 'details', label: '了解更多詳情' },
+  { id: 'comment', label: '留言告訴我們你的需要' },
+  { id: 'register', label: '登記領取優惠' },
+  { id: 'visit', label: '歡迎到店體驗' },
+  { id: 'offer', label: '把握今期優惠' },
+  { id: 'save', label: '先收藏，有需要再看' },
+  { id: 'share', label: '分享給正在考慮的朋友' },
+];
+
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -259,6 +361,98 @@ export function validateBrief(input: Partial<CopyBrief> | null | undefined): str
     return `補充限制不可超過 ${BRIEF_LIMITS.extraNotes.toLocaleString()} 字元`;
   }
   return null;
+}
+
+function optionById(options: readonly AudienceOption[], id: string): AudienceOption | undefined {
+  return options.find((item) => item.id === id);
+}
+
+function optionByLabel(options: readonly AudienceOption[], label: string): AudienceOption | undefined {
+  return options.find((item) => item.label === label);
+}
+
+/**
+ * 三項都選齊才寫成受眾句；缺任何一項回空字串，呼叫端不要把半成品存進 brief。
+ * 關注跟勾選順序，未知 id 會丟掉；超過 3 項只保留前面 3 項。
+ */
+export function composeAudience(selection: AudienceSelection): string {
+  const age = optionById(AUDIENCE_AGE_OPTIONS, selection.ageId);
+  const gender = optionById(AUDIENCE_GENDER_OPTIONS, selection.genderId);
+  if (!age || !gender) return '';
+
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const id of selection.interestIds) {
+    if (seen.has(id)) continue;
+    const interest = optionById(AUDIENCE_INTEREST_OPTIONS, id);
+    if (!interest) continue;
+    seen.add(id);
+    labels.push(interest.label);
+    if (labels.length >= MAX_AUDIENCE_INTERESTS) break;
+  }
+  if (labels.length === 0) return '';
+
+  return `${age.label}${AUDIENCE_FIELD_SEP}${gender.label}${AUDIENCE_FIELD_SEP}${AUDIENCE_INTEREST_MARK}${labels.join(AUDIENCE_INTEREST_SEP)}`;
+}
+
+/** 只接受本目錄寫出的句式。舊的手寫受眾回 null，由畫面沿用原文。 */
+export function parseAudienceSelection(value: string): AudienceSelection | null {
+  const trimmed = value.trim();
+  const mark = `${AUDIENCE_FIELD_SEP}${AUDIENCE_INTEREST_MARK}`;
+  const markAt = trimmed.lastIndexOf(mark);
+  if (markAt <= 0) return null;
+
+  const head = trimmed.slice(0, markAt);
+  const interestText = trimmed.slice(markAt + mark.length).trim();
+  const headParts = head.split(AUDIENCE_FIELD_SEP);
+  if (headParts.length !== 2 || !interestText) return null;
+
+  const age = optionByLabel(AUDIENCE_AGE_OPTIONS, headParts[0]);
+  const gender = optionByLabel(AUDIENCE_GENDER_OPTIONS, headParts[1]);
+  if (!age || !gender) return null;
+
+  const labels = interestText.split(AUDIENCE_INTEREST_SEP).map((item) => item.trim());
+  if (labels.length === 0 || labels.length > MAX_AUDIENCE_INTERESTS) return null;
+  if (labels.some((item) => !item)) return null;
+
+  const seen = new Set<string>();
+  const interestIds: string[] = [];
+  for (const label of labels) {
+    const interest = optionByLabel(AUDIENCE_INTEREST_OPTIONS, label);
+    if (!interest || seen.has(interest.id)) return null;
+    seen.add(interest.id);
+    interestIds.push(interest.id);
+  }
+
+  return { ageId: age.id, genderId: gender.id, interestIds };
+}
+
+export function toggleAudienceInterest(
+  interestIds: readonly string[],
+  id: string,
+): { interestIds: string[]; rejected: boolean } {
+  if (!optionById(AUDIENCE_INTEREST_OPTIONS, id)) {
+    return { interestIds: [...interestIds], rejected: true };
+  }
+  if (interestIds.includes(id)) {
+    return { interestIds: interestIds.filter((item) => item !== id), rejected: false };
+  }
+  const unique = interestIds.filter((item, index) => interestIds.indexOf(item) === index);
+  if (unique.length >= MAX_AUDIENCE_INTERESTS) {
+    return { interestIds: unique, rejected: true };
+  }
+  return { interestIds: [...unique, id], rejected: false };
+}
+
+export function findCtaPreset(value: string): (typeof CTA_PRESETS)[number] | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  return CTA_PRESETS.find((item) => item.label === trimmed) ?? null;
+}
+
+/** 行動號召下拉：自定義在最上方，其後才是 10 句預設。 */
+export function ctaMenuOptions(): AudienceOption[] {
+  return [{ id: CTA_CUSTOM_ID, label: '自定義…' }, ...CTA_PRESETS];
 }
 
 /** 由核心資訊首行生成一組標題（≤40 字） */
@@ -411,6 +605,7 @@ export function buildCrosspostPrompt(
     `- 語氣：${brief.tone || '專業、可信、具體'}`,
     `- 語言：${language}`,
     `- 目標受眾：${brief.audience}`,
+    '- 用詞、例子與痛點只貼合上面這組受眾；沒有寫明的職業、收入、地區或家庭狀況不要自行補充。',
   ];
 
   lines.push(
@@ -422,7 +617,7 @@ export function buildCrosspostPrompt(
     '"""',
     '',
     '## 必要行動（CTA）',
-    '必須保留原意，不可改動優惠碼、價格、日期或連結：',
+    '必須保留原意。優惠碼、價格、日期或連結只可沿用這句已寫明的內容，沒有寫的不要自行補充：',
     brief.cta,
   );
 

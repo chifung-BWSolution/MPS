@@ -64,8 +64,8 @@ function EmptyResult() {
         三個重點，各平台文案一次完成
       </p>
       <p className="mx-auto mt-1 max-w-md text-[12px] leading-relaxed text-muted-foreground">
-        寫下活動或產品的核心資訊、目標受眾與 CTA，AI 會按 IG、FB、Threads、小紅書與 eDM
-        的語氣，寫成各自的版本，並自動附上字數提醒與 Hashtag 建議。填好後按「生成文案」即可。
+        寫下活動或產品的核心資訊，選擇年齡、性別與關注，並指定行動號召。AI 會按 IG、FB、Threads、小紅書與 eDM
+        的語氣寫成各自的版本，並附上字數提醒與 Hashtag 建議。選好後按「生成文案」即可。
       </p>
     </div>
   );

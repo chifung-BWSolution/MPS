@@ -1,13 +1,25 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Loader2, Sparkles } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useBrands } from '@/hooks/useBrands';
 import {
+  AUDIENCE_AGE_OPTIONS,
+  AUDIENCE_GENDER_OPTIONS,
+  AUDIENCE_INTEREST_GROUPS,
   BRIEF_LIMITS,
   COPY_LANGUAGES,
   COPY_TONES,
+  CTA_CUSTOM_ID,
+  MAX_AUDIENCE_INTERESTS,
   PLATFORM_ORDER,
   PLATFORM_RULES,
+  composeAudience,
   countChars,
+  ctaMenuOptions,
+  findCtaPreset,
+  parseAudienceSelection,
+  toggleAudienceInterest,
+  type AudienceSelection,
   type CopyBrief,
 } from '@/lib/crosspost';
 import { cn } from '@/lib/utils';
@@ -50,6 +62,384 @@ function counterClass(over: boolean, near: boolean): string {
   );
 }
 
+const controlClass =
+  'w-full rounded-md border border-border bg-white px-3 py-2 text-[13px] outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100';
+
+function readAudience(audience: string): { pick: AudienceSelection; legacy: string | null } {
+  const parsed = parseAudienceSelection(audience);
+  if (parsed) return { pick: parsed, legacy: null };
+  const trimmed = audience.trim();
+  const blank: AudienceSelection = { ageId: '', genderId: '', interestIds: [] };
+  if (trimmed) return { pick: blank, legacy: trimmed };
+  return { pick: blank, legacy: null };
+}
+
+function AudienceFields({
+  audience,
+  onAudience,
+}: {
+  audience: string;
+  onAudience: (next: string) => void;
+}) {
+  const lastWritten = useRef(audience);
+  const initial = readAudience(audience);
+  const [pick, setPick] = useState<AudienceSelection>(initial.pick);
+  const [legacy, setLegacy] = useState<string | null>(initial.legacy);
+  const [stashedLegacy, setStashedLegacy] = useState<string | null>(null);
+  const [interestOpen, setInterestOpen] = useState(false);
+
+  useEffect(() => {
+    if (audience === lastWritten.current) return;
+    lastWritten.current = audience;
+    const next = readAudience(audience);
+    setPick(next.pick);
+    setLegacy(next.legacy);
+    setStashedLegacy(null);
+  }, [audience]);
+
+  const commit = (nextPick: AudienceSelection) => {
+    const composed = composeAudience(nextPick);
+    const canonical = composed ? parseAudienceSelection(composed) : null;
+    if (legacy && !composed) setStashedLegacy(legacy);
+    if (composed) setStashedLegacy(null);
+    lastWritten.current = composed;
+    setPick(canonical ?? { ...nextPick, interestIds: [...nextPick.interestIds] });
+    setLegacy(null);
+    onAudience(composed);
+  };
+
+  const restoreLegacy = () => {
+    if (!stashedLegacy) return;
+    lastWritten.current = stashedLegacy;
+    setLegacy(stashedLegacy);
+    setPick({ ageId: '', genderId: '', interestIds: [] });
+    setStashedLegacy(null);
+    onAudience(stashedLegacy);
+  };
+
+  const audienceCount = countChars(audience.trim());
+  const ready = Boolean(parseAudienceSelection(audience));
+  const missingParts = [
+    !pick.ageId ? '年齡階段' : '',
+    !pick.genderId ? '性別' : '',
+    pick.interestIds.length === 0 ? '興趣關注' : '',
+  ].filter(Boolean);
+  const selectedLabels = pick.interestIds
+    .map((id) => AUDIENCE_INTEREST_GROUPS.flatMap((group) => group.options).find((item) => item.id === id)?.label)
+    .filter((label): label is string => Boolean(label));
+  const atInterestLimit = pick.interestIds.length >= MAX_AUDIENCE_INTERESTS;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[13px] font-medium">
+          目標受眾 <span className="text-rose-600">*</span>
+        </p>
+        <span className={counterClass(audienceCount > BRIEF_LIMITS.audience, false)}>
+          {audienceCount} / {BRIEF_LIMITS.audience}
+        </span>
+      </div>
+      <p className="text-[11px] leading-relaxed text-muted-foreground">
+        按年齡、性別與關注篩選。三項都要選；文案只會對準你選的人，不會自行假設職業或家庭。
+      </p>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <label htmlFor="crosspost-audience-age" className="text-[12px] font-medium text-[#0d1a2d]/80">
+            年齡階段
+          </label>
+          <select
+            id="crosspost-audience-age"
+            value={pick.ageId}
+            onChange={(event) => commit({ ...pick, ageId: event.target.value })}
+            className={controlClass}
+          >
+            <option value="">請選擇</option>
+            {AUDIENCE_AGE_OPTIONS.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor="crosspost-audience-gender" className="text-[12px] font-medium text-[#0d1a2d]/80">
+            性別
+          </label>
+          <select
+            id="crosspost-audience-gender"
+            value={pick.genderId}
+            onChange={(event) => commit({ ...pick, genderId: event.target.value })}
+            className={controlClass}
+          >
+            <option value="">請選擇</option>
+            {AUDIENCE_GENDER_OPTIONS.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <label htmlFor="crosspost-audience-interest" className="text-[12px] font-medium text-[#0d1a2d]/80">
+          興趣關注
+        </label>
+        <Popover open={interestOpen} onOpenChange={setInterestOpen}>
+          <PopoverTrigger asChild>
+            <button
+              id="crosspost-audience-interest"
+              type="button"
+              aria-expanded={interestOpen}
+              className={cn(controlClass, 'flex items-center justify-between gap-2 text-left')}
+            >
+              <span className={cn('min-w-0 truncate', selectedLabels.length === 0 && 'text-muted-foreground')}>
+                {selectedLabels.length > 0 ? selectedLabels.join('、') : '請選擇關注'}
+              </span>
+              <ChevronDown size={14} className="shrink-0 text-muted-foreground" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            align="start"
+            className="w-[var(--radix-popover-trigger-width)] min-w-[240px] p-2"
+            style={{ width: 'var(--radix-popover-trigger-width)' }}
+          >
+            <div className="max-h-64 space-y-2 overflow-y-auto">
+              {AUDIENCE_INTEREST_GROUPS.map((group) => (
+                <div key={group.id}>
+                  <p className="px-2 py-1 text-[11px] font-semibold text-muted-foreground">{group.label}</p>
+                  {group.options.map((option) => {
+                    const selected = pick.interestIds.includes(option.id);
+                    const disabled = !selected && atInterestLimit;
+                    return (
+                      <label
+                        key={option.id}
+                        className={cn(
+                          'flex items-start gap-2 rounded px-2 py-1.5 text-[13px]',
+                          disabled ? 'cursor-not-allowed text-muted-foreground' : 'cursor-pointer hover:bg-muted/40',
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          className="mt-0.5"
+                          checked={selected}
+                          disabled={disabled}
+                          onChange={() => {
+                            const toggled = toggleAudienceInterest(pick.interestIds, option.id);
+                            if (toggled.rejected) return;
+                            commit({ ...pick, interestIds: toggled.interestIds });
+                          }}
+                        />
+                        <span>{option.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/70 px-2 pt-2">
+              <p className="text-[11px] text-muted-foreground">
+                已選 {pick.interestIds.length}/{MAX_AUDIENCE_INTERESTS}
+                {atInterestLimit ? '，取消一項才能改選' : ''}
+              </p>
+              <button
+                type="button"
+                disabled={pick.interestIds.length === 0}
+                onClick={() => commit({ ...pick, interestIds: [] })}
+                className="text-[11px] font-medium text-teal-700 disabled:cursor-not-allowed disabled:text-muted-foreground"
+              >
+                清除
+              </button>
+            </div>
+          </PopoverContent>
+        </Popover>
+      </div>
+
+      {legacy && (
+        <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] leading-relaxed text-amber-900">
+          這是以往手寫的受眾，仍會用於這次生成。重新選擇後會改以分類結果取代。
+          <span className="mt-1 block break-words text-amber-800">{legacy}</span>
+        </p>
+      )}
+
+      {!legacy && !ready && missingParts.length > 0 && (
+        <p className="text-[12px] text-muted-foreground">請選擇：{missingParts.join('、')}</p>
+      )}
+
+      {ready && <p className="text-[11px] leading-relaxed text-muted-foreground">生成時使用：{audience}</p>}
+
+      {stashedLegacy && !legacy && (
+        <button
+          type="button"
+          onClick={restoreLegacy}
+          title={stashedLegacy}
+          className="text-[12px] font-medium text-teal-700 hover:underline"
+        >
+          還原以往受眾
+        </button>
+      )}
+    </div>
+  );
+}
+
+function CtaField({ cta, onCta }: { cta: string; onCta: (next: string) => void }) {
+  const lastWritten = useRef(cta);
+  const customDraft = useRef(findCtaPreset(cta) ? '' : cta);
+  const focusCustom = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [customArmed, setCustomArmed] = useState(() => {
+    const trimmed = cta.trim();
+    return trimmed.length > 0 && !findCtaPreset(trimmed);
+  });
+
+  useEffect(() => {
+    if (cta === lastWritten.current) return;
+    lastWritten.current = cta;
+    const preset = findCtaPreset(cta);
+    if (preset) {
+      setCustomArmed(false);
+      customDraft.current = '';
+      return;
+    }
+    if (cta.trim()) {
+      setCustomArmed(true);
+      customDraft.current = cta;
+      return;
+    }
+    setCustomArmed(false);
+    customDraft.current = '';
+  }, [cta]);
+
+  const preset = customArmed ? null : findCtaPreset(cta);
+  const showCustom = customArmed;
+  const choice = showCustom ? CTA_CUSTOM_ID : (preset?.id ?? '');
+  const customLabel = ctaMenuOptions().find((item) => item.id === CTA_CUSTOM_ID)?.label ?? '自定義…';
+  const closedLabel = showCustom ? customLabel : (preset?.label ?? '');
+  const ctaCount = countChars(cta.trim());
+
+  const selectChoice = (next: string) => {
+    if (next === CTA_CUSTOM_ID) {
+      focusCustom.current = true;
+      const restored = customArmed ? cta : customDraft.current;
+      customDraft.current = restored;
+      lastWritten.current = restored;
+      setCustomArmed(true);
+      onCta(restored);
+      return;
+    }
+    focusCustom.current = false;
+    if (customArmed) customDraft.current = cta;
+    if (!next) {
+      lastWritten.current = '';
+      setCustomArmed(false);
+      onCta('');
+      return;
+    }
+    const selected = ctaMenuOptions().find((item) => item.id === next);
+    if (!selected || selected.id === CTA_CUSTOM_ID) return;
+    lastWritten.current = selected.label;
+    setCustomArmed(false);
+    onCta(selected.label);
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor="crosspost-cta" className="text-[13px] font-medium">
+          CTA（行動號召） <span className="text-rose-600">*</span>
+        </label>
+        <span className={counterClass(ctaCount > BRIEF_LIMITS.cta, false)}>
+          {ctaCount} / {BRIEF_LIMITS.cta}
+        </span>
+      </div>
+      <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+        <PopoverTrigger asChild>
+          <button
+            id="crosspost-cta"
+            type="button"
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            className={cn(controlClass, 'flex items-center justify-between gap-2 text-left')}
+          >
+            <span className={cn('min-w-0 truncate', !closedLabel && 'text-muted-foreground')}>
+              {closedLabel || '請選擇'}
+            </span>
+            <ChevronDown size={14} className="shrink-0 text-muted-foreground" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          className="w-[var(--radix-popover-trigger-width)] min-w-[240px] p-1"
+          style={{ width: 'var(--radix-popover-trigger-width)' }}
+          onCloseAutoFocus={(event) => {
+            if (!focusCustom.current) return;
+            event.preventDefault();
+            focusCustom.current = false;
+            requestAnimationFrame(() => inputRef.current?.focus());
+          }}
+        >
+          <div role="menu" aria-label="行動號召" className="max-h-64 overflow-y-auto">
+            {ctaMenuOptions().map((option) => {
+              const selected = choice === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    selectChoice(option.id);
+                    setMenuOpen(false);
+                  }}
+                  className={cn(
+                    'block w-full rounded px-2 py-1.5 text-left text-[13px] hover:bg-muted/50',
+                    selected && 'bg-teal-50 font-medium text-teal-800',
+                  )}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        </PopoverContent>
+      </Popover>
+      {!showCustom && !preset && (
+        <p className="text-[11px] leading-relaxed text-muted-foreground">
+          打開清單後第一個是自定義。預設句不含優惠碼、價格、日期或連結。
+        </p>
+      )}
+      {preset && (
+        <p className="text-[11px] leading-relaxed text-muted-foreground">
+          生成時原句使用「{preset.label}」。優惠碼、日期或連結請改選「自定義」。
+        </p>
+      )}
+      {showCustom && (
+        <div className="space-y-1.5 rounded-md border border-teal-200 bg-teal-50/70 p-3">
+          <label htmlFor="crosspost-cta-custom" className="text-[12px] font-medium text-teal-900">
+            自定義行動號召
+          </label>
+          <input
+            ref={inputRef}
+            id="crosspost-cta-custom"
+            value={cta}
+            onChange={(event) => {
+              customDraft.current = event.target.value;
+              lastWritten.current = event.target.value;
+              onCta(event.target.value);
+            }}
+            placeholder="例：立即預約並輸入優惠碼 EARLY20"
+            className={controlClass}
+          />
+          <p className="text-[11px] leading-relaxed text-teal-900/80">
+            這裡的優惠碼、價格、日期與連結會原句保留，不會被改成別的數字。
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function CrosspostComposer({
   value,
   onChange,
@@ -70,8 +460,6 @@ export function CrosspostComposer({
   );
 
   const coreCount = countChars(value.coreInfo.trim());
-  const audienceCount = countChars(value.audience.trim());
-  const ctaCount = countChars(value.cta.trim());
   const notesCount = countChars((value.extraNotes ?? '').trim());
 
   const missing: string[] = [];
@@ -97,7 +485,7 @@ export function CrosspostComposer({
         <div>
           <h2 className="text-[16px] font-bold text-[#0d1a2d]">輸入活動資料</h2>
           <p className="mt-0.5 text-[12px] text-muted-foreground">
-            寫下活動或產品的重點，AI 會按各平台語氣寫成各自的版本；只要填三項，其他可留空。
+            寫下活動或產品的重點，再選受眾與行動號召。AI 會按各平台語氣寫成各自的版本。
           </p>
         </div>
       </div>
@@ -141,41 +529,12 @@ export function CrosspostComposer({
         </div>
       </div>
 
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <label htmlFor="crosspost-audience" className="text-[13px] font-medium">
-            目標受眾 <span className="text-rose-600">*</span>
-          </label>
-          <span className={counterClass(audienceCount > BRIEF_LIMITS.audience, false)}>
-            {audienceCount} / {BRIEF_LIMITS.audience}
-          </span>
-        </div>
-        <input
-          id="crosspost-audience"
-          value={value.audience}
-          onChange={(event) => onChange({ ...value, audience: event.target.value })}
-          placeholder="例：25–40 歲香港在職女性，關注抗老與保養"
-          className="w-full rounded-md border border-border bg-white px-3 py-2 text-[13px] outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
-        />
-      </div>
+      <AudienceFields
+        audience={value.audience}
+        onAudience={(audience) => onChange({ ...value, audience })}
+      />
 
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <label htmlFor="crosspost-cta" className="text-[13px] font-medium">
-            CTA（行動號召） <span className="text-rose-600">*</span>
-          </label>
-          <span className={counterClass(ctaCount > BRIEF_LIMITS.cta, false)}>
-            {ctaCount} / {BRIEF_LIMITS.cta}
-          </span>
-        </div>
-        <input
-          id="crosspost-cta"
-          value={value.cta}
-          onChange={(event) => onChange({ ...value, cta: event.target.value })}
-          placeholder="例：立即預約並輸入優惠碼 EARLY20"
-          className="w-full rounded-md border border-border bg-white px-3 py-2 text-[13px] outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
-        />
-      </div>
+      <CtaField cta={value.cta} onCta={(cta) => onChange({ ...value, cta })} />
 
       <div className="rounded-md border border-[rgba(13,26,45,0.06)] bg-[#f5f8fc] p-3">
         <p className="mb-1.5 text-[11px] font-semibold text-muted-foreground">本次輸出（自動帶平台上限）</p>
