@@ -6,6 +6,80 @@ import type {
   AltSuggestionRow,
 } from '@/lib/altTypes.ts';
 
+const ALT_PILOT_HASH = '#tools-center/alt-pilot';
+
+export function readAltPilotHash(): URLSearchParams {
+  const raw = window.location.hash.replace(/^#/, '');
+  const queryIndex = raw.indexOf('?');
+  if (queryIndex < 0) return new URLSearchParams();
+  return new URLSearchParams(raw.slice(queryIndex + 1));
+}
+
+function writeAltPilotHash(params: URLSearchParams): void {
+  const query = params.toString();
+  const next = query ? `${ALT_PILOT_HASH}?${query}` : ALT_PILOT_HASH;
+  if (window.location.hash !== next) {
+    window.history.replaceState(null, '', next);
+  }
+}
+
+export function readRunIdFromHash(): string | null {
+  return readAltPilotHash().get('run');
+}
+
+export function replaceRunHash(runId: string | null): void {
+  const params = readAltPilotHash();
+  if (runId) params.set('run', runId);
+  else params.delete('run');
+  writeAltPilotHash(params);
+}
+
+export function readAltPilotView(): 'single' | 'batch' {
+  return readAltPilotHash().get('view') === 'batch' ? 'batch' : 'single';
+}
+
+export function replaceAltPilotView(view: 'single' | 'batch'): void {
+  const params = readAltPilotHash();
+  if (view === 'batch') params.set('view', 'batch');
+  else params.delete('view');
+  writeAltPilotHash(params);
+}
+
+export function readBatchRunIdsFromHash(): string[] {
+  const raw = readAltPilotHash().get('batch') || '';
+  return raw
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean)
+    .slice(0, 10);
+}
+
+export function replaceBatchRunHash(runIds: readonly string[]): void {
+  const params = readAltPilotHash();
+  const ids = runIds.map((id) => id.trim()).filter(Boolean).slice(0, 10);
+  if (ids.length > 0) params.set('batch', ids.join(','));
+  else params.delete('batch');
+  writeAltPilotHash(params);
+}
+
+/** 依建立時間把同一輪盤點收成最多 10 頁；中間停超過 2 分鐘就視為另一次分析。 */
+export function latestBatchRunIds(runs: readonly AltRunRow[]): string[] {
+  const sorted = [...runs].sort(
+    (left, right) => Date.parse(right.created_at) - Date.parse(left.created_at),
+  );
+  const ids: string[] = [];
+  let previous = 0;
+  for (const run of sorted) {
+    const at = Date.parse(run.created_at);
+    if (!Number.isFinite(at)) continue;
+    if (ids.length > 0 && previous - at > 2 * 60 * 1000) break;
+    ids.push(run.id);
+    previous = at;
+    if (ids.length >= 10) break;
+  }
+  return ids.reverse();
+}
+
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return '—';
   const date = new Date(value);

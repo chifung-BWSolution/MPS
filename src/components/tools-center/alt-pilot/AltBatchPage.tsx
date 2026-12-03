@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -41,19 +41,27 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
-import { invokeAltFunction } from '@/lib/altApi.ts';
+import { fetchAltRunBundle, invokeAltFunction, listAltRuns } from '@/lib/altApi.ts';
 import { auditAltImages } from '@/lib/altAudit.ts';
 import { downloadTextFile, toBatchReportCsv } from '@/lib/altCsv.ts';
 import { normalizeForCompare } from '@/lib/altText.ts';
-import { hostOf } from '@/lib/altUrl.ts';
+import { hostMatches, hostOf } from '@/lib/altUrl.ts';
 import type {
   AltAnalyzeResponse,
   AltDiscoverResult,
   AltGenerateResponse,
   AltImageCandidate,
+  AltRunRow,
   AltSettingsRow,
+  AltSuggestionRow,
   AltUsageSummary,
 } from '@/lib/altTypes.ts';
+import {
+  imageFromSuggestion,
+  latestBatchRunIds,
+  readBatchRunIdsFromHash,
+  replaceBatchRunHash,
+} from './AltPilotUtils';
 import type { WebsiteProfileFull } from '@/types/app';
 import { cn } from '@/lib/utils';
 
@@ -74,6 +82,34 @@ interface BatchPageResult {
 
 const MAX_BATCH_TARGETS = 20;
 const GENERATE_CHUNK = 6;
+
+function runMatchesSite(
+  run: Pick<AltRunRow, 'site_id' | 'page_host' | 'page_url'>,
+  site: { id: string; domainUrl?: string },
+): boolean {
+  if (run.site_id && run.site_id === site.id) return true;
+  if (!site.domainUrl) return false;
+  return hostMatches(run.page_host || hostOf(run.page_url), hostOf(site.domainUrl));
+}
+
+function resultFromBundle(run: AltRunRow, suggestions: AltSuggestionRow[]): BatchPageResult {
+  const images = suggestions.map(imageFromSuggestion);
+  const audit = auditAltImages(images);
+  return {
+    status: run.status === 'failed' ? 'error' : 'done',
+    runId: run.id,
+    title: run.page_title,
+    imageCount: audit.imageCount || run.image_count,
+    missing: audit.missing,
+    duplicates: audit.duplicates,
+    tooLong: audit.tooLong,
+    decorative: audit.decorative,
+    error: run.error || undefined,
+    targets: audit.missingImages,
+    generated: run.generated_count,
+    currentAlts: audit.currentAlts,
+  };
+}
 
 export interface AltBatchPageProps {
   sites: WebsiteProfileFull[];
@@ -115,6 +151,19 @@ export function AltBatchPage({
   const [confirmGenerateOpen, setConfirmGenerateOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [restoring, setRestoring] = useState(false);
+  const loadedKeyRef = useRef('');
+  const restoreRequestRef = useRef(0);
+  const mountedRef = useRef(true);
+  const busyRef = useRef(false);
+  busyRef.current = analyzing || generatingBatch || discovering;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const selectedUrls = useMemo(
     () => candidates.filter((url) => selected.has(url)).slice(0, 10),
@@ -165,6 +214,8 @@ export function AltBatchPage({
 
   const handleSiteChange = (nextSiteId: string) => {
     onSiteIdChange(nextSiteId);
+    replaceBatchRunHash([]);
+    loadedKeyRef.current = '';
     setCandidates([]);
     setSelected(new Set());
     setResults({});
@@ -172,6 +223,57 @@ export function AltBatchPage({
     setError(null);
     setWarnings([]);
   };
+
+  // 跟單頁生成一樣：網址有上次的 run 就載那一次，否則載這個站點最近一輪分析。
+  useEffect(() => {
+    if (disabled || busyRef.current) return;
+    const hashIds = readBatchRunIdsFromHash();
+    const key = hashIds.join(',') || siteId;
+    if (!key || loadedKeyRef.current === key) return;
+    if (hashIds.length === 0 && (!siteId || sites.length === 0)) return;
+    loadedKeyRef.current = key;
+    const requestId = restoreRequestRef.current + 1;
+    restoreRequestRef.current = requestId;
+    setRestoring(true);
+    void (async () => {
+      const stillCurrent = () => mountedRef.current && restoreRequestRef.current === requestId;
+      try {
+        let ids = hashIds;
+        if (ids.length === 0) {
+          const site = sites.find((item) => item.id === siteId);
+          if (!site) return;
+          const rows = await listAltRuns(100);
+          if (!stillCurrent()) return;
+          ids = latestBatchRunIds(rows.filter((row) => runMatchesSite(row, site)));
+        }
+        if (ids.length === 0 || !stillCurrent()) return;
+        const bundles = await Promise.all(
+          ids.map((id) => fetchAltRunBundle(id).catch(() => null)),
+        );
+        if (!stillCurrent()) return;
+        const nextResults: Record<string, BatchPageResult> = {};
+        const urls: string[] = [];
+        for (const bundle of bundles) {
+          if (!bundle) continue;
+          urls.push(bundle.run.page_url);
+          nextResults[bundle.run.page_url] = resultFromBundle(bundle.run, bundle.suggestions);
+        }
+        if (urls.length === 0) return;
+        setCandidates(urls);
+        setSelected(new Set(urls.slice(0, 10)));
+        setResults(nextResults);
+        if (hashIds.length === 0) replaceBatchRunHash(ids);
+        const restoredSiteId = bundles.find((bundle) => bundle?.run.site_id)?.run.site_id;
+        if (restoredSiteId && restoredSiteId !== siteId) onSiteIdChange(restoredSiteId);
+      } catch (restoreError) {
+        if (stillCurrent()) {
+          setError(restoreError instanceof Error ? restoreError.message : String(restoreError));
+        }
+      } finally {
+        if (stillCurrent()) setRestoring(false);
+      }
+    })();
+  }, [disabled, onSiteIdChange, siteId, sites]);
 
   const setCandidateList = (urls: string[], selectFirst = true) => {
     const unique: string[] = [];
@@ -257,6 +359,7 @@ export function AltBatchPage({
     setAnalyzing(true);
     setError(null);
     setProgress({ done: 0, total: selectedUrls.length });
+    const finishedIds: string[] = [];
     setResults((previous) => {
       const next = { ...previous };
       for (const url of selectedUrls) next[url] = { status: 'pending' };
@@ -290,6 +393,8 @@ export function AltBatchPage({
               currentAlts: audit.currentAlts,
             },
           }));
+          finishedIds.push(data.run.id);
+          replaceBatchRunHash(finishedIds);
         } catch (analyzeError) {
           setResults((previous) => ({
             ...previous,
@@ -429,7 +534,7 @@ export function AltBatchPage({
               <h1 className="text-[32px] font-bold leading-none tracking-tight">站點 ALT 盤點</h1>
             </div>
             <p className="mt-1 text-[14px] text-muted-foreground">
-              一次分析多頁，先找出缺 ALT、重複與過長的圖片；這一步不呼叫 Grok。
+              一次分析多頁，先找出缺 ALT、重複與過長的圖片。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -598,7 +703,12 @@ export function AltBatchPage({
           </div>
         </div>
 
-        {candidates.length === 0 ? (
+        {restoring && candidates.length === 0 ? (
+          <div className="flex items-center justify-center gap-2 px-4 py-16 text-[12px] text-muted-foreground">
+            <Loader2 size={16} className="animate-spin text-[#0D9488]" />
+            正在載入上一次分析…
+          </div>
+        ) : candidates.length === 0 ? (
           <div className="space-y-4 px-4 py-5">
             <details className="rounded-md border border-border bg-[#f8fafc] p-3">
               <summary className="cursor-pointer text-[12px] font-medium text-[#0d1a2d]">

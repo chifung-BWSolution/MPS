@@ -63,6 +63,10 @@ import {
   isExportableSuggestion,
   isPendingRow,
   pageFromRunRow,
+  readAltPilotView,
+  readRunIdFromHash,
+  replaceAltPilotView,
+  replaceRunHash,
   rowsFromSuggestions,
 } from './AltPilotUtils';
 import { AltRunHistory } from './AltRunHistory';
@@ -77,22 +81,6 @@ function runMatchesSite(
   if (!site.domainUrl) return false;
   const host = run.page_host || hostOf(run.page_url);
   return hostMatches(host, hostOf(site.domainUrl));
-}
-
-function readRunIdFromHash(): string | null {
-  const raw = window.location.hash.replace(/^#/, '');
-  const queryIndex = raw.indexOf('?');
-  if (queryIndex < 0) return null;
-  return new URLSearchParams(raw.slice(queryIndex + 1)).get('run');
-}
-
-function replaceRunHash(runId: string | null): void {
-  const next = runId
-    ? `#tools-center/alt-pilot?run=${encodeURIComponent(runId)}`
-    : '#tools-center/alt-pilot';
-  if (window.location.hash !== next) {
-    window.history.replaceState(null, '', next);
-  }
 }
 
 function ErrorBanner({ message, onRetry }: { message: string; onRetry: () => void }) {
@@ -280,7 +268,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const { user } = useApp();
   const reviewerId = user.id && user.id !== '0' ? user.id : null;
 
-  const [view, setView] = useState<'single' | 'batch'>('single');
+  const [view, setView] = useState<'single' | 'batch'>(readAltPilotView);
   const [settings, setSettings] = useState<AltSettingsRow | null>(null);
   const [usage, setUsage] = useState<AltUsageSummary | null>(null);
   const [modelUsage, setModelUsage] = useState<AltModelUsagePoint[]>([]);
@@ -1058,7 +1046,13 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     return (
       <TooltipProvider delayDuration={200}>
         <div className="space-y-5 pb-10">
-          <AltPilotViewTabs view={view} onChange={setView} />
+          <AltPilotViewTabs
+            view={view}
+            onChange={(next) => {
+              setView(next);
+              replaceAltPilotView(next);
+            }}
+          />
 
           {bootstrapLoading ? (
             <LoadingCard label="正在載入 ALT Pilot…" />
@@ -1116,7 +1110,13 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   return (
     <TooltipProvider delayDuration={200}>
       <div className="space-y-5 pb-10">
-        <AltPilotViewTabs view={view} onChange={setView} />
+        <AltPilotViewTabs
+          view={view}
+          onChange={(next) => {
+            setView(next);
+            replaceAltPilotView(next);
+          }}
+        />
         <AltPilotHeader
           sites={sites}
           sitesLoading={sitesLoading}
