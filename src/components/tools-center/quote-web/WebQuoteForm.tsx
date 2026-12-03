@@ -43,12 +43,12 @@ export function WebQuoteForm({ form, set }: Props) {
         <Input
           value={form.title}
           onChange={on('title')}
-          placeholder="例：ABC 貿易有限公司官方網站製作服務"
+          placeholder="例：九龍貿易有限公司官方網站製作服務"
         />
       </EventField>
       <div className="grid grid-cols-2 gap-3">
         <EventField label="客戶名稱">
-          <Input value={form.client} onChange={on('client')} placeholder="例：ABC ** 有限公司" />
+          <Input value={form.client} onChange={on('client')} placeholder="例：九龍**有限公司" />
         </EventField>
         <EventField label="聯絡人 / 電話">
           <Input value={form.contact} onChange={on('contact')} placeholder="例：陳** / 9123 ****" />
