@@ -2107,15 +2107,24 @@ async function generateSlotImage(
         aspectRatio: slot.role === "cover" ? "16:9" : "3:2",
         resolution: "1k",
         quality: "medium",
-        timeoutMs: 35_000,
+        timeoutMs: 30_000,
       });
-    } catch (error) {
+    } catch (xaiError) {
       console.warn(
-        `[content-social] xAI 生圖失敗，改用 RunningHub（${postId}/${slot.id}）：${errorMessage(error)}`,
+        `[content-social] xAI 生圖失敗，改用 RunningHub（${postId}/${slot.id}）：${errorMessage(xaiError)}`,
       );
+      try {
+        const image = await generateRunningHubImage(prompt, 80_000);
+        return { ...image, provider: "RunningHub Minimax H3" };
+      } catch (runningHubError) {
+        if (runningHubError instanceof RunningHubBusyError) throw runningHubError;
+        throw new Error(
+          `xAI 失敗：${errorMessage(xaiError)}；RunningHub 失敗：${errorMessage(runningHubError)}`,
+        );
+      }
     }
   }
-  const image = await generateRunningHubImage(prompt, xaiReady ? 85_000 : 120_000);
+  const image = await generateRunningHubImage(prompt, 120_000);
   return { ...image, provider: "RunningHub Minimax H3" };
 }
 

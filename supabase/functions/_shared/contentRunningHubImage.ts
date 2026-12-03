@@ -60,59 +60,75 @@ export async function generateRunningHubImage(prompt: string, timeoutMs = 140_00
 
   const started = Date.now();
   const remaining = () => timeoutMs - (Date.now() - started);
-  const runResponse = await fetch(RUN_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      webappId: APP_ID,
-      apiKey,
-      nodeInfoList: [
-        { nodeId: PROMPT_NODE_ID, fieldName: PROMPT_FIELD, fieldValue: prompt },
-      ],
-    }),
-  });
-  const created = await runResponse.json().catch(() => ({})) as {
-    code?: number;
-    msg?: string;
-    data?: { taskId?: string };
-  };
-  const taskId = created.data?.taskId;
-  if (runningHubMustQueue(created.code, created.msg)) {
-    throw new RunningHubBusyError(created.msg || "RunningHub 需要排隊，無法立即生成");
-  }
-  if (!runResponse.ok || created.code !== 0 || !taskId) {
-    throw new Error(created.msg || "RunningHub 沒有接受生圖任務");
-  }
+  // 整體 timeout 必須包住「提交任務／輪詢／下載」所有 fetch；
+  // 只靠 while 的 remaining 不夠，因為單一 fetch 可以一直 hang 到 Edge 150 秒上限。
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-  while (remaining() > 0) {
-    await sleep(Math.min(5000, remaining()));
-    if (remaining() <= 0) break;
-    const outputResponse = await fetch(OUTPUTS_URL, {
+  try {
+    const runResponse = await fetch(RUN_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ apiKey, taskId }),
+      body: JSON.stringify({
+        webappId: APP_ID,
+        apiKey,
+        nodeInfoList: [
+          { nodeId: PROMPT_NODE_ID, fieldName: PROMPT_FIELD, fieldValue: prompt },
+        ],
+      }),
+      signal: controller.signal,
     });
-    const output = await outputResponse.json().catch(() => ({})) as {
+    const created = await runResponse.json().catch(() => ({})) as {
       code?: number;
       msg?: string;
-      data?: Array<{ fileUrl?: string; fileType?: string }>;
+      data?: { taskId?: string };
     };
-    if (output.code === 804 || output.code === 813) continue;
-    if (output.code !== 0) throw new Error(output.msg || "RunningHub 生圖失敗");
-    const file = (output.data ?? []).find((item) => item.fileUrl);
-    if (!file?.fileUrl) throw new Error("RunningHub 沒有回傳圖片");
-    const imageResponse = await fetch(file.fileUrl);
-    if (!imageResponse.ok) throw new Error("下載生成圖片失敗");
-    const bytes = new Uint8Array(await imageResponse.arrayBuffer());
-    if (bytes.byteLength === 0) throw new Error("生成圖片是空檔");
-    const mimeType = file.fileType === "jpg" || file.fileType === "jpeg" ? "image/jpeg" : "image/png";
-    const size = mimeType === "image/jpeg" ? readJpegSize(bytes) : readPngSize(bytes);
-    return {
-      bytes,
-      mimeType,
-      width: size?.width || 640,
-      height: size?.height || 832,
-    };
+    const taskId = created.data?.taskId;
+    if (runningHubMustQueue(created.code, created.msg)) {
+      throw new RunningHubBusyError(created.msg || "RunningHub 需要排隊，無法立即生成");
+    }
+    if (!runResponse.ok || created.code !== 0 || !taskId) {
+      throw new Error(created.msg || "RunningHub 沒有接受生圖任務");
+    }
+
+    while (remaining() > 0) {
+      await sleep(Math.min(5000, remaining()));
+      if (remaining() <= 0) break;
+      const outputResponse = await fetch(OUTPUTS_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey, taskId }),
+        signal: controller.signal,
+      });
+      const output = await outputResponse.json().catch(() => ({})) as {
+        code?: number;
+        msg?: string;
+        data?: Array<{ fileUrl?: string; fileType?: string }>;
+      };
+      if (output.code === 804 || output.code === 813) continue;
+      if (output.code !== 0) throw new Error(output.msg || "RunningHub 生圖失敗");
+      const file = (output.data ?? []).find((item) => item.fileUrl);
+      if (!file?.fileUrl) throw new Error("RunningHub 沒有回傳圖片");
+      const imageResponse = await fetch(file.fileUrl, { signal: controller.signal });
+      if (!imageResponse.ok) throw new Error("下載生成圖片失敗");
+      const bytes = new Uint8Array(await imageResponse.arrayBuffer());
+      if (bytes.byteLength === 0) throw new Error("生成圖片是空檔");
+      const mimeType = file.fileType === "jpg" || file.fileType === "jpeg" ? "image/jpeg" : "image/png";
+      const size = mimeType === "image/jpeg" ? readJpegSize(bytes) : readPngSize(bytes);
+      return {
+        bytes,
+        mimeType,
+        width: size?.width || 640,
+        height: size?.height || 832,
+      };
+    }
+    throw new Error("RunningHub 生圖逾時");
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new Error("RunningHub 生圖逾時");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
   }
-  throw new Error("RunningHub 生圖逾時");
 }
