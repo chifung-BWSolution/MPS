@@ -32,11 +32,18 @@ import { RadarCsvImportDialog } from './RadarCsvImportDialog';
 import { relativeFromNow } from './socialStatus';
 
 type StatusFilter = 'all' | 'open' | 'used';
+type SortBy = 'newest' | 'heat' | 'score';
 
 const STATUS_FILTERS: { id: StatusFilter; label: string }[] = [
   { id: 'all', label: '全部' },
   { id: 'open', label: '待生成' },
   { id: 'used', label: '已生成' },
+];
+
+const SORT_OPTIONS: { id: SortBy; label: string }[] = [
+  { id: 'newest', label: '最新' },
+  { id: 'heat', label: '熱度' },
+  { id: 'score', label: '話題評分' },
 ];
 
 function eventStatus(event: SocialDeskEvent): { label: string; tone: 'slate' | 'teal' | 'amber' | 'muted' } {
@@ -59,6 +66,7 @@ export function RadarView({ navigate }: ContentViewProps) {
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [sortBy, setSortBy] = useState<SortBy>('newest');
   const [addOpen, setAddOpen] = useState(false);
   const [csvOpen, setCsvOpen] = useState(false);
   const [title, setTitle] = useState('');
@@ -81,6 +89,23 @@ export function RadarView({ navigate }: ContentViewProps) {
       );
     });
   }, [events, search, statusFilter]);
+
+  const sorted = useMemo(() => {
+    const list = [...filtered];
+    if (sortBy === 'heat') {
+      list.sort((left, right) => right.heat - left.heat || right.created_at.localeCompare(left.created_at));
+    } else if (sortBy === 'score') {
+      list.sort(
+        (left, right) =>
+          right.score - left.score ||
+          right.heat - left.heat ||
+          right.created_at.localeCompare(left.created_at),
+      );
+    } else {
+      list.sort((left, right) => right.created_at.localeCompare(left.created_at));
+    }
+    return list;
+  }, [filtered, sortBy]);
 
   const counts = useMemo(() => {
     const open = events.filter((event) => event.status === 'open').length;
@@ -188,7 +213,7 @@ export function RadarView({ navigate }: ContentViewProps) {
 
     return (
       <ul className="space-y-2">
-        {filtered.map((event) => {
+        {sorted.map((event) => {
           const meta = eventStatus(event);
           const busy = acting === `generate_now:${event.id}`;
           return (
@@ -229,6 +254,9 @@ export function RadarView({ navigate }: ContentViewProps) {
                       {relativeFromNow(event.created_at)}
                     </span>
                     <span>已生成 {event.post_count} 批</span>
+                    <span title="LLM 話題評分（0 = 未評分）">
+                      評分 {event.score > 0 ? event.score : '—'}
+                    </span>
                   </div>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -317,6 +345,24 @@ export function RadarView({ navigate }: ContentViewProps) {
               )}
             >
               {filter.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-1">
+          <span className="px-1.5 text-[11px] font-semibold text-slate-400">排序</span>
+          {SORT_OPTIONS.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              onClick={() => setSortBy(option.id)}
+              className={cn(
+                'rounded-md px-2.5 py-1 text-[12px] font-semibold transition-colors',
+                sortBy === option.id
+                  ? 'bg-[#0d1a2d] text-white'
+                  : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
+              )}
+            >
+              {option.label}
             </button>
           ))}
         </div>

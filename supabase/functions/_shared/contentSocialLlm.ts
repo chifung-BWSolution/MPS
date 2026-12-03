@@ -42,7 +42,11 @@ export function grokModel(): string {
 }
 
 function apiKey(): string {
-  return (Deno.env.get("GEMINI_API_KEY") || "").trim();
+  // 社媒自動營運專用 key；其他功能的 GEMINI_API_KEY 不受影響。
+  return (
+    (Deno.env.get("GEMINI_SOCIAL_API_KEY") || "").trim()
+    || (Deno.env.get("GEMINI_API_KEY") || "").trim()
+  );
 }
 
 function socialTextModels(preferred?: string | null): string[] {
@@ -171,8 +175,9 @@ const META_TITLE_LABEL = /編輯室改寫|編輯部(?:如何看|點睇|觀點)/u
  */
 export async function listGrokModels(
   timeoutMs = 20_000,
+  keyOverride?: string,
 ): Promise<{ status: number; elapsed_ms: number; models: string[]; error?: string }> {
-  const key = apiKey();
+  const key = (keyOverride || apiKey()).trim();
   const startedAt = Date.now();
   if (!key) {
     return { status: 0, elapsed_ms: 0, models: [], error: "缺少 GEMINI_API_KEY" };
@@ -518,6 +523,106 @@ export async function judgeSameEvent(input: {
     reason: verdict.reason,
     usage: verdict.usage,
   };
+}
+
+export interface SocialTopicScoreInput {
+  id: string;
+  title: string;
+  summary?: string | null;
+  heat?: number | null;
+  source?: string | null;
+}
+
+function topicScoreModels(): string[] {
+  const preferred = (Deno.env.get("CONTENT_SOCIAL_SCORE_MODEL") || "").trim();
+  return [...new Set([preferred, "gemini-3.8-flash", "gemini-4-hydrogen"].filter(Boolean))];
+}
+
+/**
+ * 用 Gemini 為熱點評分（1–100）；只回傳 id → score。
+ * 失敗拋 SocialLlmError；呼叫端可退回 heat/created_at 排序，不影響產稿。
+ */
+export async function scoreSocialTopics(
+  events: readonly SocialTopicScoreInput[],
+  timeoutMs = 15_000,
+): Promise<Map<string, number>> {
+  if (!apiKey()) throw new SocialLlmError("not_configured", "缺少社媒 Gemini API key");
+  const list = events.slice(0, 20);
+  if (list.length === 0) return new Map();
+
+  const prompt = [
+    "你是香港美妝時尚媒體的內容總編。請為以下熱點評分 0–100。",
+    "評分考慮：與香港美妝／時尚讀者的相關度、新聞價值與時效、標題可發揮度與點擊潛力、品牌安全與事實可核實性。",
+    "只回傳 JSON：{\"scores\":[{\"id\":\"...\",\"score\":87}]}；不要 markdown，不要解釋。",
+    "熱點：",
+    ...list.map((event) =>
+      `- id: ${event.id} | 標題：${(event.title || "").slice(0, 200)} | 摘要：${(event.summary || "").slice(0, 160)} | 熱度：${Number(event.heat) || 0} | 來源：${event.source || "manual"}`,
+    ),
+  ].join("\n");
+
+  const allowed = new Set(list.map((event) => event.id));
+  let lastError: SocialLlmError | null = null;
+
+  for (const model of topicScoreModels()) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await postGemini({
+        model,
+        prompt,
+        temperature: 0.1,
+        maxOutputTokens: 2_000,
+        signal: controller.signal,
+        operation: "social_topic_score",
+        thinking: false,
+      });
+      if (!response.ok) {
+        const error = new SocialLlmError(
+          `http_${response.status}`,
+          `Gemini 話題評分失敗：${response.raw.slice(0, 160)}`,
+        );
+        lastError = error;
+        if (modelIsBusy(response.status)) continue;
+        throw error;
+      }
+      const payload = extractJson(response.text) as
+        | { scores?: unknown }
+        | unknown[];
+      const rawRows = Array.isArray(payload)
+        ? payload
+        : Array.isArray((payload as { scores?: unknown }).scores)
+          ? ((payload as { scores: unknown[] }).scores)
+          : [];
+      const scores = new Map<string, number>();
+      for (const row of rawRows) {
+        if (!row || typeof row !== "object") continue;
+        const item = row as { id?: unknown; score?: unknown };
+        const id = typeof item.id === "string" ? item.id : "";
+        const score = Math.round(Number(item.score));
+        if (!allowed.has(id) || !Number.isFinite(score)) continue;
+        scores.set(id, Math.max(1, Math.min(100, score)));
+      }
+      if (scores.size === 0) {
+        lastError = new SocialLlmError("invalid_scores", "Gemini 沒有回傳有效話題分數");
+        continue;
+      }
+      return scores;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        lastError = new SocialLlmError("timeout", "Gemini 話題評分逾時");
+        continue;
+      }
+      if (error instanceof SocialLlmError) {
+        lastError = error;
+        continue;
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  throw lastError ?? new SocialLlmError("score_failed", "Gemini 話題評分失敗");
 }
 
 /**

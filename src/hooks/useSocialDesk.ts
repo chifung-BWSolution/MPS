@@ -58,6 +58,8 @@ export interface SocialDeskEvent {
   summary: string | null;
   url: string | null;
   heat: number;
+  /** LLM 話題評分（0 = 未評分；1–100 = 已評分） */
+  score: number;
   /** manual｜rss｜csv｜hotlist：熱點來源 */
   source: string;
   status: string;
@@ -209,6 +211,7 @@ function normalizeEvent(raw: unknown): SocialDeskEvent {
     summary: asNullableString(row.summary),
     url: asNullableString(row.url),
     heat: asNumber(row.heat),
+    score: asNumber(row.score),
     source: asString(row.source, 'manual'),
     status: asString(row.status, 'open'),
     created_at: asString(row.created_at),

@@ -21,6 +21,8 @@ import {
   DEFAULT_SEO_DEFAULTS,
   HONG_KONG_TIME_ZONE,
   estimateLlmCostUsd,
+  todayInZone,
+  zonedWallTimeToUtc,
 } from "../../../src/lib/contentFormat.ts";
 import {
   emptyMediaManifest,
@@ -33,6 +35,7 @@ import {
 } from "../../../src/lib/contentDomains.ts";
 import { generateRunningHubImage, RunningHubBusyError } from "../_shared/contentRunningHubImage.ts";
 import { generateXaiImage, xaiImageConfigured } from "../_shared/contentXaiImage.ts";
+import { generateGeminiImage, geminiImageConfigured } from "../_shared/contentGeminiImage.ts";
 import {
   imagePromptCopiesSource,
   paragraphBeforeImage,
@@ -73,6 +76,7 @@ import {
   listImageModels,
   SAME_EVENT_MIN_CONFIDENCE,
   SAME_EVENT_RELATIONS,
+  scoreSocialTopics,
   type SocialLlmResult,
 } from "../_shared/contentSocialLlm.ts";
 import { enrichSocialPost } from "../_shared/contentSocialEnrich.ts";
@@ -152,7 +156,15 @@ function clampLimit(value: unknown, fallback: number, max: number): number {
 }
 const AUTO_SCAN_LIMIT = 20;
 const AUTO_TICK_EVENT_LIMIT = 3;
-const AUTO_EVENT_WINDOW_DAYS = 7;
+/** 每日自動產稿上限（以 HKT 日界計；手動產稿也計入，避免同日超過 5 篇） */
+const DAILY_AUTO_POST_LIMIT = 5;
+/** 一次最多送多少個話題給 LLM 評分 */
+const TOPIC_SCORE_LIMIT = 20;
+/**
+ * 自動掃描的熱點年齡上限。雷達的「待生成」backlog 可能超過 7 天，
+ * 仍交給 LLM 評分（含時效）決定排序；太舊的話分數自然會被压低。
+ */
+const AUTO_EVENT_WINDOW_DAYS = 90;
 const CHUNK_SIZE = 100;
 
 const MIN_TITLE_LENGTH = 2;
@@ -395,6 +407,8 @@ interface HotEventRow {
   summary: string | null;
   url: string | null;
   heat: number | null;
+  /** LLM 話題評分（0 = 未評分；1–100 = 已評分） */
+  score?: number | null;
   source: string | null;
   status: string;
   created_at: string;
@@ -470,6 +484,8 @@ interface SocialEventView {
   summary: string | null;
   url: string | null;
   heat: number;
+  /** LLM 話題評分（0 = 未評分） */
+  score: number;
   source: string;
   status: string;
   created_at: string;
@@ -583,6 +599,7 @@ function toEventView(row: HotEventRow, postCount: number): SocialEventView {
     summary: row.summary ?? null,
     url: row.url ?? null,
     heat: Number(row.heat ?? 0),
+    score: Number(row.score ?? 0),
     source: row.source ?? "manual",
     status: row.status,
     created_at: row.created_at,
@@ -654,7 +671,7 @@ function toPostView(
 // DB 讀取小工具
 // ============================================================
 
-const HOT_EVENT_COLUMNS = "id, title, summary, url, heat, source, status, created_at";
+const HOT_EVENT_COLUMNS = "id, title, summary, url, heat, score, source, status, created_at";
 const POST_COLUMNS =
   "id, event_id, group_id, title, body_md, status, scheduled_at, approved_at, created_at, updated_at, generator, cover_asset_id, domains, media_manifest, enrich_note";
 const GROUP_COLUMNS = "id, name, archived";
@@ -2091,41 +2108,52 @@ interface GeneratedSlotImage {
 }
 
 /**
- * 生圖 provider 順序：xAI Grok Imagine 為 primary，RunningHub（Minimax H3）為 fallback。
- * xAI 沒設定 key 時直接走 RunningHub，維持原本行為；xAI 失敗才 fallback，
- * 並在 log 留下原因，方便判斷是 key、quota 還是模型問題。
+ * 生圖 provider 順序：Gemini（社媒專用 key）→ xAI Grok Imagine → RunningHub Minimax H3。
+ * 每個 provider 都有獨立 timeout；全部失敗時把三個原因一起寫入 slot error。
  */
 async function generateSlotImage(
   prompt: string,
   slot: MediaSlot,
   postId: string,
 ): Promise<GeneratedSlotImage> {
-  const xaiReady = xaiImageConfigured();
-  if (xaiReady) {
+  const aspectRatio = slot.role === "cover" ? "16:9" : "3:2";
+  const errors: string[] = [];
+
+  if (geminiImageConfigured()) {
     try {
-      return await generateXaiImage(prompt, {
-        aspectRatio: slot.role === "cover" ? "16:9" : "3:2",
-        resolution: "1k",
-        quality: "medium",
-        timeoutMs: 30_000,
-      });
-    } catch (xaiError) {
+      return await generateGeminiImage(prompt, { aspectRatio, timeoutMs: 35_000 });
+    } catch (error) {
+      errors.push(`Gemini：${errorMessage(error)}`);
       console.warn(
-        `[content-social] xAI 生圖失敗，改用 RunningHub（${postId}/${slot.id}）：${errorMessage(xaiError)}`,
+        `[content-social] Gemini 生圖失敗，改用 Grok（${postId}/${slot.id}）：${errorMessage(error)}`,
       );
-      try {
-        const image = await generateRunningHubImage(prompt, 80_000);
-        return { ...image, provider: "RunningHub Minimax H3" };
-      } catch (runningHubError) {
-        if (runningHubError instanceof RunningHubBusyError) throw runningHubError;
-        throw new Error(
-          `xAI 失敗：${errorMessage(xaiError)}；RunningHub 失敗：${errorMessage(runningHubError)}`,
-        );
-      }
     }
   }
-  const image = await generateRunningHubImage(prompt, 120_000);
-  return { ...image, provider: "RunningHub Minimax H3" };
+
+  if (xaiImageConfigured()) {
+    try {
+      return await generateXaiImage(prompt, {
+        aspectRatio,
+        resolution: "1k",
+        quality: "medium",
+        timeoutMs: 25_000,
+      });
+    } catch (error) {
+      errors.push(`xAI：${errorMessage(error)}`);
+      console.warn(
+        `[content-social] xAI 生圖失敗，改用 RunningHub（${postId}/${slot.id}）：${errorMessage(error)}`,
+      );
+    }
+  }
+
+  try {
+    const image = await generateRunningHubImage(prompt, 60_000);
+    return { ...image, provider: "RunningHub Minimax H3" };
+  } catch (error) {
+    if (error instanceof RunningHubBusyError) throw error;
+    errors.push(`RunningHub：${errorMessage(error)}`);
+    throw new Error(`全部生圖失敗：${errors.join("；")}`);
+  }
 }
 
 async function generateOneSlot(
@@ -2726,6 +2754,54 @@ async function handleMark(
 // 動作：auto_tick（cron 每 2 分鐘；只准 service_role）
 // ============================================================
 
+/** 今日 HKT 已建立的社媒稿件數（手動＋自動都計，避免同日超過每日上限）。 */
+async function countTodayPosts(db: Db): Promise<number> {
+  const start = zonedWallTimeToUtc(
+    todayInZone(HONG_KONG_TIME_ZONE),
+    "00:00",
+    HONG_KONG_TIME_ZONE,
+  ).toISOString();
+  const { count, error } = await db
+    .from("content_social_posts")
+    .select("id", { count: "exact", head: true })
+    .gte("created_at", start);
+  throwDb(error, "統計今日稿件失敗");
+  return count ?? 0;
+}
+
+/**
+ * 為還沒有稿的候選熱點做 LLM 評分；已評分的沿用舊分。
+ * 評分失敗只 log，不阻擋產稿（排序會退回 heat／created_at）。
+ */
+async function scoreTopicCandidates(db: Db, events: HotEventRow[]): Promise<void> {
+  if (events.length === 0 || !grokConfigured()) return;
+  const unscored = events.filter((event) => !Number(event.score)).slice(0, TOPIC_SCORE_LIMIT);
+  if (unscored.length === 0) return;
+  try {
+    const scores = await scoreSocialTopics(
+      unscored.map((event) => ({
+        id: event.id,
+        title: event.title,
+        summary: event.summary,
+        heat: event.heat,
+        source: event.source,
+      })),
+      15_000,
+    );
+    for (const [id, score] of scores) {
+      const { error } = await db.from("content_hot_events").update({ score }).eq("id", id);
+      if (error) {
+        console.warn(`[content-social] 寫入話題評分失敗（${id}）：${dbError(error)}`);
+        continue;
+      }
+      const row = events.find((event) => event.id === id);
+      if (row) row.score = score;
+    }
+  } catch (error) {
+    console.warn(`[content-social] 話題評分失敗，改用熱度排序：${errorMessage(error)}`);
+  }
+}
+
 async function handleAutoTick(
   db: Db,
 ): Promise<{
@@ -2734,6 +2810,7 @@ async function handleAutoTick(
   deduped: number;
   events: string[];
   disabled?: boolean;
+  daily_limit?: boolean;
 }> {
   // 總開關關閉時：不推進、不產稿；手動操作（create_event／generate_now）仍可用
   const autopilot = await loadAutopilot(db);
@@ -2783,15 +2860,30 @@ async function handleAutoTick(
   const candidates = (openEvents ?? []) as HotEventRow[];
   if (candidates.length === 0) return { advanced, generated, deduped, events: generatedEventIds };
 
+  // 每日自動產稿上限：HKT 當日已建立 5 篇就停止（手動產稿也計）。
+  // 注意：先評分再檢查上限，讓額滿當日仍能把新熱點評分，雷達可排序、明日可直接用。
   const postCountsByEvent = await countPostsByEvent(
     db,
     candidates.map((event) => event.id),
   );
+  const noPost = candidates.filter((event) => (postCountsByEvent.get(event.id) ?? 0) === 0);
+  // 先用 LLM 為未評分的話題打分，再按分數高低產稿；分數寫入 content_hot_events.score。
+  await scoreTopicCandidates(db, noPost);
+
+  const todayPostCount = await countTodayPosts(db);
+  if (todayPostCount >= DAILY_AUTO_POST_LIMIT) {
+    return { advanced, generated: 0, deduped: 0, events: [], daily_limit: true };
+  }
+
   // LLM 模式下每個事件要打 1–2 次模型（每次最多 60 秒），一輪只處理 1 個，
   // 避免 150 秒的 Edge 時限；模板模式沒有這個限制，維持 3 個。
   const eventLimit = grokConfigured() ? 1 : AUTO_TICK_EVENT_LIMIT;
-  const pending = candidates
-    .filter((event) => (postCountsByEvent.get(event.id) ?? 0) === 0)
+  const pending = noPost
+    .slice()
+    .sort((left, right) =>
+      Number(right.score ?? 0) - Number(left.score ?? 0)
+      || Number(right.heat ?? 0) - Number(left.heat ?? 0)
+      || String(right.created_at).localeCompare(String(left.created_at)))
     .slice(0, eventLimit);
 
   const tickStartedAt = Date.now();
@@ -2842,6 +2934,20 @@ async function handleLlmCheck(body: Record<string, unknown> = {}): Promise<unkno
   if (mode === "ping") {
     const listing = await listGrokModels(Number(body.timeout_ms) || 20_000);
     return { configured, mode, ...listing };
+  }
+  // social_ping：只測 GEMINI_SOCIAL_API_KEY（社媒專用），不會改動其他功能的 GEMINI_API_KEY
+  if (mode === "social_ping") {
+    const socialKey = (Deno.env.get("GEMINI_SOCIAL_API_KEY") || "").trim();
+    if (!socialKey) {
+      return { configured: false, mode, ok: false, error: "GEMINI_SOCIAL_API_KEY 未設定" };
+    }
+    const listing = await listGrokModels(Number(body.timeout_ms) || 20_000, socialKey);
+    return {
+      configured: true,
+      mode,
+      ok: listing.status >= 200 && listing.status < 300,
+      ...listing,
+    };
   }
   if (mode === "image_models") {
     return { configured, mode, ...(await listImageModels(Number(body.timeout_ms) || 20_000)) };
