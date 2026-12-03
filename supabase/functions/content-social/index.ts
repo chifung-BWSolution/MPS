@@ -1989,17 +1989,33 @@ async function placeSlotInDocuments(
   assetId: string,
   options?: { onlyArticleId?: string },
 ): Promise<void> {
+  // 內文圖寫入 post body。用 updated_at 樂觀鎖重試：兩張圖同時完成時，
+  // 後一張不可用舊 body 覆蓋前一張（否則第一張的 marker 會消失、圖片掉到最下面）。
   if (plan.slotId !== "cover") {
-    const socialPlan = planArticleImages(post.title || "文章", post.body_md)
-      .find((item) => item.slotId === plan.slotId) ?? plan;
-    const nextBody = upsertSlotImage(post.body_md, { ...socialPlan, alt: plan.alt, prompt: plan.prompt }, assetId);
-    if (nextBody.trim() && nextBody !== (post.body_md || "")) {
-      await db.from("content_social_posts").update({
-        body_md: nextBody,
-        body_html: renderMarkdownToHtml(nextBody),
-        content_fingerprint: contentFingerprint(post.title, nextBody),
-      }).eq("id", post.id);
-      post.body_md = nextBody;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const current = await fetchPostRow(db, post.id);
+      if (!current) return;
+      const socialPlan = planArticleImages(current.title || "文章", current.body_md)
+        .find((item) => item.slotId === plan.slotId) ?? plan;
+      const nextBody = upsertSlotImage(
+        current.body_md,
+        { ...socialPlan, alt: plan.alt, prompt: plan.prompt },
+        assetId,
+      );
+      if (!nextBody.trim() || nextBody === (current.body_md || "")) break;
+      let query = db
+        .from("content_social_posts")
+        .update({
+          body_md: nextBody,
+          body_html: renderMarkdownToHtml(nextBody),
+          content_fingerprint: contentFingerprint(current.title, nextBody),
+        })
+        .eq("id", post.id);
+      if (current.updated_at) query = query.eq("updated_at", current.updated_at);
+      const { data, error } = await query.select("id");
+      if (error) throw new Error(error.message);
+      if (data && data.length > 0) break;
+      if (attempt === 4) throw new Error("配圖位置剛被另一張圖更新，請再試一次");
     }
   }
 
@@ -2009,43 +2025,60 @@ async function placeSlotInDocuments(
     .eq("post_id", post.id);
   for (const link of (links ?? []) as { article_id: string }[]) {
     if (options?.onlyArticleId && link.article_id !== options.onlyArticleId) continue;
-    const { data } = await db
-      .from("content_articles")
-      .select("id, title, body_md, version, cover_asset_id, image_asset_ids")
-      .eq("id", link.article_id)
-      .maybeSingle();
-    const article = data as {
-      id: string;
-      title: string | null;
-      body_md: string | null;
-      version: number | null;
-      cover_asset_id: string | null;
-      image_asset_ids: unknown;
-    } | null;
-    if (!article) continue;
-    const articlePlan = planArticleImages(article.title || post.title || "文章", article.body_md)
-      .find((item) => item.slotId === plan.slotId) ?? plan;
-    const nextBody = plan.slotId === "cover"
-      ? (article.body_md || "")
-      : upsertSlotImage(article.body_md, articlePlan, assetId);
-    const ids = Array.isArray(article.image_asset_ids)
-      ? article.image_asset_ids.filter((id): id is string => typeof id === "string")
-      : [];
-    const figures: Array<string | null> = [ids[0] ?? null, ids[1] ?? null];
-    if (plan.slotId === "inline-1") figures[0] = assetId;
-    if (plan.slotId === "inline-2") figures[1] = assetId;
-    const update: Record<string, unknown> = {
-      image_asset_ids: figures.filter((id): id is string => Boolean(id)),
-    };
-    if (plan.slotId === "cover") update.cover_asset_id = assetId;
-    if (nextBody !== (article.body_md || "")) {
-      update.body_md = nextBody;
-      update.body_html = renderMarkdownToHtml(nextBody);
+    // 文章同樣用 version 做樂觀鎖；重讀後重算 anchor，確保兩張圖都留在各自小節。
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const { data } = await db
+        .from("content_articles")
+        .select("id, title, body_md, version, cover_asset_id, image_asset_ids")
+        .eq("id", link.article_id)
+        .maybeSingle();
+      const article = data as {
+        id: string;
+        title: string | null;
+        body_md: string | null;
+        version: number | null;
+        cover_asset_id: string | null;
+        image_asset_ids: unknown;
+      } | null;
+      if (!article) break;
+      const articlePlan = planArticleImages(article.title || post.title || "文章", article.body_md)
+        .find((item) => item.slotId === plan.slotId) ?? plan;
+      const nextBody = plan.slotId === "cover"
+        ? (article.body_md || "")
+        : upsertSlotImage(article.body_md, articlePlan, assetId);
+      const ids = Array.isArray(article.image_asset_ids)
+        ? article.image_asset_ids.filter((id): id is string => typeof id === "string")
+        : [];
+      const figures: Array<string | null> = [ids[0] ?? null, ids[1] ?? null];
+      if (plan.slotId === "inline-1") figures[0] = assetId;
+      if (plan.slotId === "inline-2") figures[1] = assetId;
+      const update: Record<string, unknown> = {
+        image_asset_ids: figures.filter((id): id is string => Boolean(id)),
+      };
+      if (plan.slotId === "cover") update.cover_asset_id = assetId;
+      if (nextBody !== (article.body_md || "")) {
+        update.body_md = nextBody;
+        update.body_html = renderMarkdownToHtml(nextBody);
+      }
+      if (typeof article.version === "number") update.version = article.version + 1;
+      let query = db.from("content_articles").update(update).eq("id", article.id);
+      if (typeof article.version === "number") query = query.eq("version", article.version);
+      const { data: updated, error } = await query.select("id");
+      if (error) throw new Error(error.message);
+      if (updated && updated.length > 0) break;
+      if (attempt === 4) throw new Error("文章配圖位置剛被更新，請再試一次");
     }
-    if (typeof article.version === "number") update.version = article.version + 1;
-    const { error } = await db.from("content_articles").update(update).eq("id", article.id);
-    if (error) throw new Error(error.message);
   }
+}
+
+/** Gemini 配圖提示詞暫時失敗時的固定描述：只用標題／小節 alt，不抄正文。 */
+function buildFallbackImagePrompt(title: string, alt: string): string {
+  const subject = [alt, title]
+    .map((value) => (value || "").replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join("，")
+    .slice(0, 160);
+  return `寫實編輯照片，主體清楚：${subject || "美妝時尚產品與人物"}。自然光，高級時尚雜誌感，構圖乾淨，不要文字、浮水印、標誌。`;
 }
 
 async function generateOneSlot(
@@ -2069,10 +2102,29 @@ async function generateOneSlot(
       const stored = (slot.prompt || "").trim();
       if (stored && !imagePromptCopiesSource(stored, paragraph)) prompt = stored;
     }
-    if (!prompt) prompt = await composeSocialImagePrompt({ paragraph, title, near: slot.id === "cover" ? "start" : "end" });
+    if (!prompt) {
+      try {
+        prompt = await composeSocialImagePrompt({
+          paragraph,
+          title,
+          near: slot.id === "cover" ? "start" : "end",
+          timeoutMs: 20_000,
+        });
+      } catch (error) {
+        // Gemini 配圖提示詞可能因 429 配額／503 繁忙／回傳非法 JSON 而失敗；
+        // 不讓整張圖就此失敗，改用只含標題與小節 alt 的固定描述。
+        console.warn(
+          `[content-social] 配圖提示詞失敗，改用固定描述（${post.id}/${slot.id}）：${errorMessage(error)}`,
+        );
+        prompt = buildFallbackImagePrompt(title, alt);
+      }
+    }
+    if (imagePromptCopiesSource(prompt, paragraph)) {
+      prompt = buildFallbackImagePrompt(title, alt);
+    }
     let image;
     try {
-      image = await generateRunningHubImage(prompt);
+      image = await generateRunningHubImage(prompt, 100_000);
     } catch (error) {
       if (error instanceof RunningHubBusyError) {
         return {
@@ -2243,7 +2295,7 @@ async function findNextQueued(db: Db): Promise<{ postId: string; slotId: string 
     .from("content_social_posts")
     .select("id, media_manifest")
     .order("updated_at", { ascending: false })
-    .limit(40);
+    .limit(200);
   throwDb(error, "讀取排隊配圖失敗");
   let best: { postId: string; slotId: string; at: string } | null = null;
   for (const row of (data ?? []) as { id: string; media_manifest: unknown }[]) {
@@ -2599,6 +2651,8 @@ async function handleAutoTick(
   if (!autopilot.enabled) {
     return { disabled: true, advanced: 0, generated: 0, deduped: 0, events: [] };
   }
+  // 每 2 分鐘補一次排隊配圖：即使上一條背景續傳斷了，圖片也不會永遠卡在「排隊中」。
+  continueQueuedMedia();
   const now = nowIso();
 
   // 1) 推進到期稿件：approved / scheduled 且 scheduled_at <= now → publishing

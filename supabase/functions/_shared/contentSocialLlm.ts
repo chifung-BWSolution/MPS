@@ -373,7 +373,7 @@ function extractJson(raw: string): unknown {
         // fall through
       }
     }
-    throw new SocialLlmError("bad_json", "Gemini 輸出不是合法 JSON");
+    throw new SocialLlmError("bad_json", `Gemini 輸出不是合法 JSON：${candidate.slice(0, 120)}`);
   }
 }
 
@@ -778,15 +778,19 @@ export async function composeSocialImagePrompt(input: {
   const direction = (input.direction || "").replace(/\s+/g, " ").trim().slice(0, 200);
   const title = (input.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
   const near = input.near === "start" ? "start" : "end";
-  const timeoutMs = input.timeoutMs ?? 40_000;
+  const budgetMs = input.timeoutMs ?? 40_000;
+  const deadline = Date.now() + budgetMs;
   const models = [grokModel(), "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"]
     .filter((model, index, list) => list.indexOf(model) === index);
   let lastError: SocialLlmError | null = null;
 
   for (let attempt = 0; attempt < models.length; attempt += 1) {
     const model = models[attempt];
+    // 整體預算，不是每個模型各自 40 秒；避免多模型重試把生圖請求拖過 150 秒。
+    const remaining = deadline - Date.now();
+    if (remaining < 4_000) break;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), Math.min(remaining, 20_000));
     try {
       const response = await postGemini({
         model,
@@ -853,9 +857,15 @@ export async function composeSocialImagePrompt(input: {
       return prompt.slice(0, 800);
     } catch (error) {
       if (error instanceof SocialLlmError) {
-        if (error.code === "copied_source") {
+        // 空回覆／非法 JSON／提示詞太短都可能只是這次模型不穩；換下一個模型再試。
+        if (
+          error.code === "copied_source"
+          || error.code === "bad_json"
+          || error.code === "empty"
+          || error.code === "invalid_content"
+        ) {
           lastError = error;
-          continue;
+          if (attempt < models.length - 1) continue;
         }
         throw error;
       }
