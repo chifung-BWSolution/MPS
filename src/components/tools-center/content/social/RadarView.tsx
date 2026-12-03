@@ -222,7 +222,16 @@ export function RadarView({ navigate }: ContentViewProps) {
               className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card transition-shadow hover:shadow-card-hover"
             >
               <div className="flex items-start gap-3">
-                <HeatBadge heat={event.heat} />
+                {sortBy === 'newest' ? (
+                  <div className="flex shrink-0 flex-col items-start gap-1">
+                    <HeatBadge heat={event.heat} />
+                    <ScoreBadge score={event.score} />
+                  </div>
+                ) : sortBy === 'score' ? (
+                  <ScoreBadge score={event.score} />
+                ) : (
+                  <HeatBadge heat={event.heat} />
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     {event.url ? (
@@ -254,9 +263,15 @@ export function RadarView({ navigate }: ContentViewProps) {
                       {relativeFromNow(event.created_at)}
                     </span>
                     <span>已生成 {event.post_count} 批</span>
-                    <span title="LLM 話題評分（0 = 未評分）">
-                      評分 {event.score > 0 ? event.score : '—'}
-                    </span>
+                    {sortBy === 'newest' ? null : sortBy === 'score' ? (
+                      <span title={`熱度 ${Math.round(event.heat)}`}>
+                        熱度 {Math.round(event.heat)}
+                      </span>
+                    ) : (
+                      <span title="LLM 話題評分（0 = 未評分）">
+                        評分 {event.score > 0 ? Math.round(event.score) : '—'}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -444,6 +459,30 @@ function HeatBadge({ heat }: { heat: number }) {
     >
       <Trash2 size={10} className="hidden" />
       🔥 {Math.round(heat)}
+    </span>
+  );
+}
+
+function ScoreBadge({ score }: { score: number }) {
+  const value = Math.round(score);
+  const tone =
+    value >= 85
+      ? 'border-teal-200 bg-teal-50 text-teal-700'
+      : value >= 70
+        ? 'border-sky-200 bg-sky-50 text-sky-700'
+        : value > 0
+          ? 'border-slate-200 bg-slate-50 text-slate-600'
+          : 'border-slate-200 bg-slate-50 text-slate-400';
+  return (
+    <span
+      title={value > 0 ? `LLM 話題評分 ${value}／100` : '尚未評分'}
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-1 text-[11px] font-bold tabular-nums',
+        tone,
+      )}
+    >
+      <Sparkles size={10} />
+      {value > 0 ? value : '—'}
     </span>
   );
 }
