@@ -46,8 +46,9 @@ export function xaiImageConfigured(): boolean {
   return Boolean(apiKey());
 }
 
-function xaiImageModel(): string {
-  return env("XAI_IMAGE_MODEL") || DEFAULT_MODEL;
+function xaiImageModels(): string[] {
+  const preferred = (Deno.env.get("XAI_IMAGE_MODEL") || "").trim();
+  return [...new Set([preferred, DEFAULT_MODEL, "grok-imagine-image"].filter(Boolean))];
 }
 
 function xaiImageEndpoint(): string {
@@ -102,74 +103,92 @@ export async function generateXaiImage(
   const aspectRatio = options.aspectRatio || "1:1";
   const resolution = options.resolution || "1k";
   const quality = options.quality || "medium";
-  const model = xaiImageModel();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 35_000);
+  const models = xaiImageModels();
+  const deadline = Date.now() + (options.timeoutMs ?? 35_000);
+  let lastError: Error | null = null;
 
-  try {
-    const response = await fetch(xaiImageEndpoint(), {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model,
-        prompt,
-        n: 1,
-        aspect_ratio: aspectRatio,
-        resolution,
-        quality,
-        response_format: "b64_json",
-      }),
-      signal: controller.signal,
-    });
-    const payload = await response.json().catch(() => ({})) as {
-      error?: { message?: string };
-      data?: Array<{ b64_json?: string; url?: string }>;
-    };
-    if (!response.ok) {
-      throw new Error(
-        payload?.error?.message || `xAI 生圖失敗（HTTP ${response.status}）`,
-      );
-    }
-    const item = Array.isArray(payload?.data) ? payload.data[0] : null;
-    let bytes: Uint8Array | null = null;
-    let mimeType = "image/png";
-
-    if (typeof item?.b64_json === "string" && item.b64_json) {
-      const binary = atob(item.b64_json);
-      bytes = new Uint8Array(binary.length);
-      for (let index = 0; index < binary.length; index += 1) {
-        bytes[index] = binary.charCodeAt(index);
+  for (const model of models) {
+    const remaining = deadline - Date.now();
+    if (remaining < 4_000) break;
+    const controller = new AbortController();
+    const perModelMs = Math.min(remaining, 20_000);
+    const timer = setTimeout(() => controller.abort(), perModelMs);
+    try {
+      const response = await fetch(xaiImageEndpoint(), {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          prompt,
+          n: 1,
+          aspect_ratio: aspectRatio,
+          resolution,
+          quality,
+          response_format: "b64_json",
+        }),
+        signal: controller.signal,
+      });
+      const payload = await response.json().catch(() => ({})) as {
+        error?: { message?: string };
+        data?: Array<{ b64_json?: string; url?: string }>;
+      };
+      if (!response.ok) {
+        const message =
+          payload?.error?.message || `xAI 生圖失敗（HTTP ${response.status}）`;
+        if (response.status === 404 || /not found|does not exist|model/i.test(message)) {
+          lastError = new Error(message);
+          continue;
+        }
+        throw new Error(message);
       }
-    } else if (typeof item?.url === "string" && item.url) {
-      const downloaded = await fetch(item.url, { signal: controller.signal });
-      if (!downloaded.ok) throw new Error("xAI 圖片下載失敗");
-      mimeType = downloaded.headers.get("content-type") || "image/png";
-      bytes = new Uint8Array(await downloaded.arrayBuffer());
-    }
+      const item = Array.isArray(payload?.data) ? payload.data[0] : null;
+      let bytes: Uint8Array | null = null;
+      let mimeType = "image/png";
 
-    if (!bytes || bytes.byteLength === 0) throw new Error("xAI 沒有回傳圖片");
+      if (typeof item?.b64_json === "string" && item.b64_json) {
+        const binary = atob(item.b64_json);
+        bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index += 1) {
+          bytes[index] = binary.charCodeAt(index);
+        }
+      } else if (typeof item?.url === "string" && item.url) {
+        const downloaded = await fetch(item.url, { signal: controller.signal });
+        if (!downloaded.ok) throw new Error("xAI 圖片下載失敗");
+        mimeType = downloaded.headers.get("content-type") || "image/png";
+        bytes = new Uint8Array(await downloaded.arrayBuffer());
+      }
 
-    const parsed =
-      mimeType.includes("jpeg") ? readJpegSize(bytes) : readPngSize(bytes);
-    const fallback = expectedSize(aspectRatio, resolution);
-    return {
-      bytes,
-      mimeType,
-      width: parsed?.width || fallback.width,
-      height: parsed?.height || fallback.height,
-      provider: `xAI ${model}`,
-    };
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
-      throw new Error("xAI 生圖逾時");
+      if (!bytes || bytes.byteLength === 0) throw new Error("xAI 沒有回傳圖片");
+
+      const parsed =
+        mimeType.includes("jpeg") ? readJpegSize(bytes) : readPngSize(bytes);
+      const fallback = expectedSize(aspectRatio, resolution);
+      return {
+        bytes,
+        mimeType,
+        width: parsed?.width || fallback.width,
+        height: parsed?.height || fallback.height,
+        provider: `xAI ${model}`,
+      };
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        lastError = new Error("xAI 生圖逾時");
+        continue;
+      }
+      if (error instanceof Error && /not found|does not exist|model/i.test(error.message)) {
+        lastError = error;
+        continue;
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
     }
-    throw error;
-  } finally {
-    clearTimeout(timer);
   }
+
+  throw lastError ?? new Error("xAI 生圖失敗");
 }
 
 export { extensionFor };
