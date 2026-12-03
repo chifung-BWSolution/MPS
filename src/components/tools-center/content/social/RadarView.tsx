@@ -43,7 +43,7 @@ const STATUS_FILTERS: { id: StatusFilter; label: string }[] = [
 const SORT_OPTIONS: { id: SortBy; label: string }[] = [
   { id: 'newest', label: '最新' },
   { id: 'heat', label: '熱度' },
-  { id: 'score', label: '話題評分' },
+  { id: 'score', label: '評分' },
 ];
 
 function eventStatus(event: SocialDeskEvent): { label: string; tone: 'slate' | 'teal' | 'amber' | 'muted' } {
@@ -305,7 +305,7 @@ export function RadarView({ navigate }: ContentViewProps) {
   return (
     <div className="space-y-4">
       <ContentPageHeader
-        title="熱點雷達"
+        title="內容熱點"
         subtitle="系統每小時自動抓取 RSS；貼上的熱點會在 2 分鐘內自動產稿，你也可以按「立即生成」。"
         actions={
           <>
@@ -477,12 +477,18 @@ function ScoreBadge({ score }: { score: number }) {
     <span
       title={value > 0 ? `LLM 話題評分 ${value}／100` : '尚未評分'}
       className={cn(
-        'inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-1 text-[11px] font-bold tabular-nums',
+        'inline-flex w-14 shrink-0 items-center justify-center gap-1 rounded-md border px-1.5 py-1 text-[11px] font-bold tabular-nums',
         tone,
       )}
     >
-      <Sparkles size={10} />
-      {value > 0 ? value : '—'}
+      {value > 0 ? (
+        <>
+          <span aria-hidden="true">✨</span>
+          {value}
+        </>
+      ) : (
+        <span aria-hidden="true">—</span>
+      )}
     </span>
   );
 }
