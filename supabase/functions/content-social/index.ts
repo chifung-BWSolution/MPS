@@ -2108,7 +2108,7 @@ async function generateOneSlot(
           paragraph,
           title,
           near: slot.id === "cover" ? "start" : "end",
-          timeoutMs: 20_000,
+          timeoutMs: 15_000,
         });
       } catch (error) {
         // Gemini 配圖提示詞可能因 429 配額／503 繁忙／回傳非法 JSON 而失敗；
@@ -2124,7 +2124,7 @@ async function generateOneSlot(
     }
     let image;
     try {
-      image = await generateRunningHubImage(prompt, 100_000);
+      image = await generateRunningHubImage(prompt, 120_000);
     } catch (error) {
       if (error instanceof RunningHubBusyError) {
         return {
