@@ -159,7 +159,11 @@ const HK_WRITTEN_RULES = [
   "在確實需要的位置加入少量英文業內用詞，例如 base、glow、finish、look、texture，像雜誌正文裡的術語。不要每句都夾英文，不要把整段改成英文，也不要把中文改寫成口號。",
   "品牌名、人名、產品名保持原樣。",
   "標題必須改寫：不可照抄熱點原題，不可只加前綴、括號或標點。保留事實，改寫角度與句式，令標題和原題明顯不同。",
+  "標題是讀者看到的新聞標題，不可出現「編輯室」「編輯部」「改寫」等內部字眼；不要自稱編輯部，也不要說明是改寫。",
 ].join("\n");
+
+/** 模板／模型都不應把內部編輯字眼寫進讀者看到的標題。 */
+const META_TITLE_LABEL = /編輯室改寫|編輯部(?:如何看|點睇|觀點)/u;
 
 /**
  * 診斷用：列出 Gemini 可用模型（順便驗證 key 與網路）。
@@ -338,7 +342,7 @@ function buildPrompt(input: SocialLlmInput): string {
     "## 輸出 JSON（嚴格照這個 schema，不要 markdown 圍欄）",
     JSON.stringify(
       {
-        title: "改寫後的香港書面語標題，10–40 字，不可與熱點原題相同",
+        title: "改寫後的香港書面語標題，10–40 字，不可與熱點原題相同，不可出現「編輯室」「編輯部」「改寫」等內部字眼",
         excerpt: "摘要 80–140 字",
         body_md: "## 小節一\\n\\n內容…（共 5 個 H2）",
         hashtags: ["3–6 個 hashtag，不含 #"],
@@ -578,6 +582,13 @@ export async function composeWithGrok(input: SocialLlmInput): Promise<SocialLlmR
         if (Object.keys(copies).length === 0) {
           throw new SocialLlmError("invalid_copies", "Gemini 沒有回傳任何平台文案");
         }
+        if (META_TITLE_LABEL.test(title)) {
+          if (attempt === 1) {
+            throw new SocialLlmError("meta_title_label", "標題含內部編輯字眼（編輯室／編輯部／改寫）");
+          }
+          extra = "標題不可包含「編輯室改寫」「編輯部如何看」等內部字眼；請直接寫成讀者看到的新聞標題，不要自稱編輯部或說明是改寫。";
+          continue;
+        }
         if (sameHeadline(title, input.eventTitle)) {
           if (attempt === 1) {
             throw new SocialLlmError("title_not_rewritten", "標題未改寫，仍然貼住熱點原題");
@@ -704,6 +715,13 @@ export async function generateSocialSiteArticle(
         const generated = parseGeneratedArticle(extractJson(response.text), { brief });
         if (!isValidGeneratedArticle(generated)) {
           throw new SocialLlmError("invalid_content", "Gemini 回傳的站內文章不完整");
+        }
+        if (META_TITLE_LABEL.test(generated.title)) {
+          if (attempt === 1) {
+            throw new SocialLlmError("meta_title_label", "站內標題含內部編輯字眼（編輯室／編輯部／改寫）");
+          }
+          extra = "標題不可包含「編輯室改寫」「編輯部如何看」等內部字眼；請直接寫成讀者看到的新聞標題，不要自稱編輯部或說明是改寫。";
+          continue;
         }
         const copied = sameHeadline(generated.title, brief.keyword)
           || (sourceTitle ? sameHeadline(generated.title, sourceTitle) : false)

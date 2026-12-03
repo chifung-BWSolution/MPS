@@ -93,14 +93,39 @@ export function sameHeadline(a: string, b: string): boolean {
   return longer.includes(shorter) && longer.length - shorter.length <= 4;
 }
 
-/** 模板退路用的洗稿標題：保留主題，但唔好原句照貼。 */
+/**
+ * 清掉舊模板／模型誤放進標題的內部字眼。
+ * 只處理特定的「編輯室改寫：」前綴與「：編輯部如何看／點睇／觀點」後綴；
+ * 不會移除正文語意上正常的「改寫」（例如「孤獨經濟改寫消費定價權」）。
+ */
+export function stripMetaTitleLabels(value: string): string {
+  return (value || '')
+    .replace(/^\s*編輯室改寫\s*[：:]\s*/u, '')
+    .replace(/\s*[：:]\s*編輯部(?:如何看|點睇|觀點)\s*$/u, '')
+    .trim();
+}
+
+/**
+ * 模板退路用的標題：只清理熱點原題，不冒充「編輯部改寫」。
+ *
+ * 模板稿本身會在 UI 以 generator='template' 標示；標題保留熱點事實，
+ * 加上中性的內容描述（不是「編輯室」「編輯部」「改寫」等內部字眼）。
+ * 先預留 suffix 長度再截 core，避免舊版把 suffix 截掉、只剩原題的情況。
+ */
+const TEMPLATE_TITLE_SUFFIX = '｜五個重點整理';
+
 export function washHeadline(source: string): string {
   const raw = source.replace(/\s+/g, ' ').trim();
   if (!raw) return '今日熱話';
-  const core = raw.replace(/^(專訪|獨家|最新消息|一文看懂|一文睇清)\s*/u, '').replace(/[？?！!]$/u, '').trim();
-  const washed = trimTo(`${core}：編輯部如何看`, 42);
-  if (!sameHeadline(washed, raw)) return washed;
-  return trimTo(`編輯室改寫：${core}`, 42);
+  const core = stripMetaTitleLabels(
+    raw
+      .replace(/^(專訪|獨家|最新消息|一文看懂|一文睇清)\s*/u, '')
+      .replace(/[？?！!]+$/u, '')
+      .trim(),
+  );
+  if (!core) return '今日熱話';
+  const maxCore = Math.max(8, 42 - TEMPLATE_TITLE_SUFFIX.length);
+  return `${trimTo(core, maxCore)}${TEMPLATE_TITLE_SUFFIX}`;
 }
 
 function hashtagsOf(title: string, extra: string[] = []): string[] {
@@ -116,7 +141,7 @@ function hashtagsOf(title: string, extra: string[] = []): string[] {
 
 /**
  * 產生站內長文（Markdown）。結構固定，讓審核者一眼看完：
- * 為什麼值得談 → 重點整理 → 實際做法 → 常見誤區 → 編輯室點睇。
+ * 為什麼值得談 → 重點整理 → 實際做法 → 常見誤區 → 重點總結。
  */
 export function composeLongform(input: ComposeLongformInput): ComposedLongform {
   const title = washHeadline(input.eventTitle);
@@ -160,8 +185,8 @@ export function composeLongform(input: ComposeLongformInput): ComposedLongform {
       ].join('\n'),
     },
     {
-      heading: '編輯室點睇',
-      body: `建議先處理最影響結果的一個變數，其餘暫時放下。${group ? `\n\n本文由 ${group} 編輯整理。` : ''}`,
+      heading: '重點總結',
+      body: `建議先處理最影響結果的一個變數，其餘暫時放下。${group ? `\n\n本文由 ${group} 整理。` : ''}`,
     },
   ];
 

@@ -734,6 +734,40 @@ test('社媒：長文有 5 個 H2，標題要洗稿', () => {
   assert.ok(article.excerpt.length > 20);
   assert.ok(article.hashtags.length > 0);
   assert.match(article.body_md, /換季敏感肌/);
+  assert.ok(!/(編輯室|編輯部|改寫)/.test(article.title), article.title);
+});
+
+test('社媒：模板標題不可冒充編輯室／編輯部改寫', () => {
+  assert.equal(
+    socialGenerate.stripMetaTitleLabels('編輯室改寫：電影不再賺錢，為何香奈兒仍砸重金拍電影？'),
+    '電影不再賺錢，為何香奈兒仍砸重金拍電影？',
+  );
+  assert.equal(
+    socialGenerate.stripMetaTitleLabels('【2026美妝之星】美的意識大調查得獎名單：編輯部如何看'),
+    '【2026美妝之星】美的意識大調查得獎名單',
+  );
+  assert.equal(
+    socialGenerate.stripMetaTitleLabels('東京迪士尼推出灰姑娘彩妝：編輯部點睇'),
+    '東京迪士尼推出灰姑娘彩妝',
+  );
+  // 正文語意上的「改寫」不可被誤刪
+  assert.equal(
+    socialGenerate.stripMetaTitleLabels('孤獨經濟改寫消費定價權'),
+    '孤獨經濟改寫消費定價權',
+  );
+
+  const cases = [
+    '電影不再賺錢，為何香奈兒仍砸重金拍電影？揭密精品美妝與好萊塢的共好戰略',
+    '【2026美妝之星】美的意識大調查得獎名單：編輯部如何看',
+    '編輯室改寫：曾被大品牌集體斷貨、連虧十年！韓國美妝霸主 Olive Young',
+  ];
+  for (const source of cases) {
+    const title = socialGenerate.washHeadline(source);
+    assert.ok(title.endsWith('｜五個重點整理'), title);
+    assert.ok(!/(編輯室|編輯部|改寫)/.test(title), title);
+    assert.ok(title.length <= 42, title);
+  }
+  assert.equal(socialGenerate.washHeadline(''), '今日熱話');
 });
 
 test('社媒：同平台文案共用、不同平台語氣不同', () => {
