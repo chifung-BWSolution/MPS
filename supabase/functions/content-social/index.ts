@@ -32,6 +32,7 @@ import {
   type MediaSlot,
 } from "../../../src/lib/contentDomains.ts";
 import { generateRunningHubImage, RunningHubBusyError } from "../_shared/contentRunningHubImage.ts";
+import { generateXaiImage, xaiImageConfigured } from "../_shared/contentXaiImage.ts";
 import {
   imagePromptCopiesSource,
   paragraphBeforeImage,
@@ -2081,6 +2082,43 @@ function buildFallbackImagePrompt(title: string, alt: string): string {
   return `寫實編輯照片，主體清楚：${subject || "美妝時尚產品與人物"}。自然光，高級時尚雜誌感，構圖乾淨，不要文字、浮水印、標誌。`;
 }
 
+interface GeneratedSlotImage {
+  bytes: Uint8Array;
+  mimeType: string;
+  width: number;
+  height: number;
+  provider: string;
+}
+
+/**
+ * 生圖 provider 順序：xAI Grok Imagine 為 primary，RunningHub（Minimax H3）為 fallback。
+ * xAI 沒設定 key 時直接走 RunningHub，維持原本行為；xAI 失敗才 fallback，
+ * 並在 log 留下原因，方便判斷是 key、quota 還是模型問題。
+ */
+async function generateSlotImage(
+  prompt: string,
+  slot: MediaSlot,
+  postId: string,
+): Promise<GeneratedSlotImage> {
+  const xaiReady = xaiImageConfigured();
+  if (xaiReady) {
+    try {
+      return await generateXaiImage(prompt, {
+        aspectRatio: slot.role === "cover" ? "16:9" : "3:2",
+        resolution: "1k",
+        quality: "medium",
+        timeoutMs: 35_000,
+      });
+    } catch (error) {
+      console.warn(
+        `[content-social] xAI 生圖失敗，改用 RunningHub（${postId}/${slot.id}）：${errorMessage(error)}`,
+      );
+    }
+  }
+  const image = await generateRunningHubImage(prompt, xaiReady ? 85_000 : 120_000);
+  return { ...image, provider: "RunningHub Minimax H3" };
+}
+
 async function generateOneSlot(
   db: Db,
   post: SocialPostRow,
@@ -2124,7 +2162,7 @@ async function generateOneSlot(
     }
     let image;
     try {
-      image = await generateRunningHubImage(prompt, 120_000);
+      image = await generateSlotImage(prompt, slot, post.id);
     } catch (error) {
       if (error instanceof RunningHubBusyError) {
         return {
@@ -2161,7 +2199,7 @@ async function generateOneSlot(
         alt,
         width: image.width,
         height: image.height,
-        license_info: "RunningHub Minimax H3",
+        license_info: image.provider,
       })
       .select("id")
       .single();
