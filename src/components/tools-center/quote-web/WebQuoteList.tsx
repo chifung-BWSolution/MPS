@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Loader2, Plus, Search, Trash2 } from 'lucide-react';
+import { Loader2, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PROJECT_TYPES, fmt } from '@/lib/webQuoteTemplates';
 import type { WebQuote } from '@/types/webQuote';
@@ -13,7 +12,6 @@ interface Props {
   loading: boolean;
   missingSchema: boolean;
   error: string | null;
-  onNew: () => void;
   onOpen: (quote: WebQuote) => void;
   onDelete: (id: string) => Promise<void>;
 }
@@ -23,7 +21,6 @@ export function WebQuoteList({
   loading,
   missingSchema,
   error,
-  onNew,
   onOpen,
   onDelete,
 }: Props) {
@@ -53,20 +50,14 @@ export function WebQuoteList({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative w-full max-w-sm">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <Input
-            className="pl-9 bg-white"
-            placeholder="搜尋客戶名稱或報價編號"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-        <div className="flex-1" />
-        <Button onClick={onNew}>
-          <Plus className="w-4 h-4 mr-1" />新增報價單
-        </Button>
+      <div className="relative w-full max-w-sm">
+        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+        <Input
+          className="pl-9 bg-white"
+          placeholder="搜尋客戶名稱或報價編號"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
       </div>
 
       {error && <p className="text-sm text-destructive">{error}</p>}

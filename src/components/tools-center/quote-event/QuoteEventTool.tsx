@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { FileText, Images, Tags } from 'lucide-react';
+import { FileText, Images, Plus, Tags } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { FeatureTabs } from '../FeatureTabs';
 import { useEventQuotes } from '@/hooks/useEventQuotes';
 import { useEventPriceItems } from '@/hooks/useEventPriceItems';
@@ -8,6 +9,7 @@ import type { EventQuote } from '@/types/eventQuote';
 import { EventGallery } from './EventGallery';
 import { EventPriceList } from './EventPriceList';
 import { EventQuoteEditor } from './EventQuoteEditor';
+import { EventImportButton } from './EventImportButton';
 import { EventQuoteList } from './EventQuoteList';
 import { QuotePasswordGate } from '../quote-shared/QuotePasswordGate';
 
@@ -42,6 +44,7 @@ function QuoteEventToolContent() {
   const galleryState = useQuoteGallery();
 
   const activeQuote = editing === 'new' ? null : editing;
+  const showQuoteActions = editing == null && tab === 'quotes' && !quotesState.missingSchema;
 
   const saveQuote = async (quote: EventQuote): Promise<EventQuote> => {
     const saved = quote.id
@@ -58,11 +61,26 @@ function QuoteEventToolContent() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-[32px] font-bold tracking-tight text-[#0d1a2d]">活動項目清單生成</h1>
-        <p className="text-[14px] text-muted-foreground mt-1">
-          活動報價單、價目表與附錄圖庫；支援 AI 生成項目及匯入過往報價。
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-[32px] font-bold tracking-tight text-[#0d1a2d]">活動項目清單生成</h1>
+          <p className="text-[14px] text-muted-foreground mt-1">
+            活動報價單、價目表與附錄圖庫；支援 AI 生成項目及匯入過往報價。
+          </p>
+        </div>
+        {showQuoteActions && (
+          <div className="flex flex-wrap items-center gap-2">
+            <EventImportButton onImported={importQuote} />
+            <Button
+              size="sm"
+              className="h-8 gap-1.5 bg-teal-600 px-3 text-[12px] text-white hover:bg-teal-700"
+              onClick={() => setEditing('new')}
+            >
+              <Plus size={13} />
+              新增報價單
+            </Button>
+          </div>
+        )}
       </div>
 
       {activeQuote || editing === 'new' ? (
@@ -90,11 +108,9 @@ function QuoteEventToolContent() {
               loading={quotesState.loading}
               missingSchema={quotesState.missingSchema}
               error={quotesState.error}
-              onNew={() => setEditing('new')}
               onOpen={(quote) => setEditing(quote)}
               onDuplicate={quotesState.duplicateQuote}
               onDelete={quotesState.deleteQuote}
-              onImported={importQuote}
             />
           )}
 

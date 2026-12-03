@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { FileText, Images, Tags } from 'lucide-react';
+import { FileText, Images, Plus, Tags } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { FeatureTabs } from '../FeatureTabs';
 import { useWebQuotes } from '@/hooks/useWebQuotes';
 import { useEventPriceItems } from '@/hooks/useEventPriceItems';
@@ -41,6 +42,7 @@ function QuoteWebToolContent() {
   const priceState = useEventPriceItems('web');
   const galleryState = useQuoteGallery('web');
   const activeQuote = editing === 'new' ? null : editing;
+  const showQuoteActions = editing == null && tab === 'quotes' && !state.missingSchema;
 
   const saveQuote = async (quote: WebQuote): Promise<WebQuote> => {
     const saved = quote.id
@@ -52,11 +54,23 @@ function QuoteWebToolContent() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-[32px] font-bold tracking-tight text-[#0d1a2d]">開發項目清單生成</h1>
-        <p className="text-[14px] text-muted-foreground mt-1">
-          網站及系統開發報價；支援 AI 按總價拆分項目、月費方案與 A4 分頁預覽。
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-[32px] font-bold tracking-tight text-[#0d1a2d]">開發項目清單生成</h1>
+          <p className="text-[14px] text-muted-foreground mt-1">
+            網站及系統開發報價；支援 AI 按總價拆分項目、月費方案與 A4 分頁預覽。
+          </p>
+        </div>
+        {showQuoteActions && (
+          <Button
+            size="sm"
+            className="h-8 gap-1.5 bg-teal-600 px-3 text-[12px] text-white hover:bg-teal-700"
+            onClick={() => setEditing('new')}
+          >
+            <Plus size={13} />
+            新增報價單
+          </Button>
+        )}
       </div>
 
       {activeQuote || editing === 'new' ? (
@@ -85,7 +99,6 @@ function QuoteWebToolContent() {
               loading={state.loading}
               missingSchema={state.missingSchema}
               error={state.error}
-              onNew={() => setEditing('new')}
               onOpen={(quote) => setEditing(quote)}
               onDelete={state.deleteQuote}
             />

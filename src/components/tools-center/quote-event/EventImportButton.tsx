@@ -119,10 +119,12 @@ export function EventImportButton({ onImported, disabled = false }: Props) {
       />
       <Button
         variant="outline"
+        size="sm"
+        className="h-8 gap-1.5 px-3 text-[12px]"
         disabled={busy || disabled}
         onClick={() => inputRef.current?.click()}
       >
-        {busy ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Upload className="w-4 h-4 mr-1" />}
+        {busy ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
         {busy ? 'AI 讀取中…' : '導入過往報價單'}
       </Button>
     </>
