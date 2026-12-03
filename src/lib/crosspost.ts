@@ -209,6 +209,7 @@ export interface AudienceInterestGroup {
 
 /** 年齡階段：互斥，決定稱呼與例子的生活階段 */
 export const AUDIENCE_AGE_OPTIONS: readonly AudienceOption[] = [
+  { id: 'under-18', label: '18 歲以下' },
   { id: '18-24', label: '18–24 歲' },
   { id: '25-34', label: '25–34 歲' },
   { id: '35-44', label: '35–44 歲' },

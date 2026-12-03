@@ -122,6 +122,14 @@ test('受眾選項互斥、關注可還原，且句長不超限', () => {
   assert.equal(new Set(AUDIENCE_AGE_OPTIONS.map((item) => item.label)).size, ages.length);
   assert.equal(new Set(AUDIENCE_GENDER_OPTIONS.map((item) => item.label)).size, genders.length);
   assert.equal(new Set(AUDIENCE_INTEREST_OPTIONS.map((item) => item.label)).size, interests.length);
+  assert.equal(AUDIENCE_AGE_OPTIONS[0]?.id, 'under-18');
+  assert.equal(AUDIENCE_AGE_OPTIONS[0]?.label, '18 歲以下');
+  assert.equal(
+    parseAudienceSelection(
+      composeAudience({ ageId: 'under-18', genderId: 'gender-any', interestIds: ['family'] }),
+    )?.ageId,
+    'under-18',
+  );
   assert.ok(AUDIENCE_AGE_OPTIONS.some((item) => item.label === '不限年齡'));
   assert.ok(AUDIENCE_GENDER_OPTIONS.some((item) => item.label === '不限性別'));
   assert.equal(MAX_AUDIENCE_INTERESTS, 3);
