@@ -163,7 +163,6 @@
   display: none !important;
 }
 
-.quote-pdf-mode [data-missing-row="true"],
-.quote-pdf-mode [data-missing-section="true"] {
+.quote-pdf-mode [data-missing-row="true"] {
   display: none !important;
 }

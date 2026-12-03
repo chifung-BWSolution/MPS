@@ -8,7 +8,6 @@ import { EventPreviewItemsTable } from './EventPreviewItemsTable';
 import { EventPreviewTerms } from './EventPreviewTerms';
 import { quoteGalleryPublicUrl } from '@/hooks/useQuoteGallery';
 import {
-  QuoteMissingTape,
   QuoteMissingValue,
   QuoteMissingWrap,
 } from '../quote-shared/QuoteMissingMark';
@@ -81,20 +80,12 @@ export const EventQuotePreview = forwardRef<HTMLDivElement, Props>(function Even
             </p>
           ))}
         </div>
-        <div
-          data-block
-          data-missing-section={!q.overview ? 'true' : undefined}
-          className="text-[12px] leading-[1.9] pb-5"
-        >
-          <p>【活動核心確認事項】</p>
-          {q.overview ? (
+        {q.overview && (
+          <div data-block className="text-[12px] leading-[1.9] pb-5">
+            <p>【活動核心確認事項】</p>
             <p className="whitespace-pre-line mt-2">{q.overview}</p>
-          ) : (
-            <div className="mt-2">
-              <QuoteMissingTape block label="未填寫" className="min-h-[44px]" />
-            </div>
-          )}
-        </div>
+          </div>
+        )}
         <EventPreviewItemsTable q={q} />
         {q.note && <p data-block className="text-[12px] pt-4 whitespace-pre-line">{q.note}</p>}
         {(q.optional_items || []).length > 0 && (
