@@ -85,7 +85,7 @@ export const WebQuotePreview = forwardRef<HTMLDivElement, Props>(function WebQuo
         <div className="font-bold text-[15px]" style={{ fontFamily: 'Georgia, serif' }}>{docNameEn} – BW Solution</div>
       </div>
       <div data-pdf-body className="pt-8">
-        <div className="grid grid-cols-[110px_1fr_140px_1fr] gap-y-3 text-[12px]">
+        <div className="grid grid-cols-[110px_1fr_140px_1fr] gap-x-4 gap-y-3 text-[12px]">
           {([
             ['Client Name:', <QuoteMissingValue value={form.client} block />],
             [`${docNameEn} Date:`, <QuoteMissingValue value={form.date}>{dateText}</QuoteMissingValue>],

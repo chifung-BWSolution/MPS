@@ -66,13 +66,13 @@ export const EventQuotePreview = forwardRef<HTMLDivElement, Props>(function Even
 
       <div data-pdf="body" className="flex-1 px-[72px] pb-8 bg-white">
         <div data-block className="text-[12px] pt-2">
-          <div className="grid grid-cols-[110px_1fr_90px_110px] border-b border-black py-2">
+          <div className="grid grid-cols-[110px_1fr_90px_110px] gap-x-4 border-b border-black py-2">
             <span>customer name:</span>
             <span><QuoteMissingValue value={q.customer_name} block /></span>
             <span>date:</span>
             <span><QuoteMissingValue value={q.quote_date} block /></span>
           </div>
-          <div className="grid grid-cols-[110px_1fr_90px_110px] border-b border-black py-2">
+          <div className="grid grid-cols-[110px_1fr_90px_110px] gap-x-4 border-b border-black py-2">
             <span>phone:</span>
             <span><QuoteMissingValue value={q.phone} block /></span>
             <span>PM:</span>
