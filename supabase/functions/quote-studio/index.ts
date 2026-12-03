@@ -16,6 +16,7 @@ import { callGeminiJson, ContentLlmError } from "../_shared/contentLlm.ts";
  * actions：
  *   event_generate_items { prompt, priceList[] }  → { overview, items[] }
  *   event_import_file    { storage_path }         → 完整活動報價草稿
+ *   web_import_file      { storage_path }         → 完整開發報價草稿
  *   web_split_total      { type, total, brief }   → { items[] }（總和必定等於 total）
  *
  * 權限：只要求已登入（所有員工可用），不套 content 的 write 角色限制。
@@ -25,6 +26,7 @@ import { callGeminiJson, ContentLlmError } from "../_shared/contentLlm.ts";
 const ACTIONS = new Set([
   "event_generate_items",
   "event_import_file",
+  "web_import_file",
   "web_split_total",
 ]);
 
@@ -62,6 +64,31 @@ const IMPORT_FILE_PROMPT = `這是一份過往的活動報價單（PDF 或圖片
 - installments（1 或 2）、payment_1、payment_2：付款比例（百分比數字）
 
 請只輸出 JSON 物件，欄位如上；items 為陣列，每項包含 category、name、description、price。`;
+
+const WEB_IMPORT_PROMPT = `這是一份過往的網站或系統開發報價單（PDF 或圖片）。請完整讀取並提取內容，用原文填寫；沒有的文字留空字串，沒有的數字填 0。
+- type：只能是 framer、shopify、erp、pos、booking、custom。Framer 或一般企業官網用 framer；Shopify 或網店用 shopify；ERP 或營運管理用 erp；POS、收銀或會員系統用 pos；線上預約或活動報名用 booking；其餘或無法判斷用 custom。
+- title：報價單標題
+- client：客戶名稱
+- contact：聯絡人與電話，格式「姓名 / 電話」
+- pm：項目經理
+- no：報價編號（原文）
+- quote_date：YYYY-MM-DD
+- brief：項目概述或客戶需求，保留換行
+- total：一次性開發總價（港幣數字，不含月費）
+- monthly：月費（港幣數字）
+- free_months：免月費月數
+- years：合約年期
+- monthly_desc：月費包含內容
+- delivery：技術交付與維護條款，每行一條
+- plan_intro：服務方案說明
+- dev_desc：一次性開發費說明
+- pay_deposit、pay_final、pay_monthly：首期、尾期、定期月費的付款說明
+- terms：條款及細則，每行一條
+- discount_type：percent 或 amount
+- discount_value：折扣（百分比或金額）
+- items：開發項目，每項 title（項目名稱）、bullets（細項字串陣列，不要項目符號）、price（港幣數字）
+
+請只輸出 JSON 物件。`;
 
 class QuoteHttpError extends Error {
   readonly status: number;
@@ -183,8 +210,23 @@ ${refs || "（無）"}
   };
 }
 
-async function handleEventImportFile(body: Record<string, unknown>): Promise<unknown> {
-  const storagePath = asTrimmedString(body.storage_path, 512);
+function asIsoDate(value: unknown): string {
+  const text = asTrimmedString(value, 40);
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : "";
+}
+
+function stripBullet(line: string): string {
+  return line.replace(/^(?:[•\-*・]\s*)+/, "").trim();
+}
+
+function linesFrom(value: unknown, maxLength: number): string {
+  const lines = Array.isArray(value)
+    ? value.map((line) => stripBullet(asTrimmedString(line, 500)))
+    : asTrimmedString(value, maxLength).split("\n").map((line) => stripBullet(line));
+  return lines.filter(Boolean).join("\n").slice(0, maxLength);
+}
+
+async function loadImportFile(storagePath: string): Promise<{ mimeType: string; data: string }> {
   if (
     !storagePath ||
     storagePath.startsWith("/") ||
@@ -212,9 +254,32 @@ async function handleEventImportFile(body: Record<string, unknown>): Promise<unk
   }
 
   const bytes = new Uint8Array(await blob.arrayBuffer());
+  return { mimeType, data: toBase64(bytes) };
+}
+
+interface NormalizedWebImportItem {
+  title: string;
+  bullets: string;
+  price: number;
+}
+
+function normalizeWebImportItem(raw: unknown): NormalizedWebImportItem | null {
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw as Record<string, unknown>;
+  const title = asTrimmedString(item.title, 300) || asTrimmedString(item.name, 300);
+  if (!title) return null;
+  return {
+    title,
+    bullets: linesFrom(item.bullets, 4_000) || linesFrom(item.description, 4_000),
+    price: Math.max(0, Math.round(asMoney(item.price))),
+  };
+}
+
+async function handleEventImportFile(body: Record<string, unknown>): Promise<unknown> {
+  const file = await loadImportFile(asTrimmedString(body.storage_path, 512));
   const result = await callGeminiJson<Record<string, unknown>>({
     prompt: IMPORT_FILE_PROMPT,
-    files: [{ mimeType, data: toBase64(bytes) }],
+    files: [file],
     temperature: 0.2,
     timeoutMs: 120_000,
   });
@@ -246,6 +311,49 @@ async function handleEventImportFile(body: Record<string, unknown>): Promise<unk
     payment_2: installments === 1
       ? 0
       : Math.max(0, asFiniteNumber(result.data.payment_2) || 30),
+    items,
+  };
+}
+
+async function handleWebImportFile(body: Record<string, unknown>): Promise<unknown> {
+  const file = await loadImportFile(asTrimmedString(body.storage_path, 512));
+  const result = await callGeminiJson<Record<string, unknown>>({
+    prompt: WEB_IMPORT_PROMPT,
+    files: [file],
+    temperature: 0.2,
+    timeoutMs: 120_000,
+  });
+  const data = result.data || {};
+  const typeRaw = asTrimmedString(data.type, 40).toLowerCase();
+  const rawItems = Array.isArray(data.items) ? data.items : [];
+  const items = rawItems
+    .map(normalizeWebImportItem)
+    .filter((item): item is NormalizedWebImportItem => item !== null)
+    .slice(0, 60);
+
+  return {
+    type: typeRaw in WEB_PROJECT_TYPES ? typeRaw : "custom",
+    title: asTrimmedString(data.title, 300),
+    client: asTrimmedString(data.client, 200),
+    contact: asTrimmedString(data.contact, 200),
+    pm: asTrimmedString(data.pm, 120),
+    no: asTrimmedString(data.no, 80),
+    quote_date: asIsoDate(data.quote_date),
+    brief: asTrimmedString(data.brief, 8_000),
+    total: Math.max(0, Math.round(asMoney(data.total))),
+    monthly: Math.max(0, Math.round(asMoney(data.monthly))),
+    free_months: Math.max(0, Math.round(asFiniteNumber(data.free_months))),
+    years: Math.max(0, Math.round(asFiniteNumber(data.years))),
+    monthly_desc: linesFrom(data.monthly_desc, 4_000),
+    delivery: linesFrom(data.delivery, 8_000),
+    plan_intro: asTrimmedString(data.plan_intro, 4_000),
+    dev_desc: asTrimmedString(data.dev_desc, 4_000),
+    pay_deposit: asTrimmedString(data.pay_deposit, 2_000),
+    pay_final: asTrimmedString(data.pay_final, 2_000),
+    pay_monthly: asTrimmedString(data.pay_monthly, 2_000),
+    terms: linesFrom(data.terms, 8_000),
+    discount_type: data.discount_type === "amount" ? "amount" : "percent",
+    discount_value: Math.max(0, asMoney(data.discount_value)),
     items,
   };
 }
@@ -331,6 +439,8 @@ Deno.serve(async (req: Request) => {
         return okJson(await handleEventGenerateItems(body));
       case "event_import_file":
         return okJson(await handleEventImportFile(body));
+      case "web_import_file":
+        return okJson(await handleWebImportFile(body));
       case "web_split_total":
         return okJson(await handleWebSplitTotal(body));
       default:

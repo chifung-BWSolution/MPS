@@ -8,6 +8,8 @@ import { useQuoteGallery } from '@/hooks/useQuoteGallery';
 import type { WebQuote } from '@/types/webQuote';
 import { EventGallery } from '../quote-event/EventGallery';
 import { EventPriceList } from '../quote-event/EventPriceList';
+import { suggestWebQuoteNo } from '@/lib/webQuoteTemplates';
+import { WebImportButton } from './WebImportButton';
 import { WebQuoteBuilder } from './WebQuoteBuilder';
 import { WebQuoteList } from './WebQuoteList';
 import { QuotePasswordGate } from '../quote-shared/QuotePasswordGate';
@@ -52,24 +54,45 @@ function QuoteWebToolContent() {
     return saved;
   };
 
+  const importQuote = async (quote: WebQuote): Promise<void> => {
+    try {
+      const saved = await state.createQuote(quote);
+      setEditing(saved);
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== '報價編號已存在') throw error;
+      const no = suggestWebQuoteNo(
+        [...state.quotes.map((item) => item.no), quote.no],
+        quote.form.date,
+      );
+      const saved = await state.createQuote({ ...quote, no, form: { ...quote.form, no } });
+      setEditing(saved);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-[32px] font-bold tracking-tight text-[#0d1a2d]">開發項目清單生成</h1>
           <p className="text-[14px] text-muted-foreground mt-1">
-            網站及系統開發報價；支援 AI 按總價拆分項目、月費方案與 A4 分頁預覽。
+            網站及系統開發報價；支援 AI 按總價拆分項目、匯入過往報價、月費方案與 A4 分頁預覽。
           </p>
         </div>
         {showQuoteActions && (
-          <Button
-            size="sm"
-            className="h-8 gap-1.5 bg-teal-600 px-3 text-[12px] text-white hover:bg-teal-700"
-            onClick={() => setEditing('new')}
-          >
-            <Plus size={13} />
-            新增報價單
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <WebImportButton
+              existingNos={state.quotes.map((quote) => quote.no)}
+              onImported={importQuote}
+            />
+            <Button
+              size="sm"
+              className="h-8 gap-1.5 bg-teal-600 px-3 text-[12px] text-white hover:bg-teal-700"
+              onClick={() => setEditing('new')}
+            >
+              <Plus size={13} />
+              新增報價單
+            </Button>
+          </div>
         )}
       </div>
 

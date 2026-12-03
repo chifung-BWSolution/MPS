@@ -162,3 +162,9 @@ verify_jwt = false
 
 [functions.hotspot-image]
 verify_jwt = false
+
+# Quote studio (tools center): event and web quote AI, including past-quote import.
+# Called from the SPA. User JWT is ES256 while the gateway checks HS256, so
+# validate in-function with requireActor().
+[functions.quote-studio]
+verify_jwt = false

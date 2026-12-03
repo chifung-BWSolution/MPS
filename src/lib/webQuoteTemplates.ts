@@ -325,6 +325,91 @@ export function normalizeWebQuote(raw: unknown): WebQuote {
   };
 }
 
+export interface WebQuoteImportDraft {
+  type?: string;
+  title?: string;
+  client?: string;
+  contact?: string;
+  pm?: string;
+  no?: string;
+  quote_date?: string;
+  brief?: string;
+  total?: number;
+  monthly?: number;
+  free_months?: number;
+  years?: number;
+  monthly_desc?: string;
+  delivery?: string;
+  plan_intro?: string;
+  dev_desc?: string;
+  pay_deposit?: string;
+  pay_final?: string;
+  pay_monthly?: string;
+  terms?: string;
+  discount_type?: string;
+  discount_value?: number;
+  items?: unknown[];
+}
+
+function filled(value: string | undefined, fallback: string): string {
+  const text = (value || '').trim();
+  return text || fallback;
+}
+
+/** 把 AI 讀到的過往開發報價整理成可直接儲存的草稿。編號撞車時改派新號。 */
+export function webQuoteFromImport(
+  data: WebQuoteImportDraft | null | undefined,
+  options: { fileName: string; existingNos: readonly string[] },
+): WebQuote {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(data?.quote_date || '')
+    ? String(data?.quote_date)
+    : todayISO();
+  const type: WebProjectType = isProjectType(data?.type) ? data.type : 'custom';
+  const terms = defaultTerms(type);
+  const base = emptyWebQuoteForm(date, suggestWebQuoteNo(options.existingNos, date));
+  const requestedNo = (data?.no || '').trim();
+  const no = requestedNo && !options.existingNos.includes(requestedNo) ? requestedNo : base.no;
+  const items = (Array.isArray(data?.items) ? data.items : [])
+    .map(normalizeWebQuoteItem)
+    .filter((item): item is WebQuoteItem => item !== null && item.title.trim() !== '');
+  const statedTotal = Math.max(0, Number(data?.total) || 0);
+  const years = Number(data?.years);
+  const form: WebQuoteForm = {
+    ...base,
+    type,
+    title: (data?.title || '').trim() || options.fileName.replace(/\.[^.]+$/, '') || '未命名報價',
+    client: (data?.client || '').trim(),
+    contact: (data?.contact || '').trim(),
+    pm: (data?.pm || '').trim(),
+    no,
+    date,
+    total: statedTotal || webQuoteSubtotal(items),
+    brief: data?.brief || '',
+    monthly: Math.max(0, Number(data?.monthly) || 0),
+    freeMonths: Math.max(0, Number(data?.free_months) || 0),
+    years: Number.isFinite(years) && years > 0 ? years : base.years,
+    monthlyDesc: filled(data?.monthly_desc, PROJECT_TYPES[type].monthlyDesc),
+    delivery: filled(data?.delivery, terms.delivery),
+    planIntro: filled(data?.plan_intro, terms.planIntro),
+    devDesc: filled(data?.dev_desc, terms.devDesc),
+    payDeposit: filled(data?.pay_deposit, terms.payDeposit),
+    payFinal: filled(data?.pay_final, terms.payFinal),
+    payMonthly: filled(data?.pay_monthly, terms.payMonthly),
+    terms: filled(data?.terms, terms.terms),
+    discountType: data?.discount_type === 'amount' ? 'amount' : 'percent',
+    discountValue: Math.max(0, Number(data?.discount_value) || 0),
+  };
+  return normalizeWebQuote({
+    no,
+    client: form.client,
+    type,
+    monthly: form.monthly,
+    quote_date: date,
+    form,
+    items,
+  });
+}
+
 export function webQuoteFromRow(row: WebQuoteRow): WebQuote {
   const payload =
     row.payload && typeof row.payload === 'object'
