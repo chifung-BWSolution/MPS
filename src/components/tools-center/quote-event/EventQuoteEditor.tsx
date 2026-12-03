@@ -6,6 +6,7 @@ import { emptyQuote, normalizeEventQuote, withTermDefaults } from '@/lib/eventQu
 import { exportQuoteImage, exportQuotePdf, waitForPreviewImages } from '@/lib/eventQuotePdf';
 import { printQuoteElement } from '@/lib/quotePrint';
 import type {
+  EventDocType,
   EventQuote,
   EventQuoteItem,
   PriceItem,
@@ -40,11 +41,14 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
   const [busy, setBusy] = useState<'' | 'save' | 'pdf'>('');
   const [aiOpen, setAiOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [docType, setDocType] = useState<EventDocType>('quotation');
   const previewRef = useRef<HTMLDivElement>(null);
 
   const set = (patch: Partial<EventQuote>) => setQ((prev) => ({ ...prev, ...patch }));
   const paySum = Number(q.payment_1) + (q.installments === 2 ? Number(q.payment_2) : 0);
-  const filenameBase = `BWLQuote-${(q.title || 'quote').replace(/[\\/:*?"<>|]+/g, '-')}`;
+  const docPrefix =
+    docType === 'invoice' ? 'BWLInvoice' : docType === 'receipt' ? 'BWLReceipt' : 'BWLQuotation';
+  const filenameBase = `${docPrefix}-${(q.title || 'quote').replace(/[\\/:*?"<>|]+/g, '-')}`;
 
   const validate = (): boolean => {
     if (paySum !== 100) {
@@ -139,7 +143,7 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
           loading={busy === 'pdf'}
           onDownload={(format) => void download(format)}
         />
-        <Button variant="outline" onClick={printQuote} disabled={!!busy}>
+        <Button onClick={printQuote} disabled={!!busy}>
           <Printer className="w-4 h-4 mr-1" />打印
         </Button>
       </div>
@@ -147,7 +151,12 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
       <div className="flex flex-col xl:flex-row gap-6 items-start">
         <div className="w-full xl:w-[480px] shrink-0 rounded-xl border border-[rgba(13,26,45,0.08)] bg-white overflow-hidden">
           <QuoteSection title="基本資料">
-            <EventBasicInfo q={q} set={set} />
+            <EventBasicInfo
+              q={q}
+              set={set}
+              docType={docType}
+              onDocTypeChange={setDocType}
+            />
           </QuoteSection>
           <QuoteSection title="報價項目">
             <EventItemsEditor
@@ -184,7 +193,13 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
 
         <div className="flex-1 min-w-0 w-full rounded-xl bg-[#ececea] p-6 overflow-auto">
           <div className="mx-auto w-fit">
-            <EventQuotePreview ref={previewRef} q={q} images={images} categories={categories} />
+            <EventQuotePreview
+              ref={previewRef}
+              q={q}
+              docType={docType}
+              images={images}
+              categories={categories}
+            />
           </div>
         </div>
       </div>

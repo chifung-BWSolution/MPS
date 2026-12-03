@@ -80,7 +80,7 @@ export function EventQuotePreviewDialog({
       <DialogContent className="w-screen max-w-none h-screen max-h-screen rounded-none sm:rounded-none p-0">
         <DialogHeader className="border-b px-6 py-4">
           <div className="flex items-center justify-between gap-4 pr-8">
-            <DialogTitle>報價單預覽 · {quote.title || '未命名報價'}</DialogTitle>
+            <DialogTitle>文件預覽 · {quote.title || '未命名文件'}</DialogTitle>
             <Button
               variant="outline"
               size="sm"

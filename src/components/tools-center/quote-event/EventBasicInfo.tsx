@@ -1,7 +1,14 @@
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { EventField } from './EventField';
-import type { EventQuote } from '@/types/eventQuote';
+import type { EventDocType, EventQuote } from '@/types/eventQuote';
 
 const fields: Array<[keyof EventQuote, string]> = [
   ['customer_name', 'customer name'],
@@ -17,11 +24,28 @@ const fields: Array<[keyof EventQuote, string]> = [
 interface Props {
   q: EventQuote;
   set: (patch: Partial<EventQuote>) => void;
+  docType: EventDocType;
+  onDocTypeChange: (docType: EventDocType) => void;
 }
 
-export function EventBasicInfo({ q, set }: Props) {
+export function EventBasicInfo({ q, set, docType, onDocTypeChange }: Props) {
   return (
     <div className="space-y-3">
+      <EventField label="文件類型">
+        <Select
+          value={docType}
+          onValueChange={(value) => onDocTypeChange(value as EventDocType)}
+        >
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="quotation">報價 (Quotation)</SelectItem>
+            <SelectItem value="invoice">發票 (Invoice)</SelectItem>
+            <SelectItem value="receipt">收據 (Receipt)</SelectItem>
+          </SelectContent>
+        </Select>
+      </EventField>
       <EventField label="報價標題">
         <Input
           value={q.title}

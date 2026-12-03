@@ -7,6 +7,8 @@
 
 export type EventCurrency = 'HKD' | 'CNY';
 export type EventDiscountType = 'percent' | 'amount';
+/** 打印／預覽的文件類型；報價沿用現有版面，發票與收據只改文字。 */
+export type EventDocType = 'quotation' | 'invoice' | 'receipt';
 
 export interface EventQuoteItem {
   category: string;

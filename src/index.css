@@ -135,8 +135,14 @@
 
 /* 報價預覽：未填欄位的紅色警示帶。只在螢幕預覽顯示；PDF 生成時由 .quote-pdf-mode 隱藏。 */
 .quote-missing-tape {
-  background-image: repeating-linear-gradient(45deg, #ef4444 0 7px, #ffffff 7px 14px);
-  border-radius: 3px;
+  background-color: #ffffff;
+  background-image: repeating-linear-gradient(
+    45deg,
+    #ef4444 0 1px,
+    transparent 1px 12px
+  );
+  border: 1.5px dashed #ef4444;
+  border-radius: 4px;
   overflow: hidden;
   padding: 2px;
 }
@@ -151,6 +157,7 @@
 
 .quote-pdf-mode .quote-missing-tape {
   background-image: none !important;
+  border-color: transparent !important;
   padding: 0 !important;
 }
 

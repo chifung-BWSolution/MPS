@@ -1,5 +1,6 @@
 import { forwardRef } from 'react';
 import type {
+  EventDocType,
   EventQuote,
   QuoteGalleryImage,
   QuoteImageCategory,
@@ -18,6 +19,7 @@ interface Props {
   q: EventQuote;
   images: QuoteGalleryImage[];
   categories: QuoteImageCategory[];
+  docType?: EventDocType;
 }
 
 /**
@@ -25,7 +27,7 @@ interface Props {
  * 這個 DOM 直接餵給 html2canvas 生成 PDF，任何樣式改動都會令 PDF 走樣。
  */
 export const EventQuotePreview = forwardRef<HTMLDivElement, Props>(function EventQuotePreview(
-  { q, images, categories },
+  { q, images, categories, docType = 'quotation' },
   ref,
 ) {
   const catName = (id: string | null) =>
@@ -37,6 +39,16 @@ export const EventQuotePreview = forwardRef<HTMLDivElement, Props>(function Even
     ['活動地點', q.event_venue],
     ['預計參與人數', q.attendees],
   ] as const;
+  const docName = docType === 'invoice' ? '發票' : docType === 'receipt' ? '收據' : '報價';
+  const headerTitle = `BW SOLUTION商業活動${docName}`;
+  const fallbackTitle = `${docName}標題`;
+  const introText =
+    docType === 'invoice'
+      ? '以下為本次活動的發票明細。'
+      : docType === 'receipt'
+        ? '以下為本次活動的收款收據。'
+        : 'Thank you for using the services of BW SOLUTION. Here are the details of our cooperation project.';
+  const totalWord = docType === 'quotation' ? '總價' : '總額';
 
   return (
     <div
@@ -47,7 +59,7 @@ export const EventQuotePreview = forwardRef<HTMLDivElement, Props>(function Even
       <div data-pdf="header" className="flex items-center justify-between px-[72px] pt-12 pb-6 bg-white">
         <img src="/images/quotes/bw-event-logo.png" alt="BW Solution" className="h-[42px] w-auto" />
         <div className="text-right">
-          <p className="text-[19px] font-bold">BW SOLUTION商業活動報價</p>
+          <p className="text-[19px] font-bold">{headerTitle}</p>
           <p className="text-[11px] mt-1">公關活動｜企業酒會｜開業儀式｜發佈會</p>
         </div>
       </div>
@@ -66,11 +78,11 @@ export const EventQuotePreview = forwardRef<HTMLDivElement, Props>(function Even
             <span>PM:</span>
             <span><QuoteMissingValue value={q.pm} block /></span>
           </div>
-          <p className="py-2">Thank you for using the services of BW SOLUTION. Here are the details of our cooperation project.</p>
+          <p className="py-2">{introText}</p>
         </div>
         <h1 data-block className="text-center text-[18px] font-bold underline underline-offset-4 py-8">
           <QuoteMissingWrap blank={!q.title.trim()} block className="justify-center">
-            {q.title || '報價標題'}
+            {q.title || fallbackTitle}
           </QuoteMissingWrap>
         </h1>
         <div data-block className="text-[12px] leading-[2] pb-4">
@@ -86,16 +98,16 @@ export const EventQuotePreview = forwardRef<HTMLDivElement, Props>(function Even
             <p className="whitespace-pre-line mt-2">{q.overview}</p>
           </div>
         )}
-        <EventPreviewItemsTable q={q} />
+        <EventPreviewItemsTable q={q} docType={docType} />
         {q.note && <p data-block className="text-[12px] pt-4 whitespace-pre-line">{q.note}</p>}
         {(q.optional_items || []).length > 0 && (
           <div className="pt-8">
             <p data-block className="text-[12px] font-bold underline pb-1">可選服務：</p>
-            <p data-block className="text-[12px] pb-3">以下為可選額外服務，不包含在上方總價內。如需額外服務，請聯絡PM（{q.pm}）進行確認。</p>
-            <EventPreviewItemsTable q={q} optional />
+            <p data-block className="text-[12px] pb-3">以下為可選額外服務，不包含在上方{totalWord}內。如需額外服務，請聯絡PM（{q.pm}）進行確認。</p>
+            <EventPreviewItemsTable q={q} optional docType={docType} />
           </div>
         )}
-        <EventPreviewTerms q={q} />
+        <EventPreviewTerms q={q} docType={docType} />
         {appendix.length > 0 && (
           <div className="pt-8">
             <p data-block className="text-[12px] font-bold underline pb-3">過往案例：</p>

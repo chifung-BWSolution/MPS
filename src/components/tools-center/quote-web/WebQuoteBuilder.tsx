@@ -206,7 +206,7 @@ export function WebQuoteBuilder({
           loading={busy === 'pdf'}
           onDownload={(format) => void download(format)}
         />
-        <Button variant="outline" onClick={printQuote} disabled={!!busy}>
+        <Button onClick={printQuote} disabled={!!busy}>
           <Printer className="w-4 h-4 mr-1" />打印
         </Button>
       </div>

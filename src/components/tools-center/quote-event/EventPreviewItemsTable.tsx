@@ -1,5 +1,5 @@
 import { calcTotals, fmtC } from '@/lib/eventQuote';
-import type { EventQuote } from '@/types/eventQuote';
+import type { EventDocType, EventQuote } from '@/types/eventQuote';
 import { QuoteMissingWrap } from '../quote-shared/QuoteMissingMark';
 
 const td = 'border-r border-b border-black px-2.5 py-2 align-top';
@@ -7,11 +7,13 @@ const td = 'border-r border-b border-black px-2.5 py-2 align-top';
 interface Props {
   q: EventQuote;
   optional?: boolean;
+  docType?: EventDocType;
 }
 
-export function EventPreviewItemsTable({ q, optional = false }: Props) {
+export function EventPreviewItemsTable({ q, optional = false, docType = 'quotation' }: Props) {
   const totals = optional ? { hasDiscount: false, subtotal: 0, discount: 0, total: 0 } : calcTotals(q);
   const items = (optional ? q.optional_items : q.items) || [];
+  const totalLabel = docType === 'quotation' ? '總價：' : '總額：';
 
   return (
     <table className="w-full border-separate border-spacing-0 border-l border-t border-black text-[12px] leading-relaxed">
@@ -73,7 +75,7 @@ export function EventPreviewItemsTable({ q, optional = false }: Props) {
         )}
         {!optional && (
           <tr data-block>
-            <td colSpan={3} className={`${td} text-right font-bold`}>總價：</td>
+            <td colSpan={3} className={`${td} text-right font-bold`}>{totalLabel}</td>
             <td className={`${td} font-bold`}>{fmtC(q.currency, totals.total)}</td>
           </tr>
         )}
