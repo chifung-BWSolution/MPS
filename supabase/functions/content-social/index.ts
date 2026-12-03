@@ -2264,12 +2264,15 @@ async function handleGenerateMedia(
   if (chosen.length === 0) fail(400, "no_slot", failedOnly ? "沒有失敗的圖片" : "找不到這個圖片位置");
 
   let finishedOne = false;
+  let queuedOne = false;
   for (const slot of chosen) {
     const result = await generateOneSlot(db, post, slot, slotId ? promptOverride : null);
     await mergeMediaSlot(db, postId, result);
     if (result.status === "ok" || result.status === "failed") finishedOne = true;
+    if (result.status === "queued") queuedOne = true;
   }
   if (finishedOne) continueQueuedMedia();
+  else if (queuedOne) continueQueuedMedia(20_000);
   return { ok: true };
 }
 
