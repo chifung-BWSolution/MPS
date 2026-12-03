@@ -1,0 +1,112 @@
+import type { ChangeEvent } from 'react';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { EventField } from '../quote-event/EventField';
+import {
+  PROJECT_TYPES,
+  PROJECT_TYPE_OPTIONS,
+  defaultTerms,
+} from '@/lib/webQuoteTemplates';
+import type { WebProjectType, WebQuoteForm as WebQuoteFormState } from '@/types/webQuote';
+
+interface Props {
+  form: WebQuoteFormState;
+  set: (patch: Partial<WebQuoteFormState>) => void;
+}
+
+export function WebQuoteForm({ form, set }: Props) {
+  const on = (key: keyof WebQuoteFormState) => (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    set({ [key]: e.target.value } as Partial<WebQuoteFormState>);
+
+  const changeType = (type: WebProjectType) => {
+    set({
+      type,
+      monthlyDesc: PROJECT_TYPES[type].monthlyDesc,
+      ...defaultTerms(type),
+    });
+  };
+
+  return (
+    <div className="space-y-5">
+      <EventField label="專案類型">
+        <select
+          value={form.type}
+          onChange={(e) => changeType(e.target.value as WebProjectType)}
+          className="w-full h-10 rounded-md border border-input bg-white px-3 text-sm"
+        >
+          {PROJECT_TYPE_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </EventField>
+      <EventField label="報價單標題">
+        <Input value={form.title} onChange={on('title')} placeholder="例：XX 公司官網製作服務" />
+      </EventField>
+      <div className="grid grid-cols-2 gap-3">
+        <EventField label="客戶名稱">
+          <Input value={form.client} onChange={on('client')} />
+        </EventField>
+        <EventField label="聯絡人 / 電話">
+          <Input value={form.contact} onChange={on('contact')} />
+        </EventField>
+        <EventField label="報價編號">
+          <Input value={form.no} onChange={on('no')} />
+        </EventField>
+        <EventField label="報價日期">
+          <Input type="date" value={form.date} onChange={on('date')} />
+        </EventField>
+        <EventField label="項目經理">
+          <Input value={form.pm} onChange={on('pm')} />
+        </EventField>
+        <EventField label="開發總價 (HKD)">
+          <Input
+            type="number"
+            value={form.total}
+            onChange={(e) => set({ total: Number(e.target.value) })}
+          />
+        </EventField>
+      </div>
+      <EventField label="客戶需求 / 項目概述（AI 會參考）">
+        <Textarea
+          rows={4}
+          value={form.brief}
+          onChange={on('brief')}
+          placeholder="例：15 頁簡體中文官網，需 CMS 新聞、英文版、詢盤表單…"
+        />
+      </EventField>
+      <div className="rounded-xl bg-slate-50 border border-[rgba(13,26,45,0.08)] p-4 space-y-3">
+        <p className="text-xs font-semibold text-slate-700">月費方案</p>
+        <div className="grid grid-cols-3 gap-3">
+          <EventField label="月費 (HKD)">
+            <Input
+              type="number"
+              value={form.monthly}
+              onChange={(e) => set({ monthly: Number(e.target.value) })}
+            />
+          </EventField>
+          <EventField label="免月費月數">
+            <Input
+              type="number"
+              value={form.freeMonths}
+              onChange={(e) => set({ freeMonths: Number(e.target.value) })}
+            />
+          </EventField>
+          <EventField label="合約年期">
+            <Input
+              type="number"
+              value={form.years}
+              onChange={(e) => set({ years: Number(e.target.value) })}
+            />
+          </EventField>
+        </div>
+        <EventField label="月費包含內容">
+          <Textarea
+            rows={3}
+            value={form.monthlyDesc}
+            onChange={on('monthlyDesc')}
+          />
+        </EventField>
+      </div>
+    </div>
+  );
+}

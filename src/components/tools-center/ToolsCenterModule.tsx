@@ -9,6 +9,8 @@ import { ContentAutomationCenter } from './content/ContentAutomationCenter';
 import { SeoRadarTool } from './seo-radar/SeoRadarTool';
 import { HotspotRadarTool } from './hotspot-radar/HotspotRadarTool';
 import { CopyStudioTool } from './copy-studio/CopyStudioTool';
+import { QuoteEventTool } from './quote-event/QuoteEventTool';
+import { QuoteWebTool } from './quote-web/QuoteWebTool';
 
 export function ToolsCenterModule({ subModule }: { subModule?: string }) {
   if (subModule === 'social-automation') {
@@ -29,6 +31,14 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
 
   if (subModule === 'hotspot-radar') {
     return <HotspotRadarTool />;
+  }
+
+  if (subModule === 'quote-event') {
+    return <QuoteEventTool />;
+  }
+
+  if (subModule === 'quote-web') {
+    return <QuoteWebTool />;
   }
 
   const getTitle = () => {

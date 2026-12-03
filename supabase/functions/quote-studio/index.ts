@@ -1,0 +1,350 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import {
+  dbError,
+  failJson,
+  guardMethod,
+  okJson,
+  readBody,
+  requireActor,
+  serviceClient,
+} from "../_shared/contentAuth.ts";
+import { callGeminiJson, ContentLlmError } from "../_shared/contentLlm.ts";
+
+/**
+ * 工具中心 → 活動策劃 · AI 動作
+ *
+ * actions：
+ *   event_generate_items { prompt, priceList[] }  → { overview, items[] }
+ *   event_import_file    { storage_path }         → 完整活動報價草稿
+ *   web_split_total      { type, total, brief }   → { items[] }（總和必定等於 total）
+ *
+ * 權限：只要求已登入（所有員工可用），不套 content 的 write 角色限制。
+ * 契約沿用 content-*：`{ ok, data }` / `{ ok: false, code, error }`。
+ */
+
+const ACTIONS = new Set([
+  "event_generate_items",
+  "event_import_file",
+  "web_split_total",
+]);
+
+const MAX_IMPORT_BYTES = 15 * 1024 * 1024;
+const IMPORT_BUCKET = "quote-imports";
+const ALLOWED_IMPORT_MIME = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+]);
+
+const WEB_PROJECT_TYPES: Record<string, string> = {
+  framer:
+    "Framer 企業官網（例：網站啟動設計 50%、CMS、第二語言、詢盤表單、SEO 基礎、培訓及支援、網站寄存及網域、保安私隱及上線）",
+  shopify:
+    "Shopify 電商網站（例：網站設計及用戶體驗、網站語言、內容管理系統、網站功能、數據分析、保安、培訓支援、寄存網域、私隱合規）",
+  erp:
+    "ERP 營運管理系統（例：基礎平台權限 Dashboard、CRM、工單派單、報價發票、庫存、人事考勤、帳目報表、資料匯入及培訓）",
+  pos:
+    "POS / 會員管理系統（例：會員系統、POS 收銀、商品庫存、佣金計算、考勤、Dashboard、部署培訓）",
+  booking:
+    "線上預約系統（例：前端 UI/UX 約 37%、後端數據庫約 32%、通知系統整合約 13%、QA 測試及部署約 18%）",
+  custom:
+    "客製化系統開發（例：需求分析、UI/UX、前端、後端 API、數據庫、第三方整合、QA、部署培訓）",
+};
+
+const IMPORT_FILE_PROMPT = `這是一份過往的活動報價單（PDF 或圖片）。請完整讀取並提取內容，用原文填寫以下欄位，沒有的留空。
+- title：報價單/活動標題
+- customer_name、phone、quote_date（YYYY-MM-DD）、event_date、event_time、event_venue、attendees
+- overview：活動核心確認事項，保留原有條列與換行
+- items：每個報價項目的 category（分類）、name（內容名稱）、description（詳情，保留換行與「• 」）、price（港幣數字，不含符號）
+- discount_type（percent 或 amount）、discount_value：如有折扣
+- note：備註
+- installments（1 或 2）、payment_1、payment_2：付款比例（百分比數字）
+
+請只輸出 JSON 物件，欄位如上；items 為陣列，每項包含 category、name、description、price。`;
+
+class QuoteHttpError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "QuoteHttpError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function fail(status: number, code: string, message: string): never {
+  throw new QuoteHttpError(status, code, message);
+}
+
+function asTrimmedString(value: unknown, maxLength: number): string {
+  return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
+}
+
+function asFiniteNumber(value: unknown): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/** 模型偶爾把金額寫成 "HK$1,200"／"1,200"，先清掉非數字字元再轉 */
+function asMoney(value: unknown): number {
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (typeof value === "string") {
+    const cleaned = value.replace(/[^0-9.-]/g, "");
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x2000;
+  for (let index = 0; index < bytes.length; index += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function normalizeMime(blobType: string, path: string): string {
+  const declared = (blobType || "").split(";")[0].trim().toLowerCase();
+  if (declared === "image/jpg") return "image/jpeg";
+  if (declared && declared !== "application/octet-stream" && declared !== "binary/octet-stream") {
+    return declared;
+  }
+  const extension = path.split(".").pop()?.toLowerCase() || "";
+  if (extension === "pdf") return "application/pdf";
+  if (extension === "png") return "image/png";
+  if (extension === "webp") return "image/webp";
+  if (extension === "jpg" || extension === "jpeg") return "image/jpeg";
+  return "";
+}
+
+interface NormalizedQuoteItem {
+  category: string;
+  name: string;
+  description: string;
+  price: number;
+}
+
+function normalizeItem(raw: unknown): NormalizedQuoteItem | null {
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw as Record<string, unknown>;
+  const name = asTrimmedString(item.name, 300);
+  if (!name) return null;
+  return {
+    category: asTrimmedString(item.category, 120),
+    name,
+    description: asTrimmedString(item.description, 4_000),
+    price: Math.max(0, Math.round(asMoney(item.price))),
+  };
+}
+
+async function handleEventGenerateItems(body: Record<string, unknown>): Promise<unknown> {
+  const prompt = asTrimmedString(body.prompt, 3_000);
+  if (!prompt) fail(400, "invalid_prompt", "請輸入 3000 字以內的活動需求");
+
+  const priceList = Array.isArray(body.priceList) ? body.priceList.slice(0, 150) : [];
+  const refs = priceList
+    .map((entry) => {
+      const row = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
+      return `${asTrimmedString(row.category, 40)}｜${asTrimmedString(row.name, 60)}｜HK$${Math.max(0, Math.round(asMoney(row.price)))}`;
+    })
+    .join("\n");
+
+  const result = await callGeminiJson<{ overview?: unknown; items?: unknown }>({
+    prompt: `你是香港活動公司 BW SOLUTION 的資深項目經理，用繁體中文（香港用語）撰寫商業活動報價單。
+根據以下活動需求，生成：
+1. overview：【活動核心確認事項】內容，2-4 條，每條以「• 」開頭，格式如「• 活動屬性：...」，用換行分隔。
+2. items：報價項目清單，每項包含 category（項目分類，如 場地佈置、餐飲到會、工作人員、音響設備）、name（內容名稱）、description（詳情，多行，每行以「• 」開頭，包含尺寸、數量、安裝運輸拆卸等專業細節）、price（港幣數字）。
+如價目表有相近項目，優先參考其名稱與價格。
+
+活動需求：
+${prompt}
+
+現有價目表（分類｜名稱｜價格）：
+${refs || "（無）"}
+
+請只輸出 JSON 物件：{"overview":"...","items":[{"category":"...","name":"...","description":"...","price":0}]}`,
+    temperature: 0.7,
+  });
+
+  const rawItems = Array.isArray(result.data?.items) ? result.data.items : [];
+  const items = rawItems
+    .map(normalizeItem)
+    .filter((item): item is NormalizedQuoteItem => item !== null)
+    .slice(0, 30);
+
+  return {
+    overview: asTrimmedString(result.data?.overview, 4_000),
+    items,
+  };
+}
+
+async function handleEventImportFile(body: Record<string, unknown>): Promise<unknown> {
+  const storagePath = asTrimmedString(body.storage_path, 512);
+  if (
+    !storagePath ||
+    storagePath.startsWith("/") ||
+    storagePath.includes("..") ||
+    storagePath.includes("\\")
+  ) {
+    fail(400, "invalid_file", "檔案路徑無效");
+  }
+
+  const admin = serviceClient();
+  const { data: blob, error } = await admin.storage
+    .from(IMPORT_BUCKET)
+    .download(storagePath);
+  if (error || !blob) {
+    fail(400, "file_not_found", `無法讀取檔案：${error ? dbError(error) : "檔案不存在"}`);
+  }
+  if (blob.size <= 0) fail(400, "invalid_file", "檔案是空的");
+  if (blob.size > MAX_IMPORT_BYTES) {
+    fail(413, "file_too_large", "檔案超過 15MB 上限，請先壓縮或分頁後再匯入");
+  }
+
+  const mimeType = normalizeMime(blob.type, storagePath);
+  if (!ALLOWED_IMPORT_MIME.has(mimeType)) {
+    fail(415, "unsupported_file", "只支援 PDF、JPG、PNG、WEBP 格式");
+  }
+
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const result = await callGeminiJson<Record<string, unknown>>({
+    prompt: IMPORT_FILE_PROMPT,
+    files: [{ mimeType, data: toBase64(bytes) }],
+    temperature: 0.2,
+    timeoutMs: 120_000,
+  });
+
+  const rawItems = Array.isArray(result.data.items) ? result.data.items : [];
+  const items = rawItems
+    .map(normalizeItem)
+    .filter((item): item is NormalizedQuoteItem => item !== null)
+    .slice(0, 60);
+
+  const installments = asFiniteNumber(result.data.installments) === 1 ? 1 : 2;
+  return {
+    title: asTrimmedString(result.data.title, 300),
+    customer_name: asTrimmedString(result.data.customer_name, 200),
+    phone: asTrimmedString(result.data.phone, 80),
+    quote_date: asTrimmedString(result.data.quote_date, 40),
+    event_date: asTrimmedString(result.data.event_date, 80),
+    event_time: asTrimmedString(result.data.event_time, 80),
+    event_venue: asTrimmedString(result.data.event_venue, 300),
+    attendees: asTrimmedString(result.data.attendees, 80),
+    overview: asTrimmedString(result.data.overview, 8_000),
+    note: asTrimmedString(result.data.note, 4_000),
+    discount_type: result.data.discount_type === "amount" ? "amount" : "percent",
+    discount_value: Math.max(0, asMoney(result.data.discount_value)),
+    installments,
+    payment_1: installments === 1
+      ? 100
+      : Math.max(0, asFiniteNumber(result.data.payment_1) || 70),
+    payment_2: installments === 1
+      ? 0
+      : Math.max(0, asFiniteNumber(result.data.payment_2) || 30),
+    items,
+  };
+}
+
+async function handleWebSplitTotal(body: Record<string, unknown>): Promise<unknown> {
+  const type = asTrimmedString(body.type, 40);
+  const typeHint = WEB_PROJECT_TYPES[type];
+  if (!typeHint) fail(400, "invalid_type", "未知的專案類型");
+
+  const total = asFiniteNumber(body.total);
+  if (!Number.isFinite(total) || total < 1_000 || total > 5_000_000) {
+    fail(400, "invalid_total", "總價必須介乎 HK$1,000 至 HK$5,000,000");
+  }
+
+  const brief = asTrimmedString(body.brief, 2_000);
+  const result = await callGeminiJson<{ items?: unknown }>({
+    prompt: `你是香港 BW Solution 技術公司的報價專家。請將一次性開發總價 HK$${total} 拆分成 5–9 個合理細項。
+專案類型：${typeHint}
+客戶需求：${brief || "（未提供，按該類型常見範圍）"}
+規則：
+- 使用繁體中文，項目名稱專業，每項 3–6 個細項描述（bullets，每行一點，不加符號）。
+- 主要設計/開發項目佔最大比重，輔助項目（培訓、寄存、保安、SEO）價格偏低合理，參考香港市場行情，不可昂貴突兀。
+- 每項價格為 500 的倍數，總和必須剛好等於 ${total}。
+
+請只輸出 JSON 物件：{"items":[{"title":"...","bullets":["..."],"price":0}]}`,
+    temperature: 0.7,
+  });
+
+  const rawItems = Array.isArray(result.data?.items) ? result.data.items : [];
+  const items = rawItems
+    .map((entry) => {
+      if (!entry || typeof entry !== "object") return null;
+      const row = entry as Record<string, unknown>;
+      const title = asTrimmedString(row.title, 300);
+      if (!title) return null;
+      const bullets = Array.isArray(row.bullets)
+        ? row.bullets.map((line) => asTrimmedString(line, 500)).filter(Boolean)
+        : asTrimmedString(row.bullets, 2_000)
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean);
+      return {
+        title,
+        bullets: bullets.join("\n"),
+        price: Math.max(0, Math.round(asMoney(row.price) / 500) * 500),
+      };
+    })
+    .filter((item): item is { title: string; bullets: string; price: number } => item !== null);
+
+  if (!items.length) fail(502, "llm_error", "AI 未能拆分項目，請再試一次");
+
+  // 最大項補差額，令總和剛好等於 total（與原版一致）。
+  const diff = total - items.reduce((sum, item) => sum + item.price, 0);
+  let largest = items[0];
+  for (const item of items) {
+    if (item.price > largest.price) largest = item;
+  }
+  largest.price += diff;
+  if (largest.price <= 0) {
+    fail(502, "llm_error", "AI 拆分結果不合理（最大項補差額後非正數），請再試一次");
+  }
+
+  return { items };
+}
+
+Deno.serve(async (req: Request) => {
+  const methodGuard = guardMethod(req);
+  if (methodGuard) return methodGuard;
+
+  try {
+    const actorResult = await requireActor(req);
+    if (actorResult.response) return actorResult.response;
+    if (!actorResult.actor) return failJson(401, "invalid_session", "Invalid session");
+
+    const body = await readBody<Record<string, unknown>>(req);
+    const action = asTrimmedString(body.action, 80);
+    if (!ACTIONS.has(action)) {
+      return failJson(400, "unknown_action", `未知的動作：${action || "（空白）"}`);
+    }
+
+    switch (action) {
+      case "event_generate_items":
+        return okJson(await handleEventGenerateItems(body));
+      case "event_import_file":
+        return okJson(await handleEventImportFile(body));
+      case "web_split_total":
+        return okJson(await handleWebSplitTotal(body));
+      default:
+        return failJson(400, "unknown_action", `未知的動作：${action}`);
+    }
+  } catch (error) {
+    if (error instanceof QuoteHttpError) {
+      return failJson(error.status, error.code, error.message);
+    }
+    if (error instanceof ContentLlmError) {
+      const status = error.code === "llm_not_configured" ? 500 : 502;
+      return failJson(status, error.code, error.message);
+    }
+    console.error("[quote-studio] unhandled error:", error);
+    return failJson(500, "internal_error", "處理請求時發生未預期的錯誤");
+  }
+});

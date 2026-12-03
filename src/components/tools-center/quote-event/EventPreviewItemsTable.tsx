@@ -1,0 +1,58 @@
+import { calcTotals, fmtC } from '@/lib/eventQuote';
+import type { EventQuote } from '@/types/eventQuote';
+
+const td = 'border-r border-b border-black px-2.5 py-2 align-top';
+
+interface Props {
+  q: EventQuote;
+  optional?: boolean;
+}
+
+export function EventPreviewItemsTable({ q, optional = false }: Props) {
+  const totals = optional ? { hasDiscount: false, subtotal: 0, discount: 0, total: 0 } : calcTotals(q);
+  const items = (optional ? q.optional_items : q.items) || [];
+
+  return (
+    <table className="w-full border-separate border-spacing-0 border-l border-t border-black text-[12px] leading-relaxed">
+      <thead>
+        <tr data-block>
+          <th className={`${td} text-left w-[13%]`}>項目</th>
+          <th className={`${td} text-left w-[17%] font-normal`}>內容</th>
+          <th className={`${td} text-left font-normal`}>詳情</th>
+          <th className={`${td} text-left w-[16%] font-normal`}>價格</th>
+        </tr>
+      </thead>
+      <tbody>
+        {items.map((item, index) => {
+          const first = index === 0 || items[index - 1].category !== item.category;
+          let span = 1;
+          if (first) {
+            while (index + span < items.length && items[index + span].category === item.category) {
+              span += 1;
+            }
+          }
+          return (
+            <tr key={index} data-block>
+              {first && <td rowSpan={span} className={`${td} font-bold`}>{item.category}</td>}
+              <td className={`${td} whitespace-pre-line`}>{item.name}</td>
+              <td className={`${td} whitespace-pre-line`}>{item.description}</td>
+              <td className={td}>{fmtC(q.currency, item.price)}</td>
+            </tr>
+          );
+        })}
+        {totals.hasDiscount && (
+          <>
+            <tr data-block><td colSpan={3} className={`${td} text-right`}>小計：</td><td className={td}>{fmtC(q.currency, totals.subtotal)}</td></tr>
+            <tr data-block><td colSpan={3} className={`${td} text-right`}>折扣{q.discount_type === 'percent' ? `（${q.discount_value}%）` : ''}：</td><td className={td}>- {fmtC(q.currency, totals.discount)}</td></tr>
+          </>
+        )}
+        {!optional && (
+          <tr data-block>
+            <td colSpan={3} className={`${td} text-right font-bold`}>總價：</td>
+            <td className={`${td} font-bold`}>{fmtC(q.currency, totals.total)}</td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  );
+}

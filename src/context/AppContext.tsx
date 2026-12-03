@@ -243,6 +243,8 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'crosspost', label: 'AI跨平台一稿多發', section: '市場營銷' },
       { id: 'tone-rewrite', label: 'AI文案工坊', section: '市場營銷' },
       { id: 'templates', label: '模板庫', section: '市場營銷' },
+      { id: 'quote-event', label: '活動項目清單生成', section: '活動策劃' },
+      { id: 'quote-web', label: '開發項目清單生成', section: '活動策劃' },
       { id: 'ai-caption', label: 'AI 圖片說明生成', section: '媒體設計' },
       { id: 'prompt-library', label: 'Prompt 資料庫', section: '媒體設計' },
       { id: 'seo-radar', label: 'SEO 雷達', section: '廣告助手' },

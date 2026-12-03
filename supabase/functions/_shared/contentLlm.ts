@@ -68,6 +68,13 @@ export function defaultModel(): string {
   return resolveGeminiModel((Deno.env.get("GEMINI_MODEL") || "").trim() || DEFAULT_CONTENT_MODEL);
 }
 
+/** Gemini inline_data part（base64，不經 Files API） */
+export interface GeminiInlineFile {
+  mimeType: string;
+  /** base64 編碼內容 */
+  data: string;
+}
+
 export interface GeminiJsonOptions {
   prompt: string;
   model?: string;
@@ -76,6 +83,8 @@ export interface GeminiJsonOptions {
   maxOutputTokens?: number;
   /** 期待 JSON 陣列時設為 true；預設要求物件 */
   expectArray?: boolean;
+  /** 額外的多模態輸入（PDF / 圖片），以 inline_data 附加在文字 prompt 之後 */
+  files?: GeminiInlineFile[];
 }
 
 interface GeminiResponse {
@@ -134,6 +143,13 @@ export async function callGeminiJson<T = unknown>(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const startedAt = Date.now();
 
+  // Gemini REST 用 snake_case 的 inline_data；文字 part 一律排在最前。
+  const parts: Array<Record<string, unknown>> = [{ text: options.prompt }];
+  for (const file of options.files || []) {
+    if (!file.mimeType || !file.data) continue;
+    parts.push({ inline_data: { mime_type: file.mimeType, data: file.data } });
+  }
+
   let response: Response;
   try {
     response = await fetchWithAiUsage(`${ENDPOINT}/${encodeURIComponent(model)}:generateContent`, {
@@ -143,7 +159,7 @@ export async function callGeminiJson<T = unknown>(
         "x-goog-api-key": apiKey,
       },
       body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: options.prompt }] }],
+        contents: [{ role: "user", parts }],
         generationConfig: {
           temperature: options.temperature ?? 0.7,
           maxOutputTokens: options.maxOutputTokens ?? 8_192,

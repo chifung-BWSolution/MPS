@@ -1,0 +1,103 @@
+import { forwardRef } from 'react';
+import type {
+  EventQuote,
+  QuoteGalleryImage,
+  QuoteImageCategory,
+} from '@/types/eventQuote';
+import { EventPreviewItemsTable } from './EventPreviewItemsTable';
+import { EventPreviewTerms } from './EventPreviewTerms';
+import { quoteGalleryPublicUrl } from '@/hooks/useQuoteGallery';
+
+const sans = { fontFamily: 'Arial, "PingFang HK", "Microsoft JhengHei", sans-serif' };
+
+interface Props {
+  q: EventQuote;
+  images: QuoteGalleryImage[];
+  categories: QuoteImageCategory[];
+}
+
+/**
+ * A4 活動報價預覽 —— 外觀逐行照搬原版。
+ * 這個 DOM 直接餵給 html2canvas 生成 PDF，任何樣式改動都會令 PDF 走樣。
+ */
+export const EventQuotePreview = forwardRef<HTMLDivElement, Props>(function EventQuotePreview(
+  { q, images, categories },
+  ref,
+) {
+  const catName = (id: string | null) =>
+    categories.find((category) => category.id === id)?.name || '';
+  const appendix = images.filter((image) => (q.appendix_image_ids || []).includes(image.id));
+  const info = [
+    ['活動日期', q.event_date],
+    ['活動時間', q.event_time],
+    ['活動地點', q.event_venue],
+    ['預計參與人數', q.attendees],
+  ].filter(([, value]) => value);
+
+  return (
+    <div
+      ref={ref}
+      className="w-[794px] min-h-[1123px] flex flex-col bg-white text-black shadow-[0_20px_60px_-20px_rgba(0,0,0,0.25)]"
+      style={sans}
+    >
+      <div data-pdf="header" className="flex items-center justify-between px-[72px] pt-12 pb-6 bg-white">
+        <img src="/images/quotes/bw-event-logo.png" alt="BW Solution" className="h-[42px] w-auto" />
+        <div className="text-right">
+          <p className="text-[19px] font-bold">BW SOLUTION商業活動報價</p>
+          <p className="text-[11px] mt-1">公關活動｜企業酒會｜開業儀式｜發佈會</p>
+        </div>
+      </div>
+
+      <div data-pdf="body" className="flex-1 px-[72px] pb-8 bg-white">
+        <div data-block className="text-[12px] pt-2">
+          <div className="grid grid-cols-[110px_1fr_90px_110px] border-b border-black py-2">
+            <span>customer name:</span><span>{q.customer_name}</span><span>date:</span><span>{q.quote_date}</span>
+          </div>
+          <div className="grid grid-cols-[110px_1fr_90px_110px] border-b border-black py-2">
+            <span>phone:</span><span>{q.phone}</span><span>PM:</span><span>{q.pm}</span>
+          </div>
+          <p className="py-2">Thank you for using the services of BW SOLUTION. Here are the details of our cooperation project.</p>
+        </div>
+        <h1 data-block className="text-center text-[18px] font-bold underline underline-offset-4 py-8">{q.title || '報價標題'}</h1>
+        {info.length > 0 && (
+          <div data-block className="text-[12px] leading-[2] pb-4">{info.map(([key, value]) => <p key={key}>{key}：{value}</p>)}</div>
+        )}
+        {q.overview && (
+          <div data-block className="text-[12px] leading-[1.9] pb-5">
+            <p>【活動核心確認事項】</p>
+            <p className="whitespace-pre-line mt-2">{q.overview}</p>
+          </div>
+        )}
+        <EventPreviewItemsTable q={q} />
+        {q.note && <p data-block className="text-[12px] pt-4 whitespace-pre-line">{q.note}</p>}
+        {(q.optional_items || []).length > 0 && (
+          <div className="pt-8">
+            <p data-block className="text-[12px] font-bold underline pb-1">可選服務：</p>
+            <p data-block className="text-[12px] pb-3">以下為可選額外服務，不包含在上方總價內。如需額外服務，請聯絡PM（{q.pm}）進行確認。</p>
+            <EventPreviewItemsTable q={q} optional />
+          </div>
+        )}
+        <EventPreviewTerms q={q} />
+        {appendix.length > 0 && (
+          <div className="pt-8">
+            <p data-block className="text-[12px] font-bold underline pb-3">過往案例：</p>
+            {appendix.filter((_, index) => index % 2 === 0).map((_, rowIndex) => (
+              <div key={rowIndex} data-block className="grid grid-cols-2 gap-4 pb-5">
+                {appendix.slice(rowIndex * 2, rowIndex * 2 + 2).map((image) => (
+                  <div key={image.id}>
+                    <p className="text-[12px] font-bold pb-2">{catName(image.category_id)}{catName(image.category_id) ? ' ' : ''}{image.name}</p>
+                    <img src={quoteGalleryPublicUrl(image.storage_path)} crossOrigin="anonymous" alt={image.name} className="w-full max-h-[320px] object-contain" />
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div data-pdf="footer" className="px-[72px] pt-3 pb-8 text-right text-[11px] pr-[120px] bg-white">
+        bwsolution.com&nbsp;&nbsp;|&nbsp;&nbsp;BW Business Consultant (Since 2009)
+      </div>
+    </div>
+  );
+});
