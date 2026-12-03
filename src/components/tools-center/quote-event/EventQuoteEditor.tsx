@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 import { ArrowLeft, Download, Eye, Loader2, Save, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -20,15 +20,7 @@ import { EventPricingSettings } from './EventPricingSettings';
 import { EventQuotePreview } from './EventQuotePreview';
 import { EventQuotePreviewDialog } from './EventQuotePreviewDialog';
 import { EventTermsEditor } from './EventTermsEditor';
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="py-5 px-5 border-b border-slate-100 last:border-0">
-      <h3 className="text-[11px] font-semibold tracking-[0.2em] text-slate-400 mb-4">{title}</h3>
-      {children}
-    </section>
-  );
-}
+import { QuoteSection } from '../quote-shared/QuoteSection';
 
 interface Props {
   quote: EventQuote | null;
@@ -127,40 +119,40 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
 
       <div className="flex flex-col xl:flex-row gap-6 items-start">
         <div className="w-full xl:w-[480px] shrink-0 rounded-xl border border-[rgba(13,26,45,0.08)] bg-white overflow-hidden">
-          <Section title="基本資料">
+          <QuoteSection title="基本資料">
             <EventBasicInfo q={q} set={set} />
-          </Section>
-          <Section title="報價項目">
+          </QuoteSection>
+          <QuoteSection title="報價項目">
             <EventItemsEditor
               items={q.items}
               prices={prices}
               onChange={(items) => set({ items })}
             />
-          </Section>
-          <Section title="可選服務（有內容才顯示）">
+          </QuoteSection>
+          <QuoteSection title="可選服務（有內容才顯示）">
             <EventItemsEditor
               items={q.optional_items || []}
               prices={prices}
               onChange={(optional_items) => set({ optional_items })}
             />
-          </Section>
-          <Section title="折扣與付款">
+          </QuoteSection>
+          <QuoteSection title="折扣與付款">
             <EventPricingSettings q={q} set={set} />
-          </Section>
-          <Section title="條款與收款">
+          </QuoteSection>
+          <QuoteSection title="條款與收款">
             <EventTermsEditor q={q} set={set} />
-          </Section>
-          <Section title="過往案例">
+          </QuoteSection>
+          <QuoteSection title="過往案例">
             <EventAppendixPicker
               images={images}
               categories={categories}
               selected={q.appendix_image_ids}
               onChange={(appendix_image_ids) => set({ appendix_image_ids })}
             />
-          </Section>
-          <Section title="成本與收益（內部）">
+          </QuoteSection>
+          <QuoteSection title="成本與收益（內部）">
             <EventCostAnalysis q={q} set={set} />
-          </Section>
+          </QuoteSection>
         </div>
 
         <div className="flex-1 min-w-0 w-full rounded-xl bg-[#ececea] p-6 overflow-auto">

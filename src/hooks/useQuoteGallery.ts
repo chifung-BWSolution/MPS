@@ -1,5 +1,5 @@
 /**
- * BWL 附錄圖庫 · 資料層
+ * 報價工具共用附錄圖庫 · 資料層（scope 區分活動／開發）
  *
  * 圖片放在 public bucket `quote-gallery`（5MB／圖片），
  * html2canvas 才能以 CORS 讀取並生成 PDF。
@@ -9,12 +9,16 @@ import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { compressImage, readImageSize } from '@/lib/compressImage';
 import { quoteToolErrorMessage } from '@/lib/quoteToolErrors';
-import type { QuoteGalleryImage, QuoteImageCategory } from '@/types/eventQuote';
+import type {
+  QuoteGalleryImage,
+  QuoteImageCategory,
+  QuoteResourceScope,
+} from '@/types/quoteResources';
 
 const BUCKET = 'quote-gallery';
 const IMAGE_COLUMNS =
-  'id,category_id,name,storage_path,width,height,size_bytes,created_at,updated_at';
-const CATEGORY_COLUMNS = 'id,name,sort_order,created_at,updated_at';
+  'id,scope,category_id,name,storage_path,width,height,size_bytes,created_at,updated_at';
+const CATEGORY_COLUMNS = 'id,scope,name,sort_order,created_at,updated_at';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 export function quoteGalleryPublicUrl(storagePath: string | null | undefined): string {
@@ -32,6 +36,7 @@ function extensionFor(file: File): string {
 function normalizeImage(row: QuoteGalleryImage): QuoteGalleryImage {
   return {
     id: String(row.id),
+    scope: row.scope === 'web' ? 'web' : 'event',
     category_id: row.category_id ? String(row.category_id) : null,
     name: String(row.name || ''),
     storage_path: String(row.storage_path || ''),
@@ -44,7 +49,7 @@ function normalizeImage(row: QuoteGalleryImage): QuoteGalleryImage {
   };
 }
 
-export function useQuoteGallery() {
+export function useQuoteGallery(scope: QuoteResourceScope = 'event') {
   const [images, setImages] = useState<QuoteGalleryImage[]>([]);
   const [categories, setCategories] = useState<QuoteImageCategory[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,11 +63,13 @@ export function useQuoteGallery() {
       supabase
         .from('quote_gallery_images')
         .select(IMAGE_COLUMNS)
+        .eq('scope', scope)
         .order('created_at', { ascending: false })
         .limit(500),
       supabase
         .from('quote_image_categories')
         .select(CATEGORY_COLUMNS)
+        .eq('scope', scope)
         .order('sort_order', { ascending: true })
         .order('created_at', { ascending: true })
         .limit(200),
@@ -81,6 +88,7 @@ export function useQuoteGallery() {
       setCategories(
         ((categoryResult.data || []) as QuoteImageCategory[]).map((row) => ({
           id: String(row.id),
+          scope: row.scope === 'web' ? 'web' : 'event',
           name: String(row.name || ''),
           sort_order: Number(row.sort_order) || 0,
           created_at: row.created_at,
@@ -89,7 +97,7 @@ export function useQuoteGallery() {
       );
     }
     setLoading(false);
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
     void load();
@@ -143,6 +151,7 @@ export function useQuoteGallery() {
           const { data, error: insertError } = await supabase
             .from('quote_gallery_images')
             .insert({
+              scope,
               category_id: categoryId || null,
               name: original.name.replace(/\.[^.]+$/, ''),
               storage_path: path,
@@ -171,7 +180,7 @@ export function useQuoteGallery() {
       }
       return { uploaded: uploadedRows.length, failed };
     },
-    [],
+    [scope],
   );
 
   const updateImage = useCallback(
@@ -215,12 +224,13 @@ export function useQuoteGallery() {
       if (!trimmed) throw new Error('分類名稱不可空白');
       const { data, error: insertError } = await supabase
         .from('quote_image_categories')
-        .insert({ name: trimmed, sort_order: categories.length })
+        .insert({ scope, name: trimmed, sort_order: categories.length })
         .select(CATEGORY_COLUMNS)
         .single();
       if (insertError || !data) return fail(insertError || new Error('新增分類失敗'));
       const saved: QuoteImageCategory = {
         id: String(data.id),
+        scope: data.scope === 'web' ? 'web' : 'event',
         name: String(data.name || ''),
         sort_order: Number(data.sort_order) || 0,
         created_at: data.created_at,
@@ -229,7 +239,7 @@ export function useQuoteGallery() {
       setCategories((prev) => [...prev, saved]);
       return saved;
     },
-    [categories.length, fail],
+    [categories.length, fail, scope],
   );
 
   const deleteCategory = useCallback(

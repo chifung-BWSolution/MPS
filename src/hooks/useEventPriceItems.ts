@@ -1,18 +1,22 @@
-/** BWL 價目表 · 資料層 */
+/** 報價工具共用價目表 · 資料層（scope 區分活動／開發） */
 
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { quoteToolErrorMessage } from '@/lib/quoteToolErrors';
-import type { PriceItem } from '@/types/eventQuote';
+import type { PriceItem, QuoteResourceScope } from '@/types/quoteResources';
 
-const COLUMNS = 'id,category,name,description,price,cost,sort_order,created_at,updated_at';
+const COLUMNS = 'id,scope,category,name,description,price,cost,sort_order,created_at,updated_at';
 const LIST_LIMIT = 500;
 
-export type PriceItemInput = Omit<PriceItem, 'id' | 'created_at' | 'updated_at'> & {
+export type PriceItemInput = Omit<
+  PriceItem,
+  'id' | 'scope' | 'created_at' | 'updated_at'
+> & {
   id?: string;
+  scope?: QuoteResourceScope;
 };
 
-export function useEventPriceItems() {
+export function useEventPriceItems(scope: QuoteResourceScope = 'event') {
   const [items, setItems] = useState<PriceItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [missingSchema, setMissingSchema] = useState(false);
@@ -24,6 +28,7 @@ export function useEventPriceItems() {
     const { data, error: queryError } = await supabase
       .from('quote_price_items')
       .select(COLUMNS)
+      .eq('scope', scope)
       .order('category', { ascending: true })
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true })
@@ -39,7 +44,7 @@ export function useEventPriceItems() {
       setItems(((data || []) as unknown as PriceItem[]).map(normalizePriceItem));
     }
     setLoading(false);
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
     void load();
@@ -54,6 +59,7 @@ export function useEventPriceItems() {
   const saveItem = useCallback(
     async (input: PriceItemInput): Promise<PriceItem> => {
       const row = {
+        scope: input.scope || scope,
         category: input.category.trim(),
         name: input.name.trim(),
         description: input.description || '',
@@ -78,7 +84,7 @@ export function useEventPriceItems() {
       });
       return saved;
     },
-    [fail],
+    [fail, scope],
   );
 
   const deleteItem = useCallback(
@@ -104,6 +110,7 @@ function toAmount(value: unknown): number {
 function normalizePriceItem(row: PriceItem): PriceItem {
   return {
     id: String(row.id),
+    scope: row.scope === 'web' ? 'web' : 'event',
     category: String(row.category || ''),
     name: String(row.name || ''),
     description: String(row.description || ''),

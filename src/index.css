@@ -132,3 +132,24 @@
     transform: translateX(280%);
   }
 }
+
+/* 報價預覽：未填欄位提示。只在螢幕預覽顯示；PDF 生成時由 .quote-pdf-mode 隱藏。 */
+.quote-missing-wrap {
+  border: 1px dashed #ef4444;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.quote-pdf-mode .quote-missing-wrap {
+  border-color: transparent !important;
+  padding: 0 !important;
+}
+
+.quote-pdf-mode [data-missing-mark="true"] {
+  display: none !important;
+}
+
+.quote-pdf-mode [data-missing-row="true"],
+.quote-pdf-mode [data-missing-section="true"] {
+  display: none !important;
+}

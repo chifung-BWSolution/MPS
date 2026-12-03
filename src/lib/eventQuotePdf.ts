@@ -23,7 +23,25 @@ function requireElement<T extends Element>(root: HTMLElement, selector: string):
   return el;
 }
 
-export async function buildQuotePdf(root: HTMLElement): Promise<jsPDF> {
+export async function buildQuotePdf(
+  root: HTMLElement,
+  options: { hideMissingMarks?: boolean } = {},
+): Promise<jsPDF> {
+  const hideMissingMarks = options.hideMissingMarks ?? true;
+  const added = hideMissingMarks && !root.classList.contains('quote-pdf-mode');
+  if (added) root.classList.add('quote-pdf-mode');
+  try {
+    if (added) {
+      // 讓 CSS 隱藏未填提示後重新排版，再量度與截圖
+      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    }
+    return await buildQuotePdfClean(root);
+  } finally {
+    if (added) root.classList.remove('quote-pdf-mode');
+  }
+}
+
+async function buildQuotePdfClean(root: HTMLElement): Promise<jsPDF> {
   const header = requireElement<HTMLElement>(root, '[data-pdf="header"]');
   const footer = requireElement<HTMLElement>(root, '[data-pdf="footer"]');
   const body = requireElement<HTMLElement>(root, '[data-pdf="body"]');

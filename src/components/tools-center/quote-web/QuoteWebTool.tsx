@@ -1,17 +1,36 @@
 import { useState } from 'react';
+import { FileText, Images, Tags } from 'lucide-react';
+import { FeatureTabs } from '../FeatureTabs';
 import { useWebQuotes } from '@/hooks/useWebQuotes';
+import { useEventPriceItems } from '@/hooks/useEventPriceItems';
+import { useQuoteGallery } from '@/hooks/useQuoteGallery';
 import type { WebQuote } from '@/types/webQuote';
+import { EventGallery } from '../quote-event/EventGallery';
+import { EventPriceList } from '../quote-event/EventPriceList';
 import { WebQuoteBuilder } from './WebQuoteBuilder';
 import { WebQuoteList } from './WebQuoteList';
+
+type Tab = 'quotes' | 'prices' | 'gallery';
+
+const TABS = [
+  { id: 'quotes', label: '報價單', icon: FileText },
+  { id: 'prices', label: '價目表', icon: Tags },
+  { id: 'gallery', label: '圖庫', icon: Images },
+] as const;
 
 /**
  * 工具中心 → 活動策劃 → 開發項目清單生成（BWT）
  *
- * 列表 ↔ 編輯器（local state 切換）。編輯器左側 440px 表單、右側即時 A4 預覽。
+ * 三個分頁：報價單（列表↔編輯器）、價目表、圖庫。
+ * 價目表與圖庫使用 scope='web'，與活動報價分開。
  */
 export function QuoteWebTool() {
+  const [tab, setTab] = useState<Tab>('quotes');
   const [editing, setEditing] = useState<WebQuote | 'new' | null>(null);
+
   const state = useWebQuotes();
+  const priceState = useEventPriceItems('web');
+  const galleryState = useQuoteGallery('web');
   const activeQuote = editing === 'new' ? null : editing;
 
   const saveQuote = async (quote: WebQuote): Promise<WebQuote> => {
@@ -36,19 +55,59 @@ export function QuoteWebTool() {
           key={activeQuote?.id || 'new'}
           quote={activeQuote}
           existingNos={state.quotes.map((quote) => quote.no)}
+          prices={priceState.items}
+          images={galleryState.images}
+          categories={galleryState.categories}
           onClose={() => setEditing(null)}
           onSave={saveQuote}
         />
       ) : (
-        <WebQuoteList
-          quotes={state.quotes}
-          loading={state.loading}
-          missingSchema={state.missingSchema}
-          error={state.error}
-          onNew={() => setEditing('new')}
-          onOpen={(quote) => setEditing(quote)}
-          onDelete={state.deleteQuote}
-        />
+        <>
+          <FeatureTabs
+            items={[...TABS]}
+            value={tab}
+            onChange={(next) => setTab(next)}
+            ariaLabel="開發項目清單生成分頁"
+          />
+
+          {tab === 'quotes' && (
+            <WebQuoteList
+              quotes={state.quotes}
+              loading={state.loading}
+              missingSchema={state.missingSchema}
+              error={state.error}
+              onNew={() => setEditing('new')}
+              onOpen={(quote) => setEditing(quote)}
+              onDelete={state.deleteQuote}
+            />
+          )}
+
+          {tab === 'prices' && (
+            <EventPriceList
+              items={priceState.items}
+              loading={priceState.loading}
+              missingSchema={priceState.missingSchema}
+              error={priceState.error}
+              onSave={priceState.saveItem}
+              onDelete={priceState.deleteItem}
+            />
+          )}
+
+          {tab === 'gallery' && (
+            <EventGallery
+              images={galleryState.images}
+              categories={galleryState.categories}
+              loading={galleryState.loading}
+              missingSchema={galleryState.missingSchema}
+              error={galleryState.error}
+              uploadImages={galleryState.uploadImages}
+              updateImage={galleryState.updateImage}
+              deleteImage={galleryState.deleteImage}
+              addCategory={galleryState.addCategory}
+              deleteCategory={galleryState.deleteCategory}
+            />
+          )}
+        </>
       )}
     </div>
   );

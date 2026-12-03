@@ -1,8 +1,16 @@
-import { Loader2, Plus, Sparkles, Trash2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { useState } from 'react';
+import { Plus, Sparkles, Trash2 } from 'lucide-react';import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { fmt } from '@/lib/webQuoteTemplates';
+import type { PriceItem } from '@/types/quoteResources';
 import type { WebQuoteForm, WebQuoteItem } from '@/types/webQuote';
 
 interface Props {
@@ -11,6 +19,7 @@ interface Props {
   total: number;
   form: WebQuoteForm;
   setForm: (patch: Partial<WebQuoteForm>) => void;
+  prices: PriceItem[];
   onSplit: () => void;
   splitting: boolean;
   splitDisabled: boolean;
@@ -22,12 +31,23 @@ export function WebItemsEditor({
   total,
   form,
   setForm,
+  prices,
   onSplit,
   splitting,
   splitDisabled,
 }: Props) {
+  const [pick, setPick] = useState('');
   const update = (index: number, patch: Partial<WebQuoteItem>) => {
     setItems(items.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)));
+  };
+  const addFromPriceList = (id: string) => {
+    setPick('');
+    const price = prices.find((item) => item.id === id);
+    if (!price) return;
+    setItems([
+      ...items,
+      { title: price.name, bullets: price.description || '', price: price.price || 0 },
+    ]);
   };
   const sum = items.reduce((acc, item) => acc + Number(item.price || 0), 0);
   const diff = Number(total || 0) - sum;
@@ -39,16 +59,12 @@ export function WebItemsEditor({
         <Button
           type="button"
           size="sm"
-          className="bg-[#1f4e79] hover:bg-[#173c5c]"
+          variant="outline"
           onClick={onSplit}
           disabled={splitDisabled || splitting}
         >
-          {splitting ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <Sparkles className="w-3.5 h-3.5" />
-          )}
-          AI 拆分總價
+          <Sparkles className="w-3.5 h-3.5 text-teal-600" />
+          {splitting ? 'AI 拆分中…' : 'AI 拆分總價'}
         </Button>
       </div>
 
@@ -57,6 +73,7 @@ export function WebItemsEditor({
           <div className="flex gap-2">
             <Input
               className="font-medium"
+              placeholder="項目名稱"
               value={item.title}
               onChange={(e) => update(index, { title: e.target.value })}
             />
@@ -85,13 +102,27 @@ export function WebItemsEditor({
         </div>
       ))}
 
-      <button
-        type="button"
-        onClick={() => setItems([...items, { title: '新項目', bullets: '', price: 0 }])}
-        className="w-full rounded-xl border border-dashed border-[rgba(13,26,45,0.16)] py-3 text-sm text-muted-foreground hover:bg-slate-50 flex items-center justify-center gap-2"
-      >
-        <Plus className="w-4 h-4" /> 新增項目
-      </button>
+      <div className="flex gap-2">
+        <Select value={pick} onValueChange={addFromPriceList}>
+          <SelectTrigger className="flex-1">
+            <SelectValue placeholder="從價目表選擇項目…" />
+          </SelectTrigger>
+          <SelectContent>
+            {prices.map((price) => (
+              <SelectItem key={price.id} value={price.id}>
+                {price.category}｜{price.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setItems([...items, { title: '', bullets: '', price: 0 }])}
+        >
+          <Plus className="w-4 h-4 mr-1" />新增項目
+        </Button>
+      </div>
 
       <div className={`flex justify-between text-sm px-1 ${diff === 0 ? 'text-teal-700' : 'text-amber-700'}`}>
         <span>明細合計 {fmt(sum)}</span>

@@ -18,7 +18,7 @@ interface Props {
   filename: string;
 }
 
-/** 全屏 A4 分頁預覽：直接用編輯器右側的預覽 DOM 生成 PDF（與下載檔完全一致） */
+/** 全屏 A4 分頁預覽：預覽保留未填提示；下載的 PDF 會自動隱藏提示 */
 export function EventQuotePreviewDialog({
   open,
   onOpenChange,
@@ -28,6 +28,7 @@ export function EventQuotePreviewDialog({
 }: Props) {
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -43,7 +44,7 @@ export function EventQuotePreviewDialog({
         const root = previewRef.current;
         if (!root) throw new Error('找不到報價預覽，請稍後再試');
         await waitForPreviewImages(root);
-        const pdf = await buildQuotePdf(root);
+        const pdf = await buildQuotePdf(root, { hideMissingMarks: false });
         if (cancelled) return;
         objectUrl = String(pdf.output('bloburl'));
         setUrl(objectUrl);
@@ -62,16 +63,36 @@ export function EventQuotePreviewDialog({
     };
   }, [open, previewRef, quote]);
 
+  const downloadPdf = async () => {
+    if (!previewRef.current) return;
+    setDownloading(true);
+    try {
+      const pdf = await buildQuotePdf(previewRef.current);
+      pdf.save(filename);
+    } catch (downloadError) {
+      setError(downloadError instanceof Error ? downloadError.message : 'PDF 匯出失敗');
+    }
+    setDownloading(false);
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-screen max-w-none h-screen max-h-screen rounded-none sm:rounded-none p-0">
         <DialogHeader className="border-b px-6 py-4">
           <div className="flex items-center justify-between gap-4 pr-8">
             <DialogTitle>報價單預覽 · {quote.title || '未命名報價'}</DialogTitle>
-            <Button variant="outline" size="sm" disabled={!url} asChild>
-              <a href={url || '#'} download={filename}>
-                <Download className="w-4 h-4 mr-1" />下載 PDF
-              </a>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!url || downloading}
+              onClick={() => void downloadPdf()}
+            >
+              {downloading ? (
+                <Loader2 className="w-4 h-4 mr-1 animate-spin" />
+              ) : (
+                <Download className="w-4 h-4 mr-1" />
+              )}
+              下載 PDF
             </Button>
           </div>
         </DialogHeader>

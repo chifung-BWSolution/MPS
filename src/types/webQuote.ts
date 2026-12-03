@@ -48,6 +48,8 @@ export interface WebQuoteForm {
   showMonthlyTotal?: boolean;
   prepayMonths?: number | '';
   stamp?: boolean;
+  /** 過往案例圖庫圖片 ID（開發報價附錄） */
+  appendix_image_ids: string[];
 }
 
 export interface WebQuote {

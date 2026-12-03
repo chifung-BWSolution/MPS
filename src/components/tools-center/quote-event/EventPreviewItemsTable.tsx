@@ -1,5 +1,6 @@
 import { calcTotals, fmtC } from '@/lib/eventQuote';
 import type { EventQuote } from '@/types/eventQuote';
+import { QuoteMissingWrap } from '../quote-shared/QuoteMissingMark';
 
 const td = 'border-r border-b border-black px-2.5 py-2 align-top';
 
@@ -23,6 +24,15 @@ export function EventPreviewItemsTable({ q, optional = false }: Props) {
         </tr>
       </thead>
       <tbody>
+        {items.length === 0 && (
+          <tr data-missing-row="true">
+            {[0, 1, 2, 3].map((cell) => (
+              <td key={cell} className={td}>
+                <QuoteMissingWrap blank block />
+              </td>
+            ))}
+          </tr>
+        )}
         {items.map((item, index) => {
           const first = index === 0 || items[index - 1].category !== item.category;
           let span = 1;
@@ -33,10 +43,25 @@ export function EventPreviewItemsTable({ q, optional = false }: Props) {
           }
           return (
             <tr key={index} data-block>
-              {first && <td rowSpan={span} className={`${td} font-bold`}>{item.category}</td>}
-              <td className={`${td} whitespace-pre-line`}>{item.name}</td>
-              <td className={`${td} whitespace-pre-line`}>{item.description}</td>
-              <td className={td}>{fmtC(q.currency, item.price)}</td>
+              {first && (
+                <td rowSpan={span} className={`${td} font-bold`}>
+                  <QuoteMissingWrap blank={!item.category} block>{item.category}</QuoteMissingWrap>
+                </td>
+              )}
+              <td className={`${td} whitespace-pre-line`}>
+                <QuoteMissingWrap blank={!item.name} block>{item.name}</QuoteMissingWrap>
+              </td>
+              <td className={`${td} whitespace-pre-line`}>
+                <QuoteMissingWrap blank={!item.description} block>{item.description}</QuoteMissingWrap>
+              </td>
+              <td className={td}>
+                <QuoteMissingWrap
+                  blank={!Number.isFinite(Number(item.price)) || Number(item.price) <= 0}
+                  block
+                >
+                  {fmtC(q.currency, item.price)}
+                </QuoteMissingWrap>
+              </td>
             </tr>
           );
         })}

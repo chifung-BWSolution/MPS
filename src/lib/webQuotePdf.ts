@@ -12,6 +12,22 @@ export async function exportWebQuotePdf(
   filename: string,
   footer = 'BW Solution Limited',
 ): Promise<void> {
+  const added = !el.classList.contains('quote-pdf-mode');
+  el.classList.add('quote-pdf-mode');
+  try {
+    // PDF 不含未填提示；先隱藏再量度分頁，避免提示佔位造成斷頁
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    await exportWebQuotePdfClean(el, filename, footer);
+  } finally {
+    if (added) el.classList.remove('quote-pdf-mode');
+  }
+}
+
+async function exportWebQuotePdfClean(
+  el: HTMLElement,
+  filename: string,
+  footer: string,
+): Promise<void> {
   const layout = paginate(el);
   const scale = 2;
   const source = await html2canvas(el, {

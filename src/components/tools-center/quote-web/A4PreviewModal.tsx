@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { WebQuotePreview } from './WebQuotePreview';
 import { PAGE, paginate, type PaginationLayout } from '@/lib/webQuotePdfLayout';
+import type { QuoteGalleryImage, QuoteImageCategory } from '@/types/quoteResources';
 import type { WebQuoteForm, WebQuoteItem } from '@/types/webQuote';
 
 const Win = ({
@@ -10,16 +11,25 @@ const Win = ({
   offset,
   form,
   items,
+  appendixImages,
+  categories,
 }: {
   top: number;
   height: number;
   offset: number;
   form: WebQuoteForm;
   items: WebQuoteItem[];
+  appendixImages: QuoteGalleryImage[];
+  categories: QuoteImageCategory[];
 }) => (
   <div className="absolute left-0 overflow-hidden" style={{ top, height, width: PAGE.W }}>
     <div style={{ transform: `translateY(-${offset}px)` }}>
-      <WebQuotePreview form={form} items={items} />
+      <WebQuotePreview
+        form={form}
+        items={items}
+        appendixImages={appendixImages}
+        categories={categories}
+      />
     </div>
   </div>
 );
@@ -31,11 +41,19 @@ const Line = ({ top }: { top: number }) => (
 interface Props {
   form: WebQuoteForm;
   items: WebQuoteItem[];
+  appendixImages?: QuoteGalleryImage[];
+  categories?: QuoteImageCategory[];
   onClose: () => void;
 }
 
 /** A4 所見即所得預覽：重用 paginate() 的分頁結果，逐頁裁切同一份 DOM */
-export function A4PreviewModal({ form, items, onClose }: Props) {
+export function A4PreviewModal({
+  form,
+  items,
+  appendixImages = [],
+  categories = [],
+  onClose,
+}: Props) {
   const probe = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState<PaginationLayout | null>(null);
 
@@ -46,7 +64,7 @@ export function A4PreviewModal({ form, items, onClose }: Props) {
     } catch {
       setLayout(null);
     }
-  }, [form, items]);
+  }, [form, items, appendixImages]);
 
   const pageCount = layout ? layout.breaks.length - 1 : 0;
   const footerY = PAGE.H - PAGE.BOTTOM + 22;
@@ -60,7 +78,12 @@ export function A4PreviewModal({ form, items, onClose }: Props) {
         </button>
       </div>
       <div className="absolute -left-[9999px] top-0" ref={probe}>
-        <WebQuotePreview form={form} items={items} />
+        <WebQuotePreview
+          form={form}
+          items={items}
+          appendixImages={appendixImages}
+          categories={categories}
+        />
       </div>
       <div className="flex flex-col items-center gap-8 py-8">
         {layout &&
@@ -70,7 +93,7 @@ export function A4PreviewModal({ form, items, onClose }: Props) {
               className="relative bg-white shadow-2xl"
               style={{ width: PAGE.W, height: PAGE.H }}
             >
-              <Win top={PAGE.TOP} height={layout.hH} offset={layout.hTop} form={form} items={items} />
+              <Win top={PAGE.TOP} height={layout.hH} offset={layout.hTop} form={form} items={items} appendixImages={appendixImages} categories={categories} />
               <Line top={PAGE.TOP + layout.hH + PAGE.GAP / 2} />
               <Win
                 top={layout.bodyTop}
@@ -78,6 +101,8 @@ export function A4PreviewModal({ form, items, onClose }: Props) {
                 offset={layout.bTop + layout.breaks[index]}
                 form={form}
                 items={items}
+                appendixImages={appendixImages}
+                categories={categories}
               />
               <Line top={footerY} />
               <div

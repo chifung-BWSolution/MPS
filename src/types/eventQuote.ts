@@ -67,34 +67,9 @@ export interface EventQuoteRow {
   updated_at: string;
 }
 
-export interface PriceItem {
-  id: string;
-  category: string;
-  name: string;
-  description: string;
-  price: number;
-  cost: number | null;
-  sort_order: number;
-  created_at?: string;
-  updated_at?: string;
-}
-
-export interface QuoteImageCategory {
-  id: string;
-  name: string;
-  sort_order: number;
-  created_at?: string;
-  updated_at?: string;
-}
-
-export interface QuoteGalleryImage {
-  id: string;
-  category_id: string | null;
-  name: string;
-  storage_path: string;
-  width: number | null;
-  height: number | null;
-  size_bytes: number | null;
-  created_at?: string;
-  updated_at?: string;
-}
+export type {
+  PriceItem,
+  QuoteGalleryImage,
+  QuoteImageCategory,
+  QuoteResourceScope,
+} from './quoteResources';

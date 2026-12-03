@@ -149,24 +149,6 @@ export function defaultTerms(type: WebProjectType): WebQuoteTerms {
 export const fmt = (n: number | string | null | undefined): string =>
   'HK$ ' + Number(n || 0).toLocaleString('en-US');
 
-export const SAMPLE_WEB_ITEMS: WebQuoteItem[] = [
-  {
-    title: '網站設計及用戶體驗',
-    bullets: '全新網站視覺設計\n響應式網頁設計（電腦、平板、手機）\n首頁及內頁版面設計',
-    price: 18000,
-  },
-  {
-    title: '內容管理系統（CMS）',
-    bullets: '可自行新增、修改及刪除內容\n支援管理員帳戶',
-    price: 6000,
-  },
-  {
-    title: '網站寄存及網域服務',
-    bullets: '首年 Hosting 費用\nSSL 憑證\n定期自動備份',
-    price: 6000,
-  },
-];
-
 export function todayISO(): string {
   const now = new Date();
   const offset = now.getTimezoneOffset() * 60_000;
@@ -204,9 +186,9 @@ export function emptyWebQuoteForm(date = todayISO(), no = ''): WebQuoteForm {
     no: no || suggestWebQuoteNo([], date),
     date,
     pm: 'Ada Ou',
-    total: 30000,
+    total: 0,
     brief: '',
-    monthly: 980,
+    monthly: 0,
     freeMonths: 0,
     years: 3,
     monthlyDesc: PROJECT_TYPES.framer.monthlyDesc,
@@ -216,6 +198,7 @@ export function emptyWebQuoteForm(date = todayISO(), no = ''): WebQuoteForm {
     showMonthlyTotal: false,
     prepayMonths: '',
     stamp: false,
+    appendix_image_ids: [],
   };
 }
 
@@ -261,6 +244,9 @@ function normalizeForm(raw: unknown): WebQuoteForm {
   const row = raw as Record<string, unknown>;
   const type = isProjectType(row.type) ? row.type : 'framer';
   const terms = defaultTerms(type);
+  const appendix = Array.isArray(row.appendix_image_ids)
+    ? row.appendix_image_ids.filter((id): id is string => typeof id === 'string')
+    : [];
   return {
     type,
     title: asString(row.title),
@@ -293,6 +279,7 @@ function normalizeForm(raw: unknown): WebQuoteForm {
         ? ''
         : Math.max(0, asNumber(row.prepayMonths)),
     stamp: row.stamp === true,
+    appendix_image_ids: appendix,
   };
 }
 

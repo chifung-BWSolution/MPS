@@ -1,10 +1,9 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 import { ArrowLeft, Download, Eye, Loader2, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { invokeContentFunction } from '@/lib/contentApi';
 import {
-  SAMPLE_WEB_ITEMS,
   defaultTerms,
   emptyWebQuoteForm,
   isUniqueViolation,
@@ -13,43 +12,48 @@ import {
   webQuoteTotal,
 } from '@/lib/webQuoteTemplates';
 import { exportWebQuotePdf, waitForWebQuoteImages } from '@/lib/webQuotePdf';
+import type { PriceItem, QuoteGalleryImage, QuoteImageCategory } from '@/types/quoteResources';
 import type { WebQuote, WebQuoteForm as WebQuoteFormState, WebQuoteItem } from '@/types/webQuote';
 import { A4PreviewModal } from './A4PreviewModal';
 import { WebItemsEditor } from './WebItemsEditor';
 import { WebQuoteForm } from './WebQuoteForm';
 import { WebQuotePreview } from './WebQuotePreview';
 import { WebTermsEditor } from './WebTermsEditor';
-
-function Section({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
-  return (
-    <section className="rounded-xl border border-[rgba(13,26,45,0.08)] bg-white p-6">
-      <div className="flex items-center justify-between mb-5">
-        <h3 className="text-sm font-semibold text-[#0d1a2d]">{title}</h3>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
+import { QuoteSection } from '../quote-shared/QuoteSection';
+import { EventAppendixPicker } from '../quote-event/EventAppendixPicker';
 
 interface Props {
   quote: WebQuote | null;
   existingNos: string[];
+  prices: PriceItem[];
+  images: QuoteGalleryImage[];
+  categories: QuoteImageCategory[];
   onClose: () => void;
   onSave: (quote: WebQuote) => Promise<WebQuote>;
 }
 
-export function WebQuoteBuilder({ quote, existingNos, onClose, onSave }: Props) {
+export function WebQuoteBuilder({
+  quote,
+  existingNos,
+  prices,
+  images,
+  categories,
+  onClose,
+  onSave,
+}: Props) {
   const [form, setFormState] = useState<WebQuoteFormState>(() =>
     quote?.form ||
     emptyWebQuoteForm(todayISO(), suggestWebQuoteNo(existingNos, todayISO())),
   );
   const [items, setItems] = useState<WebQuoteItem[]>(() =>
-    quote ? quote.items.map((item) => ({ ...item })) : SAMPLE_WEB_ITEMS.map((item) => ({ ...item })),
+    quote ? quote.items.map((item) => ({ ...item })) : [],
   );
   const [busy, setBusy] = useState<'' | 'save' | 'pdf' | 'ai'>('');
   const [showA4, setShowA4] = useState(false);
   const previewRef = useRef<HTMLDivElement>(null);
+  const appendixImages = images.filter((image) =>
+    form.appendix_image_ids.includes(image.id),
+  );
 
   const setForm = (patch: Partial<WebQuoteFormState>) =>
     setFormState((prev) => ({ ...prev, ...patch }));
@@ -175,28 +179,29 @@ export function WebQuoteBuilder({ quote, existingNos, onClose, onSave }: Props) 
         </Button>
         <Button onClick={() => void download()} disabled={!!busy}>
           {busy === 'pdf' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4 mr-1" />}
-          匯出 PDF
+          PDF
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-[440px_1fr] gap-6 items-start">
-        <aside className="space-y-4 min-w-0">
-          <Section title="1 · 客戶與報價資料">
+      <div className="grid grid-cols-1 xl:grid-cols-[480px_1fr] gap-6 items-start">
+        <aside className="w-full min-w-0 rounded-xl border border-[rgba(13,26,45,0.08)] bg-white overflow-hidden">
+          <QuoteSection title="1 · 客戶與報價資料">
             <WebQuoteForm form={form} set={setForm} />
-          </Section>
-          <Section title="2 · 開發明細">
+          </QuoteSection>
+          <QuoteSection title="2 · 開發明細">
             <WebItemsEditor
               items={items}
               setItems={setItems}
               total={Number(form.total)}
               form={form}
               setForm={setForm}
+              prices={prices}
               onSplit={() => void split()}
               splitting={busy === 'ai'}
               splitDisabled={!!busy}
             />
-          </Section>
-          <Section
+          </QuoteSection>
+          <QuoteSection
             title="3 · 條款文字"
             action={
               <button
@@ -209,18 +214,38 @@ export function WebQuoteBuilder({ quote, existingNos, onClose, onSave }: Props) 
             }
           >
             <WebTermsEditor form={form} set={setForm} />
-          </Section>
+          </QuoteSection>
+          <QuoteSection title="4 · 過往案例（選填）">
+            <EventAppendixPicker
+              images={images}
+              categories={categories}
+              selected={form.appendix_image_ids}
+              onChange={(appendix_image_ids) => setForm({ appendix_image_ids })}
+            />
+          </QuoteSection>
         </aside>
 
-        <main className="min-w-0 rounded-xl bg-stone-200/60 p-6 overflow-auto">
+        <main className="min-w-0 w-full rounded-xl bg-[#ececea] p-6 overflow-auto">
           <div className="shadow-xl h-fit w-fit mx-auto">
-            <WebQuotePreview ref={previewRef} form={form} items={items} />
+            <WebQuotePreview
+              ref={previewRef}
+              form={form}
+              items={items}
+              appendixImages={appendixImages}
+              categories={categories}
+            />
           </div>
         </main>
       </div>
 
       {showA4 && (
-        <A4PreviewModal form={form} items={items} onClose={() => setShowA4(false)} />
+        <A4PreviewModal
+          form={form}
+          items={items}
+          appendixImages={appendixImages}
+          categories={categories}
+          onClose={() => setShowA4(false)}
+        />
       )}
     </div>
   );

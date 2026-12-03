@@ -7,6 +7,11 @@ import type {
 import { EventPreviewItemsTable } from './EventPreviewItemsTable';
 import { EventPreviewTerms } from './EventPreviewTerms';
 import { quoteGalleryPublicUrl } from '@/hooks/useQuoteGallery';
+import {
+  QuoteMissingMark,
+  QuoteMissingValue,
+  QuoteMissingWrap,
+} from '../quote-shared/QuoteMissingMark';
 
 const sans = { fontFamily: 'Arial, "PingFang HK", "Microsoft JhengHei", sans-serif' };
 
@@ -32,7 +37,7 @@ export const EventQuotePreview = forwardRef<HTMLDivElement, Props>(function Even
     ['活動時間', q.event_time],
     ['活動地點', q.event_venue],
     ['預計參與人數', q.attendees],
-  ].filter(([, value]) => value);
+  ] as const;
 
   return (
     <div
@@ -51,23 +56,43 @@ export const EventQuotePreview = forwardRef<HTMLDivElement, Props>(function Even
       <div data-pdf="body" className="flex-1 px-[72px] pb-8 bg-white">
         <div data-block className="text-[12px] pt-2">
           <div className="grid grid-cols-[110px_1fr_90px_110px] border-b border-black py-2">
-            <span>customer name:</span><span>{q.customer_name}</span><span>date:</span><span>{q.quote_date}</span>
+            <span>customer name:</span>
+            <span><QuoteMissingValue value={q.customer_name} block /></span>
+            <span>date:</span>
+            <span><QuoteMissingValue value={q.quote_date} block /></span>
           </div>
           <div className="grid grid-cols-[110px_1fr_90px_110px] border-b border-black py-2">
-            <span>phone:</span><span>{q.phone}</span><span>PM:</span><span>{q.pm}</span>
+            <span>phone:</span>
+            <span><QuoteMissingValue value={q.phone} block /></span>
+            <span>PM:</span>
+            <span><QuoteMissingValue value={q.pm} block /></span>
           </div>
           <p className="py-2">Thank you for using the services of BW SOLUTION. Here are the details of our cooperation project.</p>
         </div>
-        <h1 data-block className="text-center text-[18px] font-bold underline underline-offset-4 py-8">{q.title || '報價標題'}</h1>
-        {info.length > 0 && (
-          <div data-block className="text-[12px] leading-[2] pb-4">{info.map(([key, value]) => <p key={key}>{key}：{value}</p>)}</div>
-        )}
-        {q.overview && (
-          <div data-block className="text-[12px] leading-[1.9] pb-5">
-            <p>【活動核心確認事項】</p>
+        <h1 data-block className="text-center text-[18px] font-bold underline underline-offset-4 py-8">
+          <QuoteMissingWrap blank={!q.title.trim()} block className="justify-center">
+            {q.title || '報價標題'}
+          </QuoteMissingWrap>
+        </h1>
+        <div data-block className="text-[12px] leading-[2] pb-4">
+          {info.map(([key, value]) => (
+            <p key={key} data-missing-row={!value ? 'true' : undefined}>
+              {key}：<QuoteMissingValue value={value} />
+            </p>
+          ))}
+        </div>
+        <div
+          data-block
+          data-missing-section={!q.overview ? 'true' : undefined}
+          className="text-[12px] leading-[1.9] pb-5"
+        >
+          <p>【活動核心確認事項】</p>
+          {q.overview ? (
             <p className="whitespace-pre-line mt-2">{q.overview}</p>
-          </div>
-        )}
+          ) : (
+            <p className="mt-2"><QuoteMissingMark /></p>
+          )}
+        </div>
         <EventPreviewItemsTable q={q} />
         {q.note && <p data-block className="text-[12px] pt-4 whitespace-pre-line">{q.note}</p>}
         {(q.optional_items || []).length > 0 && (
