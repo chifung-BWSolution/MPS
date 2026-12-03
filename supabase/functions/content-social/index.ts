@@ -2133,7 +2133,9 @@ async function generateOneSlot(
           prompt,
           status: "queued",
           error: null,
-          queued_at: slot.queued_at || new Date().toISOString(),
+          // 重新排到隊尾：RunningHub 繁忙時不要一直佔住最舊的位置，
+          // 否則其他已排隊的圖片會被這一張卡住。
+          queued_at: new Date().toISOString(),
         };
       }
       throw error;
