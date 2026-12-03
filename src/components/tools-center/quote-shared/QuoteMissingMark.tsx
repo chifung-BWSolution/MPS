@@ -1,5 +1,30 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
+
+/** 用 SVG pattern 畫出均勻的 1px 紅色斜線，避免 CSS gradient 在 45° 時粗細不一。 */
+function QuoteMissingPattern() {
+  const id = `quote-stripe-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  return (
+    <svg
+      aria-hidden="true"
+      className="quote-missing-pattern pointer-events-none absolute inset-0 h-full w-full"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <defs>
+        <pattern
+          id={id}
+          width="6"
+          height="6"
+          patternUnits="userSpaceOnUse"
+          patternTransform="rotate(45)"
+        >
+          <line x1="3" y1="0" x2="3" y2="6" stroke="#ef4444" strokeWidth="1" />
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill={`url(#${id})`} />
+    </svg>
+  );
+}
 
 interface TapeProps {
   /** 讓警示帶填滿容器寬度（表格儲存格、區塊） */
@@ -16,11 +41,12 @@ export function QuoteMissingTape({ block = false, label, className }: TapeProps)
       data-missing-tape="empty"
       aria-label="未填寫"
       className={cn(
-        'quote-missing-tape inline-flex items-center justify-center align-middle',
+        'quote-missing-tape relative inline-flex items-center justify-center align-middle',
         block ? 'flex w-full min-h-[20px]' : 'h-3.5 w-14',
         className,
       )}
     >
+      <QuoteMissingPattern />
       {label ? <span className="quote-missing-label">{label}</span> : null}
     </span>
   );
@@ -55,11 +81,12 @@ export function QuoteMissingWrap({ blank, children, block = false, className }: 
     <span
       data-missing-tape="filled"
       className={cn(
-        'quote-missing-tape inline-flex max-w-full items-center align-middle',
+        'quote-missing-tape relative inline-flex max-w-full items-center align-middle',
         block && 'flex w-full',
         className,
       )}
     >
+      <QuoteMissingPattern />
       <span className="quote-missing-label">{children}</span>
     </span>
   );

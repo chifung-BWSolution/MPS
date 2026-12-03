@@ -199,6 +199,7 @@ export function emptyWebQuoteForm(date = todayISO(), no = ''): WebQuoteForm {
     prepayMonths: '',
     stamp: false,
     appendix_image_ids: [],
+    doc_type: 'quotation',
   };
 }
 
@@ -280,6 +281,12 @@ function normalizeForm(raw: unknown): WebQuoteForm {
         : Math.max(0, asNumber(row.prepayMonths)),
     stamp: row.stamp === true,
     appendix_image_ids: appendix,
+    doc_type:
+      row.doc_type === 'invoice'
+        ? 'invoice'
+        : row.doc_type === 'receipt'
+          ? 'receipt'
+          : 'quotation',
   };
 }
 

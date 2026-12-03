@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Check, Pencil } from 'lucide-react';
 import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import {
   Select,
@@ -98,9 +97,22 @@ export function EventTermsEditor({ q, set }: Props) {
           onChange={(e) => set({ weather_text: e.target.value })}
         />
       </Block>
-      <div className="flex items-center justify-between border border-[rgba(13,26,45,0.08)] rounded-lg p-3">
-        <span className="text-sm">簽名欄加印公章（按收款主體）</span>
-        <Switch checked={!!q.show_stamp} onCheckedChange={(value) => set({ show_stamp: value })} />
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-muted-foreground mr-2">簽名處：</span>
+        {([[true, '蓋章'], [false, '不蓋章']] as const).map(([value, label]) => (
+          <button
+            key={label}
+            type="button"
+            onClick={() => set({ show_stamp: value })}
+            className={`rounded-full px-4 py-1.5 border text-xs ${
+              !!q.show_stamp === value
+                ? 'bg-[#0d1a2d] text-white border-[#0d1a2d]'
+                : 'border-[rgba(13,26,45,0.16)] hover:bg-slate-100'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
       </div>
     </div>
   );

@@ -8,6 +8,9 @@
 
 export type QuoteResourceScope = 'event' | 'web';
 
+/** 報價工具共用的文件類型（報價／發票／收據）。 */
+export type QuoteDocType = 'quotation' | 'invoice' | 'receipt';
+
 export interface PriceItem {
   id: string;
   scope: QuoteResourceScope;

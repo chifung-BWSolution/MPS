@@ -1,12 +1,20 @@
 import type { ChangeEvent } from 'react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { EventField } from '../quote-event/EventField';
 import {
   PROJECT_TYPES,
   PROJECT_TYPE_OPTIONS,
   defaultTerms,
 } from '@/lib/webQuoteTemplates';
+import type { QuoteDocType } from '@/types/quoteResources';
 import type { WebProjectType, WebQuoteForm as WebQuoteFormState } from '@/types/webQuote';
 
 interface Props {
@@ -28,6 +36,21 @@ export function WebQuoteForm({ form, set }: Props) {
 
   return (
     <div className="space-y-5">
+      <EventField label="文件類型">
+        <Select
+          value={form.doc_type}
+          onValueChange={(value) => set({ doc_type: value as QuoteDocType })}
+        >
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="quotation">報價 (Quotation)</SelectItem>
+            <SelectItem value="invoice">發票 (Invoice)</SelectItem>
+            <SelectItem value="receipt">收據 (Receipt)</SelectItem>
+          </SelectContent>
+        </Select>
+      </EventField>
       <EventField label="專案類型">
         <select
           value={form.type}
@@ -51,7 +74,7 @@ export function WebQuoteForm({ form, set }: Props) {
           <Input value={form.client} onChange={on('client')} placeholder="例：九龍**有限公司" />
         </EventField>
         <EventField label="聯絡人 / 電話">
-          <Input value={form.contact} onChange={on('contact')} placeholder="例：陳** / 9123 ****" />
+          <Input value={form.contact} onChange={on('contact')} placeholder="例：陳嘉明 / 9123 ****" />
         </EventField>
         <EventField label="報價編號">
           <Input value={form.no} onChange={on('no')} placeholder="例：QUO2612-001" />
@@ -60,7 +83,7 @@ export function WebQuoteForm({ form, set }: Props) {
           <Input type="date" value={form.date} onChange={on('date')} />
         </EventField>
         <EventField label="項目經理">
-          <Input value={form.pm} onChange={on('pm')} placeholder="例：Ada Ou" />
+          <Input value={form.pm} onChange={on('pm')} placeholder="例：Ada Chan" />
         </EventField>
         <EventField label="開發總價 (HKD)">
           <Input

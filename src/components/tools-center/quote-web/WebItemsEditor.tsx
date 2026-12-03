@@ -132,8 +132,8 @@ export function WebItemsEditor({
 
       <div className="mt-5 pt-5 border-t border-[rgba(13,26,45,0.08)]">
         <div className="text-xs text-muted-foreground mb-2">折扣（顯示於總價下方）</div>
-        <div className="flex gap-2">
-          <div className="flex rounded-md border border-[rgba(13,26,45,0.16)] overflow-hidden text-xs">
+        <div className="flex items-stretch gap-2">
+          <div className="flex h-9 shrink-0 overflow-hidden rounded-md border border-[rgba(13,26,45,0.16)] text-xs">
             {([
               ['percent', '百分比 %'],
               ['amount', '金額 HK$'],
@@ -142,7 +142,9 @@ export function WebItemsEditor({
                 key={key}
                 type="button"
                 onClick={() => setForm({ discountType: key })}
-                className={`px-3 py-2 ${discountType === key ? 'bg-[#0d1a2d] text-white' : 'hover:bg-slate-100'}`}
+                className={`h-full whitespace-nowrap px-3 ${
+                  discountType === key ? 'bg-[#0d1a2d] text-white' : 'bg-white hover:bg-slate-100'
+                }`}
               >
                 {label}
               </button>
@@ -151,6 +153,7 @@ export function WebItemsEditor({
           <Input
             type="number"
             min="0"
+            className="h-9 min-w-[96px] flex-1"
             value={form.discountValue || ''}
             placeholder="0"
             onChange={(e) =>

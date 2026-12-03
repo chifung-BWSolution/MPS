@@ -87,7 +87,7 @@ export function EventImportButton({ onImported, disabled = false }: Props) {
         ...emptyQuote(),
         ...data,
         title: data?.title || file.name.replace(/\.[^.]+$/, ''),
-        pm: 'Ada Ou',
+        pm: '',
         discount_enabled: hasDiscount,
         discount_type: data?.discount_type === 'amount' ? 'amount' : 'percent',
         discount_value: Number(data?.discount_value) || 0,

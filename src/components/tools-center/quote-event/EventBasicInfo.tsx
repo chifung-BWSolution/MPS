@@ -11,13 +11,13 @@ import { EventField } from './EventField';
 import type { EventDocType, EventQuote } from '@/types/eventQuote';
 
 const fields: Array<[keyof EventQuote, string, string]> = [
-  ['customer_name', 'customer name', '例：陳**先生'],
+  ['customer_name', 'customer name', '例：陳嘉明先生'],
   ['phone', 'phone', '例：9123 ****'],
   ['quote_date', 'date', '例：3/12/2026'],
-  ['pm', 'PM', '例：Ada Ou'],
+  ['pm', 'PM', '例：Ada Chan'],
   ['event_date', '活動日期', '例：12月20日'],
   ['event_time', '活動時間', '例：下午2時至6時'],
-  ['event_venue', '活動地點', '例：中環 ABC 商場 1 樓中庭'],
+  ['event_venue', '活動地點', '例：中環星耀廣場 1 樓中庭'],
   ['attendees', '預計參與人數', '例：50 人'],
 ];
 
@@ -50,7 +50,7 @@ export function EventBasicInfo({ q, set, docType, onDocTypeChange }: Props) {
         <Input
           value={q.title}
           onChange={(e) => set({ title: e.target.value })}
-          placeholder="例：中環時裝店 Grand Opening 開幕儀式"
+          placeholder="例：星耀時裝 中環店 Grand Opening 開幕儀式"
         />
       </EventField>
       <div className="grid grid-cols-2 gap-3">

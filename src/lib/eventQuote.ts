@@ -236,7 +236,7 @@ export function eventQuoteToRow(q: EventQuote) {
     customer_name: customer_name || '',
     phone: phone || '',
     quote_date: quote_date || '',
-    pm: pm || 'Ada Ou',
+    pm: pm || '',
     title: title || '',
     event_date: event_date || '',
     event_venue: event_venue || '',

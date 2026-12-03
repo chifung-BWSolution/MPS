@@ -31,6 +31,7 @@ export function printQuoteElement(root: HTMLElement): void {
       @page { size: A4; margin: 0; }
       html, body { margin: 0; padding: 0; background: #fff; }
       .quote-missing-tape { background-image: none !important; border: none !important; padding: 0 !important; }
+      .quote-missing-pattern { display: none !important; }
       .quote-missing-label { background: transparent !important; border: none !important; padding: 0 !important; }
       [data-missing-tape="empty"] { display: none !important; }
       [data-missing-row="true"] { display: none !important; }

@@ -150,12 +150,24 @@ export function WebQuoteBuilder({
       await waitForWebQuoteImages(previewRef.current);
       const safeClient = (form.client || 'client').replace(/[\\/:*?"<>|]+/g, '-');
       const safeNo = form.no.replace(/[\\/:*?"<>|]+/g, '-');
-      const filenameBase = `BWTQuote-${safeClient}-${safeNo}`;
+      const docPrefix =
+        form.doc_type === 'invoice'
+          ? 'BWTInvoice'
+          : form.doc_type === 'receipt'
+            ? 'BWTReceipt'
+            : 'BWTQuotation';
+      const docNoLabel =
+        form.doc_type === 'invoice'
+          ? 'Invoice No.'
+          : form.doc_type === 'receipt'
+            ? 'Receipt No.'
+            : 'Quotation No.';
+      const filenameBase = `${docPrefix}-${safeClient}-${safeNo}`;
       if (format === 'pdf') {
         await exportWebQuotePdf(
           previewRef.current,
           `${filenameBase}.pdf`,
-          `BW Solution Limited  |  Quotation No. ${form.no}`,
+          `BW Solution Limited  |  ${docNoLabel} ${form.no}`,
         );
         toast.success('PDF 已匯出');
       } else {

@@ -52,6 +52,23 @@ export const WebQuotePreview = forwardRef<HTMLDivElement, Props>(function WebQuo
       : 0;
   const catName = (id: string | null) =>
     categories.find((category) => category.id === id)?.name || '';
+  const docType = form.doc_type || 'quotation';
+  const docNameEn = docType === 'invoice' ? 'Invoice' : docType === 'receipt' ? 'Receipt' : 'Quotation';
+  const docNameZh = docType === 'invoice' ? '發票' : docType === 'receipt' ? '收據' : '報價單';
+  const docNoLabel = `${docNameEn} No.:`;
+  const fallbackTitle =
+    docType === 'quotation'
+      ? template.title
+      : template.title.replace(/書面報價單/g, `書面${docNameZh}`);
+  const section2Title =
+    docType === 'quotation' ? '二、核心功能開發範圍與報價' : '二、核心功能開發範圍與金額';
+  const section7Title =
+    docType === 'invoice'
+      ? '七、付款資料及銀行賬戶資訊'
+      : docType === 'receipt'
+        ? '七、收款資料及銀行賬戶資訊'
+        : '七、付款條款及銀行賬戶資訊';
+  const priceHeader = docType === 'quotation' ? '報價 (港元)' : '金額 (港元)';
 
   return (
     <div
@@ -65,17 +82,17 @@ export const WebQuotePreview = forwardRef<HTMLDivElement, Props>(function WebQuo
     >
       <div data-pdf-header className="flex justify-between items-end pt-2 pb-3">
         <img src="/images/quotes/bw-web-logo.png" alt="BW Solution" className="h-12 w-auto block" />
-        <div className="font-bold text-[15px]" style={{ fontFamily: 'Georgia, serif' }}>Quotation – BW Solution</div>
+        <div className="font-bold text-[15px]" style={{ fontFamily: 'Georgia, serif' }}>{docNameEn} – BW Solution</div>
       </div>
       <div data-pdf-body className="pt-8">
         <div className="grid grid-cols-[110px_1fr_140px_1fr] gap-y-3 text-[12px]">
           {([
             ['Client Name:', <QuoteMissingValue value={form.client} block />],
-            ['Quotation Date:', <QuoteMissingValue value={form.date}>{dateText}</QuoteMissingValue>],
+            [`${docNameEn} Date:`, <QuoteMissingValue value={form.date}>{dateText}</QuoteMissingValue>],
             ['Contact:', <QuoteMissingValue value={form.contact} block />],
             ['Project Management:', <QuoteMissingValue value={form.pm} block />],
             ['', null],
-            ['Quotation No.:', <QuoteMissingValue value={form.no} block />],
+            [docNoLabel, <QuoteMissingValue value={form.no} block />],
           ] as Array<[string, ReactNode]>).map(([key, value], index) => (
             <Fragment key={`cell-${index}`}>
               <span style={{ color: navy }}>{key}</span>
@@ -85,7 +102,7 @@ export const WebQuotePreview = forwardRef<HTMLDivElement, Props>(function WebQuo
         </div>
         <h1 className="text-center text-[18px] font-bold mt-6 pb-3" style={{ color: '#1e3a5f', borderBottom: '2px solid #334155' }}>
           <QuoteMissingWrap blank={!form.title} block className="justify-center">
-            {form.title || template.title}
+            {form.title || fallbackTitle}
           </QuoteMissingWrap>
         </h1>
 
@@ -94,9 +111,9 @@ export const WebQuotePreview = forwardRef<HTMLDivElement, Props>(function WebQuo
           <QuoteMissingWrap blank={!form.brief} block>{form.brief || '—'}</QuoteMissingWrap>
         </p>
 
-        <H>二、核心功能開發範圍與報價</H>
+        <H>{section2Title}</H>
         <table className="w-full border-collapse">
-          <thead><tr><th style={th} className="p-2 text-center">項目</th><th style={th} className="p-2 w-36 text-center">報價 (港元)</th></tr></thead>
+          <thead><tr><th style={th} className="p-2 text-center">項目</th><th style={th} className="p-2 w-36 text-center">{priceHeader}</th></tr></thead>
           <tbody>
             {items.length === 0 && (
               <tr data-missing-row="true" className="border border-stone-300 align-top">
@@ -173,7 +190,7 @@ export const WebQuotePreview = forwardRef<HTMLDivElement, Props>(function WebQuo
         )}
         {[...lines(form.terms), `報價有效期：${dateText} 起 30 天（至 ${expiry.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}）。`].map((line, index) => <p key={index} className="mb-1"><b>{index + 1}.</b> {line}</p>)}
 
-        <H>七、付款條款及銀行賬戶資訊</H>
+        <H>{section7Title}</H>
         <p className="mb-2">付款方式：(i) 以支票支付（不接受期票/本票）；(ii) 通過銀行轉帳 / 轉數快 (FPS)。</p>
         <table className="w-full border-collapse">
           <tbody>{BANK.map(([key, value]) => <tr key={key} className="border border-stone-300"><td className="p-2 font-bold w-1/2">{key}</td><td className="p-2">{value}</td></tr>)}</tbody>
