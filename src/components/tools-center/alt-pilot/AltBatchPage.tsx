@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -121,6 +121,8 @@ export interface AltBatchPageProps {
   onHistory: () => void;
   onOpenRun: (runId: string) => void;
   disabled: boolean;
+  /** 頁首右側最末的視圖切換，位置對齊熱點雷達的「立即抓取」 */
+  viewSwitch?: ReactNode;
 }
 
 export function AltBatchPage({
@@ -133,6 +135,7 @@ export function AltBatchPage({
   onHistory,
   onOpenRun,
   disabled,
+  viewSwitch,
 }: AltBatchPageProps) {
   const [sitemapUrl, setSitemapUrl] = useState('');
   const [candidates, setCandidates] = useState<string[]>([]);
@@ -552,6 +555,7 @@ export function AltBatchPage({
               <History size={14} />
               歷史紀錄
             </Button>
+            {viewSwitch}
           </div>
         </div>
 

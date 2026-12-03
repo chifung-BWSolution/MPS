@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Activity, History, ScanSearch } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ModelUsagePill } from '@/components/tools-center/ModelUsagePill';
@@ -22,6 +23,8 @@ export interface AltPilotHeaderProps {
   modelUsage?: AltModelUsagePoint[];
   onHistory: () => void;
   disabled?: boolean;
+  /** 頁首右側最末的視圖切換，位置對齊熱點雷達的「立即抓取」 */
+  viewSwitch?: ReactNode;
 }
 
 export function AltPilotHeader({
@@ -38,6 +41,7 @@ export function AltPilotHeader({
   modelUsage = [],
   onHistory,
   disabled = false,
+  viewSwitch,
 }: AltPilotHeaderProps) {
   return (
     <div className="sticky top-[48px] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 border-b border-[rgba(13,26,45,0.06)] bg-[#f5f8fc]/95 backdrop-blur-sm">
@@ -83,6 +87,7 @@ export function AltPilotHeader({
             <History size={14} />
             歷史紀錄
           </Button>
+          {viewSwitch}
         </div>
       </div>
 

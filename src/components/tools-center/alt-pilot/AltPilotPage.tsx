@@ -222,11 +222,11 @@ function AltPilotViewTabs({
   onChange: (view: 'single' | 'batch') => void;
 }) {
   return (
-    <div className="inline-flex items-center gap-0.5 rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-0.5 shadow-card">
+    <div className="inline-flex h-8 items-center gap-0.5 rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-0.5 shadow-sm">
       <button
         type="button"
         onClick={() => onChange('single')}
-        className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-[12px] font-medium transition-colors ${
+        className={`flex h-full items-center gap-1.5 rounded px-3 text-[12px] font-medium transition-colors ${
           view === 'single' ? 'bg-[#0D9488] text-white' : 'text-muted-foreground hover:text-[#0d1a2d]'
         }`}
       >
@@ -236,7 +236,7 @@ function AltPilotViewTabs({
       <button
         type="button"
         onClick={() => onChange('batch')}
-        className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-[12px] font-medium transition-colors ${
+        className={`flex h-full items-center gap-1.5 rounded px-3 text-[12px] font-medium transition-colors ${
           view === 'batch' ? 'bg-[#0D9488] text-white' : 'text-muted-foreground hover:text-[#0d1a2d]'
         }`}
       >
@@ -1042,35 +1042,46 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     return null;
   };
 
+  const viewTabs = (
+    <AltPilotViewTabs
+      view={view}
+      onChange={(next) => {
+        setView(next);
+        replaceAltPilotView(next);
+      }}
+    />
+  );
+
   if (view === 'batch') {
     return (
       <TooltipProvider delayDuration={200}>
         <div className="space-y-5 pb-10">
-          <AltPilotViewTabs
-            view={view}
-            onChange={(next) => {
-              setView(next);
-              replaceAltPilotView(next);
-            }}
-          />
-
           {bootstrapLoading ? (
-            <LoadingCard label="正在載入 ALT Pilot…" />
+            <>
+              <div className="flex justify-end">{viewTabs}</div>
+              <LoadingCard label="正在載入 ALT Pilot…" />
+            </>
           ) : schemaMissing ? (
-            <SchemaMissingNotice
-              onRetry={() => void loadBootstrap()}
-              retrying={bootstrapLoading}
-              onPreviewDemo={onPreviewDemo}
-            />
+            <>
+              <div className="flex justify-end">{viewTabs}</div>
+              <SchemaMissingNotice
+                onRetry={() => void loadBootstrap()}
+                retrying={bootstrapLoading}
+                onPreviewDemo={onPreviewDemo}
+              />
+            </>
           ) : settings && !settings.enabled ? (
-            <AltPilotDisabledNotice
-              onHistory={() => {
-                setHistoryOpen(true);
-                void refreshRuns();
-              }}
-              onRetry={() => void loadBootstrap()}
-              retrying={bootstrapLoading}
-            />
+            <>
+              <div className="flex justify-end">{viewTabs}</div>
+              <AltPilotDisabledNotice
+                onHistory={() => {
+                  setHistoryOpen(true);
+                  void refreshRuns();
+                }}
+                onRetry={() => void loadBootstrap()}
+                retrying={bootstrapLoading}
+              />
+            </>
           ) : (
             <AltBatchPage
               sites={sites}
@@ -1085,10 +1096,12 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
               }}
               onOpenRun={(runId) => {
                 setView('single');
+                replaceAltPilotView('single');
                 replaceRunHash(runId);
                 void loadRun(runId);
               }}
               disabled={Boolean(settings && !settings.enabled)}
+              viewSwitch={viewTabs}
             />
           )}
 
@@ -1110,13 +1123,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   return (
     <TooltipProvider delayDuration={200}>
       <div className="space-y-5 pb-10">
-        <AltPilotViewTabs
-          view={view}
-          onChange={(next) => {
-            setView(next);
-            replaceAltPilotView(next);
-          }}
-        />
         <AltPilotHeader
           sites={sites}
           sitesLoading={sitesLoading}
@@ -1134,6 +1140,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
             void refreshRuns();
           }}
           disabled={Boolean(schemaMissing || (settings && !settings.enabled))}
+          viewSwitch={viewTabs}
         />
 
         {error ? (
