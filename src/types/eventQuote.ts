@@ -41,6 +41,8 @@ export interface EventQuote {
   payment_2: number;
   appendix_image_ids: string[];
   currency: EventCurrency;
+  /** 這份草稿預設列印的文件類型（報價／發票／收據） */
+  doc_type: EventDocType;
   terms_text: string;
   weather_text: string;
   payee_company: string;

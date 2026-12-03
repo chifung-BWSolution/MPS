@@ -94,6 +94,7 @@ export function emptyQuote(): EventQuote {
     payment_2: 30,
     appendix_image_ids: [],
     currency: 'HKD',
+    doc_type: 'quotation',
     terms_text: TERM_DEFAULTS.terms_text,
     weather_text: TERM_DEFAULTS.weather_text,
     payee_company: TERM_DEFAULTS.payee_company,
@@ -172,6 +173,12 @@ export function normalizeEventQuote(raw: unknown): EventQuote {
     payment_2: installments === 1 ? 0 : asNumber(row.payment_2, base.payment_2),
     appendix_image_ids: appendix,
     currency,
+    doc_type:
+      row.doc_type === 'invoice'
+        ? 'invoice'
+        : row.doc_type === 'receipt'
+          ? 'receipt'
+          : 'quotation',
     terms_text: asString(row.terms_text, base.terms_text),
     weather_text: asString(row.weather_text, base.weather_text),
     payee_company: asString(row.payee_company, base.payee_company),

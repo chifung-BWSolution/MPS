@@ -6,7 +6,6 @@ import { emptyQuote, normalizeEventQuote, withTermDefaults } from '@/lib/eventQu
 import { exportQuoteImage, exportQuotePdf, waitForPreviewImages } from '@/lib/eventQuotePdf';
 import { printQuoteElement } from '@/lib/quotePrint';
 import type {
-  EventDocType,
   EventQuote,
   EventQuoteItem,
   PriceItem,
@@ -41,13 +40,16 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
   const [busy, setBusy] = useState<'' | 'save' | 'pdf'>('');
   const [aiOpen, setAiOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [docType, setDocType] = useState<EventDocType>('quotation');
   const previewRef = useRef<HTMLDivElement>(null);
 
   const set = (patch: Partial<EventQuote>) => setQ((prev) => ({ ...prev, ...patch }));
   const paySum = Number(q.payment_1) + (q.installments === 2 ? Number(q.payment_2) : 0);
   const docPrefix =
-    docType === 'invoice' ? 'BWLInvoice' : docType === 'receipt' ? 'BWLReceipt' : 'BWLQuotation';
+    q.doc_type === 'invoice'
+      ? 'BWLInvoice'
+      : q.doc_type === 'receipt'
+        ? 'BWLReceipt'
+        : 'BWLQuotation';
   const filenameBase = `${docPrefix}-${(q.title || 'quote').replace(/[\\/:*?"<>|]+/g, '-')}`;
 
   const validate = (): boolean => {
@@ -154,8 +156,8 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
             <EventBasicInfo
               q={q}
               set={set}
-              docType={docType}
-              onDocTypeChange={setDocType}
+              docType={q.doc_type}
+              onDocTypeChange={(docType) => set({ doc_type: docType })}
             />
           </QuoteSection>
           <QuoteSection title="報價項目">
@@ -196,7 +198,7 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
             <EventQuotePreview
               ref={previewRef}
               q={q}
-              docType={docType}
+              docType={q.doc_type}
               images={images}
               categories={categories}
             />
