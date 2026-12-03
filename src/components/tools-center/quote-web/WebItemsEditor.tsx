@@ -124,9 +124,9 @@ export function WebItemsEditor({
         </Button>
       </div>
 
-      <div className={`flex justify-between text-sm px-1 ${diff === 0 ? 'text-teal-700' : 'text-amber-700'}`}>
-        <span>明細合計 {fmt(sum)}</span>
-        <span>{diff === 0 ? '與總價一致' : `與總價相差 ${fmt(diff)}`}</span>
+      <div className={`flex justify-between text-sm px-1 ${items.length === 0 ? 'text-amber-700' : diff === 0 ? 'text-teal-700' : 'text-amber-700'}`}>
+        <span>{items.length === 0 ? '尚未加入項目' : `明細合計 ${fmt(sum)}`}</span>
+        <span>{items.length === 0 ? '可從價目表選擇或按 AI 拆分' : diff === 0 ? '與總價一致' : `與總價相差 ${fmt(diff)}`}</span>
       </div>
 
       <div className="mt-5 pt-5 border-t border-[rgba(13,26,45,0.08)]">
