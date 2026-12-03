@@ -73,14 +73,15 @@ export function WebItemsEditor({
           <div className="flex gap-2">
             <Input
               className="font-medium"
-              placeholder="項目名稱"
+              placeholder="例：網站設計及用戶體驗"
               value={item.title}
               onChange={(e) => update(index, { title: e.target.value })}
             />
             <Input
               className="w-32 text-right"
               type="number"
-              value={item.price}
+              value={item.price === 0 ? '' : item.price}
+              placeholder="例：18000"
               onChange={(e) => update(index, { price: Number(e.target.value) })}
             />
             <button
@@ -97,7 +98,7 @@ export function WebItemsEditor({
             rows={3}
             value={item.bullets}
             onChange={(e) => update(index, { bullets: e.target.value })}
-            placeholder="每行一個細項"
+            placeholder="例：響應式網頁設計（電腦、平板、手機）"
           />
         </div>
       ))}

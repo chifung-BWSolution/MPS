@@ -103,7 +103,7 @@ export const EventQuotePreview = forwardRef<HTMLDivElement, Props>(function Even
         {(q.optional_items || []).length > 0 && (
           <div className="pt-8">
             <p data-block className="text-[12px] font-bold underline pb-1">可選服務：</p>
-            <p data-block className="text-[12px] pb-3">以下為可選額外服務，不包含在上方{totalWord}內。如需額外服務，請聯絡PM（{q.pm}）進行確認。</p>
+            <p data-block className="text-[12px] pb-3">以下為可選額外服務，不包含在上方{totalWord}內。如需額外服務，請聯絡PM（{q.pm || '項目經理'}）進行確認。</p>
             <EventPreviewItemsTable q={q} optional docType={docType} />
           </div>
         )}

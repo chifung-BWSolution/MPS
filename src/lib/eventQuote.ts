@@ -76,7 +76,7 @@ export function emptyQuote(): EventQuote {
     customer_name: '',
     phone: '',
     quote_date: todayText(),
-    pm: 'Ada Ou',
+    pm: '',
     title: '',
     event_date: '',
     event_time: '',

@@ -40,29 +40,34 @@ export function WebQuoteForm({ form, set }: Props) {
         </select>
       </EventField>
       <EventField label="報價單標題">
-        <Input value={form.title} onChange={on('title')} placeholder="例：XX 公司官網製作服務" />
+        <Input
+          value={form.title}
+          onChange={on('title')}
+          placeholder="例：ABC 貿易有限公司官方網站製作服務"
+        />
       </EventField>
       <div className="grid grid-cols-2 gap-3">
         <EventField label="客戶名稱">
-          <Input value={form.client} onChange={on('client')} />
+          <Input value={form.client} onChange={on('client')} placeholder="例：ABC ** 有限公司" />
         </EventField>
         <EventField label="聯絡人 / 電話">
-          <Input value={form.contact} onChange={on('contact')} />
+          <Input value={form.contact} onChange={on('contact')} placeholder="例：陳** / 9123 ****" />
         </EventField>
         <EventField label="報價編號">
-          <Input value={form.no} onChange={on('no')} />
+          <Input value={form.no} onChange={on('no')} placeholder="例：QUO2612-001" />
         </EventField>
         <EventField label="報價日期">
           <Input type="date" value={form.date} onChange={on('date')} />
         </EventField>
         <EventField label="項目經理">
-          <Input value={form.pm} onChange={on('pm')} />
+          <Input value={form.pm} onChange={on('pm')} placeholder="例：Ada Ou" />
         </EventField>
         <EventField label="開發總價 (HKD)">
           <Input
             type="number"
-            value={form.total}
+            value={form.total === 0 ? '' : form.total}
             onChange={(e) => set({ total: Number(e.target.value) })}
+            placeholder="例：30000"
           />
         </EventField>
       </div>
@@ -80,15 +85,17 @@ export function WebQuoteForm({ form, set }: Props) {
           <EventField label="月費 (HKD)">
             <Input
               type="number"
-              value={form.monthly}
+              value={form.monthly === 0 ? '' : form.monthly}
               onChange={(e) => set({ monthly: Number(e.target.value) })}
+              placeholder="例：980"
             />
           </EventField>
           <EventField label="免月費月數">
             <Input
               type="number"
-              value={form.freeMonths}
+              value={form.freeMonths === 0 ? '' : form.freeMonths}
               onChange={(e) => set({ freeMonths: Number(e.target.value) })}
+              placeholder="例：3"
             />
           </EventField>
           <EventField label="合約年期">

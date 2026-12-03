@@ -56,13 +56,13 @@ export function EventItemsEditor({ items, prices, onChange }: Props) {
           <div className="flex gap-2">
             <Input
               className="w-28"
-              placeholder="項目"
+              placeholder="例：場地佈置"
               value={item.category}
               onChange={(e) => update(index, { category: e.target.value })}
             />
             <Input
               className="flex-1"
-              placeholder="內容"
+              placeholder="例：Backdrop"
               value={item.name}
               onChange={(e) => update(index, { name: e.target.value })}
             />
@@ -85,7 +85,7 @@ export function EventItemsEditor({ items, prices, onChange }: Props) {
           </div>
           <Textarea
             rows={3}
-            placeholder="詳情"
+            placeholder="例：尺寸、物料、安裝及拆卸…"
             value={item.description}
             onChange={(e) => update(index, { description: e.target.value })}
           />
@@ -94,7 +94,8 @@ export function EventItemsEditor({ items, prices, onChange }: Props) {
             <Input
               type="number"
               className="w-36"
-              value={item.price}
+              value={item.price === 0 ? '' : item.price}
+              placeholder="例：5000"
               onChange={(e) => update(index, { price: Number(e.target.value) })}
             />
           </div>
