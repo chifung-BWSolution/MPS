@@ -4,6 +4,8 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { emptyQuote, normalizeEventQuote, withTermDefaults } from '@/lib/eventQuote';
 import { exportQuoteImage, exportQuotePdf, waitForPreviewImages } from '@/lib/eventQuotePdf';
+import { exportEventQuoteDocx } from '@/lib/quoteDocx';
+import { exportEventQuoteXlsx } from '@/lib/quoteXlsx';
 import { printQuoteElement } from '@/lib/quotePrint';
 import type {
   EventQuote,
@@ -75,22 +77,25 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
 
   const download = async (format: QuoteDownloadFormat) => {
     if (!validate()) return;
-    if (!previewRef.current) {
+    const root = previewRef.current;
+    if (!root) {
       toast.error('預覽尚未準備好，請稍後再試');
       return;
     }
     setBusy('pdf');
     try {
-      await waitForPreviewImages(previewRef.current);
       if (format === 'pdf') {
-        await exportQuotePdf(previewRef.current, `${filenameBase}.pdf`);
+        await waitForPreviewImages(root);
+        await exportQuotePdf(root, `${filenameBase}.pdf`);
         toast.success('PDF 已匯出');
+      } else if (format === 'docx') {
+        await exportEventQuoteDocx(q, q.doc_type, images, categories, filenameBase);
+        toast.success('DOCX 已匯出');
+      } else if (format === 'xlsx') {
+        exportEventQuoteXlsx(q, q.doc_type, filenameBase);
+        toast.success('XLSX 已匯出');
       } else {
-        await exportQuoteImage(
-          previewRef.current,
-          `${filenameBase}.${format === 'jpg' ? 'jpg' : 'png'}`,
-          format,
-        );
+        await exportQuoteImage(root, `${filenameBase}.${format}`, format);
         toast.success(`${format.toUpperCase()} 已匯出`);
       }
     } catch (pdfError) {

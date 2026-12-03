@@ -1,6 +1,7 @@
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import { PAGE, paginate } from '@/lib/webQuotePdfLayout';
+import { canvasToBmpBlob } from '@/lib/canvasBmp';
 
 /**
  * BWT 開發報價 PDF（與原版一致）
@@ -107,7 +108,7 @@ async function exportWebQuotePdfClean(
 export async function exportWebQuoteImage(
   el: HTMLElement,
   filename: string,
-  format: 'png' | 'jpg',
+  format: 'png' | 'jpg' | 'bmp',
 ): Promise<void> {
   await waitForWebQuoteImages(el);
   const added = !el.classList.contains('quote-pdf-mode');
@@ -119,9 +120,12 @@ export async function exportWebQuoteImage(
       useCORS: true,
       backgroundColor: '#ffffff',
     });
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, format === 'png' ? 'image/png' : 'image/jpeg', 0.95),
-    );
+    const blob =
+      format === 'bmp'
+        ? await canvasToBmpBlob(canvas)
+        : await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, format === 'png' ? 'image/png' : 'image/jpeg', 0.95),
+          );
     if (!blob) throw new Error('圖片生成失敗');
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

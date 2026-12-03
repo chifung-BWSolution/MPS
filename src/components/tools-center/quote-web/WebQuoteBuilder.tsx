@@ -3,6 +3,8 @@ import { ArrowLeft, Eye, Loader2, Printer, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { invokeContentFunction } from '@/lib/contentApi';
+import { exportWebQuoteDocx } from '@/lib/quoteDocx';
+import { exportWebQuoteXlsx } from '@/lib/quoteXlsx';
 import { printQuoteElement } from '@/lib/quotePrint';
 import {
   defaultTerms,
@@ -141,13 +143,13 @@ export function WebQuoteBuilder({
   };
 
   const download = async (format: QuoteDownloadFormat) => {
-    if (!previewRef.current) {
+    const root = previewRef.current;
+    if (!root) {
       toast.error('預覽尚未準備好，請稍後再試');
       return;
     }
     setBusy('pdf');
     try {
-      await waitForWebQuoteImages(previewRef.current);
       const safeClient = (form.client || 'client').replace(/[\\/:*?"<>|]+/g, '-');
       const safeNo = form.no.replace(/[\\/:*?"<>|]+/g, '-');
       const docPrefix =
@@ -164,18 +166,21 @@ export function WebQuoteBuilder({
             : 'Quotation No.';
       const filenameBase = `${docPrefix}-${safeClient}-${safeNo}`;
       if (format === 'pdf') {
+        await waitForWebQuoteImages(root);
         await exportWebQuotePdf(
-          previewRef.current,
+          root,
           `${filenameBase}.pdf`,
           `BW Solution Limited  |  ${docNoLabel} ${form.no}`,
         );
         toast.success('PDF 已匯出');
+      } else if (format === 'docx') {
+        await exportWebQuoteDocx(form, items, appendixImages, categories, filenameBase);
+        toast.success('DOCX 已匯出');
+      } else if (format === 'xlsx') {
+        exportWebQuoteXlsx(form, items, filenameBase);
+        toast.success('XLSX 已匯出');
       } else {
-        await exportWebQuoteImage(
-          previewRef.current,
-          `${filenameBase}.${format === 'jpg' ? 'jpg' : 'png'}`,
-          format,
-        );
+        await exportWebQuoteImage(root, `${filenameBase}.${format}`, format);
         toast.success(`${format.toUpperCase()} 已匯出`);
       }
     } catch (pdfError) {

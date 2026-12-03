@@ -1,5 +1,6 @@
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
+import { canvasToBmpBlob } from '@/lib/canvasBmp';
 
 /**
  * BWL 活動報價 PDF：A4 分頁引擎（與原版一致）
@@ -21,7 +22,7 @@ export async function exportQuotePdf(root: HTMLElement, filename: string): Promi
 export async function exportQuoteImage(
   root: HTMLElement,
   filename: string,
-  format: 'png' | 'jpg',
+  format: 'png' | 'jpg' | 'bmp',
 ): Promise<void> {
   await waitForPreviewImages(root);
   const added = !root.classList.contains('quote-pdf-mode');
@@ -33,9 +34,12 @@ export async function exportQuoteImage(
       useCORS: true,
       backgroundColor: '#ffffff',
     });
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, format === 'png' ? 'image/png' : 'image/jpeg', 0.95),
-    );
+    const blob =
+      format === 'bmp'
+        ? await canvasToBmpBlob(canvas)
+        : await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, format === 'png' ? 'image/png' : 'image/jpeg', 0.95),
+          );
     if (!blob) throw new Error('圖片生成失敗');
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

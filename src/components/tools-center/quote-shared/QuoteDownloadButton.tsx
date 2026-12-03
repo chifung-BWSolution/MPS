@@ -8,12 +8,15 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
-export type QuoteDownloadFormat = 'pdf' | 'png' | 'jpg';
+export type QuoteDownloadFormat = 'pdf' | 'docx' | 'xlsx' | 'png' | 'jpg' | 'bmp';
 
-const FORMATS: Array<{ value: QuoteDownloadFormat; label: string }> = [
-  { value: 'pdf', label: 'PDF' },
-  { value: 'png', label: 'PNG' },
-  { value: 'jpg', label: 'JPG' },
+const FORMATS: Array<{ value: QuoteDownloadFormat; label: string; short: string }> = [
+  { value: 'pdf', label: 'PDF', short: 'PDF' },
+  { value: 'docx', label: 'Word (.docx)', short: 'DOCX' },
+  { value: 'xlsx', label: 'Excel (.xlsx)', short: 'XLSX' },
+  { value: 'png', label: 'PNG', short: 'PNG' },
+  { value: 'jpg', label: 'JPG', short: 'JPG' },
+  { value: 'bmp', label: 'BMP', short: 'BMP' },
 ];
 
 interface Props {
@@ -45,7 +48,7 @@ export function QuoteDownloadButton({ disabled = false, loading = false, onDownl
         ) : (
           <Download className="w-4 h-4 mr-1" />
         )}
-        {current.label}
+        {current.short}
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
