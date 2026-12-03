@@ -8,7 +8,7 @@ import { EventPreviewItemsTable } from './EventPreviewItemsTable';
 import { EventPreviewTerms } from './EventPreviewTerms';
 import { quoteGalleryPublicUrl } from '@/hooks/useQuoteGallery';
 import {
-  QuoteMissingMark,
+  QuoteMissingTape,
   QuoteMissingValue,
   QuoteMissingWrap,
 } from '../quote-shared/QuoteMissingMark';
@@ -90,7 +90,9 @@ export const EventQuotePreview = forwardRef<HTMLDivElement, Props>(function Even
           {q.overview ? (
             <p className="whitespace-pre-line mt-2">{q.overview}</p>
           ) : (
-            <p className="mt-2"><QuoteMissingMark /></p>
+            <div className="mt-2">
+              <QuoteMissingTape block label="未填寫" className="min-h-[44px]" />
+            </div>
           )}
         </div>
         <EventPreviewItemsTable q={q} />

@@ -1,46 +1,66 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
-/** 未填欄位的圓形「///」警示標記；只在螢幕預覽出現，生成 PDF 時會隱藏。 */
-export function QuoteMissingMark({ className }: { className?: string }) {
+interface TapeProps {
+  /** 讓警示帶填滿容器寬度（表格儲存格、區塊） */
+  block?: boolean;
+  /** 大區塊用的「未填寫」白底標籤 */
+  label?: string;
+  className?: string;
+}
+
+/** 紅色斜向警示帶；只在螢幕預覽出現，生成 PDF 時會隱藏。 */
+export function QuoteMissingTape({ block = false, label, className }: TapeProps) {
   return (
     <span
-      data-missing-mark="true"
+      data-missing-tape="empty"
       aria-label="未填寫"
       className={cn(
-        'inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-red-500 text-[7px] font-bold leading-none tracking-[-0.16em] text-red-500 align-middle',
+        'quote-missing-tape inline-flex items-center justify-center align-middle',
+        block ? 'flex w-full min-h-[20px]' : 'h-3.5 w-14',
         className,
       )}
     >
-      ///
+      {label ? <span className="quote-missing-label">{label}</span> : null}
     </span>
   );
 }
 
+/** 兼容舊名稱：未填欄位的短警示帶 */
+export function QuoteMissingMark({ className }: { className?: string }) {
+  return <QuoteMissingTape className={className} />;
+}
+
 interface WrapProps {
-  /** true = 空白，顯示紅色虛線框與 /// 標記 */
+  /** true = 空白，顯示紅色警示帶 */
   blank: boolean;
   children?: ReactNode;
-  /** 讓虛線框填滿容器（表格儲存格、標題等） */
+  /** 讓警示帶填滿容器（表格儲存格、標題等） */
   block?: boolean;
   className?: string;
 }
 
-/** 紅色虛線外框；有子內容時把內容一併框住（例如使用預設文案的欄位） */
+/** 空白時顯示警示帶；有預設內容時把內容放在白底標籤內，外層仍顯示警示帶 */
 export function QuoteMissingWrap({ blank, children, block = false, className }: WrapProps) {
   if (!blank) return <>{children}</>;
+
+  const hasChildren =
+    children !== undefined && children !== null && !(typeof children === 'string' && children === '');
+
+  if (!hasChildren) {
+    return <QuoteMissingTape block={block} className={className} />;
+  }
+
   return (
     <span
+      data-missing-tape="filled"
       className={cn(
-        'quote-missing-wrap inline-flex max-w-full items-center gap-1 align-middle',
+        'quote-missing-tape inline-flex max-w-full items-center align-middle',
         block && 'flex w-full',
         className,
       )}
     >
-      <QuoteMissingMark />
-      {children === undefined || children === null ? null : (
-        <span className="min-w-0">{children}</span>
-      )}
+      <span className="quote-missing-label">{children}</span>
     </span>
   );
 }

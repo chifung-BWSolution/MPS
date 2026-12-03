@@ -133,19 +133,33 @@
   }
 }
 
-/* 報價預覽：未填欄位提示。只在螢幕預覽顯示；PDF 生成時由 .quote-pdf-mode 隱藏。 */
-.quote-missing-wrap {
-  border: 1px dashed #ef4444;
+/* 報價預覽：未填欄位的紅色警示帶。只在螢幕預覽顯示；PDF 生成時由 .quote-pdf-mode 隱藏。 */
+.quote-missing-tape {
+  background-image: repeating-linear-gradient(45deg, #ef4444 0 7px, #ffffff 7px 14px);
   border-radius: 3px;
-  padding: 0 2px;
+  overflow: hidden;
+  padding: 2px;
 }
 
-.quote-pdf-mode .quote-missing-wrap {
-  border-color: transparent !important;
+.quote-missing-label {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.95);
+  border-radius: 2px;
+  padding: 0 4px;
+  line-height: 1.4;
+}
+
+.quote-pdf-mode .quote-missing-tape {
+  background-image: none !important;
   padding: 0 !important;
 }
 
-.quote-pdf-mode [data-missing-mark="true"] {
+.quote-pdf-mode .quote-missing-label {
+  background: transparent !important;
+  padding: 0 !important;
+}
+
+.quote-pdf-mode [data-missing-tape="empty"] {
   display: none !important;
 }
 

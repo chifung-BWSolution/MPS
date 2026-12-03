@@ -9,6 +9,7 @@ import { EventGallery } from '../quote-event/EventGallery';
 import { EventPriceList } from '../quote-event/EventPriceList';
 import { WebQuoteBuilder } from './WebQuoteBuilder';
 import { WebQuoteList } from './WebQuoteList';
+import { QuotePasswordGate } from '../quote-shared/QuotePasswordGate';
 
 type Tab = 'quotes' | 'prices' | 'gallery';
 
@@ -25,6 +26,14 @@ const TABS = [
  * 價目表與圖庫使用 scope='web'，與活動報價分開。
  */
 export function QuoteWebTool() {
+  return (
+    <QuotePasswordGate variant="web">
+      <QuoteWebToolContent />
+    </QuotePasswordGate>
+  );
+}
+
+function QuoteWebToolContent() {
   const [tab, setTab] = useState<Tab>('quotes');
   const [editing, setEditing] = useState<WebQuote | 'new' | null>(null);
 

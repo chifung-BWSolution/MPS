@@ -4,7 +4,7 @@ import { quoteGalleryPublicUrl } from '@/hooks/useQuoteGallery';
 import type { QuoteGalleryImage, QuoteImageCategory } from '@/types/quoteResources';
 import type { WebQuoteForm, WebQuoteItem } from '@/types/webQuote';
 import {
-  QuoteMissingMark,
+  QuoteMissingTape,
   QuoteMissingValue,
   QuoteMissingWrap,
 } from '../quote-shared/QuoteMissingMark';
@@ -91,7 +91,7 @@ export const WebQuotePreview = forwardRef<HTMLDivElement, Props>(function WebQuo
 
         <H>一、項目概述</H>
         <p className="whitespace-pre-line">
-          <QuoteMissingWrap blank={!form.brief}>{form.brief || '—'}</QuoteMissingWrap>
+          <QuoteMissingWrap blank={!form.brief} block>{form.brief || '—'}</QuoteMissingWrap>
         </p>
 
         <H>二、核心功能開發範圍與報價</H>
@@ -114,7 +114,7 @@ export const WebQuotePreview = forwardRef<HTMLDivElement, Props>(function WebQuo
                     </div>
                     {bullets.length > 0
                       ? bullets.map((bullet, bulletIndex) => <div key={bulletIndex}>• {bullet.replace(/^[•\-]\s*/, '')}</div>)
-                      : <div className="mt-1"><QuoteMissingMark /></div>}
+                      : <div className="mt-1"><QuoteMissingTape block /></div>}
                   </td>
                   <td className="p-2 text-center font-bold">
                     <QuoteMissingWrap
