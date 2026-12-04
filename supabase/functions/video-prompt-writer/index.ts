@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { bearerToken, requireActor, SUPABASE_ANON_KEY } from "../_shared/contentAuth.ts";
-import { callGeminiText, callGrokText, ContentLlmError } from "../_shared/contentLlm.ts";
-import { resolveGeminiModel, resolveGrokModel } from "../../../src/lib/llmProviderOrder.ts";
+import { callGeminiText, ContentLlmError } from "../_shared/contentLlm.ts";
+import { GEMINI_4_MODEL, resolveGeminiModel } from "../../../src/lib/llmProviderOrder.ts";
 import {
   decideAccess,
   handleVideoPromptRequest,
@@ -19,8 +19,7 @@ import {
  * 只生成提示詞，不呼叫外部影片或配音服務，不寫內容資料表。
  */
 
-const DEFAULT_GROK_MODEL = "grok-4.5";
-const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
+const DEFAULT_GEMINI_MODEL = GEMINI_4_MODEL;
 
 function toPromptError(error: unknown): PromptModelError {
   if (error instanceof PromptModelError) return error;
@@ -37,8 +36,7 @@ function toPromptError(error: unknown): PromptModelError {
 }
 
 async function callModel(call: LlmCall): Promise<LlmRaw> {
-  const grokModel = resolveGrokModel((Deno.env.get("GROK_MODEL") || "").trim() || DEFAULT_GROK_MODEL);
-  const geminiModel = resolveGeminiModel((Deno.env.get("GEMINI_MODEL") || "").trim() || DEFAULT_GEMINI_MODEL);
+  const geminiModel = resolveGeminiModel(DEFAULT_GEMINI_MODEL);
   const shared = {
     prompt: call.userPrompt,
     systemPrompt: call.systemPrompt,
@@ -50,9 +48,7 @@ async function callModel(call: LlmCall): Promise<LlmRaw> {
     rejectTruncation: true,
   };
   try {
-    const result = call.provider === "grok"
-      ? await callGrokText({ ...shared, model: grokModel })
-      : await callGeminiText({ ...shared, model: geminiModel });
+    const result = await callGeminiText({ ...shared, model: geminiModel });
     return {
       rawText: result.rawText,
       finishReason: result.finishReason,
@@ -84,7 +80,7 @@ Deno.serve((req: Request) => handleVideoPromptRequest(req, {
     });
   },
   configured: () => ({
-    grok: Boolean((Deno.env.get("XAI_API_KEY") || Deno.env.get("GROK_API_KEY") || "").trim()),
+    grok: false,
     gemini: Boolean((Deno.env.get("GEMINI_API_KEY") || "").trim()),
   }),
   callModel,

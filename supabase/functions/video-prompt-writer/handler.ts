@@ -3,7 +3,6 @@
  * 這個檔不 import Deno 遠端模組，Node 契約測試可以直接載入。
  * 登入由 index.ts 呼叫 requireActor() 後交給 decideAccess。
  */
-import { TEXT_LLM_ORDER } from "../../../src/lib/llmProviderOrder.ts";
 import {
   VideoPromptError,
   buildVideoPromptMessages,
@@ -201,7 +200,7 @@ async function runJob(options: {
   deadline: number;
 }): Promise<Response> {
   const configured = options.deps.configured();
-  const providers = TEXT_LLM_ORDER.filter((provider) => configured[provider]);
+  const providers = (["gemini"] as const).filter((provider) => configured[provider]);
   if (providers.length === 0) {
     return fail(503, "llm_not_configured", "系統未設定 AI，請聯絡管理員。");
   }

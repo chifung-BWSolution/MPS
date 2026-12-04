@@ -238,11 +238,10 @@ assert.equal(unconfigured.status, 503);
 assert.equal(unconfigured.payload.code, 'llm_not_configured');
 assert.equal(modelCalls, 0);
 
-// Grok 壞 JSON → 修正一次 → Gemini
+// Gemini 4 壞 JSON → 同一模型修正一次
 const repair = scripted([
-  () => ({ rawText: 'not json', finishReason: 'stop', model: 'grok-test' }),
-  () => ({ rawText: '{', finishReason: 'stop', model: 'grok-test' }),
-  () => success(shotsRaw(), 'gemini-test'),
+  () => ({ rawText: 'not json', finishReason: 'stop', model: 'gemini-4-hydrogen' }),
+  () => success(shotsRaw(), 'gemini-4-hydrogen'),
 ]);
 const repaired = await run({ authorize: allow, configured: both, callModel: repair.callModel }, {
   operation: 'shots',
@@ -250,7 +249,7 @@ const repaired = await run({ authorize: allow, configured: both, callModel: repa
 });
 assert.equal(repaired.status, 200);
 assert.equal(repaired.payload.ok, true);
-assert.deepEqual(repair.calls.map((call) => call.provider), ['grok', 'grok', 'gemini']);
+assert.deepEqual(repair.calls.map((call) => call.provider), ['gemini', 'gemini']);
 assertUsage(repair.calls, 'shots');
 assert.equal(repair.calls[0].systemPrompt, repair.calls[1].systemPrompt);
 assert.equal(repair.calls[0].systemPrompt.includes('阿明'), false);
@@ -261,23 +260,24 @@ const shotsData = repaired.payload.data as { shots: { fullPrompt: string }[] };
 const checked = revalidateVideoResult(repaired.payload.data, shotsInput());
 assert.equal(checked.shots[0].fullPrompt, shotsData.shots[0].fullPrompt);
 
-// 截斷不補括號，直接換下一個供應商
+// 截斷不補括號，也不改叫其他模型
 const truncated = scripted([
-  () => ({ rawText: shotsRaw(), finishReason: 'MAX_TOKENS', model: 'grok-test' }),
-  () => success(shotsRaw(), 'gemini-test'),
+  () => ({ rawText: shotsRaw(), finishReason: 'MAX_TOKENS', model: 'gemini-4-hydrogen' }),
+  () => success(shotsRaw(), 'gemini-4-hydrogen'),
 ]);
 const truncatedResult = await run({ authorize: allow, configured: both, callModel: truncated.callModel }, {
   operation: 'shots',
   input: shotsInput(),
 });
-assert.equal(truncatedResult.status, 200);
-assert.deepEqual(truncated.calls.map((call) => call.provider), ['grok', 'gemini']);
+assert.equal(truncatedResult.payload.ok, false);
+assert.equal(truncatedResult.payload.data, undefined);
+assert.deepEqual(truncated.calls.map((call) => call.provider), ['gemini']);
 
-// 429、逾時、5xx 直接 fallback
+// 429、逾時、5xx 不改叫 Grok
 for (const code of ['rate_limited', 'timeout', 'upstream_error'] as const) {
   const flow = scripted([
     () => {
-      throw new PromptModelError(code, code === 'upstream_error' ? 'Grok 回應 502' : code);
+      throw new PromptModelError(code, code === 'upstream_error' ? 'Gemini 回應 502' : code);
     },
     () => success(voRaw(), 'gemini-test'),
   ]);
@@ -285,16 +285,13 @@ for (const code of ['rate_limited', 'timeout', 'upstream_error'] as const) {
     operation: 'vo',
     input: { source: VO_SOURCE },
   });
-  assert.equal(outcome.status, 200, code);
-  assert.deepEqual(flow.calls.map((call) => call.provider), ['grok', 'gemini']);
-  assertUsage(flow.calls, 'vo');
-  const voChecked = revalidateVoResult(outcome.payload.data, { source: VO_SOURCE, style: '', pace: '', emphasisNotes: '' });
-  assert.equal(voChecked.annotatedText.includes(VO_SOURCE), true);
+  assert.equal(outcome.payload.ok, false, code);
+  assert.equal(outcome.payload.data, undefined, code);
+  assert.deepEqual(flow.calls.map((call) => call.provider), ['gemini']);
 }
 
 // 全部失敗：具體錯誤，沒有假結果
 const limited = scripted([
-  () => { throw new PromptModelError('rate_limited', 'Grok 429'); },
   () => { throw new PromptModelError('rate_limited', 'Gemini 429'); },
 ]);
 const limitedResult = await run({ authorize: allow, configured: both, callModel: limited.callModel }, {
@@ -308,7 +305,6 @@ assert.equal(limitedResult.payload.data, undefined);
 assert.match(limitedResult.payload.error || '', /429/);
 
 const timedOut = scripted([
-  () => { throw new PromptModelError('timeout', 'Grok 逾時'); },
   () => { throw new PromptModelError('timeout', 'Gemini 逾時'); },
 ]);
 const timedOutResult = await run({ authorize: allow, configured: both, callModel: timedOut.callModel }, {
@@ -320,8 +316,7 @@ assert.equal(timedOutResult.payload.code, 'timeout');
 assert.equal(timedOutResult.payload.data, undefined);
 
 const upstream = scripted([
-  () => { throw new PromptModelError('upstream_error', 'Grok 回應 502'); },
-  () => { throw new PromptModelError('upstream_error', 'Gemini 回應 500'); },
+  () => { throw new PromptModelError('upstream_error', 'Gemini 回應 502'); },
 ]);
 const upstreamResult = await run({ authorize: allow, configured: both, callModel: upstream.callModel }, {
   operation: 'shots',
@@ -330,13 +325,10 @@ const upstreamResult = await run({ authorize: allow, configured: both, callModel
 assert.equal(upstreamResult.status, 502);
 assert.equal(upstreamResult.payload.code, 'upstream_error');
 assert.match(upstreamResult.payload.error || '', /502/);
-assert.match(upstreamResult.payload.error || '', /500/);
 
 const badBoth = scripted([
-  () => ({ rawText: 'nope', finishReason: 'stop', model: 'grok-test' }),
-  () => ({ rawText: 'still nope', finishReason: 'stop', model: 'grok-test' }),
-  () => ({ rawText: 'nope', finishReason: 'length', model: 'gemini-test' }),
-  () => ({ rawText: 'still nope', finishReason: 'stop', model: 'gemini-test' }),
+  () => ({ rawText: 'nope', finishReason: 'stop', model: 'gemini-4-hydrogen' }),
+  () => ({ rawText: 'still nope', finishReason: 'stop', model: 'gemini-4-hydrogen' }),
 ]);
 const badBothResult = await run({ authorize: allow, configured: both, callModel: badBoth.callModel }, {
   operation: 'shots',
@@ -344,8 +336,7 @@ const badBothResult = await run({ authorize: allow, configured: both, callModel:
 });
 assert.equal(badBothResult.payload.ok, false);
 assert.equal(badBothResult.payload.data, undefined);
-assert.equal(badBoth.calls.filter((call) => call.provider === 'grok').length, 2);
-assert.ok(badBoth.calls.some((call) => call.provider === 'gemini'));
+assert.deepEqual(badBoth.calls.map((call) => call.provider), ['gemini', 'gemini']);
 
 const indexSource = read('../supabase/functions/video-prompt-writer/index.ts');
 const handlerSource = read('../supabase/functions/video-prompt-writer/handler.ts');
@@ -355,6 +346,9 @@ assert.match(indexSource, /decideAccess\(/);
 assert.match(indexSource, /rejectTruncation:\s*true/);
 assert.match(indexSource, /usageFeature:\s*call\.feature/);
 assert.match(indexSource, /usageOperation:\s*call\.operation/);
+assert.match(indexSource, /GEMINI_4_MODEL/);
+assert.equal(indexSource.includes('callGrokText'), false);
+assert.match(handlerSource, /\["gemini"\]/);
 assert.equal(/higgsfield|elevenlabs\.io/i.test(indexSource), false);
 assert.equal(/higgsfield|elevenlabs\.io/i.test(handlerSource), false);
 assert.equal(indexSource.includes('localStorage'), false);
