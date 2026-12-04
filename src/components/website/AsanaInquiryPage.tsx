@@ -59,7 +59,7 @@ const JOB_STATUS_FILTERS: Array<{ id: JobStatus; label: string }> = [
   { id: 'processing', label: '處理中' },
 ];
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 40;
 const PORTAL = 'https://www.winepassions-portal.com';
 
 function jobStatusLabel(status: string): string {
@@ -236,10 +236,9 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
   };
 
   return (
-    <div className="bg-white border border-border/50 rounded-md overflow-hidden">
-      <div className="px-4 py-3 border-b border-border/50">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[13px] font-medium">{lockedStatus ? '失敗' : '最近處理'}</p>
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-md border border-border/50 bg-white">
+      <div className="shrink-0 border-b border-border/50 px-3 py-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => void syncNow()}
@@ -249,10 +248,8 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
             <RefreshCw size={14} className={syncing ? 'animate-spin' : undefined} />
             {syncing ? '同步中…' : '立即同步'}
           </button>
-        </div>
-        <p className="text-[12px] text-muted-foreground">WP 的 EmailMeForm task 仍由 Wine Passions Portal 開，這裡每 5 分鐘抄入。表格送出後開的 task 會直接標成表格。</p>
         {!lockedStatus && (
-          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1">
             {JOB_STATUS_FILTERS.map((filter) => (
               <button
                 key={filter.id}
@@ -268,7 +265,7 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
             ))}
           </div>
         )}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1">
           {([
             ['all', '全部來源'],
             ['emailmeform', 'EmailMeForm'],
@@ -287,8 +284,9 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
             </button>
           ))}
         </div>
+        </div>
         <form
-          className="mt-3 flex flex-wrap gap-2"
+          className="mt-2 flex flex-wrap gap-2"
           onSubmit={(event) => {
             event.preventDefault();
             setJobPage(0);
@@ -296,21 +294,13 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
           }}
         >
           <input
-            className="h-11 min-w-0 flex-1 rounded-md border border-border px-3 text-[14px]"
+            className="h-8 min-w-0 flex-1 rounded-md border border-border px-3 text-[13px]"
             value={jobDraft}
             placeholder="搜尋主旨、task 標題或郵件內容"
             onChange={(event) => setJobDraft(event.target.value)}
           />
-          <button type="submit" className="h-11 rounded-md border border-violet-300 bg-white px-3 text-[14px] text-violet-950 hover:bg-violet-50">搜尋</button>
+          <button type="submit" className="h-8 rounded-md border border-violet-300 bg-white px-3 text-[13px] text-violet-950 hover:bg-violet-50">搜尋</button>
         </form>
-        <div className="mt-2 flex flex-wrap gap-1.5 text-[12px]">
-          <span className="rounded bg-teal-100 px-1.5 py-0.5 text-teal-900">已開 task</span>
-          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-700">略過</span>
-          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-950">失敗</span>
-          <span className="rounded bg-teal-200 px-1.5 py-0.5 text-teal-950">留言</span>
-          <span className="rounded bg-violet-200 px-1.5 py-0.5 text-violet-950">轉專案</span>
-          <span className="rounded bg-emerald-200 px-1.5 py-0.5 text-emerald-950">完成</span>
-        </div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted-foreground">
           <p>{jobsLoading ? '載入中…' : (jobTotal === 0 ? '0 筆' : `第 ${jobPage * PAGE_SIZE + 1}–${Math.min(jobTotal, (jobPage + 1) * PAGE_SIZE)} 筆，共 ${jobTotal} 筆`)}</p>
           <div className="flex gap-1.5">
@@ -322,7 +312,7 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
       {jobs.length === 0 && !jobsLoading && (
         <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">{jobQuery || status !== 'all' || jobOrigin !== 'all' ? '沒有符合的紀錄' : '未有 WP 紀錄。同步之後會顯示。'}</p>
       )}
-      <div className="divide-y divide-border/40">
+      <div className="min-h-0 flex-1 divide-y divide-border/40 overflow-auto">
         {jobs.map((job) => {
           const open = openJobId === job.id;
           const title = job.task_name || job.subject || '—';
@@ -503,48 +493,47 @@ export function AsanaInquiryPage() {
   const sections = (dept === 'wp' ? SECTIONS.filter((item) => item.id === 'records' || item.id === 'notify') : SECTIONS);
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-[32px] font-bold tracking-tight">Asana 查詢</h1>
-        <p className="mt-1 max-w-3xl text-[14px] leading-6 text-muted-foreground">BW、FC、WP 的查詢同 Asana task 狀態放在同一頁。讀 EmailMeForm 郵件開的標 EmailMeForm，表格送出後開的標表格。寄去 brandingworks.services@gmail.com 的表格通知不會再開一次 task，因為讀信只處理 @emailmeform.com。通知只設一次，一封電郵包含三個部門當日新開的 task。</p>
-      </div>
-      {section !== 'notify' && (
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="部門">
-          {DEPTS.map((item) => (
+    <div className="flex h-[calc(100dvh-48px-var(--app-banner-h)-3rem)] flex-col gap-2 overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <h1 className="text-[20px] font-bold leading-none tracking-tight">Asana 查詢</h1>
+        {section !== 'notify' && (
+          <div className="flex flex-wrap gap-1" role="tablist" aria-label="部門">
+            {DEPTS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={dept === item.id}
+                className={`h-8 min-w-12 rounded-md border px-2.5 text-[12px] font-semibold ${dept === item.id ? DEPT_TONE[item.id].on : DEPT_TONE[item.id].off}`}
+                onClick={() => {
+                  setDept(item.id);
+                  if (item.id === 'wp' && (section === 'rules' || section === 'errors')) setSection('records');
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="ml-auto flex flex-wrap gap-1" role="tablist" aria-label="頁面">
+          {sections.map((item) => (
             <button
               key={item.id}
               type="button"
               role="tab"
-              aria-selected={dept === item.id}
-              className={`h-11 min-w-16 rounded-md border px-4 text-[14px] font-medium ${dept === item.id ? DEPT_TONE[item.id].on : DEPT_TONE[item.id].off}`}
-              onClick={() => {
-                setDept(item.id);
-                if (item.id === 'wp' && (section === 'rules' || section === 'errors')) setSection('records');
-              }}
+              aria-selected={section === item.id}
+              className={`h-8 rounded-md border px-2.5 text-[12px] font-semibold ${section === item.id ? SECTION_TONE[item.id].on : SECTION_TONE[item.id].off}`}
+              onClick={() => setSection(item.id)}
             >
               {item.label}
             </button>
           ))}
         </div>
-      )}
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="頁面">
-        {sections.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={section === item.id}
-            className={`h-11 rounded-md border px-4 text-[14px] font-medium ${section === item.id ? SECTION_TONE[item.id].on : SECTION_TONE[item.id].off}`}
-            onClick={() => setSection(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
       </div>
 
+      <div className={`min-h-0 flex-1 ${section === 'records' ? 'overflow-hidden' : 'overflow-auto'}`}>
       {section === 'notify' && (
-        <div className="rounded-md border-2 border-sky-300 bg-sky-50 p-4">
-          <p className="mb-3 text-[14px] leading-6 text-sky-950">同一份收件人、同一個時間。寄出時 BW、FC、WP 當日新開的 task 放在同一封信。對不上規則的通知也用這份收件人。</p>
+        <div className="rounded-md border border-sky-300 bg-sky-50 p-3">
           <FccAsanaDigestSettings onChange={() => undefined} />
         </div>
       )}
@@ -555,6 +544,7 @@ export function AsanaInquiryPage() {
       {section === 'records' && dept === 'bw' && <BwAsanaMailSettings key="bw-records" panel="records" />}
       {section === 'records' && dept === 'fc' && <FccAsanaMailSettings key="fc-records" panel="records" />}
       {section === 'records' && dept === 'wp' && <WpRecords />}
+      </div>
     </div>
   );
 }

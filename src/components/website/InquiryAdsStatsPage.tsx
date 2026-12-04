@@ -30,19 +30,40 @@ type WebsiteOption = {
   website_name: string;
   domain_url: string | null;
   status: string | null;
+  brand_list_id: string | null;
 };
 
-type SortKey = 'website_name' | 'google_spend' | 'meta_spend' | 'form_submits' | 'cost_per_submit' | 'emailmeform_submits' | 'own_form_submits';
+type InquiryGroup = 'BW' | 'FC' | 'WP';
 
-const COLUMNS: Array<{ key: SortKey; label: string; align: 'left' | 'right' }> = [
-  { key: 'website_name', label: '網站', align: 'left' },
-  { key: 'google_spend', label: 'Google Ads', align: 'right' },
-  { key: 'meta_spend', label: 'Meta Ads', align: 'right' },
-  { key: 'form_submits', label: '表格提交', align: 'right' },
-  { key: 'cost_per_submit', label: '每個提交', align: 'right' },
-  { key: 'emailmeform_submits', label: 'EmailMeForm', align: 'right' },
-  { key: 'own_form_submits', label: '自己的表格', align: 'right' },
+const INQUIRY_GROUPS: InquiryGroup[] = ['BW', 'FC', 'WP'];
+
+type MoneyCell = { amount: number | null; currency: string | null };
+
+type SortKey = 'website_name' | 'google_spend' | 'meta_spend' | 'total_ads_cost' | 'form_submits' | 'cost_per_submit' | 'emailmeform_submits' | 'own_form_submits';
+
+const COLUMNS: Array<{ key: SortKey; label: string; align: 'left' | 'right'; head: string; cell: string; foot: string }> = [
+  { key: 'website_name', label: '網站', align: 'left', head: 'bg-[#0d1a2d] text-white', cell: 'bg-white', foot: 'bg-[#0d1a2d] text-white' },
+  { key: 'google_spend', label: 'Google Ads', align: 'right', head: 'bg-amber-700 text-white', cell: 'bg-amber-50', foot: 'bg-amber-800 text-amber-50' },
+  { key: 'meta_spend', label: 'Meta Ads', align: 'right', head: 'bg-blue-700 text-white', cell: 'bg-blue-50', foot: 'bg-blue-800 text-blue-50' },
+  { key: 'total_ads_cost', label: '廣告總花費', align: 'right', head: 'bg-emerald-800 text-white', cell: 'bg-emerald-50', foot: 'bg-emerald-900 text-emerald-50' },
+  { key: 'form_submits', label: '表格提交', align: 'right', head: 'bg-sky-800 text-white', cell: 'bg-sky-50', foot: 'bg-sky-900 text-white' },
+  { key: 'cost_per_submit', label: '每個提交', align: 'right', head: 'bg-violet-800 text-white', cell: 'bg-violet-50', foot: 'bg-violet-900 text-violet-50' },
+  { key: 'emailmeform_submits', label: 'EmailMeForm', align: 'right', head: 'bg-slate-600 text-white', cell: 'bg-slate-50', foot: 'bg-slate-700 text-slate-100' },
+  { key: 'own_form_submits', label: '自己的表格', align: 'right', head: 'bg-teal-800 text-white', cell: 'bg-teal-50', foot: 'bg-teal-900 text-teal-50' },
 ];
+
+const GROUP_BADGE: Record<InquiryGroup, string> = {
+  BW: 'bg-sky-100 text-sky-800',
+  FC: 'bg-amber-100 text-amber-900',
+  WP: 'bg-rose-100 text-rose-800',
+};
+
+function inquiryGroup(brandCode: string | null | undefined): InquiryGroup {
+  const code = (brandCode || '').trim().toUpperCase();
+  if (code.startsWith('FC')) return 'FC';
+  if (code.includes('WINE')) return 'WP';
+  return 'BW';
+}
 
 function hongKongDate(offsetDays = 0): string {
   const now = new Date(Date.now() + offsetDays * 24 * 60 * 60 * 1000);
@@ -78,9 +99,7 @@ function spendPart(amount: number | null, currency: string | null): { amount: nu
   return { amount: Number(amount) || 0, currency };
 }
 
-function costPerSubmit(row: StatsRow): { amount: number | null; currency: string | null } {
-  const submits = Number(row.form_submits) || 0;
-  if (submits <= 0) return { amount: null, currency: null };
+function adsTotal(row: StatsRow): MoneyCell {
   if (row.google_currency === '多幣' || row.meta_currency === '多幣') {
     return { amount: null, currency: '多幣' };
   }
@@ -91,9 +110,17 @@ function costPerSubmit(row: StatsRow): { amount: number | null; currency: string
   }
   if (!google && !meta) return { amount: null, currency: null };
   return {
-    amount: ((google?.amount ?? 0) + (meta?.amount ?? 0)) / submits,
+    amount: (google?.amount ?? 0) + (meta?.amount ?? 0),
     currency: google?.currency || meta?.currency || null,
   };
+}
+
+function costPerSubmit(row: StatsRow): MoneyCell {
+  const total = adsTotal(row);
+  const submits = Number(row.form_submits) || 0;
+  if (total.currency === '多幣') return { amount: null, currency: '多幣' };
+  if (submits <= 0 || total.amount == null || !total.currency) return { amount: null, currency: null };
+  return { amount: total.amount / submits, currency: total.currency };
 }
 
 function sourcePresentation(row: UnmatchedRow): { title: string; detail: string } {
@@ -128,22 +155,50 @@ export function InquiryAdsStatsPage() {
   const [websites, setWebsites] = useState<WebsiteOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
+  const [departmentFilter, setDepartmentFilter] = useState<'all' | InquiryGroup>('all');
+  const [brandCodeById, setBrandCodeById] = useState<Record<string, string>>({});
   const [sortKey, setSortKey] = useState<SortKey>('form_submits');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [savingKey, setSavingKey] = useState('');
+  const [sourceDialogOpen, setSourceDialogOpen] = useState(false);
 
   const allowed = isSuperAdmin(userInfo?.role_tag, systemUser?.position);
+
+  useEffect(() => {
+    if (!sourceDialogOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSourceDialogOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sourceDialogOpen]);
+
+  useEffect(() => {
+    if (!allowed) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [allowed]);
 
   useEffect(() => {
     if (!allowed) return;
     let cancelled = false;
     async function loadWebsites() {
-      const { data, error } = await supabase
-        .from('webandsystem_list')
-        .select('id, website_name, domain_url, status')
-        .order('website_name');
-      if (cancelled || error) return;
-      setWebsites(((data || []) as WebsiteOption[]).filter((site) => site.status !== 'archived'));
+      const [siteRes, brandRes] = await Promise.all([
+        supabase.from('webandsystem_list').select('id, website_name, domain_url, status, brand_list_id').order('website_name'),
+        supabase.from('brand_list').select('id, brand_code'),
+      ]);
+      if (cancelled || siteRes.error) return;
+      setWebsites(((siteRes.data || []) as WebsiteOption[]).filter((site) => site.status !== 'archived'));
+      if (!brandRes.error) {
+        const codes: Record<string, string> = {};
+        for (const brand of (brandRes.data || []) as Array<{ id: string; brand_code: string }>) {
+          codes[brand.id] = brand.brand_code;
+        }
+        setBrandCodeById(codes);
+      }
     }
     void loadWebsites();
     return () => {
@@ -181,15 +236,30 @@ export function InquiryAdsStatsPage() {
     };
   }, [allowed, dateFrom, dateTo]);
 
-  const visible = useMemo(() => {
+  const groupByWebsite = useMemo(() => {
+    const map = new Map<string, InquiryGroup>();
+    for (const site of websites) {
+      map.set(site.id, inquiryGroup(brandCodeById[site.brand_list_id || '']));
+    }
+    return map;
+  }, [brandCodeById, websites]);
+
+  const searched = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const filtered = needle
+    return needle
       ? rows.filter((row) => `${row.website_name} ${row.domain_url}`.toLowerCase().includes(needle))
       : rows;
+  }, [query, rows]);
+
+  const visible = useMemo(() => {
+    const filtered = departmentFilter === 'all'
+      ? searched
+      : searched.filter((row) => groupByWebsite.get(row.website_id) === departmentFilter);
     const sorted = [...filtered].sort((a, b) => {
-      if (sortKey === 'cost_per_submit') {
-        const left = costPerSubmit(a).amount;
-        const right = costPerSubmit(b).amount;
+      if (sortKey === 'total_ads_cost' || sortKey === 'cost_per_submit') {
+        const pick = sortKey === 'total_ads_cost' ? adsTotal : costPerSubmit;
+        const left = pick(a).amount;
+        const right = pick(b).amount;
         if (left == null && right == null) return 0;
         if (left == null) return 1;
         if (right == null) return -1;
@@ -203,7 +273,14 @@ export function InquiryAdsStatsPage() {
       return sortDir === 'asc' ? gap : -gap;
     });
     return sorted;
-  }, [query, rows, sortDir, sortKey]);
+  }, [departmentFilter, groupByWebsite, searched, sortDir, sortKey]);
+
+  const groupCounts = useMemo(() => ({
+    all: searched.length,
+    BW: searched.filter((row) => groupByWebsite.get(row.website_id) === 'BW').length,
+    FC: searched.filter((row) => groupByWebsite.get(row.website_id) === 'FC').length,
+    WP: searched.filter((row) => groupByWebsite.get(row.website_id) === 'WP').length,
+  }), [groupByWebsite, searched]);
 
   const unmatchedVisible = useMemo(
     () => [...unmatched].sort((a, b) => Number(b.submits || 0) - Number(a.submits || 0)),
@@ -266,58 +343,91 @@ export function InquiryAdsStatsPage() {
   };
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-[32px] font-bold tracking-tight">查詢統計</h1>
-        <p className="mt-1 max-w-3xl text-[14px] leading-6 text-muted-foreground">
-          每個網站在所選日期的 Google Ads 花費、Meta Ads 花費，以及表格提交。每個提交是該行 Google 加 Meta 的花費，除以表格提交。Google 用已對上該網站的廣告活動。Meta 用網站所屬品牌的廣告合計，同一品牌的網站會看到同一個 Meta 數字，所以每個提交亦包含成個品牌的 Meta 花費。
-        </p>
+    <div className="flex h-[calc(100dvh-48px-var(--app-banner-h)-3rem)] flex-col gap-2 overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="text-[22px] font-bold leading-none tracking-tight">查詢統計</h1>
+          <p className="mt-1 text-[12px] text-muted-foreground">
+            廣告總花費是 Google 加 Meta。每個提交用廣告總花費除以表格提交。FC 是 Food Channels 品牌，WP 是 Wine，其餘歸 BW。
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-1" role="tablist" aria-label="品牌分類">
+          {(['all', ...INQUIRY_GROUPS] as const).map((group) => {
+            const active = departmentFilter === group;
+            const activeClass = group === 'FC'
+              ? 'bg-amber-600 text-white'
+              : group === 'WP'
+                ? 'bg-rose-700 text-white'
+                : group === 'BW'
+                  ? 'bg-sky-700 text-white'
+                  : 'bg-[#0d1a2d] text-white';
+            return (
+              <button
+                key={group}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`h-8 rounded-md px-2.5 text-[12px] font-semibold ${active ? activeClass : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}
+                onClick={() => setDepartmentFilter(group)}
+              >
+                {group === 'all' ? '全部' : group} {groupCounts[group]}
+              </button>
+            );
+          })}
+        </div>
       </div>
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="text-[13px] font-medium text-slate-800">
+      <div className="flex shrink-0 flex-wrap items-end gap-2">
+        <label className="text-[12px] font-medium text-slate-800">
           由
           <input
             type="date"
-            className="mt-1 block h-11 rounded-md border border-slate-300 bg-white px-3 text-[14px]"
+            className="mt-1 block h-9 rounded-md border border-slate-300 bg-white px-3 text-[13px]"
             value={dateFrom}
             onChange={(event) => setDateFrom(event.target.value)}
           />
         </label>
-        <label className="text-[13px] font-medium text-slate-800">
+        <label className="text-[12px] font-medium text-slate-800">
           至
           <input
             type="date"
-            className="mt-1 block h-11 rounded-md border border-slate-300 bg-white px-3 text-[14px]"
+            className="mt-1 block h-9 rounded-md border border-slate-300 bg-white px-3 text-[13px]"
             value={dateTo}
             onChange={(event) => setDateTo(event.target.value)}
           />
         </label>
-        <label className="min-w-[220px] flex-1 text-[13px] font-medium text-slate-800">
+        <label className="min-w-[220px] flex-1 text-[12px] font-medium text-slate-800">
           搜尋網站
           <input
-            className="mt-1 block h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-[14px]"
+            className="mt-1 block h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-[13px]"
             value={query}
             placeholder="網站名稱或網址"
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
+        <button
+          type="button"
+          className="h-9 rounded-md bg-[#0d1a2d] px-3 text-[13px] font-semibold text-white"
+          onClick={() => setSourceDialogOpen(true)}
+        >
+          對上來源{unmatchedVisible.length > 0 ? ` ${unmatchedVisible.length}` : ''}
+        </button>
       </div>
-      <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
-        <table className="min-w-[980px] w-full border-collapse text-left">
-          <thead className="bg-slate-50 text-[13px] text-slate-700">
+      <div className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-md border border-slate-200 bg-white">
+        <table className="min-w-[1120px] w-full border-separate border-spacing-0 text-left">
+          <thead className="text-[13px] text-slate-700">
             <tr>
               {COLUMNS.map((column) => {
                 const active = sortKey === column.key;
                 const Icon = !active ? ArrowUpDown : sortDir === 'asc' ? ArrowUp : ArrowDown;
                 return (
-                  <th key={column.key} className={`px-3 py-2 font-medium ${column.align === 'right' ? 'text-right' : ''}`}>
+                  <th key={column.key} className={`sticky top-0 z-20 whitespace-nowrap px-3 py-1.5 text-[12px] font-semibold ${column.head} ${column.align === 'right' ? 'text-right' : ''}`}>
                     <button
                       type="button"
-                      className={`inline-flex min-h-11 items-center gap-1 ${column.align === 'right' ? 'ml-auto' : ''}`}
+                      className={`inline-flex h-8 items-center gap-1 whitespace-nowrap ${column.align === 'right' ? 'ml-auto' : ''}`}
                       onClick={() => sortBy(column.key)}
                     >
                       {column.label}
-                      <Icon size={14} className={active ? 'text-sky-700' : 'text-slate-400'} />
+                      <Icon size={13} className={active ? 'text-white' : 'text-white/60'} />
                     </button>
                   </th>
                 );
@@ -336,97 +446,150 @@ export function InquiryAdsStatsPage() {
               </tr>
             )}
             {!loading && visible.map((row) => {
+              const total = adsTotal(row);
               const average = costPerSubmit(row);
+              const group = groupByWebsite.get(row.website_id);
+              const submits = Number(row.form_submits) || 0;
+              const cells = [
+                money(row.google_spend, row.google_currency),
+                money(row.meta_spend, row.meta_currency),
+                money(total.amount, total.currency),
+                count(submits),
+                money(average.amount, average.currency),
+                count(row.emailmeform_submits),
+                count(row.own_form_submits),
+              ];
               return (
-                <tr key={row.website_id || 'unknown'} className="border-t border-slate-100 text-[14px]">
-                  <td className="px-3 py-2">
-                    <span className="block font-medium text-slate-950">{row.website_name}</span>
-                    {row.domain_url && <span className="block text-[12px] text-slate-500">{row.domain_url}</span>}
+                <tr key={row.website_id || 'unknown'} className="text-[14px]">
+                  <td className={`border-t border-white px-3 py-1.5 ${COLUMNS[0].cell}`}>
+                    <span className="flex items-center gap-2">
+                      {group && <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-bold ${GROUP_BADGE[group]}`}>{group}</span>}
+                      <span className="min-w-0">
+                        <span className="block font-medium text-slate-950">{row.website_name}</span>
+                        {row.domain_url && <span className="block text-[12px] text-slate-500">{row.domain_url}</span>}
+                      </span>
+                    </span>
                   </td>
-                  <td className="px-3 py-2 text-right tabular-nums">{money(row.google_spend, row.google_currency)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{money(row.meta_spend, row.meta_currency)}</td>
-                  <td className="px-3 py-2 text-right font-semibold tabular-nums">{count(row.form_submits)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{money(average.amount, average.currency)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{count(row.emailmeform_submits)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{count(row.own_form_submits)}</td>
+                  {cells.map((value, index) => {
+                    const column = COLUMNS[index + 1];
+                    const emphasize = column.key === 'total_ads_cost' || (column.key === 'form_submits' && submits > 0);
+                    return (
+                      <td key={column.key} className={`border-t border-white px-3 py-1.5 text-right tabular-nums ${column.cell} ${emphasize ? 'font-semibold text-slate-950' : 'text-slate-800'}`}>
+                        {column.key === 'form_submits' && submits > 0
+                          ? <span className="inline-block min-w-8 rounded-full bg-sky-700 px-2 py-0.5 text-white">{value}</span>
+                          : value}
+                      </td>
+                    );
+                  })}
                 </tr>
               );
             })}
           </tbody>
           {!loading && visible.length > 0 && (
-            <tfoot className="border-t border-slate-200 bg-slate-50 text-[13px] font-semibold text-slate-900">
+            <tfoot className="text-[12px] font-semibold">
               <tr>
-                <td className="px-3 py-2">共 {visible.length} 個網站</td>
-                <td className="px-3 py-2 text-right text-slate-500">各網站各自合計</td>
-                <td className="px-3 py-2 text-right text-slate-500">品牌合計</td>
-                <td className="px-3 py-2 text-right tabular-nums">{count(totals.form_submits)}</td>
-                <td className="px-3 py-2 text-right text-slate-500">各網站各自計算</td>
-                <td className="px-3 py-2 text-right tabular-nums">{count(totals.emailmeform_submits)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{count(totals.own_form_submits)}</td>
+                {[
+                  `共 ${visible.length} 個網站`,
+                  '各網站各自合計',
+                  '品牌合計',
+                  '各行各自合計',
+                  count(totals.form_submits),
+                  '各網站各自計算',
+                  count(totals.emailmeform_submits),
+                  count(totals.own_form_submits),
+                ].map((value, index) => {
+                  const column = COLUMNS[index];
+                  return (
+                    <td key={column.key} className={`sticky bottom-0 z-20 whitespace-nowrap px-3 py-2 ${column.foot} ${column.align === 'right' ? 'text-right' : ''}`}>
+                      {value}
+                    </td>
+                  );
+                })}
               </tr>
             </tfoot>
           )}
         </table>
       </div>
-
-      <section className="space-y-2">
-        <h2 className="text-[18px] font-semibold tracking-tight">未能對上的來源</h2>
-        <p className="max-w-3xl text-[14px] leading-6 text-muted-foreground">
-          來源網址不是網站列表裡的網域時，會先歸入「未能對上網站」。在這裡揀網站之後，這個日期範圍的提交會計入該網站。已對上的可以改選，或改回未對上。
-        </p>
-        <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
-          <table className="min-w-[720px] w-full border-collapse text-left">
-            <thead className="bg-slate-50 text-[13px] text-slate-700">
-              <tr>
-                <th className="px-3 py-2 font-medium">來源</th>
-                <th className="px-3 py-2 text-right font-medium">提交</th>
-                <th className="px-3 py-2 font-medium">對上網站</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && (
-                <tr>
-                  <td colSpan={3} className="px-3 py-8 text-center text-[14px] text-slate-600">載入中…</td>
-                </tr>
-              )}
-              {!loading && unmatchedVisible.length === 0 && (
-                <tr>
-                  <td colSpan={3} className="px-3 py-8 text-center text-[14px] text-slate-600">這個日期的來源都已對上網站網域。</td>
-                </tr>
-              )}
-              {!loading && unmatchedVisible.map((row) => {
-                const presentation = sourcePresentation(row);
-                return (
-                  <tr key={row.source_key} className="border-t border-slate-100 text-[14px]">
-                    <td className="px-3 py-2">
-                      <span className="block font-medium text-slate-950">{presentation.title}</span>
-                      {presentation.detail && (
-                        <span className="block max-w-xl break-all text-[12px] text-slate-500">{presentation.detail}</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{count(row.submits)}</td>
-                    <td className="px-3 py-2">
-                      <select
-                        className="h-11 w-full max-w-md rounded-md border border-slate-300 bg-white px-3 text-[14px]"
-                        value={row.website_id || ''}
-                        disabled={savingKey === row.source_key}
-                        onChange={(event) => void assignSource(row.source_key, event.target.value)}
-                      >
-                        <option value="">未對上</option>
-                        {websites.map((site) => (
-                          <option key={site.id} value={site.id}>
-                            {site.website_name}{site.domain_url ? ` · ${site.domain_url}` : ''}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
+      {sourceDialogOpen && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setSourceDialogOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="unmatched-source-title"
+            className="flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg bg-white shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+              <div>
+                <h2 id="unmatched-source-title" className="text-[18px] font-semibold tracking-tight">未能對上的來源</h2>
+                <p className="mt-1 text-[13px] text-slate-600">揀網站之後，所選日期的提交會計入該網站。已對上的可以改選，或改回未對上。</p>
+              </div>
+              <button
+                type="button"
+                className="h-9 shrink-0 rounded-md border border-slate-300 px-3 text-[13px] font-medium text-slate-800"
+                onClick={() => setSourceDialogOpen(false)}
+              >
+                關閉
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-auto">
+              <table className="min-w-[720px] w-full border-collapse text-left">
+                <thead className="text-[12px] text-slate-700">
+                  <tr>
+                    <th className="sticky top-0 z-10 bg-slate-100 px-4 py-2 font-medium">來源</th>
+                    <th className="sticky top-0 z-10 bg-slate-100 px-4 py-2 text-right font-medium">提交</th>
+                    <th className="sticky top-0 z-10 bg-slate-100 px-4 py-2 font-medium">對上網站</th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                </thead>
+                <tbody>
+                  {loading && (
+                    <tr>
+                      <td colSpan={3} className="px-4 py-8 text-center text-[14px] text-slate-600">載入中…</td>
+                    </tr>
+                  )}
+                  {!loading && unmatchedVisible.length === 0 && (
+                    <tr>
+                      <td colSpan={3} className="px-4 py-8 text-center text-[14px] text-slate-600">這個日期的來源都已對上網站網域。</td>
+                    </tr>
+                  )}
+                  {!loading && unmatchedVisible.map((row) => {
+                    const presentation = sourcePresentation(row);
+                    return (
+                      <tr key={row.source_key} className="border-t border-slate-100 text-[14px]">
+                        <td className="px-4 py-2">
+                          <span className="block font-medium text-slate-950">{presentation.title}</span>
+                          {presentation.detail && (
+                            <span className="block break-all text-[12px] text-slate-500">{presentation.detail}</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2 text-right tabular-nums">{count(row.submits)}</td>
+                        <td className="px-4 py-2">
+                          <select
+                            className="h-10 w-full max-w-md rounded-md border border-slate-300 bg-white px-2 text-[13px]"
+                            value={row.website_id || ''}
+                            disabled={savingKey === row.source_key}
+                            onChange={(event) => void assignSource(row.source_key, event.target.value)}
+                          >
+                            <option value="">未對上</option>
+                            {websites.map((site) => (
+                              <option key={site.id} value={site.id}>
+                                {site.website_name}{site.domain_url ? ` · ${site.domain_url}` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
-      </section>
+      )}
     </div>
   );
 }

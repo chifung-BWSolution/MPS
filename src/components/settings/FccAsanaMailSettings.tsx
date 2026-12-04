@@ -59,7 +59,7 @@ type AsanaProject = {
 const inputClass =
   'w-full text-[13px] border border-border rounded-md px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-teal-500';
 
-const JOB_PAGE_SIZE = 10;
+const JOB_PAGE_SIZE = 40;
 
 const JOB_STATUS_FILTERS = [
   { id: 'all', label: '全部' },
@@ -414,7 +414,7 @@ export function FccAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules
   }
 
   return (
-    <div className="space-y-5">
+    <div className={showRules ? 'space-y-5' : 'flex h-full min-h-0 flex-col'}>
       {showRules && rule && (
       <>
       <section className="rounded-md border border-teal-300 bg-teal-50 p-4 sm:p-5">
@@ -608,11 +608,9 @@ export function FccAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules
       )}
 
       {showJobs && (
-      <div className="bg-white border border-border/50 rounded-md overflow-hidden">
-        <div className="px-4 py-3 border-b border-border/50">
-          <p className="text-[13px] font-medium">{panel === 'errors' ? '失敗' : '最近處理'}</p>
-          <p className="text-[12px] text-muted-foreground">點一行先展開。左邊時間是系統處理時間，收信是郵件真正收到的日子。藍底是郵件，綠底是 Asana。</p>
-          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+      <div className={`flex min-h-0 flex-col overflow-hidden rounded-md border border-border/50 bg-white ${showRules ? '' : 'h-full'}`}>
+        <div className="shrink-0 border-b border-border/50 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-1">
             {panel !== 'errors' && JOB_STATUS_FILTERS.map((filter) => (
               <button
                 key={filter.id}
@@ -626,8 +624,6 @@ export function FccAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules
                 {filter.label}
               </button>
             ))}
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {([
               ['all', '全部來源'],
               ['emailmeform', 'EmailMeForm'],
@@ -655,12 +651,12 @@ export function FccAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules
             }}
           >
             <input
-              className={`${inputClass} min-w-0 flex-1`}
+              className="h-8 min-w-0 flex-1 rounded-md border border-border bg-white px-3 text-[13px]"
               value={jobDraft}
               placeholder="搜尋主旨、task 標題或郵件內容"
               onChange={(event) => setJobDraft(event.target.value)}
             />
-            <button type="submit" className="h-9 rounded-md border border-border px-3 text-[13px] hover:bg-muted/40">搜尋</button>
+            <button type="submit" className="h-8 rounded-md border border-border px-3 text-[13px] hover:bg-muted/40">搜尋</button>
           </form>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted-foreground">
             <p>{jobsLoading ? '載入中…' : (jobTotal === 0 ? '0 筆' : `第 ${jobPage * JOB_PAGE_SIZE + 1}–${Math.min(jobTotal, (jobPage + 1) * JOB_PAGE_SIZE)} 筆，共 ${jobTotal} 筆`)}</p>
@@ -683,19 +679,11 @@ export function FccAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules
               </button>
             </div>
           </div>
-          <div className="mt-2 flex flex-wrap gap-1.5 text-[12px]">
-            <span className="rounded px-1.5 py-0.5 bg-teal-100 text-teal-900">已開 task</span>
-            <span className="rounded px-1.5 py-0.5 bg-slate-100 text-slate-700">略過</span>
-            <span className="rounded px-1.5 py-0.5 bg-amber-100 text-amber-950">失敗</span>
-            <span className="rounded px-1.5 py-0.5 bg-teal-200 text-teal-950">留言</span>
-            <span className="rounded px-1.5 py-0.5 bg-violet-200 text-violet-950">轉專案</span>
-            <span className="rounded px-1.5 py-0.5 bg-emerald-200 text-emerald-950">完成</span>
-          </div>
         </div>
         {jobs.length === 0 && !jobsLoading && (
           <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">{jobQuery || jobStatus !== 'all' || jobOrigin !== 'all' ? '沒有符合的紀錄' : '未有處理紀錄'}</p>
         )}
-        <div className="divide-y divide-border/40">
+        <div className="min-h-0 flex-1 divide-y divide-border/40 overflow-auto">
           {jobs.map((job) => {
             const open = openJobId === job.id;
             const title = job.task_name || job.subject || '—';
