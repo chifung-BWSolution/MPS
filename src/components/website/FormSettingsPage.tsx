@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Bell, Code2, Copy, Download, FileText, Link2, ListTodo, Mail, Plus, Settings2, X } from 'lucide-react';
+import { DragDropContext, Draggable, Droppable, type DropResult } from '@hello-pangea/dnd';
+import { ArrowLeft, Bell, ChevronDown, Code2, Copy, Download, FileText, GripVertical, Link2, ListTodo, Mail, Plus, Settings2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
@@ -44,8 +45,31 @@ type FormDepartment = 'BW' | 'FC' | 'WP';
 
 const FORM_DEPARTMENTS: FormDepartment[] = ['BW', 'FC', 'WP'];
 
+const DEPT_BADGE: Record<FormDepartment, string> = {
+  BW: 'bg-sky-100 text-sky-800',
+  FC: 'bg-amber-100 text-amber-900',
+  WP: 'bg-rose-100 text-rose-800',
+};
+
+const PALETTE_PRIMARY: InquiryFieldType[] = ['text', 'textarea', 'email', 'phone', 'select', 'radio', 'checkboxes'];
+
 function formDepartment(value: string | null | undefined): FormDepartment {
   return value === 'FC' || value === 'WP' ? value : 'BW';
+}
+
+function createFieldDraft(fieldType: InquiryFieldType): FieldDraft {
+  const typeLabel = INQUIRY_FIELD_TYPES.find((item) => item.id === fieldType)?.label || '欄位';
+  return {
+    id: crypto.randomUUID(),
+    label: fieldType === 'section' ? '新分段' : fieldType === 'terms' ? '我同意以上條款' : typeLabel,
+    fieldType,
+    required: fieldType === 'terms',
+    placeholder: '',
+    optionsText: '',
+    fileMaxCount: 3,
+    fileMaxSizeMb: 10,
+    fileAccept: [],
+  };
 }
 
 type FormDraft = {
@@ -363,6 +387,16 @@ function websiteLabel(site: WebsiteProfileFull): string {
   return domain ? `${site.websiteName} · ${domain}` : site.websiteName;
 }
 
+function formLinkSummary(link: LinkDraft, sites: WebsiteProfileFull[]) {
+  const site = sites.find((item) => item.id === link.websiteId);
+  const slug = link.savedSlug || (link.slugPrefix ? inquiryLinkSlug(link.slugPrefix, link.slugCode) : '');
+  return {
+    website: site ? websiteLabel(site) : '未揀網站',
+    url: slug ? inquiryPublicUrl(slug) : '',
+    live: Boolean(link.savedSlug),
+  };
+}
+
 function prepareLinks(links: LinkDraft[]): { ok: true; links: LinkDraft[] } | { ok: false; message: string } {
   const kept: LinkDraft[] = [];
   const seen = new Set<string>();
@@ -609,6 +643,254 @@ function WebsiteSearch({
   );
 }
 
+function FormPreview({ form }: { form: FormDraft }) {
+  return (
+    <div className="pointer-events-none rounded-lg border border-slate-200 bg-white p-4 shadow-sm" aria-hidden="true">
+      <InquiryFormView
+        key={form.fields.map((field) => `${field.id}:${field.fieldType}:${field.label}:${field.required}:${field.optionsText}`).join('|')}
+        formName={form.name}
+        description={form.description}
+        fields={form.fields.filter((field) => field.label.trim()).map((field) => ({
+          id: field.id,
+          label: field.label.trim(),
+          fieldType: field.fieldType,
+          required: field.required,
+          placeholder: field.placeholder,
+          options: splitFieldOptions(field.optionsText),
+          fileMaxCount: field.fileMaxCount,
+          fileMaxSizeMb: field.fileMaxSizeMb,
+          fileAccept: field.fileAccept,
+        }))}
+        submitLabel={form.submitButtonText}
+        labelAlignment={form.labelAlignment}
+        submitAlignment={form.submitAlignment}
+      />
+    </div>
+  );
+}
+
+function FieldBuilder({
+  form,
+  expandedFieldId,
+  onToggleField,
+  onInsert,
+  onReorder,
+  onUpdateField,
+  onRemoveField,
+}: {
+  form: FormDraft;
+  expandedFieldId: string | null;
+  onToggleField: (fieldId: string) => void;
+  onInsert: (fieldType: InquiryFieldType, index: number) => void;
+  onReorder: (from: number, to: number) => void;
+  onUpdateField: (fieldId: string, patch: Partial<FieldDraft>) => void;
+  onRemoveField: (fieldId: string) => void;
+}) {
+  const onDragEnd = (result: DropResult) => {
+    const destination = result.destination;
+    if (!destination) return;
+    if (result.source.droppableId === 'field-palette' && destination.droppableId === 'field-list') {
+      const fieldType = result.draggableId.slice('palette-'.length) as InquiryFieldType;
+      onInsert(fieldType, destination.index);
+      return;
+    }
+    if (result.source.droppableId === 'field-list' && destination.droppableId === 'field-list' && result.source.index !== destination.index) {
+      onReorder(result.source.index, destination.index);
+    }
+  };
+
+  return (
+    <DragDropContext onDragEnd={onDragEnd}>
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="shrink-0 border-b border-slate-200 bg-slate-50 px-3 py-2">
+          <p className="text-[13px] font-semibold text-slate-700">拖進來或按一下</p>
+          <Droppable droppableId="field-palette" direction="horizontal" isDropDisabled>
+            {(provided) => (
+              <div ref={provided.innerRef} {...provided.droppableProps} className="mt-2 flex gap-1 overflow-x-auto pb-1">
+                {INQUIRY_FIELD_TYPES.map((type, index) => (
+                  <Draggable key={type.id} draggableId={`palette-${type.id}`} index={index}>
+                    {(dragProvided, snapshot) => (
+                      <div
+                        ref={dragProvided.innerRef}
+                        {...dragProvided.draggableProps}
+                        {...dragProvided.dragHandleProps}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`加入${type.label}。拖到中間可以插在指定位置。`}
+                        onClick={() => onInsert(type.id, form.fields.length)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') onInsert(type.id, form.fields.length);
+                        }}
+                        className={`flex h-11 shrink-0 cursor-grab items-center gap-2 rounded-md border bg-white px-2.5 text-left text-[13px] font-medium active:cursor-grabbing focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-700 ${snapshot.isDragging ? 'border-sky-500 shadow-md' : 'border-slate-200'} ${PALETTE_PRIMARY.includes(type.id) ? 'text-slate-950' : 'text-slate-700'}`}
+                      >
+                        <GripVertical size={14} className="shrink-0 text-slate-400" />
+                        {type.label}
+                      </div>
+                    )}
+                  </Draggable>
+                ))}
+                {provided.placeholder}
+              </div>
+            )}
+          </Droppable>
+        </div>
+        <div className="min-h-0 flex-1 overflow-auto p-3">
+          <p className="mb-2 text-[13px] text-slate-600">拖左邊把手改次序。按箭嘴展開選項和提示。</p>
+          <Droppable droppableId="field-list">
+            {(provided) => (
+              <div ref={provided.innerRef} {...provided.droppableProps} className="space-y-2">
+                {form.fields.length === 0 && (
+                  <p className="rounded-md border border-dashed border-slate-300 px-3 py-8 text-center text-[14px] text-slate-600">未有欄位。從上面拖一個類型過來，或按一下加入。</p>
+                )}
+                {form.fields.map((field, index) => {
+                  const open = expandedFieldId === field.id;
+                  const typeLabel = INQUIRY_FIELD_TYPES.find((item) => item.id === field.fieldType)?.label || field.fieldType;
+                  return (
+                    <Draggable key={field.id} draggableId={field.id} index={index}>
+                      {(dragProvided, snapshot) => (
+                        <div
+                          ref={dragProvided.innerRef}
+                          {...dragProvided.draggableProps}
+                          className={`rounded-md border bg-white ${snapshot.isDragging ? 'border-sky-500 shadow-md' : 'border-slate-200'}`}
+                        >
+                          <div className="flex items-center gap-1 px-1 py-1">
+                            <button
+                              type="button"
+                              className="inline-flex h-11 w-11 shrink-0 cursor-grab items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-700 active:cursor-grabbing"
+                              aria-label={`拖動第 ${index + 1} 欄`}
+                              {...dragProvided.dragHandleProps}
+                            >
+                              <GripVertical size={16} />
+                            </button>
+                            <span className="w-5 shrink-0 text-center text-[12px] font-semibold tabular-nums text-slate-500">{index + 1}</span>
+                            <input
+                              aria-label={`欄位 ${index + 1} 名稱`}
+                              className="h-11 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 text-[14px] font-medium text-slate-950 outline-none focus:border-sky-600 focus:bg-white"
+                              value={field.label}
+                              placeholder="欄位名稱"
+                              onChange={(event) => onUpdateField(field.id, { label: event.target.value })}
+                            />
+                            <span className="hidden shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[12px] font-medium text-slate-700 sm:inline">{typeLabel}</span>
+                            <label className="inline-flex h-11 shrink-0 items-center gap-1 px-1 text-[12px] text-slate-800">
+                              <input
+                                type="checkbox"
+                                className="h-4 w-4"
+                                checked={field.required}
+                                onChange={(event) => onUpdateField(field.id, { required: event.target.checked })}
+                              />
+                              必填
+                            </label>
+                            <button
+                              type="button"
+                              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-700"
+                              aria-expanded={open}
+                              aria-label={open ? '收起欄位設定' : '展開欄位設定'}
+                              onClick={() => onToggleField(field.id)}
+                            >
+                              <ChevronDown size={16} className={open ? 'rotate-180' : ''} />
+                            </button>
+                            <button
+                              type="button"
+                              className="inline-flex h-11 shrink-0 items-center rounded-md px-2 text-[13px] text-rose-800 hover:bg-rose-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-700"
+                              onClick={() => onRemoveField(field.id)}
+                            >
+                              移除
+                            </button>
+                          </div>
+                          {open && (
+                            <div className="space-y-3 border-t border-slate-100 px-3 py-3">
+                              <label className="block text-[13px] font-medium text-slate-800">
+                                類型
+                                <select
+                                  aria-label={`欄位 ${index + 1} 類型`}
+                                  className={`${inputClass} mt-1`}
+                                  value={field.fieldType}
+                                  onChange={(event) => onUpdateField(field.id, { fieldType: event.target.value as InquiryFieldType })}
+                                >
+                                  {INQUIRY_FIELD_TYPES.map((type) => <option key={type.id} value={type.id}>{type.label}</option>)}
+                                </select>
+                              </label>
+                              {isInquiryChoiceField(field.fieldType) ? (
+                                <label className="block text-[13px] font-medium text-slate-800">
+                                  選項，一行一個
+                                  <textarea
+                                    className="mt-1 min-h-20 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-[14px] text-slate-900 outline-none focus:border-sky-600"
+                                    value={field.optionsText}
+                                    placeholder={'報價\n參觀'}
+                                    onChange={(event) => onUpdateField(field.id, { optionsText: event.target.value })}
+                                  />
+                                </label>
+                              ) : field.fieldType === 'file' ? (
+                                <div className="space-y-3">
+                                  <div className="grid gap-3 sm:grid-cols-2">
+                                    <label className="block text-[13px] font-medium text-slate-800">
+                                      最多檔案數量
+                                      <select className={`${inputClass} mt-1`} value={field.fileMaxCount} onChange={(event) => onUpdateField(field.id, { fileMaxCount: Number(event.target.value) })}>
+                                        <option value={0}>不限</option>
+                                        {[1, 2, 3, 4, 5, 10].map((count) => <option key={count} value={count}>{count} 個</option>)}
+                                      </select>
+                                    </label>
+                                    <label className="block text-[13px] font-medium text-slate-800">
+                                      每個檔案上限
+                                      <select className={`${inputClass} mt-1`} value={field.fileMaxSizeMb} onChange={(event) => onUpdateField(field.id, { fileMaxSizeMb: Number(event.target.value) })}>
+                                        {[1, 2, 5, 10, 15, 20].map((size) => <option key={size} value={size}>{size} MB</option>)}
+                                      </select>
+                                    </label>
+                                  </div>
+                                  <fieldset>
+                                    <legend className="text-[13px] font-medium text-slate-800">接受檔案類型</legend>
+                                    <label className="mt-2 flex min-h-11 items-center gap-2 text-[13px] text-slate-900">
+                                      <input type="checkbox" className="h-4 w-4" checked={field.fileAccept.length === 0} onChange={() => onUpdateField(field.id, { fileAccept: [] })} />
+                                      全部常用格式
+                                    </label>
+                                    <div className="mt-1 grid grid-cols-2 gap-x-3">
+                                      {INQUIRY_FILE_TYPE_OPTIONS.map((type) => (
+                                        <label key={type.id} className="flex min-h-11 items-center gap-2 text-[13px] text-slate-900">
+                                          <input
+                                            type="checkbox"
+                                            className="h-4 w-4"
+                                            checked={field.fileAccept.includes(type.id)}
+                                            disabled={field.fileAccept.length === 1 && field.fileAccept.includes(type.id)}
+                                            onChange={(event) => onUpdateField(field.id, {
+                                              fileAccept: event.target.checked
+                                                ? [...field.fileAccept, type.id]
+                                                : field.fileAccept.filter((mime) => mime !== type.id),
+                                            })}
+                                          />
+                                          {type.label}
+                                        </label>
+                                      ))}
+                                    </div>
+                                  </fieldset>
+                                </div>
+                              ) : (
+                                <label className="block text-[13px] font-medium text-slate-800">
+                                  提示文字
+                                  <input
+                                    className={`${inputClass} mt-1`}
+                                    value={field.placeholder}
+                                    placeholder="客人未填時見到的提示"
+                                    onChange={(event) => onUpdateField(field.id, { placeholder: event.target.value })}
+                                  />
+                                </label>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </Draggable>
+                  );
+                })}
+                {provided.placeholder}
+              </div>
+            )}
+          </Droppable>
+        </div>
+      </div>
+    </DragDropContext>
+  );
+}
+
 export function FormSettingsPage() {
   const { systemUser } = useAuth();
   const { profiles, loading: sitesLoading } = useWebsiteProfiles();
@@ -617,6 +899,7 @@ export function FormSettingsPage() {
   const [query, setQuery] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState<'all' | FormDepartment>('all');
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [expandedFieldId, setExpandedFieldId] = useState<string | null>(null);
   const [downloadingPath, setDownloadingPath] = useState<string | null>(null);
   const [loadError, setLoadError] = useState('');
   const [submissions, setSubmissions] = useState<SubmissionRow[]>([]);
@@ -769,7 +1052,8 @@ export function FormSettingsPage() {
         const site = sites.find((item) => item.id === link.websiteId);
         return site ? websiteLabel(site) : '';
       });
-      return [form.name, form.department, form.createdByName, ...form.fields.map((field) => field.label), ...siteNames]
+      const slugs = form.links.flatMap((link) => [link.savedSlug, link.slugPrefix, inquiryLinkSlug(link.slugPrefix, link.slugCode)]);
+      return [form.name, form.description, form.department, form.createdByName, ...form.fields.map((field) => field.label), ...siteNames, ...slugs]
         .join(' ')
         .toLowerCase()
         .includes(needle);
@@ -795,42 +1079,26 @@ export function FormSettingsPage() {
     }));
   }
 
-  function moveField(formId: string, fieldId: string, direction: -1 | 1) {
+  function reorderFields(formId: string, from: number, to: number) {
     setForms((current) => current.map((form) => {
       if (form.id !== formId) return form;
-      const index = form.fields.findIndex((field) => field.id === fieldId);
-      const next = index + direction;
-      if (index < 0 || next < 0 || next >= form.fields.length) return form;
+      if (from < 0 || to < 0 || from >= form.fields.length || to >= form.fields.length) return form;
       const fields = form.fields.slice();
-      const [item] = fields.splice(index, 1);
-      fields.splice(next, 0, item);
+      const [item] = fields.splice(from, 1);
+      fields.splice(to, 0, item);
       return { ...form, fields };
     }));
   }
 
-  function addField(formId: string, fieldType: InquiryFieldType) {
-    const typeLabel = INQUIRY_FIELD_TYPES.find((item) => item.id === fieldType)?.label || '欄位';
-    const label = fieldType === 'section'
-      ? '新分段'
-      : fieldType === 'terms'
-        ? '我同意以上條款'
-        : typeLabel;
-    updateForm(formId, {
-      fields: [
-        ...(forms.find((form) => form.id === formId)?.fields || []),
-        {
-          id: crypto.randomUUID(),
-          label,
-          fieldType,
-          required: fieldType === 'terms',
-          placeholder: '',
-          optionsText: '',
-          fileMaxCount: 3,
-          fileMaxSizeMb: 10,
-          fileAccept: [],
-        },
-      ],
-    });
+  function insertField(formId: string, fieldType: InquiryFieldType, index: number) {
+    const field = createFieldDraft(fieldType);
+    setForms((current) => current.map((form) => {
+      if (form.id !== formId) return form;
+      const fields = form.fields.slice();
+      fields.splice(Math.max(0, Math.min(index, fields.length)), 0, field);
+      return { ...form, fields };
+    }));
+    setExpandedFieldId(field.id);
   }
 
   function updateLink(formId: string, linkId: string, patch: Partial<LinkDraft>) {
@@ -1080,12 +1348,12 @@ export function FormSettingsPage() {
     setSelectedId((current) => (current === form.id ? null : current));
   }
 
-  const selectedForm = visibleForms.find((form) => form.id === selectedId) ?? visibleForms[0] ?? null;
+  const selectedForm = forms.find((form) => form.id === selectedId) ?? null;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[28px] font-bold tracking-tight text-slate-950">表格設定</h1>
+    <div className="flex h-[calc(100dvh-48px-var(--app-banner-h)-3rem)] flex-col gap-2 overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <h1 className="text-[20px] font-bold leading-none tracking-tight text-slate-950">表格設定</h1>
         <button
           type="button"
           className="inline-flex min-h-11 items-center gap-1.5 rounded-md bg-sky-700 px-3 text-[14px] font-medium text-white hover:bg-sky-800"
@@ -1100,73 +1368,25 @@ export function FormSettingsPage() {
         </button>
       </div>
       {loadError && <p className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-[14px] text-rose-800">{loadError}</p>}
-      <div className="grid items-start gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
-        <aside className="rounded-lg border border-slate-200 bg-white p-2 lg:sticky lg:top-3">
-          <input
-            className={`${inputClass} mb-2`}
-            value={query}
-            placeholder="搜尋表格"
-            aria-label="搜尋表格"
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <div className="mb-2 flex flex-wrap gap-1" role="tablist" aria-label="表格分類">
-            {(['all', ...FORM_DEPARTMENTS] as const).map((department) => {
-              const count = department === 'all'
-                ? searchedForms.length
-                : searchedForms.filter((form) => form.department === department).length;
-              const active = departmentFilter === department;
-              return (
-                <button
-                  key={department}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  className={`h-8 rounded-md px-2 text-[12px] font-medium ${active ? 'bg-sky-700 text-white' : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}
-                  onClick={() => setDepartmentFilter(department)}
-                >
-                  {department === 'all' ? '全部' : department} {count}
-                </button>
-              );
-            })}
-          </div>
-          <div className="max-h-[70vh] space-y-1 overflow-y-auto">
-            {loading && <p className="px-2 py-3 text-[14px] text-slate-600">載入中…</p>}
-            {!loading && visibleForms.length === 0 && <p className="px-2 py-3 text-[14px] text-slate-600">未有表格</p>}
-            {visibleForms.map((item) => {
-              const active = selectedForm?.id === item.id;
-              const replies = submissions.filter((submission) => submission.form_id === item.id).length;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-current={active ? 'true' : undefined}
-                  className={`block w-full rounded-md px-3 py-2 text-left ${active ? 'bg-sky-50 text-sky-950' : 'text-slate-800 hover:bg-slate-50'}`}
-                  onClick={() => setSelectedId(item.id)}
-                >
-                  <span className="flex items-center gap-2">
-                    <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">{item.department}</span>
-                    <span className="min-w-0 truncate text-[14px] font-semibold">{item.name.trim() || '未命名表格'}</span>
-                  </span>
-                  <span className="mt-1 flex flex-wrap gap-x-2 text-[12px] text-slate-500">
-                    <span>{item.fields.length} 欄</span>
-                    <span>{item.links.length} 連結</span>
-                    <span>{replies} 回覆</span>
-                    {!item.published && <span>停用</span>}
-                    {item.isNew && <span>未儲存</span>}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </aside>
-        {selectedForm && (() => {
+      {selectedForm ? (
+      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_240px] gap-3 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)]">
+        {(() => {
           const form = selectedForm;
           const panel = panels[form.id] || 'build';
           const formReplies = submissions.filter((item) => item.form_id === form.id);
           const emailFields = form.fields.filter((field) => field.fieldType === 'email' && field.label.trim());
           return (
-          <article className="min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white">
-            <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
+          <>
+          <article className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white">
+            <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
+              <button
+                type="button"
+                className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md px-2 text-[14px] font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-700"
+                onClick={() => setSelectedId(null)}
+              >
+                <ArrowLeft size={16} />
+                表格
+              </button>
               <label className="sr-only" htmlFor={`form-name-${form.id}`}>表格名稱</label>
               <input
                 id={`form-name-${form.id}`}
@@ -1211,8 +1431,7 @@ export function FormSettingsPage() {
                 {savingId === form.id ? '儲存中…' : '儲存'}
               </button>
             </div>
-            <div>
-            <div className="flex gap-1 overflow-x-auto border-b border-slate-200 p-2" role="tablist" aria-label={`${form.name || '未命名表格'}設定`}>
+            <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-slate-200 px-2 py-1.5" role="tablist" aria-label={`${form.name || '未命名表格'}設定`}>
               {([
                 ['build', '欄位', FileText],
                 ['settings', '表格設定', Settings2],
@@ -1226,7 +1445,7 @@ export function FormSettingsPage() {
                   type="button"
                   role="tab"
                   aria-selected={panel === id}
-                  className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md px-3 text-left text-[14px] font-medium ${
+                  className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-left text-[13px] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-700 ${
                     panel === id ? 'bg-sky-50 text-sky-950' : 'text-slate-700 hover:bg-slate-50'
                   }`}
                   onClick={() => setPanels((current) => ({ ...current, [form.id]: id }))}
@@ -1235,185 +1454,20 @@ export function FormSettingsPage() {
                 </button>
               ))}
             </div>
-            <div className="min-w-0 p-4">
+            <div className={`min-h-0 min-w-0 flex-1 ${panel === 'build' ? 'overflow-hidden' : 'overflow-auto p-4'}`}>
             {panel === 'build' && (
-            <>
-            <div className="grid items-start gap-5 xl:grid-cols-2">
-              <div className="space-y-3">
-                <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 p-3">
-                  <p className="text-[13px] font-semibold text-slate-800">加入欄位</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {INQUIRY_FIELD_TYPES.filter((item) => ['text', 'textarea', 'number', 'checkbox', 'radio', 'select', 'checkboxes'].includes(item.id)).map((type) => (
-                      <button key={type.id} type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-[13px] font-medium text-slate-900 hover:bg-slate-100" onClick={() => addField(form.id, type.id)}>
-                        <Plus size={14} /> {type.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {INQUIRY_FIELD_TYPES.filter((item) => ['email', 'phone', 'address', 'date', 'website', 'file', 'hidden', 'section', 'terms'].includes(item.id)).map((type) => (
-                      <button key={type.id} type="button" className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-[13px] text-slate-700 hover:bg-white" onClick={() => addField(form.id, type.id)}>
-                        <Plus size={13} /> {type.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                {form.fields.length === 0 && <p className="text-[14px] text-slate-600">未加欄位。</p>}
-                <div className="divide-y divide-slate-200 overflow-hidden rounded-md border border-slate-200 bg-white">
-                {form.fields.map((field, index) => (
-                  <div key={field.id} className="px-2 py-2">
-                    <div className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-center gap-2 sm:grid-cols-[1.5rem_minmax(8rem,1fr)_auto]">
-                      <span className="text-center text-[12px] font-semibold tabular-nums text-slate-500">{index + 1}</span>
-                      <input
-                        id={`field-label-${field.id}`}
-                        aria-label={`欄位 ${index + 1} 名稱`}
-                        className="min-h-11 min-w-0 rounded-md border border-slate-300 bg-white px-3 text-[14px] text-slate-950 outline-none focus:border-sky-600"
-                        value={field.label}
-                        placeholder="欄位名稱"
-                        onChange={(event) => updateField(form.id, field.id, { label: event.target.value })}
-                      />
-                      <div className="col-span-2 flex flex-wrap items-center gap-1 sm:col-span-1 sm:col-start-3 sm:row-start-1">
-                      <select
-                        aria-label={`欄位 ${index + 1} 類型`}
-                        className="min-h-11 rounded-md border border-slate-300 bg-slate-50 px-2 text-[13px] text-slate-900 outline-none focus:border-sky-600"
-                        value={field.fieldType}
-                        onChange={(event) => updateField(form.id, field.id, { fieldType: event.target.value as InquiryFieldType })}
-                      >
-                        {INQUIRY_FIELD_TYPES.map((type) => <option key={type.id} value={type.id}>{type.label}</option>)}
-                      </select>
-                      <label className="inline-flex min-h-11 items-center gap-2 px-1 text-[13px] text-slate-800">
-                        <input
-                          type="checkbox"
-                          className="h-4 w-4"
-                          checked={field.required}
-                          onChange={(event) => updateField(form.id, field.id, { required: event.target.checked })}
-                        />
-                        必填
-                      </label>
-                      <div className="flex items-center">
-                        <button type="button" className="inline-flex h-11 w-11 items-center justify-center rounded-md text-slate-700 hover:bg-slate-100" aria-label="上移" onClick={() => moveField(form.id, field.id, -1)}>
-                          <ArrowUp size={16} />
-                        </button>
-                        <button type="button" className="inline-flex h-11 w-11 items-center justify-center rounded-md text-slate-700 hover:bg-slate-100" aria-label="下移" onClick={() => moveField(form.id, field.id, 1)}>
-                          <ArrowDown size={16} />
-                        </button>
-                        <button type="button" className="inline-flex min-h-11 items-center rounded-md px-2 text-[13px] text-slate-700 hover:bg-rose-50 hover:text-rose-800" onClick={() => updateForm(form.id, { fields: form.fields.filter((item) => item.id !== field.id) })}>
-                          移除
-                        </button>
-                      </div>
-                      </div>
-                    </div>
-                    {isInquiryChoiceField(field.fieldType) ? (
-                      <label className="mt-2 block pl-8 text-[13px] text-slate-600">
-                        選項，一行一個
-                        <textarea
-                          className="mt-1 w-full min-h-20 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-[13px] text-slate-900 outline-none focus:border-sky-600"
-                          value={field.optionsText}
-                          placeholder={'報價\n參觀'}
-                          onChange={(event) => updateField(form.id, field.id, { optionsText: event.target.value })}
-                        />
-                      </label>
-                    ) : field.fieldType === 'file' ? (
-                      <div className="mt-2 space-y-3 rounded-md bg-slate-50 p-3 pl-8">
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <label className="block text-[13px] text-slate-700">
-                            最多檔案數量
-                            <select
-                              className={`${inputClass} mt-1`}
-                              value={field.fileMaxCount}
-                              onChange={(event) => updateField(form.id, field.id, { fileMaxCount: Number(event.target.value) })}
-                            >
-                              <option value={0}>不限</option>
-                              {[1, 2, 3, 4, 5, 10].map((count) => <option key={count} value={count}>{count} 個</option>)}
-                            </select>
-                          </label>
-                          <label className="block text-[13px] text-slate-700">
-                            每個檔案上限
-                            <select
-                              className={`${inputClass} mt-1`}
-                              value={field.fileMaxSizeMb}
-                              onChange={(event) => updateField(form.id, field.id, { fileMaxSizeMb: Number(event.target.value) })}
-                            >
-                              {[1, 2, 5, 10, 15, 20].map((size) => <option key={size} value={size}>{size} MB</option>)}
-                            </select>
-                          </label>
-                        </div>
-                        <fieldset>
-                          <legend className="text-[13px] text-slate-700">接受檔案類型</legend>
-                          <label className="mt-2 flex min-h-9 items-center gap-2 text-[13px] text-slate-900">
-                            <input
-                              type="checkbox"
-                              className="h-4 w-4"
-                              checked={field.fileAccept.length === 0}
-                              onChange={() => updateField(form.id, field.id, { fileAccept: [] })}
-                            />
-                            全部常用格式
-                          </label>
-                          <div className="mt-1 grid grid-cols-2 gap-x-3">
-                            {INQUIRY_FILE_TYPE_OPTIONS.map((type) => (
-                              <label key={type.id} className="flex min-h-9 items-center gap-2 text-[13px] text-slate-900">
-                                <input
-                                  type="checkbox"
-                                  className="h-4 w-4"
-                                  checked={field.fileAccept.includes(type.id)}
-                                  disabled={field.fileAccept.length === 1 && field.fileAccept.includes(type.id)}
-                                  onChange={(event) => updateField(form.id, field.id, {
-                                    fileAccept: event.target.checked
-                                      ? [...field.fileAccept, type.id]
-                                      : field.fileAccept.filter((mime) => mime !== type.id),
-                                  })}
-                                />
-                                {type.label}
-                              </label>
-                            ))}
-                          </div>
-                          {field.fileAccept.length === 1 && (
-                            <p className="mt-1 text-[12px] text-slate-600">要改回全部格式，請勾選「全部常用格式」。</p>
-                          )}
-                        </fieldset>
-                      </div>
-                    ) : (
-                      <label className="mt-2 block pl-8 text-[13px] text-slate-600">
-                        提示文字
-                        <input
-                          className="mt-1 w-full min-h-10 rounded-md border border-slate-200 bg-slate-50 px-3 text-[13px] text-slate-900 outline-none focus:border-sky-600"
-                          value={field.placeholder}
-                          placeholder="客人未填時見到的提示"
-                          onChange={(event) => updateField(form.id, field.id, { placeholder: event.target.value })}
-                        />
-                      </label>
-                    )}
-                  </div>
-                ))}
-                </div>
-              </div>
-              <div className="overflow-hidden rounded-xl border border-slate-300 bg-[#e8eef5] lg:sticky lg:top-20">
-                <p className="border-b border-slate-300/80 px-3 py-2 text-[12px] font-semibold tracking-wide text-slate-600">客人會見到</p>
-                <div className="max-h-[calc(100vh-8rem)] overflow-y-auto p-3">
-                  <div className="pointer-events-none rounded-lg border border-slate-200 bg-white p-4 shadow-sm" aria-hidden="true">
-                    <InquiryFormView
-                      key={form.fields.map((field) => `${field.id}:${field.fieldType}:${field.label}:${field.required}:${field.optionsText}`).join('|')}
-                      formName={form.name}
-                      description={form.description}
-                      fields={form.fields.filter((field) => field.label.trim()).map((field) => ({
-                        id: field.id,
-                        label: field.label.trim(),
-                        fieldType: field.fieldType,
-                        required: field.required,
-                        placeholder: field.placeholder,
-                        options: splitFieldOptions(field.optionsText),
-                        fileMaxCount: field.fileMaxCount,
-                        fileMaxSizeMb: field.fileMaxSizeMb,
-                        fileAccept: field.fileAccept,
-                      }))}
-                      submitLabel={form.submitButtonText}
-                      labelAlignment={form.labelAlignment}
-                      submitAlignment={form.submitAlignment}
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-            </>
+              <FieldBuilder
+                form={form}
+                expandedFieldId={expandedFieldId}
+                onToggleField={(fieldId) => setExpandedFieldId((current) => current === fieldId ? null : fieldId)}
+                onInsert={(fieldType, index) => insertField(form.id, fieldType, index)}
+                onReorder={(from, to) => reorderFields(form.id, from, to)}
+                onUpdateField={(fieldId, patch) => updateField(form.id, fieldId, patch)}
+                onRemoveField={(fieldId) => {
+                  updateForm(form.id, { fields: form.fields.filter((item) => item.id !== fieldId) });
+                  setExpandedFieldId((current) => current === fieldId ? null : current);
+                }}
+              />
             )}
             {panel === 'settings' && (
               <div className="mt-4 space-y-5">
@@ -1863,16 +1917,134 @@ export function FormSettingsPage() {
               </div>
             )}
             </div>
-            </div>
           </article>
+          <aside className="min-h-0 overflow-auto rounded-lg border border-slate-200 bg-[#eef3f8] p-3">
+            <p className="mb-2 text-[13px] font-semibold text-slate-700">客人會見到</p>
+            <FormPreview form={form} />
+          </aside>
+          </>
           );
         })()}
-        {!selectedForm && !loading && (
-          <div className="flex min-h-80 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white text-[15px] text-slate-600">
-            未有表格
-          </div>
-        )}
       </div>
+      ) : (
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 p-3">
+          <input
+            className={`${inputClass} min-w-[220px] max-w-sm flex-1`}
+            value={query}
+            placeholder="搜尋表格、網站或連結"
+            aria-label="搜尋表格"
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <div className="flex flex-wrap gap-1" role="group" aria-label="表格分類">
+            {(['all', ...FORM_DEPARTMENTS] as const).map((department) => {
+              const count = department === 'all'
+                ? searchedForms.length
+                : searchedForms.filter((form) => form.department === department).length;
+              const active = departmentFilter === department;
+              return (
+                <button
+                  key={department}
+                  type="button"
+                  aria-pressed={active}
+                  className={`inline-flex min-h-11 items-center rounded-md px-2.5 text-[13px] font-medium ${active ? 'bg-sky-700 text-white' : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}
+                  onClick={() => setDepartmentFilter(department)}
+                >
+                  {department === 'all' ? '全部' : department} {count}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div className="min-h-0 flex-1 overflow-auto">
+          <table className="w-full min-w-[920px] border-separate border-spacing-0 text-left">
+            <thead className="sticky top-0 z-10 bg-slate-50">
+              <tr className="text-[13px] font-semibold text-slate-700">
+                <th className="border-b border-slate-200 px-3 py-2">表格</th>
+                <th className="border-b border-slate-200 px-3 py-2">分類</th>
+                <th className="border-b border-slate-200 px-3 py-2">狀態</th>
+                <th className="border-b border-slate-200 px-3 py-2">網站連結</th>
+                <th className="border-b border-slate-200 px-3 py-2 text-right">欄位</th>
+                <th className="border-b border-slate-200 px-3 py-2 text-right">回覆</th>
+                <th className="border-b border-slate-200 px-3 py-2"><span className="sr-only">開啟</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading && (
+                <tr>
+                  <td colSpan={7} className="px-3 py-6 text-[14px] text-slate-600">載入中…</td>
+                </tr>
+              )}
+              {!loading && visibleForms.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="px-3 py-6 text-[14px] text-slate-600">未有表格</td>
+                </tr>
+              )}
+              {visibleForms.map((item) => {
+                const replies = submissions.filter((submission) => submission.form_id === item.id).length;
+                const links = item.links.map((link) => formLinkSummary(link, sites));
+                return (
+                  <tr
+                    key={item.id}
+                    className="cursor-pointer hover:bg-sky-50"
+                    onClick={() => setSelectedId(item.id)}
+                  >
+                    <td className="border-b border-slate-100 px-3 py-3 align-top">
+                      <p className="text-[15px] font-semibold text-slate-950">{item.name.trim() || '未命名表格'}</p>
+                      {item.description.trim() && <p className="mt-1 line-clamp-2 max-w-md text-[13px] leading-5 text-slate-600">{item.description.trim()}</p>}
+                    </td>
+                    <td className="border-b border-slate-100 px-3 py-3 align-top">
+                      <span className={`inline-flex rounded px-1.5 py-0.5 text-[12px] font-bold ${DEPT_BADGE[item.department]}`}>{item.department}</span>
+                    </td>
+                    <td className="border-b border-slate-100 px-3 py-3 align-top text-[13px] font-medium">
+                      <p className={item.isNew ? 'text-amber-900' : item.published ? 'text-emerald-800' : 'text-slate-600'}>{item.isNew ? '未儲存' : item.published ? '啟用' : '停用'}</p>
+                    </td>
+                    <td className="border-b border-slate-100 px-3 py-3 align-top">
+                      {links.length === 0 ? (
+                        <p className="text-[13px] text-slate-500">未有網站連結</p>
+                      ) : (
+                        <ul className="space-y-2">
+                          {links.map((link, linkIndex) => (
+                            <li key={`${item.id}-link-${linkIndex}`}>
+                              <p className="text-[13px] font-medium text-slate-900">{link.website}</p>
+                              {link.url ? (
+                                <a
+                                  href={link.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex min-h-9 items-center break-all text-[13px] text-sky-900 underline"
+                                  onClick={(event) => event.stopPropagation()}
+                                >
+                                  {link.url}{link.live ? '' : '（未儲存）'}
+                                </a>
+                              ) : (
+                                <p className="text-[13px] text-slate-500">網址未完成</p>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                    <td className="border-b border-slate-100 px-3 py-3 text-right align-top text-[14px] tabular-nums text-slate-800">{item.fields.length}</td>
+                    <td className="border-b border-slate-100 px-3 py-3 text-right align-top text-[14px] tabular-nums text-slate-800">{replies}</td>
+                    <td className="border-b border-slate-100 px-3 py-3 align-top">
+                      <button
+                        type="button"
+                        className="inline-flex min-h-11 items-center rounded-md border border-slate-300 bg-white px-3 text-[14px] font-medium text-slate-900 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-700"
+                        aria-label={`設定${item.name.trim() || '未命名表格'}`}
+                        onClick={() => setSelectedId(item.id)}
+                      >
+                        設定
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      )}
     </div>
   );
 }
