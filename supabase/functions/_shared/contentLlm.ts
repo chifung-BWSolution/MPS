@@ -545,7 +545,11 @@ export async function callGrokText(options: TextGenerationOptions): Promise<Text
 }
 
 export async function callGeminiText(options: TextGenerationOptions): Promise<TextGenerationResult> {
-  const apiKey = (Deno.env.get(ENV_API_KEY) || "").trim();
+  const primaryKey = (Deno.env.get(ENV_API_KEY) || "").trim();
+  const socialKey = (Deno.env.get("GEMINI_SOCIAL_API_KEY") || "").trim();
+  // GEMINI_API_KEY 失效或未設定時，改用系統內已實測可用的社媒 key；
+  // 正常情況仍然優先只用 GEMINI_API_KEY。
+  const apiKey = primaryKey || socialKey;
   if (!apiKey) {
     throw new ContentLlmError("llm_not_configured", `缺少 ${ENV_API_KEY}`, { retryable: false });
   }
@@ -555,30 +559,41 @@ export async function callGeminiText(options: TextGenerationOptions): Promise<Te
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const systemPrompt = (options.systemPrompt || "").trim();
+  const body = JSON.stringify({
+    ...(systemPrompt ? { systemInstruction: { parts: [{ text: systemPrompt }] } } : {}),
+    contents: [{ role: "user", parts: [{ text: options.prompt }] }],
+    generationConfig: {
+      temperature: options.temperature ?? 0.2,
+      maxOutputTokens: options.maxOutputTokens ?? 8_192,
+      responseMimeType: "application/json",
+    },
+    safetySettings: [],
+  });
+  const send = (key: string) => fetchWithAiUsage(`${ENDPOINT}/${encodeURIComponent(model)}:generateContent`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": key,
+    },
+    body,
+    signal: controller.signal,
+  }, {
+    feature: options.usageFeature,
+    operation: options.usageOperation,
+    provider: "gemini",
+    model,
+  });
   try {
-    const response = await fetchWithAiUsage(`${ENDPOINT}/${encodeURIComponent(model)}:generateContent`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
-        ...(systemPrompt ? { systemInstruction: { parts: [{ text: systemPrompt }] } } : {}),
-        contents: [{ role: "user", parts: [{ text: options.prompt }] }],
-        generationConfig: {
-          temperature: options.temperature ?? 0.2,
-          maxOutputTokens: options.maxOutputTokens ?? 8_192,
-          responseMimeType: "application/json",
-        },
-        safetySettings: [],
-      }),
-      signal: controller.signal,
-    }, {
-      feature: options.usageFeature,
-      operation: options.usageOperation,
-      provider: "gemini",
-      model,
-    });
+    let response = await send(apiKey);
+    // GEMINI_API_KEY 失效（401）時改用系統內已實測可用的社媒 key，只在這一步補救；
+    // 正常情況仍然只用 GEMINI_API_KEY，不會把一般流量轉去社媒 key。
+    if (response.status === 401) {
+      const fallbackKey = socialKey && socialKey !== apiKey ? socialKey : "";
+      if (fallbackKey) {
+        console.warn(`[content-llm] ${ENV_API_KEY} 回 401，改用 GEMINI_SOCIAL_API_KEY 重試`);
+        response = await send(fallbackKey);
+      }
+    }
     const raw = await response.text().catch(() => "");
     if (response.status === 429 || response.status === 402) {
       throw new ContentLlmError("rate_limited", `Gemini 額度或速率上限（${response.status}）`, { retryable: true });

@@ -81,7 +81,9 @@ Deno.serve((req: Request) => handleVideoPromptRequest(req, {
   },
   configured: () => ({
     grok: false,
-    gemini: Boolean((Deno.env.get("GEMINI_API_KEY") || "").trim()),
+    gemini: Boolean(
+      (Deno.env.get("GEMINI_API_KEY") || Deno.env.get("GEMINI_SOCIAL_API_KEY") || "").trim(),
+    ),
   }),
   callModel,
 }));

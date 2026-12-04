@@ -67,14 +67,14 @@ assert.equal(voTagBySyntax('[Sad]'), null);
 assert.equal(voTagBySyntax('[music]'), null);
 
 for (const options of [VO_STYLE_OPTIONS, VO_PACE_OPTIONS, VO_EMPHASIS_OPTIONS]) {
-  assert.equal(options[0]?.label, '不指定');
-  assert.equal(options[0]?.value, '');
-  assert.ok(options.length >= 12);
+  assert.equal(options.some((option) => option.label === '不指定'), false);
+  assert.ok(options.every((option) => option.value.length > 0));
+  assert.ok(options.length >= 11);
   assert.equal(new Set(options.map((option) => option.label)).size, options.length);
   assert.equal(new Set(options.map((option) => option.value)).size, options.length);
   for (const option of options) {
     assert.ok(countCodePoints(option.value) <= VO_NOTE_MAX_CODE_POINTS, option.label);
-    if (option.value) assert.ok(option.value.length > 12, option.label);
+    assert.ok(option.value.length > 12, option.label);
   }
 }
 
@@ -134,7 +134,7 @@ for (const segment of compiled.segments) {
 assert.equal(voCopyText(compiled), voDownloadText(compiled));
 assert.equal(compiled.exportText, voCopyText(compiled));
 assert.ok(compiled.exportText.includes(compiled.annotatedText));
-assert.ok(compiled.exportText.includes('Eleven v3'));
+assert.equal(compiled.exportText.includes('未核實'), false);
 
 const kept = compileVoPrompt(
   input(literalTag),

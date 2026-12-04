@@ -15,17 +15,16 @@ export const VO_TAGS_PER_BOUNDARY = 2;
 export const VO_TAGS_PER_SEGMENT = 4;
 export const VO_TAGS_PER_SCRIPT = 60;
 
-export const VO_PLATFORM_DISCLAIMER =
-  "以 ElevenLabs Eleven v3 為目標；標籤效果及支援情況需在平台實測。清單內標籤在指定聲音實測前均為未核實，不代表官方保證支援。";
-
-/** 下拉預設。label 給人看，value 是交給模型的聲演指示；空字串表示不指定。 */
+/**
+ * 下拉預設。label 給人看，value 是交給模型的聲演指示。
+ * 沒有預設「不指定」項；未選擇時欄位留空，送出空字串。
+ */
 export interface VoDirectionOption {
   label: string;
   value: string;
 }
 
 export const VO_STYLE_OPTIONS: readonly VoDirectionOption[] = [
-  { label: "不指定", value: "" },
   { label: "平靜好友", value: "單人廣東話旁白。距離近，像跟熟人講今日的事。聲線平，不推銷，不加笑聲。句尾收乾淨。" },
   { label: "溫柔安撫", value: "聲線軟，音量收一點。適合護膚、不適或敏感題。不要憐憫腔，也不要突然加快。" },
   { label: "清楚解說", value: "像品牌教育短片。咬字清楚，情緒很少。步驟和因果優先，不要賣萌或驚嘆。" },
@@ -44,7 +43,6 @@ export const VO_STYLE_OPTIONS: readonly VoDirectionOption[] = [
 ];
 
 export const VO_PACE_OPTIONS: readonly VoDirectionOption[] = [
-  { label: "不指定", value: "" },
   { label: "偏慢，句號停足", value: "整體偏慢。句號停夠再開始下一句，逗號只輕點。適合步驟和需要看畫面的旁白。" },
   { label: "中速，標點自然停", value: "接近日常講話。句號停，逗號不停死。不要播音腔那種字字等距。" },
   { label: "中速偏快", value: "資訊多時用。逗號幾乎不停，句號短停。每一個字仍然要聽得清。" },
@@ -59,7 +57,6 @@ export const VO_PACE_OPTIONS: readonly VoDirectionOption[] = [
 ];
 
 export const VO_EMPHASIS_OPTIONS: readonly VoDirectionOption[] = [
-  { label: "不指定", value: "" },
   { label: "不額外加重", value: "不要為了強調而提高音量。用停頓和語速把信息分開。" },
   { label: "只強調數字與期限", value: "數字、百分比、日子、價錢稍重。形容詞不要跟著重。" },
   { label: "只強調動作", value: "動詞和步驟稍重。名詞和感嘆保持平。" },
@@ -549,7 +546,6 @@ export function revalidateVoResult(payload: unknown, input: VoPromptInput): VoPr
 export function buildVoExportText(result: VoPromptResult): string {
   const lines = [
     "聲演提示詞生成",
-    VO_PLATFORM_DISCLAIMER,
     "",
     `原文保留：${result.verbatim.message}`,
     `聲演風格：${result.input.style || "無"}`,

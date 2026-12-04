@@ -1,6 +1,6 @@
 import { AlertTriangle, Download } from 'lucide-react';
 
-import { VO_PLATFORM_DISCLAIMER, type VoPromptResult as VoPromptResultData } from '@/lib/voPrompt';
+import { type VoPromptResult as VoPromptResultData } from '@/lib/voPrompt';
 import { CopyButton } from '../shared/CopyButton';
 import { downloadUtf8Text } from '../shared/downloadText';
 
@@ -37,8 +37,7 @@ export function VoPromptResult({
             </button>
           </div>
         </div>
-        <p className="mt-3 text-[12px] leading-relaxed text-muted-foreground">{VO_PLATFORM_DISCLAIMER}</p>
-        {result.model && <p className="mt-1 text-[12px] text-muted-foreground">模型：{result.model}</p>}
+        {result.model && <p className="mt-3 text-[12px] text-muted-foreground">模型：{result.model}</p>}
       </section>
 
       {result.warnings.length > 0 && (

@@ -3,6 +3,8 @@ import { AlertTriangle, History as HistoryIcon, Loader2, Sparkles } from 'lucide
 import { toast } from 'sonner';
 
 import { ModelUsagePill } from '@/components/tools-center/ModelUsagePill';
+import { ToolHeaderActions } from '@/components/tools-center/ToolHeaderActions';
+import { isAdminRole } from '@/lib/adminPermissions.ts';
 import { Button } from '@/components/ui/button';
 import { FilmPromptHistoryView } from '@/components/tools-center/film-prompt/FilmPromptHistoryView';
 import { useApp } from '@/context/AppContext';
@@ -18,7 +20,6 @@ import {
 import {
   VO_EMPHASIS_OPTIONS,
   VO_PACE_OPTIONS,
-  VO_PLATFORM_DISCLAIMER,
   VO_SOURCE_MAX_CODE_POINTS,
   VO_STYLE_OPTIONS,
   countCodePoints,
@@ -29,6 +30,15 @@ import {
   type VoPromptDraft,
   type VoPromptResult,
 } from '@/lib/voPrompt';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Textarea } from '@/components/ui/textarea';
 import { VoPromptResult as VoPromptResultView } from './VoPromptResult';
 
@@ -36,14 +46,11 @@ function signature(draft: VoPromptDraft): string {
   return JSON.stringify([draft.source, draft.style, draft.pace, draft.emphasisNotes]);
 }
 
-function selectedOption(options: readonly VoDirectionOption[], value: string): string {
-  return options.some((option) => option.value === value) ? value : '';
-}
-
-function VoDirectionSelect({
+function VoDirectionPicker({
   id,
   label,
   note,
+  placeholder,
   value,
   options,
   disabled,
@@ -52,29 +59,61 @@ function VoDirectionSelect({
   id: string;
   label: string;
   note: string;
+  placeholder: string;
   value: string;
   options: readonly VoDirectionOption[];
   disabled: boolean;
   onChange: (value: string) => void;
 }) {
-  const current = options.find((option) => option.value === value);
+  const current = options.find((option) => option.value === value) ?? null;
   return (
     <div className="mt-4">
-      <label htmlFor={id} className="block text-[13px] font-medium">
+      <p id={`${id}-label`} className="text-[13px] font-medium">
         {label} <span className="font-normal text-muted-foreground">{note}</span>
-      </label>
-      <select
-        id={id}
-        value={selectedOption(options, value)}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
-        className="mt-1 h-9 w-full rounded-md border border-input bg-white px-3 text-[13px] disabled:opacity-50"
-      >
-        {options.map((option) => (
-          <option key={option.label} value={option.value}>{option.label}</option>
-        ))}
-      </select>
-      {current?.value ? (
+      </p>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            id={id}
+            type="button"
+            disabled={disabled}
+            aria-labelledby={`${id}-label`}
+            className="mt-1 flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-white px-3 text-left text-[13px] disabled:opacity-50"
+          >
+            <span className={`truncate ${current ? '' : 'text-muted-foreground'}`}>
+              {current?.label ?? placeholder}
+            </span>
+            <span className="shrink-0 text-[11px] text-muted-foreground">
+              {current ? 1 : 0}/{options.length}
+            </span>
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className="max-h-72 w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto">
+          <DropdownMenuRadioGroup value={current?.value ?? ''}>
+            {options.map((option) => (
+              <DropdownMenuRadioItem
+                key={option.label}
+                value={option.value}
+                onSelect={() => onChange(option.value === value ? '' : option.value)}
+              >
+                {option.label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          {current ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onSelect={() => onChange('')}
+                className="text-muted-foreground"
+              >
+                清除選擇
+              </DropdownMenuItem>
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {current ? (
         <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{current.value}</p>
       ) : null}
     </div>
@@ -226,9 +265,11 @@ export function VoPromptTool() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-end gap-3">
+      <ToolHeaderActions>
         {mode === 'compose' && (
-          <p className="text-[11px] text-muted-foreground">{FILM_PROMPT_HISTORY_NOTICE}</p>
+          <p className="max-w-[22rem] text-right text-[11px] leading-relaxed text-muted-foreground">
+            {FILM_PROMPT_HISTORY_NOTICE}
+          </p>
         )}
         <ModelUsagePill modelUsage={modelUsage} />
         <Button
@@ -240,7 +281,7 @@ export function VoPromptTool() {
           {mode === 'history' ? <Sparkles size={13} /> : <HistoryIcon size={13} />}
           {mode === 'history' ? '返回生成' : '歷史紀錄'}
         </Button>
-      </div>
+      </ToolHeaderActions>
 
       {service === 'missing' && (
         <section className="rounded-md border border-amber-200 bg-amber-50 p-4 text-[12px] leading-relaxed text-amber-950">
@@ -253,12 +294,12 @@ export function VoPromptTool() {
           loading={history.loading}
           error={history.error}
           available={history.available}
+          canDelete={isAdminRole(user.role)}
           detailOf={(record) => {
             const validated = validateVoInput(record.input);
             if (!validated.input) return record.title;
             const match = VO_STYLE_OPTIONS.find((option) => option.value === validated.input?.style);
-            const label = match ? (match.value ? match.label : '風格不指定') : null;
-            return voHistoryDetail(validated.input.style, label);
+            return voHistoryDetail(validated.input.style, match?.label ?? null);
           }}
           emptyHint="按右上角「返回生成」貼上旁白即可開始。"
           onOpen={openRecord}
@@ -286,30 +327,32 @@ export function VoPromptTool() {
             placeholder="貼上要標註的旁白。空白和換行都會保留，系統不會改寫原句。"
             className="mt-1 min-h-[180px] resize-y bg-[#fbfdff] text-[13px] leading-relaxed"
           />
-          <p className="mt-2 text-[12px] leading-relaxed text-muted-foreground">{VO_PLATFORM_DISCLAIMER}</p>
 
-          <VoDirectionSelect
+          <VoDirectionPicker
             id="vo-style"
             label="整體聲演風格"
             note="選填，單人旁白"
+            placeholder="請選擇整體聲演風格"
             value={draft.style}
             options={VO_STYLE_OPTIONS}
             disabled={generating}
             onChange={(style) => patch({ style })}
           />
-          <VoDirectionSelect
+          <VoDirectionPicker
             id="vo-pace"
             label="語速"
             note="選填"
+            placeholder="請選擇語速"
             value={draft.pace}
             options={VO_PACE_OPTIONS}
             disabled={generating}
             onChange={(pace) => patch({ pace })}
           />
-          <VoDirectionSelect
+          <VoDirectionPicker
             id="vo-emphasis"
             label="重音備註"
             note="選填"
+            placeholder="請選擇重音備註"
             value={draft.emphasisNotes}
             options={VO_EMPHASIS_OPTIONS}
             disabled={generating}
