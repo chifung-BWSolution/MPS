@@ -3,7 +3,7 @@
  *
  * 兩條通道：
  *   1. supabase-js 直連（RLS）：runs / suggestions / settings / 關鍵字
- *   2. Edge Function `alt-pilot`：抓頁、抓圖、LLM 生成
+ *   2. Edge Function `alt-pilot`：抓頁、抓圖、LLM 生成、站點診斷、同步
  *
  * 所有錯誤都收斂成 AltApiError；資料表未建立時是 AltSchemaMissingError，
  * 由外殼顯示「功能尚未啟用」而不是白屏。
@@ -14,17 +14,34 @@ import { pickCurrentModelUsage, type AltModelUsagePoint } from '@/lib/altModels.
 import {
   ALT_FUNCTION_NAME,
   ALT_SCHEMA_MISSING_MESSAGE,
+  ALT_SYNC_SCHEMA_MISSING_MESSAGE,
   DEFAULT_ALT_SETTINGS,
+  type AltDiagnoseResult,
   type AltImageLocation,
+  type AltKeywordCandidate,
   type AltKeywordOption,
+  type AltLocalEvidence,
+  type AltPageEvidence,
+  type AltPlatform,
+  type AltPlatformMappingStatus,
+  type AltPreflightResult,
   type AltRisk,
   type AltRunRow,
   type AltRunStatus,
   type AltSettingsRow,
+  type AltSiteTargetRow,
   type AltSuggestionRow,
   type AltSuggestionStatus,
+  type AltSuggestionSyncStatus,
+  type AltSyncItemRow,
+  type AltSyncItemStatus,
+  type AltSyncJobRow,
+  type AltSyncMappingMethod,
+  type AltSyncResult,
   type AltUsageSummary,
 } from '@/lib/altTypes.ts';
+import { normalizeSiteTarget } from '@/lib/altSiteTargets.ts';
+import { asItemStatus, asMappingStatus, asPlatform } from '@/lib/altSync.ts';
 
 export class AltApiError extends Error {
   readonly code: string;
@@ -46,23 +63,41 @@ export class AltSchemaMissingError extends AltApiError {
 }
 
 const SCHEMA_MISSING_PATTERN =
-  /42P01|PGRST205|PGRST204|could not find the table|could not find the ['"][^'"]+['"] column|schema cache|relation ["'][^"']+["'] does not exist/i;
+  /42P01|42P10|PGRST205|PGRST204|could not find the table|could not find the ['"][^'"]+['"] column|schema cache|relation ["'][^"']+["'] does not exist|no unique or exclusion constraint matching/i;
 
 export function isAltSchemaMissing(error: unknown): boolean {
   if (!error) return false;
   if (error instanceof AltSchemaMissingError) return true;
   const shape = error as { code?: string; message?: string; details?: string; hint?: string };
   const code = String(shape.code || '');
-  if (code === 'schema_missing' || code === '42P01' || code === 'PGRST205' || code === 'PGRST204') {
+  if (
+    code === 'schema_missing' ||
+    code === '42P01' ||
+    code === '42P10' ||
+    code === 'PGRST205' ||
+    code === 'PGRST204'
+  ) {
     return true;
   }
   const text = [shape.message, shape.details, shape.hint].filter(Boolean).join(' ');
   return SCHEMA_MISSING_PATTERN.test(text);
 }
 
+/** 同步相關表尚未建立時，訊息要指向 v2 migration，避免使用者跑錯檔。 */
+export function isAltSyncSchemaMissing(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String((error as { message?: string })?.message || '');
+  return /alt_site_targets|alt_sync_jobs|alt_sync_items/i.test(message) && isAltSchemaMissing(error);
+}
+
 export function toAltApiError(error: unknown): AltApiError {
   if (error instanceof AltApiError) return error;
-  if (isAltSchemaMissing(error)) return new AltSchemaMissingError();
+  if (isAltSchemaMissing(error)) {
+    const message = error instanceof Error ? error.message : String((error as { message?: string })?.message || '');
+    if (/alt_site_targets|alt_sync_jobs|alt_sync_items/i.test(message)) {
+      return new AltSchemaMissingError(ALT_SYNC_SCHEMA_MISSING_MESSAGE);
+    }
+    return new AltSchemaMissingError();
+  }
   const shape = error as { message?: string; code?: string; status?: number };
   return new AltApiError(shape?.code || 'unknown', shape?.message || 'ALT Pilot 暫時無法使用', shape?.status);
 }
@@ -86,9 +121,25 @@ async function authHeaders(): Promise<Record<string, string>> {
   };
 }
 
+export type AltFunctionAction =
+  | 'discover'
+  | 'analyze'
+  | 'generate'
+  | 'regenerate'
+  | 'verify'
+  | 'delete_run'
+  | 'diagnose_site'
+  | 'list_site_targets'
+  | 'save_site_target'
+  | 'preflight_sync'
+  | 'sync_approved'
+  | 'retry_sync_item'
+  | 'verify_sync'
+  | 'sync_job';
+
 /** 呼叫 Edge Function `alt-pilot`；契約：`{ ok:true, data }` 或 `{ ok:false, code, error }`。 */
 export async function invokeAltFunction<TResponse>(
-  action: 'discover' | 'analyze' | 'generate' | 'regenerate' | 'verify',
+  action: AltFunctionAction,
   payload: Record<string, unknown> = {},
 ): Promise<TResponse> {
   const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
@@ -120,7 +171,12 @@ export async function invokeAltFunction<TResponse>(
   if (!response.ok || body?.ok === false) {
     const code = body?.code || `http_${response.status}`;
     const message = body?.error || body?.message || `${response.status} ${response.statusText}`;
-    if (isAltSchemaMissing({ code, message })) throw new AltSchemaMissingError();
+    if (isAltSchemaMissing({ code, message })) {
+      if (/alt_site_targets|alt_sync_jobs|alt_sync_items/i.test(message)) {
+        throw new AltSchemaMissingError(ALT_SYNC_SCHEMA_MISSING_MESSAGE);
+      }
+      throw new AltSchemaMissingError();
+    }
     throw new AltApiError(code, message, response.status);
   }
 
@@ -141,6 +197,26 @@ function asNumber(value: unknown, fallback = 0): number {
 
 function asArray<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
+}
+
+function asStringArray(value: unknown): string[] {
+  return asArray<unknown>(value)
+    .map((item) => String(item ?? '').trim())
+    .filter(Boolean);
+}
+
+function asRecord(value: unknown): Record<string, string> {
+  const record = (value && typeof value === 'object' && !Array.isArray(value) ? value : {}) as Record<
+    string,
+    unknown
+  >;
+  const result: Record<string, string> = {};
+  for (const [key, item] of Object.entries(record)) {
+    if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') {
+      result[key] = String(item);
+    }
+  }
+  return result;
 }
 
 function asStatus(value: unknown): AltSuggestionStatus {
@@ -170,6 +246,16 @@ function asRisk(value: unknown): AltRisk {
 
 function asLocation(value: unknown): AltImageLocation {
   return value === 'header' || value === 'main' || value === 'footer' ? value : 'unknown';
+}
+
+function asSyncStatus(value: unknown): AltSuggestionSyncStatus {
+  return value === 'pending' ||
+    value === 'synced' ||
+    value === 'conflict' ||
+    value === 'unsupported' ||
+    value === 'failed'
+    ? value
+    : 'unsynced';
 }
 
 export function normalizeAltSettings(row: Partial<AltSettingsRow> | null | undefined): AltSettingsRow {
@@ -205,6 +291,14 @@ export function normalizeAltRun(row: Partial<AltRunRow> | null | undefined): Alt
     created_by: row?.created_by ? String(row.created_by) : null,
     created_at: asString(row?.created_at, new Date(0).toISOString()),
     updated_at: asString(row?.updated_at, new Date(0).toISOString()),
+    image_total: row?.image_total == null ? undefined : Math.max(0, Math.round(asNumber(row.image_total))),
+    image_offset: row?.image_offset == null ? undefined : Math.max(0, Math.round(asNumber(row.image_offset))),
+    image_limit: row?.image_limit == null ? undefined : Math.max(0, Math.round(asNumber(row.image_limit))),
+    page_evidence: (row?.page_evidence as AltPageEvidence | null) ?? null,
+    keyword_candidates: asArray<AltKeywordCandidate>(row?.keyword_candidates),
+    platform: row?.platform ? asPlatform(row.platform) : undefined,
+    site_target_id: row?.site_target_id ? String(row.site_target_id) : null,
+    render_mode: row?.render_mode === 'rendered' ? 'rendered' : 'static',
   };
 }
 
@@ -229,6 +323,37 @@ function normalizeIssues(value: unknown): AltSuggestionRow['issues'] {
   return issues;
 }
 
+function normalizeLocalEvidence(value: unknown): AltLocalEvidence[] {
+  return asArray<Record<string, unknown>>(value)
+    .map((item) => ({
+      id: asString(item?.id),
+      kind: (asString(item?.kind, 'paragraph') as AltLocalEvidence['kind']) || 'paragraph',
+      text: asString(item?.text),
+      chars: Math.max(0, Math.round(asNumber(item?.chars))),
+    }))
+    .filter((item) => item.text.length > 0);
+}
+
+function normalizeKeywordCandidates(value: unknown): AltKeywordCandidate[] {
+  return asArray<Record<string, unknown>>(value)
+    .map((item): AltKeywordCandidate => ({
+      id: asString(item?.id),
+      keyword: asString(item?.keyword),
+      level: asString(item?.level, 'level_3'),
+      search_volume: item?.search_volume == null ? null : asNumber(item.search_volume),
+      impressions: item?.impressions == null ? null : asNumber(item.impressions),
+      target_page: item?.target_page ? String(item.target_page) : null,
+      source: asString(item?.source, 'manual'),
+      match:
+        item?.match === 'canonical_exact' || item?.match === 'path_exact' || item?.match === 'site_related'
+          ? item?.match
+          : 'site_related',
+      score: asNumber(item?.score),
+      reason: asString(item?.reason),
+    }))
+    .filter((item) => item.keyword.length > 0);
+}
+
 export function normalizeAltSuggestion(
   row: Partial<AltSuggestionRow> | null | undefined,
 ): AltSuggestionRow {
@@ -244,9 +369,7 @@ export function normalizeAltSuggestion(
     context_excerpt: asString(row?.context_excerpt),
     suggested_alt: asString(row?.suggested_alt),
     short_alt: asString(row?.short_alt),
-    alternatives: asArray<string>(row?.alternatives)
-      .map((item) => String(item || '').trim())
-      .filter(Boolean),
+    alternatives: asStringArray(row?.alternatives),
     rationale: asString(row?.rationale),
     keyword: asString(row?.keyword),
     confidence: Math.min(1, Math.max(0, asNumber(row?.confidence, 0.5))),
@@ -260,6 +383,28 @@ export function normalizeAltSuggestion(
     reviewed_at: row?.reviewed_at ? String(row.reviewed_at) : null,
     created_at: asString(row?.created_at, new Date(0).toISOString()),
     updated_at: asString(row?.updated_at, new Date(0).toISOString()),
+    image_key: asString(row?.image_key),
+    occurrence_index: Math.max(0, Math.round(asNumber(row?.occurrence_index))),
+    dom_path: asString(row?.dom_path),
+    resolved_srcset: asString(row?.resolved_srcset),
+    source_attributes: asRecord(row?.source_attributes),
+    context_before: asString(row?.context_before),
+    context_after: asString(row?.context_after),
+    context_before_chars: Math.max(0, Math.round(asNumber(row?.context_before_chars))),
+    context_after_chars: Math.max(0, Math.round(asNumber(row?.context_after_chars))),
+    local_evidence: normalizeLocalEvidence(row?.local_evidence),
+    page_evidence: (row?.page_evidence as AltPageEvidence | null) ?? null,
+    keyword_candidates: normalizeKeywordCandidates(row?.keyword_candidates),
+    decorative_reason: asString(row?.decorative_reason),
+    platform_mapping_status: asMappingStatus(row?.platform_mapping_status),
+    used_local_evidence_ids: asStringArray(row?.used_local_evidence_ids),
+    used_keyword_candidate_ids: asStringArray(row?.used_keyword_candidate_ids),
+    uncertainties: asStringArray(row?.uncertainties),
+    external_object_id: asString(row?.external_object_id),
+    mapping_method: asString(row?.mapping_method),
+    baseline_hash: asString(row?.baseline_hash),
+    sync_status: asSyncStatus(row?.sync_status),
+    synced_at: row?.synced_at ? String(row.synced_at) : null,
   };
 }
 
@@ -395,7 +540,7 @@ export async function fetchSeoKeywordOptions(siteId: string): Promise<AltKeyword
   if (!siteId) return [];
   const { data, error } = await supabase
     .from('seo_keywords')
-    .select('id, keyword, level, search_volume, target_page')
+    .select('id, keyword, level, search_volume, target_page, source')
     .eq('website_profile_id', siteId)
     .order('level', { ascending: true })
     .order('search_volume', { ascending: false })
@@ -407,12 +552,24 @@ export async function fetchSeoKeywordOptions(siteId: string): Promise<AltKeyword
     level: String(row.level || 'level_3'),
     search_volume: row.search_volume == null ? null : Number(row.search_volume),
     target_page: row.target_page ? String(row.target_page) : null,
+    source: String(row.source || 'manual'),
+    impressions: null,
   }));
 }
 
 export async function updateAltSuggestion(
   id: string,
-  patch: Pick<Partial<AltSuggestionRow>, 'suggested_alt' | 'short_alt' | 'final_alt' | 'status'>,
+  patch: Pick<
+    Partial<AltSuggestionRow>,
+    | 'suggested_alt'
+    | 'short_alt'
+    | 'final_alt'
+    | 'status'
+    | 'platform_mapping_status'
+    | 'uncertainties'
+    | 'issues'
+    | 'risk'
+  >,
 ): Promise<AltSuggestionRow> {
   const { data, error } = await supabase
     .from('alt_suggestions')
@@ -439,7 +596,7 @@ export async function approveAltSuggestions(
   if (ids.length === 0) return [];
   const { data, error } = await supabase
     .from('alt_suggestions')
-    .select('id, suggested_alt, status, decorative')
+    .select('id, suggested_alt, status, decorative, issues')
     .in('id', ids);
   if (error) throw toAltApiError(error);
 
@@ -519,3 +676,140 @@ export async function markAltRunExported(runId: string, approvedCount: number): 
     .eq('id', runId);
   if (error) throw toAltApiError(error);
 }
+
+// ---------------------------------------------------------------------------
+// 站點診斷與站點 target
+// ---------------------------------------------------------------------------
+
+export async function diagnoseAltSite(input: {
+  url?: string;
+  site_id?: string;
+  site_target_id?: string;
+}): Promise<AltDiagnoseResult> {
+  return invokeAltFunction<AltDiagnoseResult>('diagnose_site', input);
+}
+
+export async function fetchAltSiteTargets(): Promise<AltSiteTargetRow[]> {
+  const { data, error } = await supabase.from('alt_site_targets').select('*').order('created_at', {
+    ascending: true,
+  });
+  if (error) throw toAltApiError(error);
+  return (data || []).map((row) => normalizeSiteTarget(row as Partial<AltSiteTargetRow>));
+}
+
+export async function saveAltSiteTarget(
+  target: Record<string, unknown>,
+): Promise<AltSiteTargetRow> {
+  const data = await invokeAltFunction<{ target: AltSiteTargetRow }>('save_site_target', { target });
+  return normalizeSiteTarget(data?.target ?? null);
+}
+
+// ---------------------------------------------------------------------------
+// 同步：preflight / sync / retry / readback / verify
+// ---------------------------------------------------------------------------
+
+export async function preflightAltSync(input: {
+  run_id: string;
+  site_target_id?: string;
+  suggestion_ids?: string[];
+}): Promise<AltPreflightResult> {
+  return invokeAltFunction<AltPreflightResult>('preflight_sync', input);
+}
+
+export async function runAltSync(input: {
+  job_id: string;
+  confirm: boolean;
+  publish?: boolean;
+}): Promise<AltSyncResult> {
+  return invokeAltFunction<AltSyncResult>('sync_approved', input);
+}
+
+export async function retryAltSyncItem(input: {
+  job_id: string;
+  item_id: string;
+}): Promise<AltSyncResult> {
+  return invokeAltFunction<AltSyncResult>('retry_sync_item', input);
+}
+
+export async function verifyAltSync(jobId: string): Promise<AltSyncResult> {
+  return invokeAltFunction<AltSyncResult>('verify_sync', { job_id: jobId });
+}
+
+export interface AltSyncJobBundle {
+  job: AltSyncJobRow | null;
+  items: AltSyncItemRow[];
+}
+
+function normalizeSyncItem(row: Partial<AltSyncItemRow>): AltSyncItemRow {
+  return {
+    id: asString(row.id),
+    job_id: asString(row.job_id),
+    suggestion_id: row.suggestion_id ? String(row.suggestion_id) : null,
+    run_id: row.run_id ? String(row.run_id) : null,
+    image_key: asString(row.image_key),
+    image_url: asString(row.image_url),
+    external_object_id: asString(row.external_object_id),
+    external_object_type: asString(row.external_object_type),
+    mapping_method: (asString(row.mapping_method, 'none') as AltSyncMappingMethod) || 'none',
+    mapping_status: asMappingStatus(row.mapping_status),
+    mapping_note: asString(row.mapping_note),
+    baseline_hash: asString(row.baseline_hash),
+    before_alt: asString(row.before_alt),
+    after_alt: asString(row.after_alt),
+    platform_current_alt: asString(row.platform_current_alt),
+    node_index: Math.max(0, Math.round(asNumber(row.node_index))),
+    status: asItemStatus(row.status) as AltSyncItemStatus,
+    error_code: asString(row.error_code),
+    error_message: asString(row.error_message),
+    attempt_count: Math.max(0, Math.round(asNumber(row.attempt_count))),
+    idempotency_key: asString(row.idempotency_key),
+    readback_alt: asString(row.readback_alt),
+    readback_status:
+      row.readback_status === 'matched' ||
+      row.readback_status === 'mismatch' ||
+      row.readback_status === 'failed' ||
+      row.readback_status === 'unsupported'
+        ? row.readback_status
+        : 'unverified',
+    readback_at: row.readback_at ? String(row.readback_at) : null,
+    public_verify_status:
+      row.public_verify_status === 'matched' ||
+      row.public_verify_status === 'mismatch' ||
+      row.public_verify_status === 'failed' ||
+      row.public_verify_status === 'pending'
+        ? row.public_verify_status
+        : 'unverified',
+    public_verify_alt: asString(row.public_verify_alt),
+    public_verified_at: row.public_verified_at ? String(row.public_verified_at) : null,
+    created_at: asString(row.created_at, new Date(0).toISOString()),
+    updated_at: asString(row.updated_at, new Date(0).toISOString()),
+  };
+}
+
+export async function fetchAltSyncJob(jobId: string): Promise<AltSyncJobBundle> {
+  const result = await invokeAltFunction<{
+    job: AltSyncJobRow | null;
+    items: AltSyncItemRow[];
+  }>('sync_job', { job_id: jobId });
+  return {
+    job: result?.job ? ({ ...result.job, platform: asPlatform(result.job.platform) } as AltSyncJobRow) : null,
+    items: (result?.items || []).map((item) => normalizeSyncItem(item)),
+  };
+}
+
+export async function listAltSiteTargetsForSite(siteId: string): Promise<AltSiteTargetRow | null> {
+  if (!siteId) return null;
+  const { data, error } = await supabase
+    .from('alt_site_targets')
+    .select('*')
+    .eq('site_id', siteId)
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    if (isAltSchemaMissing(error)) return null;
+    throw toAltApiError(error);
+  }
+  return data ? normalizeSiteTarget(data as Partial<AltSiteTargetRow>) : null;
+}
+
+export type { AltPlatform, AltPlatformMappingStatus };

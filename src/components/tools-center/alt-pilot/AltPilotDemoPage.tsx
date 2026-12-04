@@ -462,6 +462,10 @@ export function AltPilotDemoPage({ onExit }: AltPilotDemoPageProps) {
           onCopyAll={() => void handleCopyApproved()}
           onMarkExported={() => toast.info('示範模式不會寫入資料庫。')}
           canMarkExported={false}
+          onOpenSync={() => toast.info('示範模式不會寫入平台；請在真實模式先 preflight。')}
+          syncEnabled={false}
+          syncReason="示範模式不連接平台"
+          syncLabel="自動同步（示範）"
         />
 
         <FramerPasteGuide />

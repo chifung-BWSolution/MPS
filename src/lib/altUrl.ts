@@ -73,3 +73,59 @@ export function isHttpUrl(raw: string): boolean {
 export function sameHost(a: string, b: string): boolean {
   return hostMatches(hostOf(a), hostOf(b));
 }
+
+/**
+ * 圖片 URL 正規化（只用於比對，不改寫來源）：
+ * - 小寫主機、去掉 `www.`、去掉 query 與 fragment
+ * - 解 percent-encoding；CDN 常加 `?v=123`、`?scale-down-to=512`，比對時不該受影響
+ */
+export function normalizeAssetUrl(raw: string): string {
+  const value = String(raw || '').trim();
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    const host = url.hostname.toLowerCase().replace(/^www\./, '');
+    const path = decodeURIComponent(url.pathname);
+    return `${host}${path}`.replace(/\/{2,}/g, '/');
+  } catch {
+    return '';
+  }
+}
+
+export function sameAssetUrl(a: string, b: string): boolean {
+  const left = normalizeAssetUrl(a);
+  const right = normalizeAssetUrl(b);
+  return Boolean(left) && left === right;
+}
+
+/** 只取檔名（不含 query），用於 Shopify Files 查詢與人工比對。 */
+export function assetFilename(raw: string): string {
+  try {
+    const url = new URL(String(raw || ''));
+    return decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() || '');
+  } catch {
+    return '';
+  }
+}
+
+/** 站點別名：`allowedHosts` 可以包含主網域與已審核的舊／新網域。 */
+export function findMatchingHost(host: string, allowedHosts: readonly string[]): string {
+  const value = normalizeHost(host);
+  if (!value) return '';
+  return allowedHosts.find((candidate) => hostMatches(value, candidate)) || '';
+}
+
+/** 把使用者輸入的 host 清單正規化、去重、去掉空值。 */
+export function normalizeHostList(values: readonly string[] | null | undefined): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const value of values || []) {
+    const host = normalizeHost(String(value || ''));
+    if (!host || !host.includes('.')) continue;
+    if (seen.has(host)) continue;
+    seen.add(host);
+    result.push(host);
+  }
+  return result;
+}

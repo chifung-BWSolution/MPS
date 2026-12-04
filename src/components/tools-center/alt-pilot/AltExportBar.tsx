@@ -1,4 +1,4 @@
-import { CheckCheck, ClipboardCopy, Download, FileJson } from 'lucide-react';
+import { CheckCheck, ClipboardCopy, CloudUpload, Download, FileJson } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 export interface AltExportBarProps {
@@ -9,6 +9,11 @@ export interface AltExportBarProps {
   onCopyAll: () => void;
   onMarkExported: () => void;
   canMarkExported: boolean;
+  /** 直接跳到自動同步面板（preflight 前不會寫入）。 */
+  onOpenSync: () => void;
+  syncEnabled: boolean;
+  syncReason: string;
+  syncLabel: string;
 }
 
 export function AltExportBar({
@@ -19,6 +24,10 @@ export function AltExportBar({
   onCopyAll,
   onMarkExported,
   canMarkExported,
+  onOpenSync,
+  syncEnabled,
+  syncReason,
+  syncLabel,
 }: AltExportBarProps) {
   const hasGenerated = generatedCount > 0;
 
@@ -27,7 +36,7 @@ export function AltExportBar({
       <div className="text-[12px] text-muted-foreground">
         <span className="font-semibold text-[#0d1a2d]">已生成 {generatedCount}</span>
         {failedCount > 0 ? ` · 失敗 ${failedCount}` : ''}
-        {!hasGenerated ? ' · 生成後可直接匯出' : ' · 匯出包含目前所有已生成 ALT'}
+        {!hasGenerated ? ' · 生成後可直接匯出' : ' · CSV／JSON 仍是映射不明時的後備'}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <Button
@@ -54,8 +63,9 @@ export function AltExportBar({
         </Button>
         <Button
           type="button"
+          variant="outline"
           size="sm"
-          className="h-8 gap-1.5 bg-[#0D9488] px-3 text-[12px] text-white hover:bg-[#0b8076]"
+          className="h-8 gap-1.5 bg-white text-[12px]"
           onClick={onExportCsv}
           disabled={!hasGenerated}
         >
@@ -72,6 +82,17 @@ export function AltExportBar({
         >
           <CheckCheck size={13} />
           標記已匯出
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          className="h-8 gap-1.5 bg-[#0D9488] px-3 text-[12px] text-white hover:bg-[#0b8076]"
+          onClick={onOpenSync}
+          disabled={!syncEnabled}
+          title={syncReason || '前往 preflight（唯讀）'}
+        >
+          <CloudUpload size={13} />
+          {syncLabel}
         </Button>
       </div>
     </div>

@@ -1,56 +1,114 @@
 /**
- * ALT Pilot · Edge Function
+ * ALT Pilot · Edge Function（v2）
  *
  * Actions:
- *   analyze   抓頁 + 解析，寫 alt_runs，並把圖片快照寫進 alt_suggestions
- *   generate  抓圖 + Gemini/Grok vision，寫 alt_suggestions / alt_llm_usage
- *   regenerate 單張重生成
- *   verify    重新抓頁，比對已批准 ALT 是否已寫回
+ *   discover        抓 sitemap，列出頁面
+ *   diagnose_site   逐跳診斷：redirect 鏈、HTTP、DNS／TLS、bytes、renderer 需求
+ *   analyze         抓頁 + 解析（可分頁窗口），寫 alt_runs / alt_suggestions
+ *   generate        抓圖 + Gemini/Grok vision（引用頁面／局部證據與關鍵詞候選）
+ *   regenerate      單張重生成
+ *   verify          重新抓頁，比對已批准 ALT 是否已寫回
+ *   delete_run      刪除一次分析（管理員）
+ *   list_site_targets / save_site_target   站點連線與同步設定
+ *   preflight_sync  只讀預檢（目標物件、before/after、衝突、不支援）
+ *   sync_approved   明確確認後寫入 + 每頁一次 Publish
+ *   retry_sync_item 逐項重試（重新驗 baseline）
+ *   verify_sync     平台讀回 + 公開頁驗證（分開記錄）
+ *   sync_job        讀取同步批次與項目
  *
  * 契約：{ ok: true, data } / { ok: false, code, error }
  */
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { analyzePage } from "../../../src/lib/altPageParser.ts";
+import { analyzePage, summarizeHtml } from "../../../src/lib/altPageParser.ts";
 import {
   AltModelParseError,
   buildAltPrompt,
   parseAltModelJson,
 } from "../../../src/lib/altPrompt.ts";
 import { combineIssues, evaluateAlt, normalizeModelIssues } from "../../../src/lib/altQuality.ts";
-import { hostMatches, normalizePageUrl } from "../../../src/lib/altUrl.ts";
+import { hostMatches, normalizeAssetUrl, normalizePageUrl } from "../../../src/lib/altUrl.ts";
 import { isSitemapUrl, parseSitemap } from "../../../src/lib/altSitemap.ts";
 import { normalizeForCompare, normalizeWhitespace, truncateText } from "../../../src/lib/altText.ts";
 import {
+  ALT_ANALYZE_WINDOW_DEFAULT,
+  ALT_ANALYZE_WINDOW_MAX,
+  ALT_SYNC_MIGRATION_FILE,
   DEFAULT_ALT_SETTINGS,
+  type AltAnalyzeResponse,
+  type AltDiagnoseResult,
+  type AltDiagnoseHop,
   type AltImageCandidate,
   type AltImageLocation,
+  type AltKeywordCandidate,
   type AltPageContext,
+  type AltPlatformMappingStatus,
   type AltRisk,
   type AltRunRow,
   type AltSettingsRow,
+  type AltSiteTargetRow,
   type AltSuggestionDraft,
   type AltSuggestionRow,
+  type AltUsageSummary,
+  type AltVerifyResult,
 } from "../../../src/lib/altTypes.ts";
-import { canManageAltPilot } from "../../../src/lib/altPermissions.ts";
+import {
+  canManageAltPilot,
+} from "../../../src/lib/altPermissions.ts";
 import { isAltQuotaExceeded } from "../../../src/lib/altQuota.ts";
+import { buildBaselineHash, buildImageKey } from "../../../src/lib/altHash.ts";
+import {
+  buildKeywordCandidates,
+  candidateIds,
+  pickPrimaryKeyword,
+  siteVocabulary,
+} from "../../../src/lib/altKeywords.ts";
+import {
+  detectPlatformFromHtml,
+  failureClassOf,
+  failureSuggestions,
+  looksLikeJsShell,
+} from "../../../src/lib/altDiagnostics.ts";
+import { normalizePlatform, resolveSiteAllowedHosts } from "../../../src/lib/altSiteTargets.ts";
 import {
   AltFetchError,
   bytesToBase64,
+  diagnoseSite,
   extractBearerToken,
   fetchImageBytes,
   fetchPageHtml,
   fetchSitemapText,
+  resolveHtmlByteLimit,
   sha256Hex,
 } from "./guard.ts";
+import { rendererConfigured, renderPage } from "./renderer.ts";
 import { AltProviderError, generateVision, type ProviderResult } from "./providers.ts";
+import { buildLocalEvidence } from "../../../src/lib/altEvidence.ts";
+import {
+  AltSyncRequestError,
+  altSyncSchemaReady,
+  loadSiteTargetById,
+  loadSiteTargets,
+  saveSiteTarget,
+} from "./siteTargetStore.ts";
+import {
+  buildPreflight,
+  executeSync,
+  loadJobBundle,
+  retrySyncItem,
+  verifySync,
+} from "./syncService.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") || "";
 const SUPABASE_SERVICE_ROLE_KEY =
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || Deno.env.get("SUPABASE_SERVICE_KEY") || "";
 const ALLOW_ANON = (Deno.env.get("ALT_ALLOW_ANON") || "false").toLowerCase() === "true";
+const ALT_SYNC_RETENTION_DAYS = (() => {
+  const parsed = Number.parseInt(Deno.env.get("ALT_SYNC_RETENTION_DAYS") || "180", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 180;
+})();
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -104,6 +162,16 @@ function isMissingTable(error: unknown): boolean {
   );
 }
 
+function isMissingColumn(error: unknown): boolean {
+  const shape = error as { code?: string; message?: string; details?: string; hint?: string };
+  const code = String(shape?.code || "");
+  // 42P10：ON CONFLICT 找不到對應的唯一索引（v2 的 (run_id, image_key) 尚未建立）。
+  if (code === "42703" || code === "PGRST204" || code === "42P10") return true;
+  return /column .* does not exist|could not find the ['"][^'"]+['"] column|no unique or exclusion constraint matching/i.test(
+    [shape?.message, shape?.details, shape?.hint].filter(Boolean).join(" "),
+  );
+}
+
 function asString(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
 }
@@ -115,6 +183,15 @@ function asNumber(value: unknown, fallback = 0): number {
 
 function asLocation(value: unknown): AltImageLocation {
   return value === "header" || value === "main" || value === "footer" ? value : "unknown";
+}
+
+function asMappingStatus(value: unknown): AltPlatformMappingStatus {
+  return value === "mapped" ||
+    value === "ambiguous" ||
+    value === "unsupported" ||
+    value === "not_found"
+    ? value
+    : "unmapped";
 }
 
 function riskRank(risk: AltRisk): number {
@@ -165,7 +242,7 @@ async function loadSettings(admin: DbClient): Promise<AltSettingsRow> {
 async function usageSummary(
   admin: DbClient,
   settings: AltSettingsRow,
-): Promise<{ today: number; limit: number; analyses: number }> {
+): Promise<AltUsageSummary> {
   const start = hongKongDayStartIso();
   const [usageResult, runResult] = await Promise.all([
     admin
@@ -248,14 +325,73 @@ async function authenticate(admin: DbClient, req: Request): Promise<{
   return { authUserId: authUser.id, appUserId: appUser.id, appRoleTag: appUser.roleTag };
 }
 
-async function loadAllowedHosts(admin: DbClient, siteId: string): Promise<string[]> {
-  const hosts = new Set<string>();
+async function loadSiteDomain(admin: DbClient, siteId: string): Promise<string> {
+  if (!siteId) return "";
+  const { data, error } = await admin
+    .from("webandsystem_list")
+    .select("domain_url")
+    .eq("id", siteId)
+    .maybeSingle();
+  if (error) throw error;
+  return String(data?.domain_url || "").trim();
+}
 
-  for (const value of (Deno.env.get("ALT_ALLOWED_HOSTS") || "").split(",")) {
-    const host = value.trim();
-    if (host) hosts.add(host);
+async function loadSitePlatform(admin: DbClient, siteId: string): Promise<string> {
+  if (!siteId) return "";
+  const { data, error } = await admin
+    .from("webandsystem_list")
+    .select("platform")
+    .eq("id", siteId)
+    .maybeSingle();
+  if (error) return "";
+  return String(data?.platform || "").trim();
+}
+
+function envAllowedHosts(): string[] {
+  return (Deno.env.get("ALT_ALLOWED_HOSTS") || "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
+/**
+ * 允許抓取的 hosts：ALT_ALLOWED_HOSTS + 站點 target（含網域別名）+ 站點主檔網域。
+ * v2 起 alt_site_targets 是主要來源；v1 的 webandsystem_list 仍保留相容。
+ */
+async function loadAllowedHosts(
+  admin: DbClient,
+  siteId: string,
+  siteTarget?: AltSiteTargetRow | null,
+): Promise<string[]> {
+  let target = siteTarget ?? null;
+  if (!target && siteId) {
+    const { data, error } = await admin
+      .from("alt_site_targets")
+      .select("*")
+      .eq("site_id", siteId)
+      .limit(1)
+      .maybeSingle();
+    if (error && !isMissingTable(error)) throw error;
+    target = data ? (data as AltSiteTargetRow) : null;
   }
 
+  const siteDomain = await loadSiteDomain(admin, siteId);
+
+  if (target) {
+    // 站點 target 存在時只信任它（含 env）；空清單就讓 guard 明確拒絕，
+    // 不可退回「所有已登記站點」而放寬白名單。
+    return resolveSiteAllowedHosts({
+      target: {
+        allowed_hosts: Array.isArray(target.allowed_hosts) ? target.allowed_hosts : [],
+        canonical_url: String(target.canonical_url || ""),
+      },
+      siteDomain,
+      envHosts: envAllowedHosts(),
+    });
+  }
+
+  // 沒有 target 時沿用 v1：所有已登記站點的網域 + env。
+  const hosts = new Set<string>(envAllowedHosts());
   let query = admin.from("webandsystem_list").select("id, domain_url");
   if (siteId) query = query.eq("id", siteId);
   const { data, error } = await query;
@@ -275,53 +411,271 @@ async function loadAllowedHosts(admin: DbClient, siteId: string): Promise<string
   return Array.from(hosts);
 }
 
-async function loadSiteDomain(admin: DbClient, siteId: string): Promise<string> {
-  if (!siteId) return "";
-  const { data, error } = await admin
-    .from("webandsystem_list")
-    .select("domain_url")
-    .eq("id", siteId)
-    .maybeSingle();
-  if (error) throw error;
-  return String(data?.domain_url || "").trim();
+// ---------------------------------------------------------------------------
+// 關鍵詞候選（含 GSC impressions，如實標示）
+// ---------------------------------------------------------------------------
+
+interface KeywordSourceRow {
+  keyword: string;
+  level: string;
+  search_volume: number | null;
+  target_page: string | null;
+  source: string;
+  impressions: number | null;
 }
 
-async function pickKeyword(admin: DbClient, siteId: string, pageUrl: string): Promise<string> {
-  if (!siteId) return "";
+async function loadKeywordSources(
+  admin: DbClient,
+  siteId: string,
+): Promise<KeywordSourceRow[]> {
+  if (!siteId) return [];
   const { data, error } = await admin
     .from("seo_keywords")
-    .select("keyword, level, target_page, search_volume")
+    .select("keyword, level, search_volume, target_page, source, gsc_site_url")
     .eq("website_profile_id", siteId)
-    .limit(200);
-  if (error || !data || data.length === 0) return "";
+    .limit(300);
+  if (error || !data) {
+    if (error) console.error("[alt-pilot] load seo_keywords", error.message);
+    return [];
+  }
 
-  const pagePath = (() => {
-    try {
-      return new URL(pageUrl).pathname;
-    } catch {
-      return "";
-    }
-  })();
+  const rows: KeywordSourceRow[] = data.map((row) => ({
+    keyword: String(row.keyword || ""),
+    level: String(row.level || "level_3"),
+    search_volume: row.search_volume == null ? null : Number(row.search_volume),
+    target_page: row.target_page ? String(row.target_page) : null,
+    source: String(row.source || "manual"),
+    impressions: null,
+  }));
 
-  const score = (row: { level?: string; target_page?: string | null; search_volume?: number | null }): number => {
-    let value = 0;
-    if (row.level === "level_1") value += 100;
-    else if (row.level === "level_2") value += 60;
-    else value += 30;
-    value += Math.min(50, Math.round(asNumber(row.search_volume) / 100));
-    if (row.target_page && pagePath) {
-      try {
-        const target = new URL(String(row.target_page), pageUrl).pathname;
-        if (target === pagePath) value += 200;
-      } catch {
-        if (String(row.target_page).includes(pagePath)) value += 80;
-      }
+  // GSC：只查這批關鍵字的曝光數（28 天），標成 impressions，不冒充 search_volume。
+  try {
+    const keywords = rows.map((row) => row.keyword).filter(Boolean).slice(0, 150);
+    if (keywords.length === 0) return rows;
+
+    const { data: sites, error: siteError } = await admin
+      .from("gsc_sites")
+      .select("site_url")
+      .eq("website_profile_id", siteId);
+    if (siteError || !sites || sites.length === 0) return rows;
+
+    const siteUrls = sites.map((site) => String(site.site_url || "")).filter(Boolean);
+    if (siteUrls.length === 0) return rows;
+
+    const cutoff = new Date(Date.now() - 28 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const { data: metrics, error: metricError } = await admin
+      .from("gsc_query_daily_metrics")
+      .select("query, impressions")
+      .in("site_url", siteUrls.slice(0, 10))
+      .in("query", keywords)
+      .gte("metric_date", cutoff)
+      .limit(5000);
+    if (metricError || !metrics) return rows;
+
+    const totals = new Map<string, number>();
+    for (const metric of metrics) {
+      const query = String(metric.query || "").trim().toLowerCase();
+      if (!query) continue;
+      totals.set(query, (totals.get(query) || 0) + asNumber(metric.impressions));
     }
-    return value;
+    for (const row of rows) {
+      const impressions = totals.get(row.keyword.trim().toLowerCase());
+      if (impressions != null) row.impressions = impressions;
+    }
+  } catch (error) {
+    console.error("[alt-pilot] load gsc impressions", error instanceof Error ? error.message : error);
+  }
+
+  return rows;
+}
+
+async function buildCandidatesForPage(
+  admin: DbClient,
+  siteId: string,
+  pageUrl: string,
+  canonicalUrl: string,
+): Promise<AltKeywordCandidate[]> {
+  const sources = await loadKeywordSources(admin, siteId);
+  if (sources.length === 0) return [];
+  return buildKeywordCandidates({
+    siteId,
+    pageUrl,
+    canonicalUrl,
+    keywords: sources,
+  });
+}
+
+/**
+ * 站點詞庫：用來偵測模型硬塞「不在本頁候選集、頁面也沒有」的 SEO 詞。
+ * 只取長度 ≥3 的詞，避免短詞誤判；上限 120 個。
+ */
+async function loadSiteVocabulary(
+  admin: DbClient,
+  siteId: string,
+  extraKeyword = "",
+): Promise<string[]> {
+  const sources = await loadKeywordSources(admin, siteId);
+  return siteVocabulary(
+    sources.map((source) => ({
+      id: "",
+      keyword: source.keyword,
+      level: source.level,
+      search_volume: source.search_volume,
+      impressions: source.impressions,
+      target_page: source.target_page,
+      source: source.source,
+      match: "site_related" as const,
+      score: 0,
+      reason: "",
+    })),
+    extraKeyword ? [extraKeyword] : [],
+  ).slice(0, 120);
+}
+
+// ---------------------------------------------------------------------------
+// analyze
+// ---------------------------------------------------------------------------
+
+const ALT_RETENTION_DAYS = 7;
+
+async function purgeExpiredAltRuns(admin: DbClient): Promise<void> {
+  const cutoff = new Date(Date.now() - ALT_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const { error } = await admin.from("alt_runs").delete().lt("created_at", cutoff);
+  if (error) console.error("[alt-pilot] purge expired runs", error);
+}
+
+/** 同步審計獨立保留期（不隨 run 七日清除）。 */
+async function purgeExpiredSyncJobs(admin: DbClient): Promise<void> {
+  const cutoff = new Date(
+    Date.now() - ALT_SYNC_RETENTION_DAYS * 24 * 60 * 60 * 1000,
+  ).toISOString();
+  const { error } = await admin.from("alt_sync_jobs").delete().lt("created_at", cutoff);
+  if (error && !isMissingTable(error)) console.error("[alt-pilot] purge expired sync jobs", error);
+}
+
+function imageHost(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "";
+  }
+}
+
+function imageContextExcerpt(image: AltImageCandidate): string {
+  return truncateText(
+    [image.nearbyHeading, image.nearbyCaption, image.nearbyParagraph]
+      .map((value) => normalizeWhitespace(value))
+      .filter(Boolean)
+      .join(" | "),
+    500,
+  );
+}
+
+function suggestionRowForImage(input: {
+  run: AltRunRow;
+  image: AltImageCandidate;
+  keyword: string;
+  keywordCandidates: AltKeywordCandidate[];
+  pageEvidence: AltPageContext["evidence"];
+}): Record<string, unknown> {
+  const { run, image, keyword, keywordCandidates, pageEvidence } = input;
+  return {
+    run_id: run.id,
+    image_url: image.url,
+    image_host: imageHost(image.url),
+    image_key: image.imageKey,
+    occurrence_index: image.occurrenceIndex,
+    dom_path: image.domPath,
+    resolved_srcset: image.resolvedSrcset,
+    source_attributes: image.sourceAttributes,
+    filename: image.filename,
+    location: image.location,
+    current_alt: image.currentAlt,
+    context_excerpt: imageContextExcerpt(image),
+    context_before: image.contextBefore,
+    context_after: image.contextAfter,
+    context_before_chars: image.contextBeforeChars,
+    context_after_chars: image.contextAfterChars,
+    local_evidence: image.localEvidence,
+    page_evidence: pageEvidence ?? null,
+    keyword_candidates: keywordCandidates,
+    decorative_reason: image.decorativeReason,
+    platform_mapping_status: image.platformMappingStatus,
+    used_local_evidence_ids: [],
+    used_keyword_candidate_ids: [],
+    uncertainties: [],
+    keyword,
+    decorative: image.decorative,
+    status: "pending" as const,
+    suggested_alt: "",
+    short_alt: "",
+    external_object_id: "",
+    mapping_method: "",
+    baseline_hash: buildBaselineHash({
+      imageUrl: image.url,
+      currentAlt: image.currentAlt,
+    }),
+    sync_status: "unsynced",
+    synced_at: null,
+    reviewed_by: null,
+    reviewed_at: null,
   };
+}
 
-  const best = [...data].sort((a, b) => score(b) - score(a))[0];
-  return normalizeWhitespace(String(best?.keyword || ""));
+async function persistAnalyzedImages(
+  admin: DbClient,
+  run: AltRunRow,
+  images: AltImageCandidate[],
+  keyword: string,
+  keywordCandidates: AltKeywordCandidate[],
+  pageEvidence: AltPageContext["evidence"],
+): Promise<void> {
+  const rows = images
+    .filter((image) => /^https?:\/\//i.test(image.url))
+    .map((image) => suggestionRowForImage({ run, image, keyword, keywordCandidates, pageEvidence }));
+  if (rows.length === 0) return;
+  const { error } = await admin
+    .from("alt_suggestions")
+    .upsert(rows, { onConflict: "run_id,image_key", ignoreDuplicates: true });
+  if (error) throw error;
+}
+
+async function loadRun(admin: DbClient, runId: string): Promise<AltRunRow> {
+  if (!runId) throw new AltRequestError("invalid_run", "缺少 run_id", 400);
+  const { data, error } = await admin.from("alt_runs").select("*").eq("id", runId).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new AltRequestError("not_found", "找不到這次 ALT 分析紀錄", 404);
+  return data as AltRunRow;
+}
+
+async function loadSuggestions(admin: DbClient, runId: string): Promise<AltSuggestionRow[]> {
+  const { data, error } = await admin
+    .from("alt_suggestions")
+    .select("*")
+    .eq("run_id", runId)
+    .order("occurrence_index", { ascending: true })
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return (data || []) as AltSuggestionRow[];
+}
+
+async function updateRunCounts(admin: DbClient, runId: string, model?: string): Promise<void> {
+  const suggestions = await loadSuggestions(admin, runId);
+  const generated = suggestions.filter((suggestion) =>
+    normalizeWhitespace(suggestion.suggested_alt).length > 0
+  ).length;
+  const approved = suggestions.filter((suggestion) => suggestion.status === "approved").length;
+
+  const { error } = await admin
+    .from("alt_runs")
+    .update({
+      generated_count: generated,
+      approved_count: approved,
+      status: generated > 0 ? "ready" : "analyzed",
+      ...(model ? { model } : {}),
+    })
+    .eq("id", runId);
+  if (error) throw error;
 }
 
 function pageFromRun(run: AltRunRow): AltPageContext {
@@ -359,10 +713,12 @@ function pageFromRun(run: AltRunRow): AltPageContext {
     skippedImageCount: 0,
     backgroundImageCount: 0,
     truncated: false,
+    evidence: (run.page_evidence as AltPageContext["evidence"]) ?? null,
+    renderMode: run.render_mode === "rendered" ? "rendered" : "static",
   };
 }
 
-function normalizeImageInputs(value: unknown, max: number): AltImageCandidate[] {
+function normalizeImageInputs(value: unknown, max: number, pageUrl: string): AltImageCandidate[] {
   if (!Array.isArray(value)) {
     throw new AltRequestError("invalid_images", "images 必須是陣列", 400);
   }
@@ -375,130 +731,72 @@ function normalizeImageInputs(value: unknown, max: number): AltImageCandidate[] 
     const record = item as Record<string, unknown>;
     const url = asString(record.url).trim();
     if (!/^https?:\/\//i.test(url)) continue;
-    if (seen.has(url)) continue;
-    seen.add(url);
 
-    images.push({
+    const occurrenceIndex = Math.max(
+      0,
+      Math.round(asNumber(record.occurrence_index ?? record.occurrenceIndex, images.length)),
+    );
+    const imageKey =
+      asString(record.image_key ?? record.imageKey).trim() ||
+      buildImageKey(pageUrl, url, occurrenceIndex);
+    if (seen.has(imageKey)) continue;
+    seen.add(imageKey);
+
+    const contextBefore = truncateText(asString(record.context_before ?? record.contextBefore), 200);
+    const contextAfter = truncateText(asString(record.context_after ?? record.contextAfter), 200);
+    const candidate: AltImageCandidate = {
       url,
       filename: truncateText(asString(record.filename), 120),
       location: asLocation(record.location),
       currentAlt: truncateText(asString(record.currentAlt ?? record.current_alt), 300),
-      hasAltAttr: Boolean(record.hasAltAttr),
+      hasAltAttr: Boolean(record.hasAltAttr ?? record.has_alt_attr),
       width: record.width == null ? null : Math.round(asNumber(record.width)) || null,
       height: record.height == null ? null : Math.round(asNumber(record.height)) || null,
-      ariaHidden: Boolean(record.ariaHidden),
+      ariaHidden: Boolean(record.ariaHidden ?? record.aria_hidden),
       role: asString(record.role),
       decorative: Boolean(record.decorative),
       skipReason: null,
-      nearbyHeading: truncateText(asString(record.nearbyHeading), 220),
-      nearbyCaption: truncateText(asString(record.nearbyCaption), 220),
-      nearbyParagraph: truncateText(asString(record.nearbyParagraph), 220),
-    });
+      nearbyHeading: truncateText(asString(record.nearbyHeading ?? record.nearby_heading), 220),
+      nearbyCaption: truncateText(asString(record.nearbyCaption ?? record.nearby_caption), 220),
+      nearbyParagraph: truncateText(asString(record.nearbyParagraph ?? record.nearby_paragraph), 220),
+      imageKey,
+      occurrenceIndex,
+      domPath: truncateText(asString(record.dom_path ?? record.domPath), 400),
+      sourceAttributes:
+        record.source_attributes && typeof record.source_attributes === "object"
+          ? (record.source_attributes as Record<string, string>)
+          : {},
+      resolvedSrcset: asString(record.resolved_srcset ?? record.resolvedSrcset),
+      contextBefore,
+      contextAfter,
+      contextBeforeChars: Array.from(contextBefore).length,
+      contextAfterChars: Array.from(contextAfter).length,
+      localContextLimited: Boolean(record.localContextLimited ?? record.local_context_limited),
+      localEvidence: [],
+      localEvidenceIds: [],
+      pageEvidenceId: asString(record.page_evidence_id ?? record.pageEvidenceId),
+      keywordCandidateIds: Array.isArray(record.keyword_candidate_ids)
+        ? (record.keyword_candidate_ids as unknown[]).map((id) => String(id)).filter(Boolean)
+        : [],
+      decorativeReason: asString(record.decorativeReason ?? record.decorative_reason),
+      platformMappingStatus: asMappingStatus(
+        record.platformMappingStatus ?? record.platform_mapping_status,
+      ),
+      platformHint: asString(record.platformHint ?? record.platform_hint),
+    };
+    candidate.localEvidence = buildLocalEvidence(candidate);
+    candidate.localEvidenceIds = candidate.localEvidence.map((evidence) => evidence.id);
 
+    images.push(candidate);
     if (images.length >= max) break;
   }
 
   return images;
 }
 
-function imageContextExcerpt(image: AltImageCandidate): string {
-  return truncateText(
-    [image.nearbyHeading, image.nearbyCaption, image.nearbyParagraph]
-      .map((value) => normalizeWhitespace(value))
-      .filter(Boolean)
-      .join(" | "),
-    500,
-  );
-}
-
-const ALT_RETENTION_DAYS = 7;
-
-async function purgeExpiredAltRuns(admin: DbClient): Promise<void> {
-  const cutoff = new Date(Date.now() - ALT_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const { error } = await admin.from("alt_runs").delete().lt("created_at", cutoff);
-  if (error) console.error("[alt-pilot] purge expired runs", error);
-}
-
-async function persistAnalyzedImages(
-  admin: DbClient,
-  runId: string,
-  images: AltImageCandidate[],
-  keyword: string,
-): Promise<void> {
-  const rows = images
-    .filter((image) => /^https?:\/\//i.test(image.url))
-    .map((image) => ({
-      run_id: runId,
-      image_url: image.url,
-      image_host: imageHost(image.url),
-      filename: image.filename,
-      location: image.location,
-      current_alt: image.currentAlt,
-      context_excerpt: imageContextExcerpt(image),
-      keyword,
-      decorative: image.decorative,
-      status: "pending" as const,
-      suggested_alt: "",
-      short_alt: "",
-    }));
-  if (rows.length === 0) return;
-  const { error } = await admin
-    .from("alt_suggestions")
-    .upsert(rows, { onConflict: "run_id,image_url", ignoreDuplicates: true });
-  if (error) console.error("[alt-pilot] persist analyzed images", error);
-}
-
-function imageHost(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return "";
-  }
-}
-
-function existingAltValues(suggestions: AltSuggestionRow[], excludeUrl: string): string[] {
-  return suggestions
-    .filter((suggestion) => suggestion.image_url !== excludeUrl && suggestion.status !== "rejected")
-    .map((suggestion) => normalizeWhitespace(suggestion.final_alt || suggestion.suggested_alt))
-    .filter(Boolean);
-}
-
-async function loadRun(admin: DbClient, runId: string): Promise<AltRunRow> {
-  if (!runId) throw new AltRequestError("invalid_run", "缺少 run_id", 400);
-  const { data, error } = await admin.from("alt_runs").select("*").eq("id", runId).maybeSingle();
-  if (error) throw error;
-  if (!data) throw new AltRequestError("not_found", "找不到這次 ALT 分析紀錄", 404);
-  return data as AltRunRow;
-}
-
-async function loadSuggestions(admin: DbClient, runId: string): Promise<AltSuggestionRow[]> {
-  const { data, error } = await admin
-    .from("alt_suggestions")
-    .select("*")
-    .eq("run_id", runId)
-    .order("created_at", { ascending: true });
-  if (error) throw error;
-  return (data || []) as AltSuggestionRow[];
-}
-
-async function updateRunCounts(admin: DbClient, runId: string, model?: string): Promise<void> {
-  const suggestions = await loadSuggestions(admin, runId);
-  const generated = suggestions.filter((suggestion) =>
-    normalizeWhitespace(suggestion.suggested_alt).length > 0
-  ).length;
-  const approved = suggestions.filter((suggestion) => suggestion.status === "approved").length;
-
-  const { error } = await admin
-    .from("alt_runs")
-    .update({
-      generated_count: generated,
-      approved_count: approved,
-      status: generated > 0 ? "ready" : "analyzed",
-      ...(model ? { model } : {}),
-    })
-    .eq("id", runId);
-  if (error) throw error;
-}
+// ---------------------------------------------------------------------------
+// generate
+// ---------------------------------------------------------------------------
 
 async function recordUsage(
   admin: DbClient,
@@ -532,16 +830,24 @@ interface GeneratedImageResult {
   risk: AltRisk;
 }
 
+interface GenerateContext {
+  keywordCandidates: AltKeywordCandidate[];
+  vocabulary: string[];
+  pageEvidence: AltPageContext["evidence"];
+  keyword: string;
+}
+
 async function generateForImage(params: {
   admin: DbClient;
   run: AltRunRow;
   image: AltImageCandidate;
   settings: AltSettingsRow;
-  keyword: string;
+  context: GenerateContext;
   existingAlts: string[];
   usage: UsageState;
+  imageCache: Map<string, { mimeType: string; base64: string; hash: string }>;
 }): Promise<GeneratedImageResult> {
-  const { admin, run, image, settings, keyword, existingAlts, usage } = params;
+  const { admin, run, image, settings, context, existingAlts, usage, imageCache } = params;
 
   if (isAltQuotaExceeded(usage.calls, usage.limit)) {
     throw new AltRequestError(
@@ -551,9 +857,28 @@ async function generateForImage(params: {
     );
   }
 
-  const fetched = await fetchImageBytes(image.url);
+  // 同 URL 多實例共用 Vision 資產，但各自保留上下文與同步目標。
+  let asset = imageCache.get(image.url);
+  if (!asset) {
+    const fetched = await fetchImageBytes(image.url);
+    asset = {
+      mimeType: fetched.mimeType,
+      base64: bytesToBase64(fetched.bytes),
+      hash: fetched.hash,
+    };
+    imageCache.set(image.url, asset);
+  }
+
   const page = pageFromRun(run);
-  const prompt = buildAltPrompt({ page, image, keyword, existingAlts });
+  const prompt = buildAltPrompt({
+    page,
+    image,
+    keyword: context.keyword,
+    keywordCandidates: context.keywordCandidates,
+    pageEvidence: context.pageEvidence,
+    localEvidence: image.localEvidence,
+    existingAlts,
+  });
 
   const callProvider = async (user: string): Promise<{ draft: AltSuggestionDraft; result: ProviderResult }> => {
     if (isAltQuotaExceeded(usage.calls, usage.limit)) {
@@ -563,8 +888,8 @@ async function generateForImage(params: {
     const result = await generateVision({
       system: prompt.system,
       user,
-      mimeType: fetched.mimeType,
-      base64: bytesToBase64(fetched.bytes),
+      mimeType: asset!.mimeType,
+      base64: asset!.base64,
       model: settings.model,
       fallbackModel: settings.fallback_model,
     });
@@ -586,9 +911,19 @@ async function generateForImage(params: {
     alt: attempt.draft.alt,
     page,
     image,
-    keyword,
+    keyword: context.keyword,
     existingAlts,
     decorative: attempt.draft.decorative,
+    keywordCandidates: context.keywordCandidates,
+    siteVocabulary: context.vocabulary,
+    pageEvidence: context.pageEvidence,
+    localEvidenceIds: image.localEvidenceIds,
+    draft: {
+      used_local_evidence_ids: attempt.draft.used_local_evidence_ids,
+      used_page_evidence: attempt.draft.used_page_evidence,
+      used_keyword_candidate_ids: attempt.draft.used_keyword_candidate_ids,
+      decorative_reason: attempt.draft.decorative_reason,
+    },
   });
   const issues = combineIssues(
     quality.issues,
@@ -599,29 +934,35 @@ async function generateForImage(params: {
   return {
     draft: attempt.draft,
     result: attempt.result,
-    imageHash: fetched.hash,
+    imageHash: asset.hash,
     issues,
     risk,
   };
 }
 
-async function upsertSuggestion(params: {
-  admin: DbClient;
-  run: AltRunRow;
+function suggestionPatchFromGenerated(input: {
   image: AltImageCandidate;
-  keyword: string;
   generated: GeneratedImageResult;
-}): Promise<AltSuggestionRow> {
-  const { admin, run, image, keyword, generated } = params;
-  const row = {
-    run_id: run.id,
-    image_url: image.url,
-    image_host: imageHost(image.url),
+  keyword: string;
+  keywordCandidates: AltKeywordCandidate[];
+  pageEvidence: AltPageContext["evidence"];
+}): Record<string, unknown> {
+  const { image, generated, keyword, keywordCandidates, pageEvidence } = input;
+  return {
     image_hash: generated.imageHash,
-    filename: image.filename,
-    location: image.location,
-    current_alt: image.currentAlt,
+    image_key: image.imageKey,
+    occurrence_index: image.occurrenceIndex,
+    dom_path: image.domPath,
+    resolved_srcset: image.resolvedSrcset,
+    source_attributes: image.sourceAttributes,
     context_excerpt: imageContextExcerpt(image),
+    context_before: image.contextBefore,
+    context_after: image.contextAfter,
+    context_before_chars: image.contextBeforeChars,
+    context_after_chars: image.contextAfterChars,
+    local_evidence: image.localEvidence,
+    page_evidence: pageEvidence ?? null,
+    keyword_candidates: keywordCandidates,
     suggested_alt: generated.draft.alt,
     short_alt: generated.draft.short_alt,
     alternatives: generated.draft.alternatives,
@@ -631,16 +972,48 @@ async function upsertSuggestion(params: {
     risk: generated.risk,
     issues: generated.issues,
     decorative: generated.draft.decorative,
+    decorative_reason: image.decorativeReason || generated.draft.decorative_reason,
     provider: generated.result.provider,
+    used_local_evidence_ids: generated.draft.used_local_evidence_ids,
+    used_keyword_candidate_ids: generated.draft.used_keyword_candidate_ids,
+    uncertainties: generated.draft.uncertainties,
     status: "pending",
     final_alt: null,
     reviewed_by: null,
     reviewed_at: null,
+    baseline_hash: buildBaselineHash({
+      imageUrl: image.url,
+      currentAlt: image.currentAlt,
+    }),
+    sync_status: "unsynced",
+    synced_at: null,
+  };
+}
+
+async function upsertGeneratedSuggestion(params: {
+  admin: DbClient;
+  run: AltRunRow;
+  image: AltImageCandidate;
+  keyword: string;
+  keywordCandidates: AltKeywordCandidate[];
+  pageEvidence: AltPageContext["evidence"];
+  generated: GeneratedImageResult;
+}): Promise<AltSuggestionRow> {
+  const { admin, image, keyword, keywordCandidates, pageEvidence, generated } = params;
+  const row = {
+    ...suggestionRowForImage({
+      run: params.run,
+      image,
+      keyword,
+      keywordCandidates,
+      pageEvidence,
+    }),
+    ...suggestionPatchFromGenerated({ image, generated, keyword, keywordCandidates, pageEvidence }),
   };
 
   const { data, error } = await admin
     .from("alt_suggestions")
-    .upsert(row, { onConflict: "run_id,image_url" })
+    .upsert(row, { onConflict: "run_id,image_key" })
     .select("*")
     .single();
   if (error) throw error;
@@ -657,38 +1030,38 @@ async function upsertFailedSuggestion(params: {
 }): Promise<AltSuggestionRow> {
   const { admin, run, image, keyword, code, message } = params;
   const row = {
-    run_id: run.id,
-    image_url: image.url,
-    image_host: imageHost(image.url),
+    ...suggestionRowForImage({
+      run,
+      image,
+      keyword,
+      keywordCandidates: [],
+      pageEvidence: null,
+    }),
     image_hash: null,
-    filename: image.filename,
-    location: image.location,
-    current_alt: image.currentAlt,
-    context_excerpt: imageContextExcerpt(image),
     suggested_alt: "",
     short_alt: "",
     alternatives: [],
     rationale: "",
-    keyword,
     confidence: 0,
     risk: "medium",
     issues: [{ id: code, severity: "hard", message: truncateText(message, 500) }],
-    decorative: image.decorative,
     provider: "",
     status: "failed",
     final_alt: null,
-    reviewed_by: null,
-    reviewed_at: null,
   };
 
   const { data, error } = await admin
     .from("alt_suggestions")
-    .upsert(row, { onConflict: "run_id,image_url" })
+    .upsert(row, { onConflict: "run_id,image_key" })
     .select("*")
     .single();
   if (error) throw error;
   return data as AltSuggestionRow;
 }
+
+// ---------------------------------------------------------------------------
+// handlers
+// ---------------------------------------------------------------------------
 
 async function handleDiscover(admin: DbClient, body: Record<string, unknown>) {
   const siteId = asString(body.site_id).trim();
@@ -755,14 +1128,131 @@ async function handleDiscover(admin: DbClient, body: Record<string, unknown>) {
   };
 }
 
-async function handleAnalyze(admin: DbClient, body: Record<string, unknown>, appUserId: string | null) {
+async function handleDiagnoseSite(admin: DbClient, body: Record<string, unknown>): Promise<AltDiagnoseResult> {
+  const siteId = asString(body.site_id).trim();
+  const siteTargetId = asString(body.site_target_id).trim();
+  const siteTarget = siteTargetId ? await loadSiteTargetById(admin, siteTargetId) : null;
+  const siteDomain = await loadSiteDomain(admin, siteId);
+  const rawUrl = asString(body.url).trim() || siteDomain || String(siteTarget?.canonical_url || "");
+
+  if (!rawUrl) {
+    throw new AltRequestError("invalid_url", "請提供要診斷的頁面 URL 或站點網域", 400);
+  }
+
+  let pageUrl: string;
+  try {
+    pageUrl = normalizePageUrl(rawUrl, siteDomain || undefined);
+  } catch (error) {
+    throw new AltRequestError(
+      "invalid_url",
+      error instanceof Error ? error.message : "頁面 URL 格式不正確",
+      400,
+    );
+  }
+
+  const allowedHosts = await loadAllowedHosts(admin, siteId, siteTarget);
+  const maxBytes = resolveHtmlByteLimit(Deno.env.get("ALT_MAX_HTML_BYTES"));
+  const diagnosed = await diagnoseSite(pageUrl, allowedHosts, { maxBytes });
+
+  const summary = diagnosed.ok ? summarizeHtml(diagnosed.html) : null;
+  const shell = summary
+    ? looksLikeJsShell({
+        html: diagnosed.html,
+        textChars: summary.textChars,
+        imageElements: summary.imageElements,
+        paragraphCount: summary.paragraphCount,
+        headingCount: summary.headingCount,
+      })
+    : { isShell: false, reasons: [] as string[] };
+  const rendererRequired = Boolean(shell.isShell);
+  const platformInfo = diagnosed.ok
+    ? detectPlatformFromHtml(diagnosed.html, diagnosed.finalUrl)
+    : { platform: 'unknown' as const, evidence: [] as string[] };
+
+  const sitePlatformValue = await loadSitePlatform(admin, siteId);
+  const platform = siteTarget?.platform && siteTarget.platform !== "unknown"
+    ? siteTarget.platform
+    : platformInfo.platform !== "unknown"
+      ? platformInfo.platform
+      : normalizePlatform(sitePlatformValue);
+
+  const errorCode = diagnosed.errorCode;
+  const notes: string[] = [];
+  if (summary) {
+    notes.push(`可讀文字 ${summary.textChars} 字、段落 ${summary.paragraphCount} 個、圖片 ${summary.imageElements} 個。`);
+  }
+  for (const reason of shell.reasons) notes.push(`JS 空殼特徵：${reason}`);
+  if (platformInfo.evidence.length > 0) notes.push(`平台特徵：${platformInfo.evidence.join('、')}`);
+  if (sitePlatformValue && platform !== normalizePlatform(sitePlatformValue)) {
+    notes.push(`站點主檔標記為 ${sitePlatformValue}，但頁面特徵指向 ${platform}，建議更新站點 target。`);
+  }
+  if (diagnosed.ok && rendererRequired && !rendererConfigured()) {
+    notes.push("需要渲染，但尚未設定 ALT_RENDERER_URL；analyze 會回 JS_RENDER_REQUIRED。");
+  }
+
+  const hops: AltDiagnoseHop[] = diagnosed.hops.map((hop) => ({
+    url: hop.url,
+    status: hop.status,
+    location: hop.location,
+    allowed: hop.allowed,
+    error_code: hop.error_code,
+    elapsed_ms: hop.elapsed_ms,
+  }));
+
+  return {
+    ok: diagnosed.ok,
+    input_url: pageUrl,
+    final_url: diagnosed.finalUrl,
+    http_status: diagnosed.httpStatus,
+    bytes: diagnosed.bytes,
+    elapsed_ms: diagnosed.elapsedMs,
+    renderer_required: rendererRequired,
+    render_mode: rendererRequired && rendererConfigured() ? "rendered" : "static",
+    platform,
+    allowed_hosts: allowedHosts,
+    hops,
+    error_code: errorCode,
+    error_message: diagnosed.errorMessage,
+    failure_class: failureClassOf(errorCode),
+    suggestions: failureSuggestions(errorCode, {
+      status: diagnosed.httpStatus,
+      host: (() => {
+        try {
+          return new URL(pageUrl).hostname;
+        } catch {
+          return '';
+        }
+      })(),
+      finalHost: (() => {
+        try {
+          return new URL(diagnosed.finalUrl).hostname;
+        } catch {
+          return '';
+        }
+      })(),
+    }),
+    title: summary?.title || "",
+    image_elements: summary?.imageElements ?? 0,
+    text_chars: summary?.textChars ?? 0,
+    notes,
+  };
+}
+
+async function handleAnalyze(
+  admin: DbClient,
+  body: Record<string, unknown>,
+  appUserId: string | null,
+): Promise<AltAnalyzeResponse> {
   const settings = await loadSettings(admin);
   if (!settings.enabled) {
     throw new AltRequestError("disabled", "ALT Pilot 已停用，請聯絡管理員。", 503);
   }
 
   const siteId = asString(body.site_id).trim();
+  const siteTargetId = asString(body.site_target_id).trim();
+  const siteTarget = siteTargetId ? await loadSiteTargetById(admin, siteTargetId) : null;
   const siteDomain = await loadSiteDomain(admin, siteId);
+
   let pageUrl: string;
   try {
     pageUrl = normalizePageUrl(asString(body.url), siteDomain || undefined);
@@ -774,9 +1264,94 @@ async function handleAnalyze(admin: DbClient, body: Record<string, unknown>, app
     );
   }
 
-  const allowedHosts = await loadAllowedHosts(admin, siteId);
-  const fetched = await fetchPageHtml(pageUrl, allowedHosts);
-  const analysis = analyzePage(fetched.html, fetched.finalUrl);
+  const requestedOffset = Math.max(0, Math.floor(asNumber(body.image_offset, 0)));
+  const requestedLimit = Math.max(
+    1,
+    Math.min(ALT_ANALYZE_WINDOW_MAX, Math.floor(asNumber(body.image_limit, ALT_ANALYZE_WINDOW_DEFAULT))),
+  );
+  const existingRunId = asString(body.run_id).trim();
+  let existingRun: AltRunRow | null = existingRunId ? await loadRun(admin, existingRunId) : null;
+  // 只有「接續既有 run」才允許非零 offset；新 run 一律從第 0 張開始建檔。
+  const offset = existingRun ? requestedOffset : 0;
+  if (existingRun) {
+    const current = normalizePageUrl(existingRun.page_url);
+    if (normalizeForCompare(current) !== normalizeForCompare(pageUrl)) {
+      throw new AltRequestError(
+        "run_page_mismatch",
+        "這次分析紀錄的頁面與要分批載入的頁面不同，請重新分析。",
+        400,
+      );
+    }
+  }
+
+  // 每個頁面最多 max_images_per_run 個實例；窗口本身也不得超過，
+  // 這樣就不會出現「已寫入超過上限」的半套狀態。
+  const coveredBefore = existingRun
+    ? (await loadSuggestions(admin, existingRun.id)).length
+    : 0;
+  const remaining = Math.max(0, settings.max_images_per_run - coveredBefore);
+  if (existingRun && remaining <= 0) {
+    throw new AltRequestError(
+      "too_many_images",
+      `這個頁面已建檔 ${coveredBefore} 張，達到 alt_settings.max_images_per_run = ${settings.max_images_per_run} 的上限。`,
+      400,
+    );
+  }
+  const limit = Math.max(1, Math.min(requestedLimit, remaining > 0 ? remaining : requestedLimit));
+
+  const allowedHosts = await loadAllowedHosts(admin, siteId, siteTarget);
+  const maxBytes = resolveHtmlByteLimit(Deno.env.get("ALT_MAX_HTML_BYTES"));
+
+  let fetched = await fetchPageHtml(pageUrl, allowedHosts, { maxBytes });
+  let renderMode: "static" | "rendered" = "static";
+  const notes: string[] = [];
+
+  let analysis = analyzePage(fetched.html, fetched.finalUrl, {
+    imageOffset: offset,
+    imageLimit: limit,
+    renderMode,
+  });
+
+  const shell = looksLikeJsShell({
+    html: fetched.html,
+    textChars: analysis.textChars,
+    imageElements: analysis.imageElements,
+    paragraphCount: analysis.page.paragraphs.length,
+    headingCount: [analysis.page.h1, ...analysis.page.h2s, ...analysis.page.h3s].filter(Boolean).length,
+  });
+
+  if (shell.isShell) {
+    if (!rendererConfigured()) {
+      throw new AltFetchError(
+        "JS_RENDER_REQUIRED",
+        `這頁是 JavaScript 空殼（${shell.reasons.join('；')}），需要瀏覽器渲染；請設定 ALT_RENDERER_URL 後重試。`,
+        422,
+      );
+    }
+    const rendered = await renderPage(pageUrl, { maxBytes });
+    renderMode = "rendered";
+    fetched = {
+      html: rendered.html,
+      finalUrl: rendered.finalUrl,
+      status: 200,
+      bytes: rendered.bytes,
+      elapsedMs: rendered.elapsedMs,
+      hops: fetched.hops,
+    };
+    notes.push(`靜態 HTML 是 JS 空殼，已用 ${rendered.renderer} 渲染後再分析。`);
+    analysis = analyzePage(fetched.html, fetched.finalUrl, {
+      imageOffset: offset,
+      imageLimit: limit,
+      renderMode,
+    });
+    if (analysis.images.length === 0 && analysis.page.paragraphs.length === 0) {
+      throw new AltFetchError(
+        'JS_RENDER_REQUIRED',
+        '渲染後仍然沒有可讀內容；頁面可能需要登入或被平台封鎖。',
+        422,
+      );
+    }
+  }
 
   if (analysis.images.length === 0 && analysis.page.paragraphs.length === 0) {
     throw new AltRequestError(
@@ -792,35 +1367,99 @@ async function handleAnalyze(admin: DbClient, body: Record<string, unknown>, app
     ),
   );
 
-  const keyword =
-    normalizeWhitespace(asString(body.keyword)) ||
-    (await pickKeyword(admin, siteId, pageUrl));
+  const keywordCandidates = await buildCandidatesForPage(
+    admin,
+    siteId,
+    pageUrl,
+    analysis.page.canonical,
+  );
+  const requestedKeyword = normalizeWhitespace(asString(body.keyword));
+  const keyword = requestedKeyword || pickPrimaryKeyword(keywordCandidates);
 
-  const { data: inserted, error } = await admin
-    .from("alt_runs")
-    .insert({
-      site_id: siteId || null,
-      page_url: pageUrl,
-      page_host: analysis.page.host,
-      page_title: analysis.page.title,
-      page_lang: analysis.page.lang,
-      page_hash: pageHash,
-      context_summary: analysis.page.summary,
-      keyword,
-      status: "analyzed",
-      image_count: analysis.images.length,
-      generated_count: 0,
-      approved_count: 0,
-      model: settings.model,
-      created_by: appUserId,
-    })
-    .select("*")
-    .single();
+  const pageEvidence = analysis.page.evidence ?? null;
+  if (pageEvidence) {
+    for (const image of analysis.images) {
+      image.pageEvidenceId = pageEvidence.id;
+      image.keywordCandidateIds = candidateIds(keywordCandidates);
+    }
+  }
 
-  if (error) throw error;
+  const detectedPlatform = detectPlatformFromHtml(fetched.html, fetched.finalUrl).platform;
+  const sitePlatformColumn = detectedPlatform !== "unknown" ? "" : await loadSitePlatform(admin, siteId);
+  const platform = siteTarget?.platform && siteTarget.platform !== "unknown"
+    ? siteTarget.platform
+    : detectedPlatform !== "unknown"
+      ? detectedPlatform
+      : normalizePlatform(sitePlatformColumn);
 
-  const run = inserted as AltRunRow;
-  await persistAnalyzedImages(admin, run.id, analysis.images, keyword);
+  let run: AltRunRow;
+  if (existingRun) {
+    const { data, error } = await admin
+      .from("alt_runs")
+      .update({
+        page_host: analysis.page.host,
+        page_title: analysis.page.title,
+        page_lang: analysis.page.lang,
+        page_hash: pageHash,
+        context_summary: analysis.page.summary,
+        keyword,
+        image_count: analysis.imageTotal,
+        image_total: analysis.imageElements,
+        image_offset: analysis.imageOffset,
+        image_limit: analysis.imageLimit,
+        page_evidence: pageEvidence,
+        keyword_candidates: keywordCandidates,
+        platform,
+        site_target_id: siteTarget?.id ?? existingRun.site_target_id ?? null,
+        render_mode: renderMode,
+      })
+      .eq("id", existingRun.id)
+      .select("*")
+      .single();
+    if (error) throw error;
+    run = data as AltRunRow;
+  } else {
+    const { data, error } = await admin
+      .from("alt_runs")
+      .insert({
+        site_id: siteId || null,
+        site_target_id: siteTarget?.id ?? null,
+        page_url: pageUrl,
+        page_host: analysis.page.host,
+        page_title: analysis.page.title,
+        page_lang: analysis.page.lang,
+        page_hash: pageHash,
+        context_summary: analysis.page.summary,
+        keyword,
+        status: "analyzed",
+        image_count: analysis.imageTotal,
+        image_total: analysis.imageElements,
+        image_offset: analysis.imageOffset,
+        image_limit: analysis.imageLimit,
+        page_evidence: pageEvidence,
+        keyword_candidates: keywordCandidates,
+        platform,
+        render_mode: renderMode,
+        generated_count: 0,
+        approved_count: 0,
+        model: settings.model,
+        created_by: appUserId,
+      })
+      .select("*")
+      .single();
+    if (error) throw error;
+    run = data as AltRunRow;
+  }
+
+  await persistAnalyzedImages(
+    admin,
+    run,
+    analysis.images,
+    keyword,
+    keywordCandidates,
+    pageEvidence,
+  );
+  await updateRunCounts(admin, run.id, settings.model);
   await purgeExpiredAltRuns(admin);
 
   return {
@@ -828,6 +1467,13 @@ async function handleAnalyze(admin: DbClient, body: Record<string, unknown>, app
     page: analysis.page,
     images: analysis.images,
     usage: await usageSummary(admin, settings),
+    image_total: analysis.imageTotal,
+    image_elements: analysis.imageElements,
+    image_offset: analysis.imageOffset,
+    image_limit: analysis.imageLimit,
+    has_more: analysis.hasMore,
+    render_mode: renderMode,
+    notes: [...notes, ...analysis.warnings],
   };
 }
 
@@ -838,14 +1484,16 @@ async function handleGenerate(admin: DbClient, body: Record<string, unknown>) {
   }
 
   const run = await loadRun(admin, asString(body.run_id));
-  const images = normalizeImageInputs(body.images, settings.max_images_per_call);
+  const images = normalizeImageInputs(body.images, settings.max_images_per_call, run.page_url);
   if (images.length === 0) {
     throw new AltRequestError("invalid_images", "請至少選擇一張可處理的圖片", 400);
   }
 
   const existing = await loadSuggestions(admin, run.id);
-  const existingUrls = new Set(existing.map((suggestion) => suggestion.image_url));
-  const newImageCount = images.filter((image) => !existingUrls.has(image.url)).length;
+  const existingKeys = new Set(existing.map((suggestion) => suggestion.image_key || suggestion.image_url));
+  const newImageCount = images.filter(
+    (image) => !existingKeys.has(image.imageKey),
+  ).length;
   if (existing.length + newImageCount > settings.max_images_per_run) {
     throw new AltRequestError(
       "too_many_images",
@@ -855,14 +1503,29 @@ async function handleGenerate(admin: DbClient, body: Record<string, unknown>) {
   }
 
   const keyword = normalizeWhitespace(asString(body.keyword) || run.keyword);
+  const keywordCandidates = Array.isArray(run.keyword_candidates)
+    ? (run.keyword_candidates as AltKeywordCandidate[])
+    : [];
+  const pageEvidence = (run.page_evidence as AltPageContext["evidence"]) ?? null;
+  const context: GenerateContext = {
+    keywordCandidates,
+    // 站點完整詞庫（不只本頁候選）才能偵測「非候選 SEO 詞」被硬塞。
+    vocabulary: await loadSiteVocabulary(admin, run.site_id || "", keyword),
+    pageEvidence,
+    keyword,
+  };
+
   const usageToday = await usageSummary(admin, settings);
   const usage: UsageState = { calls: usageToday.today, limit: usageToday.limit };
-  const existingByUrl = new Map(existing.map((suggestion) => [suggestion.image_url, suggestion]));
+  const existingByKey = new Map(
+    existing.map((suggestion) => [suggestion.image_key || suggestion.image_url, suggestion]),
+  );
   const results: AltSuggestionRow[] = [];
-  const errors: Array<{ image_url: string; code: string; error: string }> = [];
+  const errors: Array<{ image_url: string; image_key?: string; code: string; error: string }> = [];
+  const imageCache = new Map<string, { mimeType: string; base64: string; hash: string }>();
 
   for (const image of images) {
-    const previous = existingByUrl.get(image.url);
+    const previous = existingByKey.get(image.imageKey);
     if (previous?.status === "approved") {
       results.push(previous);
       continue;
@@ -871,6 +1534,7 @@ async function handleGenerate(admin: DbClient, body: Record<string, unknown>) {
     if (isAltQuotaExceeded(usage.calls, usage.limit)) {
       errors.push({
         image_url: image.url,
+        image_key: image.imageKey,
         code: "quota_exceeded",
         error: "今日 ALT 生成次數已達上限。",
       });
@@ -883,14 +1547,20 @@ async function handleGenerate(admin: DbClient, body: Record<string, unknown>) {
         run,
         image,
         settings,
-        keyword,
-        existingAlts: existingAltValues(
-          [...existing, ...results],
-          image.url,
-        ),
+        context,
+        existingAlts: existingAlts(existing, image.imageKey),
         usage,
+        imageCache,
       });
-      const suggestion = await upsertSuggestion({ admin, run, image, keyword, generated });
+      const suggestion = await upsertGeneratedSuggestion({
+        admin,
+        run,
+        image,
+        keyword,
+        keywordCandidates,
+        pageEvidence,
+        generated,
+      });
       results.push(suggestion);
     } catch (error) {
       const code = error instanceof AltRequestError
@@ -916,7 +1586,7 @@ async function handleGenerate(admin: DbClient, body: Record<string, unknown>) {
       } catch (insertError) {
         console.error("[alt-pilot] failed suggestion insert", insertError);
       }
-      errors.push({ image_url: image.url, code, error: message });
+      errors.push({ image_url: image.url, image_key: image.imageKey, code, error: message });
       if (code === "quota_exceeded") break;
     }
   }
@@ -928,6 +1598,17 @@ async function handleGenerate(admin: DbClient, body: Record<string, unknown>) {
     errors,
     usage: await usageSummary(admin, settings),
   };
+}
+
+function existingAlts(suggestions: AltSuggestionRow[], excludeKey: string): string[] {
+  return suggestions
+    .filter(
+      (suggestion) =>
+        (suggestion.image_key || suggestion.image_url) !== excludeKey &&
+        suggestion.status !== "rejected",
+    )
+    .map((suggestion) => normalizeWhitespace(suggestion.final_alt || suggestion.suggested_alt))
+    .filter(Boolean);
 }
 
 async function handleRegenerate(admin: DbClient, body: Record<string, unknown>) {
@@ -950,25 +1631,58 @@ async function handleRegenerate(admin: DbClient, body: Record<string, unknown>) 
   const run = await loadRun(admin, String(suggestion.run_id));
   const existing = await loadSuggestions(admin, run.id);
   const keyword = normalizeWhitespace(asString(body.keyword) || run.keyword);
+  const keywordCandidates = Array.isArray(run.keyword_candidates)
+    ? (run.keyword_candidates as AltKeywordCandidate[])
+    : [];
+  const pageEvidence = (run.page_evidence as AltPageContext["evidence"]) ?? null;
+  const context: GenerateContext = {
+    keywordCandidates,
+    vocabulary: await loadSiteVocabulary(admin, run.site_id || "", keyword),
+    pageEvidence,
+    keyword,
+  };
   const usageToday = await usageSummary(admin, settings);
   const usage: UsageState = { calls: usageToday.today, limit: usageToday.limit };
 
+  const record = suggestion as Record<string, unknown>;
+  const localEvidence = Array.isArray(record.local_evidence)
+    ? (record.local_evidence as AltImageCandidate["localEvidence"])
+    : [];
   const image: AltImageCandidate = {
-    url: String(suggestion.image_url),
-    filename: String(suggestion.filename || ""),
-    location: asLocation(suggestion.location),
-    currentAlt: String(suggestion.current_alt || ""),
+    url: String(record.image_url),
+    filename: String(record.filename || ""),
+    location: asLocation(record.location),
+    currentAlt: String(record.current_alt || ""),
     hasAltAttr: true,
     width: null,
     height: null,
     ariaHidden: false,
     role: "",
-    decorative: Boolean(suggestion.decorative),
+    decorative: Boolean(record.decorative),
     skipReason: null,
     nearbyHeading: "",
     nearbyCaption: "",
-    nearbyParagraph: String(suggestion.context_excerpt || ""),
+    nearbyParagraph: String(record.context_excerpt || ""),
+    imageKey: String(record.image_key || ""),
+    occurrenceIndex: Number(record.occurrence_index) || 0,
+    domPath: String(record.dom_path || ""),
+    sourceAttributes: (record.source_attributes as Record<string, string>) || {},
+    resolvedSrcset: String(record.resolved_srcset || ""),
+    contextBefore: String(record.context_before || ""),
+    contextAfter: String(record.context_after || ""),
+    contextBeforeChars: Number(record.context_before_chars) || 0,
+    contextAfterChars: Number(record.context_after_chars) || 0,
+    localContextLimited: false,
+    localEvidence,
+    localEvidenceIds: localEvidence.map((evidence) => evidence.id),
+    pageEvidenceId: pageEvidence?.id || "",
+    keywordCandidateIds: candidateIds(keywordCandidates),
+    decorativeReason: String(record.decorative_reason || ""),
+    platformMappingStatus: asMappingStatus(record.platform_mapping_status),
+    platformHint: "",
   };
+
+  const imageCache = new Map<string, { mimeType: string; base64: string; hash: string }>();
 
   try {
     const generated = await generateForImage({
@@ -976,30 +1690,23 @@ async function handleRegenerate(admin: DbClient, body: Record<string, unknown>) 
       run,
       image,
       settings,
-      keyword,
-      existingAlts: existingAltValues(existing, image.url),
+      context,
+      existingAlts: existingAlts(existing, image.imageKey),
       usage,
+      imageCache,
     });
 
     const { data: updated, error: updateError } = await admin
       .from("alt_suggestions")
-      .update({
-        image_hash: generated.imageHash,
-        suggested_alt: generated.draft.alt,
-        short_alt: generated.draft.short_alt,
-        alternatives: generated.draft.alternatives,
-        rationale: generated.draft.rationale,
-        keyword,
-        confidence: generated.draft.confidence,
-        risk: generated.risk,
-        issues: generated.issues,
-        decorative: generated.draft.decorative,
-        provider: generated.result.provider,
-        status: "pending",
-        final_alt: null,
-        reviewed_by: null,
-        reviewed_at: null,
-      })
+      .update(
+        suggestionPatchFromGenerated({
+          image,
+          generated,
+          keyword,
+          keywordCandidates,
+          pageEvidence,
+        }),
+      )
       .eq("id", suggestionId)
       .select("*")
       .single();
@@ -1034,11 +1741,11 @@ async function handleRegenerate(admin: DbClient, body: Record<string, unknown>) 
   }
 }
 
-async function handleVerify(admin: DbClient, body: Record<string, unknown>) {
+async function handleVerify(admin: DbClient, body: Record<string, unknown>): Promise<AltVerifyResult> {
   const run = await loadRun(admin, asString(body.run_id));
   const allowedHosts = await loadAllowedHosts(admin, run.site_id || "");
   const fetched = await fetchPageHtml(run.page_url, allowedHosts);
-  const analysis = analyzePage(fetched.html, fetched.finalUrl);
+  const analysis = analyzePage(fetched.html, fetched.finalUrl, { imageLimit: 500 });
   const suggestions = await loadSuggestions(admin, run.id);
   const approved = suggestions.filter(
     (suggestion) =>
@@ -1048,19 +1755,36 @@ async function handleVerify(admin: DbClient, body: Record<string, unknown>) {
       (suggestion.decorative || normalizeWhitespace(suggestion.final_alt || suggestion.suggested_alt).length > 0),
   );
 
-  const byUrl = new Map(analysis.images.map((image) => [image.url, image]));
-  const missing: Array<{ image_url: string; expected: string; actual: string }> = [];
+  const byKey = new Map(
+    analysis.images.map((image) => [image.imageKey, image]),
+  );
+  const byUrl = new Map<string, AltImageCandidate[]>();
+  for (const image of analysis.images) {
+    const key = normalizeAssetUrl(image.url);
+    const list = byUrl.get(key) || [];
+    list.push(image);
+    byUrl.set(key, list);
+  }
+
+  const missing: AltVerifyResult["missing"] = [];
   let matched = 0;
 
   for (const suggestion of approved) {
     const expected = normalizeWhitespace(suggestion.final_alt || suggestion.suggested_alt);
-    const image = byUrl.get(suggestion.image_url);
+    const key = String(suggestion.image_key || "");
+    let image = key ? byKey.get(key) : undefined;
+    if (!image) {
+      const sameUrl = byUrl.get(normalizeAssetUrl(suggestion.image_url)) || [];
+      const occurrence = Number(suggestion.occurrence_index) || 0;
+      image = sameUrl[Math.min(occurrence, Math.max(0, sameUrl.length - 1))];
+    }
     const actual = image ? image.currentAlt : "";
     if (normalizeForCompare(actual) === normalizeForCompare(expected)) {
       matched += 1;
     } else {
       missing.push({
         image_url: suggestion.image_url,
+        image_key: suggestion.image_key || undefined,
         expected,
         actual,
       });
@@ -1071,6 +1795,9 @@ async function handleVerify(admin: DbClient, body: Record<string, unknown>) {
     checked: approved.length,
     matched,
     missing,
+    note: analysis.hasMore
+      ? `這頁有 ${analysis.imageTotal} 個圖片實例，驗證只比對前 ${analysis.images.length} 個。`
+      : undefined,
   };
 }
 
@@ -1091,6 +1818,99 @@ async function handleDeleteRun(
   return { deleted: runId };
 }
 
+function requireSyncManager(roleTag: string | null): void {
+  if (!canManageAltPilot(roleTag)) {
+    throw new AltRequestError(
+      "forbidden",
+      "自動寫入會直接修改線上網站，只有管理人員可以執行；其他人可用 CSV／手動指引。",
+      403,
+    );
+  }
+}
+
+async function handleListSiteTargets(admin: DbClient) {
+  const ready = await altSyncSchemaReady(admin);
+  if (!ready) {
+    return { schema_ready: false, targets: [] as AltSiteTargetRow[] };
+  }
+  return { schema_ready: true, targets: await loadSiteTargets(admin) };
+}
+
+async function handleSaveSiteTarget(
+  admin: DbClient,
+  body: Record<string, unknown>,
+  roleTag: string | null,
+) {
+  requireSyncManager(roleTag);
+  const target = await saveSiteTarget(admin, body.target ?? body);
+  return { target };
+}
+
+async function handlePreflight(
+  admin: DbClient,
+  body: Record<string, unknown>,
+  appUserId: string | null,
+) {
+  await purgeExpiredSyncJobs(admin);
+  return buildPreflight(admin, {
+    runId: asString(body.run_id).trim(),
+    siteTargetId: asString(body.site_target_id).trim() || undefined,
+    suggestionIds: Array.isArray(body.suggestion_ids)
+      ? (body.suggestion_ids as unknown[]).map((id) => String(id)).filter(Boolean)
+      : undefined,
+    appUserId,
+  });
+}
+
+async function handleSyncApproved(
+  admin: DbClient,
+  body: Record<string, unknown>,
+  roleTag: string | null,
+) {
+  requireSyncManager(roleTag);
+  return executeSync(admin, {
+    jobId: asString(body.job_id).trim(),
+    confirm: body.confirm === true,
+    publish: body.publish === true ? true : body.publish === false ? false : undefined,
+  });
+}
+
+async function handleRetrySyncItem(
+  admin: DbClient,
+  body: Record<string, unknown>,
+  roleTag: string | null,
+) {
+  requireSyncManager(roleTag);
+  return retrySyncItem(admin, {
+    jobId: asString(body.job_id).trim(),
+    itemId: asString(body.item_id).trim(),
+  });
+}
+
+async function handleVerifySync(
+  admin: DbClient,
+  body: Record<string, unknown>,
+  roleTag: string | null,
+) {
+  requireSyncManager(roleTag);
+  const jobId = asString(body.job_id).trim();
+  const bundle = await loadJobBundle(admin, jobId);
+  const target = bundle.job.site_target_id
+    ? await loadSiteTargetById(admin, String(bundle.job.site_target_id))
+    : null;
+  const allowedHosts = await loadAllowedHosts(
+    admin,
+    String(bundle.job.site_id || target?.site_id || ""),
+    target,
+  );
+  return verifySync(admin, { jobId, allowedHosts });
+}
+
+async function handleSyncJob(admin: DbClient, body: Record<string, unknown>) {
+  const bundle = await loadJobBundle(admin, asString(body.job_id).trim());
+  return { job: bundle.job, items: bundle.items };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders, status: 200 });
@@ -1107,6 +1927,9 @@ Deno.serve(async (req: Request) => {
 
     if (action === "discover") {
       return jsonResponse({ ok: true, data: await handleDiscover(admin, body) });
+    }
+    if (action === "diagnose_site") {
+      return jsonResponse({ ok: true, data: await handleDiagnoseSite(admin, body) });
     }
     if (action === "analyze") {
       return jsonResponse({ ok: true, data: await handleAnalyze(admin, body, auth.appUserId) });
@@ -1126,10 +1949,49 @@ Deno.serve(async (req: Request) => {
         data: await handleDeleteRun(admin, body, auth.appRoleTag),
       });
     }
+    if (action === "list_site_targets") {
+      return jsonResponse({ ok: true, data: await handleListSiteTargets(admin) });
+    }
+    if (action === "save_site_target") {
+      return jsonResponse({
+        ok: true,
+        data: await handleSaveSiteTarget(admin, body, auth.appRoleTag),
+      });
+    }
+    if (action === "preflight_sync") {
+      return jsonResponse({
+        ok: true,
+        data: await handlePreflight(admin, body, auth.appUserId),
+      });
+    }
+    if (action === "sync_approved") {
+      return jsonResponse({
+        ok: true,
+        data: await handleSyncApproved(admin, body, auth.appRoleTag),
+      });
+    }
+    if (action === "retry_sync_item") {
+      return jsonResponse({
+        ok: true,
+        data: await handleRetrySyncItem(admin, body, auth.appRoleTag),
+      });
+    }
+    if (action === "verify_sync") {
+      return jsonResponse({
+        ok: true,
+        data: await handleVerifySync(admin, body, auth.appRoleTag),
+      });
+    }
+    if (action === "sync_job") {
+      return jsonResponse({ ok: true, data: await handleSyncJob(admin, body) });
+    }
 
     return errorResponse("invalid_action", `未知的 action：${action || "（空白）"}`, 400);
   } catch (error) {
     if (error instanceof AltRequestError) {
+      return errorResponse(error.code, error.message, error.status);
+    }
+    if (error instanceof AltSyncRequestError) {
       return errorResponse(error.code, error.message, error.status);
     }
     if (error instanceof AltFetchError) {
@@ -1144,7 +2006,14 @@ Deno.serve(async (req: Request) => {
     if (isMissingTable(error)) {
       return errorResponse(
         "schema_missing",
-        "ALT Pilot 功能尚未啟用，請先執行 migration（20261125183000_alt_pilot.sql）。",
+        `ALT Pilot 資料表尚未建立，請先執行 migration（20261125183000_alt_pilot.sql、${ALT_SYNC_MIGRATION_FILE}）。`,
+        500,
+      );
+    }
+    if (isMissingColumn(error)) {
+      return errorResponse(
+        "schema_missing",
+        `ALT Pilot v2 欄位尚未建立，請先執行 migration（${ALT_SYNC_MIGRATION_FILE}）。`,
         500,
       );
     }

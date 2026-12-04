@@ -77,6 +77,62 @@ export function truncateText(input: string, maxChars: number, suffix = '…'): s
   return `${chars.slice(0, limit - Array.from(suffix).length).join('')}${suffix}`;
 }
 
+const WORD_CHAR = /[A-Za-z0-9\u00C0-\u024F\u0400-\u04FF'’-]/;
+const IS_CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/;
+
+function isWordChar(char: string | undefined): boolean {
+  return Boolean(char) && WORD_CHAR.test(String(char));
+}
+
+function isBoundary(char: string | undefined): boolean {
+  if (!char) return true;
+  if (IS_CJK.test(char)) return true;
+  return !isWordChar(char);
+}
+
+export interface AltContextSlice {
+  text: string;
+  chars: number;
+}
+
+/**
+ * 取「前文」尾段：最多 maxChars 個 Unicode 字元，且不從半個英文單詞開始。
+ * 中文沒有空格，逐字邊界即可。回傳實際長度讓 UI／DB 保存。
+ */
+export function sliceContextBefore(input: string, maxChars: number): AltContextSlice {
+  const text = normalizeWhitespace(input);
+  const chars = Array.from(text);
+  if (chars.length <= maxChars) return { text, chars: chars.length };
+  const start = chars.length - Math.max(0, maxChars);
+  if (start <= 0) return { text, chars: chars.length };
+  let cut = start;
+  // 起點落在英文單詞中間時，往後推到詞邊界；最多推 24 個字元，避免整段被丟掉。
+  let guard = 0;
+  while (cut < chars.length && !isBoundary(chars[cut - 1]) && guard < 24) {
+    cut += 1;
+    guard += 1;
+  }
+  const slice = chars.slice(cut).join('').trimStart();
+  return { text: slice, chars: Array.from(slice).length };
+}
+
+/**
+ * 取「後文」前段：最多 maxChars 個 Unicode 字元，且不切在半個英文單詞中間。
+ */
+export function sliceContextAfter(input: string, maxChars: number): AltContextSlice {
+  const text = normalizeWhitespace(input);
+  const chars = Array.from(text);
+  if (chars.length <= maxChars) return { text, chars: chars.length };
+  let end = Math.max(0, maxChars);
+  let guard = 0;
+  while (end > 0 && end < chars.length && isWordChar(chars[end - 1]) && isWordChar(chars[end]) && guard < 24) {
+    end -= 1;
+    guard += 1;
+  }
+  const slice = chars.slice(0, end).join('').trimEnd();
+  return { text: slice, chars: Array.from(slice).length };
+}
+
 /** 中文字逐字計、英文以詞計；用來顯示頁面字數，不用於精確語言統計。 */
 export function countWords(input: string): number {
   const text = String(input ?? '');

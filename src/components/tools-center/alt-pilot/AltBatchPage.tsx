@@ -70,6 +70,8 @@ interface BatchPageResult {
   runId?: string;
   title?: string;
   imageCount?: number;
+  /** 這次實際建檔的圖片實例數；小於 imageCount 代表還有窗口未載入。 */
+  processed?: number;
   missing?: number;
   duplicates?: number;
   tooLong?: number;
@@ -99,7 +101,8 @@ function resultFromBundle(run: AltRunRow, suggestions: AltSuggestionRow[]): Batc
     status: run.status === 'failed' ? 'error' : 'done',
     runId: run.id,
     title: run.page_title,
-    imageCount: audit.imageCount || run.image_count,
+    imageCount: Math.max(run.image_count, audit.imageCount),
+    processed: audit.imageCount,
     missing: audit.missing,
     duplicates: audit.duplicates,
     tooLong: audit.tooLong,
@@ -386,7 +389,8 @@ export function AltBatchPage({
               status: 'done',
               runId: data.run.id,
               title: data.page.title || data.run.page_title,
-              imageCount: audit.imageCount,
+              imageCount: Math.max(data.image_total ?? data.run.image_count ?? images.length, images.length),
+              processed: images.length,
               missing: audit.missing,
               duplicates: audit.duplicates,
               tooLong: audit.tooLong,
@@ -773,7 +777,14 @@ export function AltBatchPage({
                         </p>
                         <p className="truncate text-[10px] text-muted-foreground">{url}</p>
                       </TableCell>
-                      <TableCell className="text-[12px]">{result?.imageCount ?? '—'}</TableCell>
+                      <TableCell className="text-[12px]">
+                        {result?.imageCount ?? '—'}
+                        {result?.processed != null && result.imageCount != null && result.processed < result.imageCount ? (
+                          <span className="ml-1 text-[10px] text-amber-700">
+                            （已建檔 {result.processed}）
+                          </span>
+                        ) : null}
+                      </TableCell>
                       <TableCell className="text-[12px] text-amber-700">{result?.missing ?? '—'}</TableCell>
                       <TableCell className="text-[12px] text-rose-700">{result?.duplicates ?? '—'}</TableCell>
                       <TableCell className="text-[12px] text-rose-700">{result?.tooLong ?? '—'}</TableCell>

@@ -121,6 +121,8 @@ export function pageFromRunRow(run: AltRunRow): AltPageContext {
     skippedImageCount: 0,
     backgroundImageCount: 0,
     truncated: false,
+    evidence: run.page_evidence ?? null,
+    renderMode: run.render_mode === 'rendered' ? 'rendered' : 'static',
   };
 }
 
@@ -140,7 +142,34 @@ export function imageFromSuggestion(suggestion: AltSuggestionRow): AltImageCandi
     nearbyHeading: '',
     nearbyCaption: '',
     nearbyParagraph: suggestion.context_excerpt,
+    imageKey: suggestion.image_key || suggestion.image_url,
+    occurrenceIndex: suggestion.occurrence_index,
+    domPath: suggestion.dom_path,
+    sourceAttributes: suggestion.source_attributes,
+    resolvedSrcset: suggestion.resolved_srcset,
+    contextBefore: suggestion.context_before,
+    contextAfter: suggestion.context_after,
+    contextBeforeChars: suggestion.context_before_chars,
+    contextAfterChars: suggestion.context_after_chars,
+    localContextLimited: !suggestion.context_before && !suggestion.context_after &&
+      !suggestion.context_excerpt,
+    localEvidence: suggestion.local_evidence,
+    localEvidenceIds: suggestion.local_evidence.map((evidence) => evidence.id),
+    pageEvidenceId: suggestion.page_evidence?.id || '',
+    keywordCandidateIds: suggestion.keyword_candidates.map((candidate) => candidate.id),
+    decorativeReason: suggestion.decorative_reason,
+    platformMappingStatus: suggestion.platform_mapping_status,
+    platformHint: '',
   };
+}
+
+/** 圖片實例的 UI 身分：優先 image_key（同 URL 多實例才不會互相覆蓋）。 */
+export function imageIdentity(image: Pick<AltImageCandidate, 'imageKey' | 'url'>): string {
+  return image.imageKey || image.url;
+}
+
+export function suggestionIdentity(suggestion: Pick<AltSuggestionRow, 'image_key' | 'image_url'>): string {
+  return suggestion.image_key || suggestion.image_url;
 }
 
 export function rowsFromSuggestions(suggestions: AltSuggestionRow[]): AltRow[] {

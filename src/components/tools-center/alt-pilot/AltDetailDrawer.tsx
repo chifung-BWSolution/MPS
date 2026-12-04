@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Copy, ImageOff, RefreshCw, Sparkles } from 'lucide-react';
+import { CheckCircle2, Copy, ImageOff, RefreshCw, RotateCcw, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -9,9 +9,26 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import type { AltImageCandidate, AltRow } from '@/lib/altTypes.ts';
+import { ALT_MAPPING_STATUS_LABELS, ALT_SYNC_STATUS_LABELS } from '@/lib/altTypes.ts';
 import { cn } from '@/lib/utils';
 import { AltIssueHint, AltLocationBadge, AltRiskBadge, AltStatusPill } from './AltBadges';
 import { displayAlt, formatDateTime, formatPercent, hasGeneratedAlt } from './AltPilotUtils';
+
+function mappingLabel(status: string): string {
+  const key = status as keyof typeof ALT_MAPPING_STATUS_LABELS;
+  return ALT_MAPPING_STATUS_LABELS[key] || status || '未映射';
+}
+
+function syncLabel(status: string | undefined | null): string {
+  if (!status || status === 'unsynced') return '未同步';
+  if (status === 'synced') return '已同步';
+  if (status === 'conflict') return '內容衝突';
+  if (status === 'unsupported') return '不支援自動寫入';
+  if (status === 'failed') return '同步失敗';
+  if (status === 'pending') return '待同步';
+  const key = status as keyof typeof ALT_SYNC_STATUS_LABELS;
+  return ALT_SYNC_STATUS_LABELS[key] || status;
+}
 
 export interface AltDetailDrawerProps {
   row: AltRow | null;
@@ -51,6 +68,8 @@ export function AltDetailDrawer({
   const generated = hasGeneratedAlt(suggestion);
   const savedAlt = displayAlt(suggestion);
   const draftAlt = suggestion?.suggested_alt || '';
+  const pageEvidence = suggestion?.page_evidence ?? null;
+  const candidateKeywords = suggestion?.keyword_candidates ?? [];
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -163,6 +182,142 @@ export function AltDetailDrawer({
                 </section>
               ) : null}
 
+              <section className="space-y-2">
+                <h3 className="text-[12px] font-semibold text-[#0d1a2d]">
+                  局部上下文（前 {row.image.contextBeforeChars} 字 · 後 {row.image.contextAfterChars} 字）
+                </h3>
+                {row.image.localContextLimited ? (
+                  <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                    局部上下文不足：這張圖前後沒有可讀文字，建議保守描述或人工確認。
+                  </p>
+                ) : null}
+                <div className="space-y-1.5">
+                  <div className="rounded-md border border-border bg-[#f8fafc] p-3">
+                    <p className="mb-1 text-[10px] font-medium text-muted-foreground">前文（最多 200 字）</p>
+                    <p className="text-[12px] leading-relaxed text-[#0d1a2d]">
+                      {row.image.contextBefore || '（沒有前文）'}
+                    </p>
+                  </div>
+                  <div className="rounded-md border border-border bg-[#f8fafc] p-3">
+                    <p className="mb-1 text-[10px] font-medium text-muted-foreground">後文（最多 200 字）</p>
+                    <p className="text-[12px] leading-relaxed text-[#0d1a2d]">
+                      {row.image.contextAfter || '（沒有後文）'}
+                    </p>
+                  </div>
+                </div>
+              </section>
+
+              {row.image.localEvidence.length > 0 ? (
+                <section className="space-y-2">
+                  <h3 className="text-[12px] font-semibold text-[#0d1a2d]">局部證據</h3>
+                  <ul className="space-y-1.5">
+                    {row.image.localEvidence.map((evidence) => {
+                      const used = suggestion?.used_local_evidence_ids.includes(evidence.id);
+                      return (
+                        <li
+                          key={evidence.id}
+                          className={cn(
+                            'rounded-md border px-3 py-2 text-[11px] leading-relaxed',
+                            used
+                              ? 'border-teal-200 bg-[#f0fdfa] text-[#0d1a2d]'
+                              : 'border-border bg-[#f8fafc] text-muted-foreground',
+                          )}
+                        >
+                          <span className="mr-1 rounded bg-white px-1 font-mono text-[10px] text-muted-foreground">
+                            {evidence.id}
+                          </span>
+                          <span className="text-[10px] text-muted-foreground">
+                            {evidence.kind} · {evidence.chars} 字
+                          </span>
+                          <p className="mt-0.5">{evidence.text}</p>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p className="text-[10px] text-muted-foreground">
+                    綠色代表模型宣稱使用；實際採用與否仍以 ALT 內容與品質規則為準。
+                  </p>
+                </section>
+              ) : null}
+
+              {pageEvidence ? (
+                <section className="space-y-2">
+                  <h3 className="text-[12px] font-semibold text-[#0d1a2d]">全頁證據</h3>
+                  <div className="space-y-1.5 rounded-md border border-border bg-[#f8fafc] p-3 text-[11px] leading-relaxed text-muted-foreground">
+                    <p>
+                      <span className="text-[#0d1a2d]">ID：</span>
+                      <span className="font-mono text-[10px]">{pageEvidence.id}</span>
+                    </p>
+                    <p>
+                      <span className="text-[#0d1a2d]">意圖／受眾：</span>
+                      {pageEvidence.intent} · {pageEvidence.audience}
+                    </p>
+                    <p>
+                      <span className="text-[#0d1a2d]">主題：</span>
+                      {pageEvidence.topics.join('、') || '（無）'}
+                    </p>
+                    {pageEvidence.entities.length > 0 ? (
+                      <p>
+                        <span className="text-[#0d1a2d]">實體：</span>
+                        {pageEvidence.entities.join('、')}
+                      </p>
+                    ) : null}
+                    {pageEvidence.sectionSummaries.length > 0 ? (
+                      <p>
+                        <span className="text-[#0d1a2d]">章節：</span>
+                        {pageEvidence.sectionSummaries
+                          .map((section) => `${section.heading}${section.summary ? `（${section.summary}）` : ''}`)
+                          .join('；')}
+                      </p>
+                    ) : null}
+                  </div>
+                </section>
+              ) : null}
+
+              {candidateKeywords.length > 0 ? (
+                <section className="space-y-2">
+                  <h3 className="text-[12px] font-semibold text-[#0d1a2d]">關鍵詞候選與來源</h3>
+                  <ul className="space-y-1.5">
+                    {candidateKeywords.map((candidate) => {
+                      const used = suggestion?.used_keyword_candidate_ids.includes(candidate.id);
+                      return (
+                        <li
+                          key={candidate.id}
+                          className={cn(
+                            'rounded-md border px-3 py-2 text-[11px] leading-relaxed',
+                            used
+                              ? 'border-teal-200 bg-[#f0fdfa] text-[#0d1a2d]'
+                              : 'border-border bg-[#f8fafc] text-muted-foreground',
+                          )}
+                        >
+                          <p className="font-medium text-[#0d1a2d]">{candidate.keyword}</p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {candidate.match} · {candidate.level} · source={candidate.source}
+                            {candidate.search_volume == null ? '' : ` · search_volume=${candidate.search_volume}`}
+                            {candidate.impressions == null ? '' : ` · GSC impressions=${candidate.impressions}`}
+                          </p>
+                          <p className="mt-0.5 text-[10px]">{candidate.reason}</p>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p className="text-[10px] text-muted-foreground">
+                    GSC 數字如實標為 impressions，不當成搜尋量；候選可以完全不用。
+                  </p>
+                </section>
+              ) : null}
+
+              {suggestion?.uncertainties.length ? (
+                <section className="space-y-2">
+                  <h3 className="text-[12px] font-semibold text-[#0d1a2d]">模型標示的不確定處</h3>
+                  <ul className="list-disc space-y-1 pl-5 text-[11px] leading-relaxed text-amber-800">
+                    {suggestion.uncertainties.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+
               {suggestion?.issues?.length ? (
                 <section className="space-y-2">
                   <h3 className="text-[12px] font-semibold text-[#0d1a2d]">品質提示</h3>
@@ -215,6 +370,53 @@ export function AltDetailDrawer({
                       {suggestion.keyword}
                     </p>
                   ) : null}
+                  <p>
+                    <span className="text-[#0d1a2d]">圖片實例：</span>
+                    第 {row.image.occurrenceIndex + 1} 個 ·{' '}
+                    <span className="font-mono text-[10px]">{row.image.imageKey || '（舊資料）'}</span>
+                  </p>
+                  {row.image.domPath ? (
+                    <p>
+                      <span className="text-[#0d1a2d]">DOM 路徑：</span>
+                      <span className="break-all font-mono text-[10px]">{row.image.domPath}</span>
+                    </p>
+                  ) : null}
+                  {row.image.decorative ? (
+                    <p>
+                      <span className="text-[#0d1a2d]">裝飾圖原因：</span>
+                      {row.image.decorativeReason || '由模型判定，請確認畫面沒有資訊價值'}
+                    </p>
+                  ) : null}
+                </div>
+              </section>
+
+              <section className="space-y-2">
+                <h3 className="text-[12px] font-semibold text-[#0d1a2d]">平台映射與同步</h3>
+                <div className="space-y-1.5 rounded-md border border-border bg-[#f8fafc] p-3 text-[11px] leading-relaxed text-muted-foreground">
+                  <p>
+                    <span className="text-[#0d1a2d]">映射狀態：</span>
+                    {mappingLabel(row.image.platformMappingStatus)}
+                  </p>
+                  {suggestion?.mapping_method ? (
+                    <p>
+                      <span className="text-[#0d1a2d]">映射方式：</span>
+                      {suggestion.mapping_method}
+                    </p>
+                  ) : null}
+                  {suggestion?.external_object_id ? (
+                    <p>
+                      <span className="text-[#0d1a2d]">外部物件：</span>
+                      <span className="break-all font-mono text-[10px]">{suggestion.external_object_id}</span>
+                    </p>
+                  ) : null}
+                  <p>
+                    <span className="text-[#0d1a2d]">同步狀態：</span>
+                    {syncLabel(suggestion?.sync_status)}
+                  </p>
+                  <p className="text-[10px]">
+                    自動寫入前一定要先在下方 Preflight 檢查目標物件、現有 ALT 與衝突；映射不明或衝突時只會提供
+                    CSV／手動指引。
+                  </p>
                 </div>
               </section>
             </div>
@@ -222,17 +424,53 @@ export function AltDetailDrawer({
             <div className="shrink-0 border-t border-border bg-white px-6 py-3">
               <div className="flex flex-wrap items-center justify-end gap-2">
                 {suggestion && generated ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="gap-1.5 bg-white"
-                    onClick={() => onRegenerate(suggestion.id)}
-                    disabled={busy}
-                  >
-                    <RefreshCw size={13} className={busy ? 'animate-spin' : ''} />
-                    重新生成
-                  </Button>
+                  <>
+                    {suggestion.status === 'approved' ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="gap-1.5 bg-white"
+                        onClick={() => onUnapprove(suggestion.id)}
+                        disabled={busy}
+                      >
+                        <RotateCcw size={13} />
+                        解除批准
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="gap-1.5 bg-[#0D9488] text-white hover:bg-[#0b8076]"
+                        onClick={() => onApprove(suggestion.id, draftAlt || savedAlt)}
+                        disabled={
+                          busy ||
+                          suggestion.status === 'failed' ||
+                          (!draftAlt && !savedAlt && !suggestion.decorative) ||
+                          suggestion.issues.some((issue) => issue.severity === 'hard')
+                        }
+                        title={
+                          suggestion.issues.some((issue) => issue.severity === 'hard')
+                            ? '有硬性品質問題，修正後才可批准'
+                            : '批准後才能進入 preflight 與自動同步'
+                        }
+                      >
+                        <CheckCircle2 size={13} />
+                        批准
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5 bg-white"
+                      onClick={() => onRegenerate(suggestion.id)}
+                      disabled={busy}
+                    >
+                      <RefreshCw size={13} className={busy ? 'animate-spin' : ''} />
+                      重新生成
+                    </Button>
+                  </>
                 ) : (
                   <Button
                     type="button"

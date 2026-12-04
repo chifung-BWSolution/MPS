@@ -7,6 +7,8 @@ import type {
   AltSuggestionRow,
   AltUsageSummary,
 } from '@/lib/altTypes.ts';
+import { emptyAltImageCandidate } from '@/lib/altTypes.ts';
+import { buildImageKey } from '@/lib/altHash.ts';
 import { evaluateAlt } from '@/lib/altQuality.ts';
 import { truncateText } from '@/lib/altText.ts';
 import type { WebsiteProfileFull } from '@/types/app';
@@ -113,7 +115,7 @@ export const DEMO_PAGE: AltPageContext = {
   truncated: false,
 };
 
-export const DEMO_IMAGES: AltImageCandidate[] = [
+const DEMO_IMAGE_INPUTS: Array<Partial<AltImageCandidate> & { url: string }> = [
   {
     url: svgImage({ title: '開放式辦公室', subtitle: '淺木色地台・落地玻璃', from: '#0f766e', to: '#134e4a' }),
     filename: 'office-01',
@@ -212,11 +214,28 @@ export const DEMO_IMAGES: AltImageCandidate[] = [
   },
 ];
 
-export const DEMO_KEYWORDS: AltKeywordOption[] = [
+export const DEMO_IMAGES: AltImageCandidate[] = DEMO_IMAGE_INPUTS.map((image, index) =>
+  emptyAltImageCandidate({
+    ...image,
+    occurrenceIndex: index,
+    imageKey: buildImageKey(DEMO_PAGE.url, image.url, index),
+    contextBefore: image.nearbyParagraph || '',
+    contextAfter: image.nearbyCaption || '',
+    localContextLimited: false,
+  }),
+);
+
+const DEMO_KEYWORD_INPUTS: Array<Omit<AltKeywordOption, 'source' | 'impressions'>> = [
   { id: 'demo-k1', keyword: '辦公室設計', level: 'level_1', search_volume: 2400, target_page: '/office-design' },
   { id: 'demo-k2', keyword: '香港辦公室裝修', level: 'level_2', search_volume: 1200, target_page: null },
   { id: 'demo-k3', keyword: '商業空間設計', level: 'level_3', search_volume: 620, target_page: null },
 ];
+
+export const DEMO_KEYWORDS: AltKeywordOption[] = DEMO_KEYWORD_INPUTS.map((row) => ({
+  ...row,
+  source: 'manual',
+  impressions: null,
+}));
 
 const DEMO_ALTS: Record<string, string[]> = {
   'office-01': [
@@ -303,6 +322,28 @@ export function makeDemoSuggestion(
     final_alt: null,
     reviewed_by: null,
     reviewed_at: null,
+    image_key: image.imageKey || `demo-${image.filename}-${index}`,
+    occurrence_index: image.occurrenceIndex,
+    dom_path: image.domPath,
+    resolved_srcset: '',
+    source_attributes: image.sourceAttributes,
+    context_before: image.contextBefore,
+    context_after: image.contextAfter,
+    context_before_chars: image.contextBeforeChars,
+    context_after_chars: image.contextAfterChars,
+    local_evidence: image.localEvidence,
+    page_evidence: DEMO_PAGE.evidence ?? null,
+    keyword_candidates: [],
+    decorative_reason: image.decorativeReason,
+    platform_mapping_status: 'unmapped' as const,
+    used_local_evidence_ids: [],
+    used_keyword_candidate_ids: [],
+    uncertainties: [],
+    external_object_id: '',
+    mapping_method: '',
+    baseline_hash: '',
+    sync_status: 'unsynced' as const,
+    synced_at: null,
     created_at: now,
     updated_at: now,
   };

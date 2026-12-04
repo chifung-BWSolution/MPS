@@ -1,9 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
+  CheckCircle2,
   Copy,
   ImageOff,
   Loader2,
   Maximize2,
+  RotateCcw,
   Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -35,6 +37,10 @@ export interface AltSuggestionRowProps {
   onSaveAlt: (alt: string) => void;
   onDraftChange: (alt: string) => void;
   busy: boolean;
+}
+
+function hasHardIssue(issues: AltRow['suggestion']): boolean {
+  return Boolean(issues?.issues.some((issue) => issue.severity === 'hard'));
 }
 
 function IconAction({
@@ -142,8 +148,29 @@ export function AltSuggestionRow({
           <AltLocationBadge location={row.image.location} />
         </div>
         <p className="mt-0.5 truncate text-[10px] text-muted-foreground" title={row.image.url}>
-          {truncateText(row.image.url, 48)}
+          #{row.image.occurrenceIndex + 1} · {truncateText(row.image.url, 44)}
         </p>
+        <div className="mt-0.5 flex flex-wrap items-center gap-1">
+          {row.image.localContextLimited ? (
+            <span className="rounded border border-amber-200 bg-amber-50 px-1 text-[9px] text-amber-800">
+              上下文不足
+            </span>
+          ) : null}
+          {row.image.decorativeReason ? (
+            <span className="max-w-[150px] truncate rounded border border-border bg-[#f8fafc] px-1 text-[9px] text-muted-foreground" title={row.image.decorativeReason}>
+              裝飾圖
+            </span>
+          ) : null}
+          {suggestion && suggestion.platform_mapping_status !== 'unmapped' ? (
+            <span className="rounded border border-border bg-white px-1 text-[9px] text-muted-foreground">
+              {suggestion.platform_mapping_status === 'mapped'
+                ? '可同步'
+                : suggestion.platform_mapping_status === 'unsupported'
+                  ? '不支援同步'
+                  : '映射不明'}
+            </span>
+          ) : null}
+        </div>
       </TableCell>
 
       <TableCell className="max-w-[170px]">
@@ -240,6 +267,33 @@ export function AltSuggestionRow({
           >
             <Copy size={13} />
           </IconAction>
+          {suggestion?.status === 'approved' ? (
+            <IconAction label="解除批准" onClick={onUnapprove} disabled={busy}>
+              <RotateCcw size={13} />
+            </IconAction>
+          ) : (
+            <IconAction
+              label={
+                suggestion?.status === 'failed'
+                  ? '生成失敗，請先重新生成'
+                  : hasHardIssue(suggestion)
+                    ? '有硬性品質問題，修正後才可批准'
+                    : generated && (Boolean(draft.trim()) || Boolean(savedAlt) || Boolean(suggestion?.decorative))
+                      ? '批准'
+                      : '尚未生成，不能批准'
+              }
+              onClick={() => onApprove(draft.trim() || savedAlt)}
+              disabled={
+                busy ||
+                suggestion?.status === 'failed' ||
+                !generated ||
+                hasHardIssue(suggestion) ||
+                (!draft.trim() && !savedAlt && !suggestion?.decorative)
+              }
+            >
+              <CheckCircle2 size={13} />
+            </IconAction>
+          )}
           <IconAction
             label={generated ? '重新生成' : '生成'}
             onClick={onRegenerate}

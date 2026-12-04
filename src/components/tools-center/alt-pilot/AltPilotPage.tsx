@@ -16,6 +16,7 @@ import {
   fetchSeoKeywordOptions,
   invokeAltFunction,
   isAltSchemaMissing,
+  isAltSyncSchemaMissing,
   listAltRuns,
   markAltRunExported,
   rejectAltSuggestions,
@@ -35,6 +36,7 @@ import {
 } from '@/lib/altCsv.ts';
 import type { AltModelUsagePoint } from '@/lib/altModels.ts';
 import { canManageAltPilot } from '@/lib/altPermissions.ts';
+import { evaluateAlt } from '@/lib/altQuality.ts';
 import { truncateText } from '@/lib/altText.ts';
 import { hostMatches, hostOf, normalizePageUrl, sameHost } from '@/lib/altUrl.ts';
 import type {
@@ -47,19 +49,24 @@ import type {
   AltRow,
   AltRunRow,
   AltSettingsRow,
+  AltSiteTargetRow,
   AltSuggestionRow,
   AltUsageSummary,
   AltVerifyResult,
 } from '@/lib/altTypes.ts';
 import { AltBatchPage } from './AltBatchPage';
 import { AltDetailDrawer } from './AltDetailDrawer';
+import { AltDiagnosticsPanel } from './AltDiagnosticsPanel';
 import { AltEmptyState } from './AltEmptyState';
 import { AltPilotDemoPage } from './AltPilotDemoPage';
 import { AltExportBar } from './AltExportBar';
 import { AltImageTable } from './AltImageTable';
 import { AltPilotHeader } from './AltPilotHeader';
+import { AltSyncPanel } from './AltSyncPanel';
 import {
+  displayAlt,
   imageFromSuggestion,
+  imageIdentity,
   isExportableSuggestion,
   isPendingRow,
   pageFromRunRow,
@@ -67,7 +74,7 @@ import {
   readRunIdFromHash,
   replaceAltPilotView,
   replaceRunHash,
-  rowsFromSuggestions,
+  suggestionIdentity,
 } from './AltPilotUtils';
 import { AltRunHistory } from './AltRunHistory';
 import { FramerPasteGuide } from './FramerPasteGuide';
@@ -310,7 +317,12 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const [verifying, setVerifying] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [deletingRunId, setDeletingRunId] = useState<string | null>(null);
-  const [detailUrl, setDetailUrl] = useState<string | null>(null);
+  const [detailIdentity, setDetailIdentity] = useState<string | null>(null);
+  const [siteTarget, setSiteTarget] = useState<AltSiteTargetRow | null>(null);
+  const [siteTargetsSchemaReady, setSiteTargetsSchemaReady] = useState(true);
+  const [coverage, setCoverage] = useState<{ covered: number; total: number; hasMore: boolean } | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [syncPanelOpen, setSyncPanelOpen] = useState(false);
   const canManage = canManageAltPilot(user.role);
 
   const runIdRef = useRef<string | null>(null);
@@ -349,11 +361,40 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       setRun(bundle.run);
       setSuggestions(bundle.suggestions);
       setImages(bundle.suggestions.map(imageFromSuggestion));
+      setCoverage({
+        covered: bundle.suggestions.length,
+        total: Math.max(bundle.run.image_count, bundle.suggestions.length),
+        hasMore: bundle.suggestions.length < bundle.run.image_count,
+      });
     } catch (refreshError) {
       if (isAltSchemaMissing(refreshError)) setSchemaMissing(true);
       else setError(altErrorMessage(refreshError));
     }
   }, []);
+
+  /** 站點同步設定（alt_site_targets）；表未建立時只顯示提示，不擋分析。 */
+  const loadSiteTarget = useCallback(async (targetSiteId: string) => {
+    try {
+      const data = await invokeAltFunction<{
+        schema_ready: boolean;
+        targets: AltSiteTargetRow[];
+      }>('list_site_targets');
+      setSiteTargetsSchemaReady(data?.schema_ready !== false);
+      const targets = data?.targets || [];
+      const matched =
+        targets.find((target) => target.site_id && target.site_id === targetSiteId) ||
+        (runIdRef.current
+          ? targets.find((target) => target.id === run?.site_target_id) || null
+          : null) ||
+        null;
+      setSiteTarget(matched);
+    } catch (targetError) {
+      if (isAltSyncSchemaMissing(targetError)) {
+        setSiteTargetsSchemaReady(false);
+      }
+      setSiteTarget(null);
+    }
+  }, [run?.site_target_id]);
 
   const loadBootstrap = useCallback(async (): Promise<AltRunRow[] | null> => {
     setBootstrapLoading(true);
@@ -395,9 +436,15 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       setPage(pageFromRunRow(bundle.run));
       setSuggestions(bundle.suggestions);
       setImages(bundle.suggestions.map(imageFromSuggestion));
+      setCoverage({
+        covered: bundle.suggestions.length,
+        total: Math.max(bundle.run.image_count, bundle.suggestions.length),
+        hasMore: bundle.suggestions.length < bundle.run.image_count,
+      });
       setSelected(new Set());
       setDrafts({});
       setVerifyResult(null);
+      setSyncPanelOpen(false);
       replaceRunHash(bundle.run.id);
     } catch (loadError) {
       if (isAltSchemaMissing(loadError)) setSchemaMissing(true);
@@ -458,6 +505,8 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     setSelected(new Set());
     setDrafts({});
     setVerifyResult(null);
+    setCoverage(null);
+    setSyncPanelOpen(false);
     replaceRunHash(null);
   }, []);
 
@@ -510,6 +559,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   useEffect(() => {
     if (!siteId) {
       setKeywords([]);
+      setSiteTarget(null);
       return;
     }
     let cancelled = false;
@@ -527,22 +577,23 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       .catch(() => {
         if (!cancelled) setKeywords([]);
       });
+    void loadSiteTarget(siteId);
     return () => {
       cancelled = true;
     };
-  }, [siteId]);
+  }, [siteId, loadSiteTarget]);
 
   const mergeSuggestions = useCallback((incoming: AltSuggestionRow[]) => {
     if (incoming.length === 0) return;
     setSuggestions((previous) => {
-      const map = new Map(previous.map((suggestion) => [suggestion.image_url, suggestion]));
-      for (const suggestion of incoming) map.set(suggestion.image_url, suggestion);
+      const map = new Map(previous.map((suggestion) => [suggestionIdentity(suggestion), suggestion]));
+      for (const suggestion of incoming) map.set(suggestionIdentity(suggestion), suggestion);
       return Array.from(map.values());
     });
   }, []);
 
-  const suggestionByUrl = useMemo(
-    () => new Map(suggestions.map((suggestion) => [suggestion.image_url, suggestion])),
+  const suggestionByIdentity = useMemo(
+    () => new Map(suggestions.map((suggestion) => [suggestionIdentity(suggestion), suggestion])),
     [suggestions],
   );
 
@@ -550,9 +601,9 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     () =>
       images.map((image) => ({
         image,
-        suggestion: suggestionByUrl.get(image.url) || null,
+        suggestion: suggestionByIdentity.get(imageIdentity(image)) || null,
       })),
-    [images, suggestionByUrl],
+    [images, suggestionByIdentity],
   );
 
   const liveSuggestions = useMemo(
@@ -617,6 +668,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         setUrl(normalized);
         const data = await invokeAltFunction<AltAnalyzeResponse>('analyze', {
           site_id: effectiveSiteId || undefined,
+          site_target_id: siteTarget?.site_id === effectiveSiteId ? siteTarget?.id : undefined,
           url: normalized,
           keyword: keyword || undefined,
         });
@@ -629,14 +681,28 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         setDrafts({});
         setKeyword(data.run.keyword || keyword);
         setUsage(data.usage);
+        const total = data.image_total ?? data.run.image_count ?? data.images.length;
+        setCoverage({
+          covered: data.images.length,
+          total,
+          hasMore: Boolean(data.has_more),
+        });
         setSelected(
           new Set(
             data.images
               .filter((image) => !image.decorative && !image.skipReason)
-              .map((image) => image.url),
+              // 自動預選前 20 張，避免一次誤觸就把整頁（可能上百張）送去做 Vision。
+              .slice(0, 20)
+              .map(imageIdentity),
           ),
         );
-        toast.success(`已抓到 ${data.images.length} 張可處理圖片`);
+        const coveredLabel = total > data.images.length
+          ? `已建檔 ${data.images.length}/${total} 張（其餘可分批載入）`
+          : `已抓到 ${data.images.length} 張可處理圖片`;
+        toast.success(coveredLabel);
+        if (data.notes?.length) {
+          for (const note of data.notes.slice(0, 2)) toast.info(note);
+        }
         void refreshRuns();
       } catch (analyzeError) {
         if (isAltSchemaMissing(analyzeError)) setSchemaMissing(true);
@@ -646,8 +712,41 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         setAnalyzing(false);
       }
     },
-    [sites, siteId, keyword, refreshRuns],
+    [sites, siteId, keyword, refreshRuns, siteTarget],
   );
+
+  /** 分批載入其餘圖片實例（超過分析窗口時），不再靜默截斷。 */
+  const handleLoadMore = useCallback(async () => {
+    if (!run || !coverage?.hasMore) return;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const data = await invokeAltFunction<AltAnalyzeResponse>('analyze', {
+        run_id: run.id,
+        site_id: run.site_id || siteId || undefined,
+        url: run.page_url,
+        image_offset: coverage.covered,
+        keyword: keyword || undefined,
+      });
+      const existingIdentities = new Set(images.map(imageIdentity));
+      const appended = data.images.filter((image) => !existingIdentities.has(imageIdentity(image)));
+      setImages((previous) => [...previous, ...appended]);
+      // 續載的圖片不自動勾選，避免一次把大量圖片送去 Vision。
+      setSelected(new Set());
+      const total = data.image_total ?? run.image_count ?? appended.length;
+      const covered = coverage.covered + appended.length;
+      setCoverage({ covered, total, hasMore: covered < total });
+      setPage(data.page);
+      await refreshRun(run.id);
+      toast.success(appended.length > 0 ? `已載入 ${appended.length} 張` : '沒有更多圖片');
+    } catch (loadError) {
+      if (isAltSchemaMissing(loadError)) setSchemaMissing(true);
+      else setError(altErrorMessage(loadError));
+      toast.error(altErrorMessage(loadError));
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [run, coverage, images, siteId, keyword, refreshRun]);
 
   const handleAnalyze = () => {
     if (schemaMissing) {
@@ -750,9 +849,35 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       return suggestion;
     }
 
+    // 改字後重新跑同一套品質規則，避免舊的 issues／risk 卡住批准或誤放行。
+    const pageContext = page || (run ? pageFromRunRow(run) : null);
+    const quality = pageContext
+      ? evaluateAlt({
+          alt: clean,
+          page: pageContext,
+          image: imageFromSuggestion(suggestion),
+          keyword: suggestion.keyword,
+          existingAlts: suggestions
+            .filter((item) => item.id !== id && item.status !== 'rejected')
+            .map((item) => displayAlt(item))
+            .filter(Boolean),
+          decorative: suggestion.decorative,
+          keywordCandidates: suggestion.keyword_candidates,
+          siteVocabulary: suggestion.keyword_candidates.map((candidate) => candidate.keyword),
+          pageEvidence: suggestion.page_evidence,
+          localEvidenceIds: suggestion.local_evidence.map((evidence) => evidence.id),
+          draft: {
+            used_local_evidence_ids: suggestion.used_local_evidence_ids,
+            used_page_evidence: suggestion.page_evidence?.id || '',
+            used_keyword_candidate_ids: suggestion.used_keyword_candidate_ids,
+          },
+        })
+      : null;
+
     const patch: Parameters<typeof updateAltSuggestion>[1] = {
       suggested_alt: clean,
       short_alt: truncateText(clean, 60),
+      ...(quality ? { issues: quality.issues, risk: quality.risk } : {}),
     };
     if (suggestion.status === 'approved') patch.final_alt = clean;
 
@@ -851,7 +976,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
 
   const handleApproveSelected = async () => {
     const targets = rows.filter(
-      (row) => selected.has(row.image.url) && row.suggestion && isPendingRow(row),
+      (row) => selected.has(imageIdentity(row.image)) && row.suggestion && isPendingRow(row),
     );
     if (targets.length === 0) {
       toast.info('請選擇待批准或待生成的圖片');
@@ -860,19 +985,32 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
 
     setBusyKey('bulk');
     try {
+      const skipped: string[] = [];
+      const approvedIds: string[] = [];
       for (const row of targets) {
         const suggestion = row.suggestion!;
         const draft = drafts[suggestion.id];
+        let current = suggestion;
         if (draft != null && draft.trim() !== (suggestion.suggested_alt || '').trim()) {
-          await saveInlineAlt(suggestion.id, draft);
+          const saved = await saveInlineAlt(suggestion.id, draft);
+          if (saved) current = saved;
         }
+        const hardIssue = current.issues.find((issue) => issue.severity === 'hard');
+        if (hardIssue) {
+          skipped.push(`${current.filename || '圖片'}（${hardIssue.message}）`);
+          continue;
+        }
+        approvedIds.push(suggestion.id);
       }
-      const ids = targets.map((row) => row.suggestion!.id);
-      const updated = await approveAltSuggestions(ids, reviewerId);
+      const updated = approvedIds.length > 0 ? await approveAltSuggestions(approvedIds, reviewerId) : [];
       mergeSuggestions(updated);
       await refreshRun(targets[0].suggestion!.run_id);
       setSelected(new Set());
-      toast.success(`已批准 ${updated.length} 張`);
+      if (skipped.length > 0) {
+        toast.warning(`已批准 ${updated.length} 張；${skipped.length} 張有硬性品質問題未批准：${skipped[0]}`);
+      } else {
+        toast.success(`已批准 ${updated.length} 張`);
+      }
     } catch (approveError) {
       toast.error(altErrorMessage(approveError));
     } finally {
@@ -883,7 +1021,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const handleRejectSelected = async () => {
     const targets = rows.filter(
       (row) =>
-        selected.has(row.image.url) &&
+        selected.has(imageIdentity(row.image)) &&
         row.suggestion &&
         row.suggestion.status !== 'approved',
     );
@@ -906,11 +1044,11 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     }
   };
 
-  const handleToggle = (imageUrl: string) => {
+  const handleToggle = (identity: string) => {
     setSelected((previous) => {
       const next = new Set(previous);
-      if (next.has(imageUrl)) next.delete(imageUrl);
-      else next.add(imageUrl);
+      if (next.has(identity)) next.delete(identity);
+      else next.add(identity);
       return next;
     });
   };
@@ -923,8 +1061,10 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         row.suggestion?.status !== 'rejected',
     );
     if (selectable.length === 0) return;
-    const allSelected = selectable.every((row) => selected.has(row.image.url));
-    setSelected(allSelected ? new Set() : new Set(selectable.map((row) => row.image.url)));
+    const allSelected = selectable.every((row) => selected.has(imageIdentity(row.image)));
+    setSelected(
+      allSelected ? new Set() : new Set(selectable.map((row) => imageIdentity(row.image))),
+    );
   };
 
   const handleCopy = async (text: string) => {
@@ -1065,20 +1205,46 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     }
   };
 
-  const detailRow = detailUrl ? rows.find((row) => row.image.url === detailUrl) || null : null;
+  const detailRow = detailIdentity
+    ? rows.find((row) => imageIdentity(row.image) === detailIdentity) || null
+    : null;
   const detailBusy = Boolean(
     generating ||
       busyKey === 'bulk' ||
       (detailRow?.suggestion && busyKey === detailRow.suggestion.id) ||
-      (detailRow && busyKey === detailRow.image.url),
+      (detailRow && busyKey === imageIdentity(detailRow.image)),
   );
 
   const busyForRow = (row: AltRow): string | null => {
     const suggestion = row.suggestion;
     if (suggestion && busyKey === suggestion.id) return busyKey;
-    if (busyKey === row.image.url) return busyKey;
+    if (busyKey === imageIdentity(row.image)) return busyKey;
     return null;
   };
+
+  const approvedCount = liveSuggestions.filter(
+    (suggestion) =>
+      suggestion.status === 'approved' &&
+      (suggestion.decorative || displayAlt(suggestion).length > 0),
+  ).length;
+
+  const syncReadiness = (() => {
+    if (!canManage) return { enabled: false, reason: '只有管理人員可以自動寫入線上網站' };
+    if (!siteTargetsSchemaReady) return { enabled: false, reason: '同步資料表尚未建立' };
+    if (!siteTarget) return { enabled: false, reason: '尚未建立站點同步設定' };
+    if (!siteTarget.sync_enabled) return { enabled: false, reason: '站點未開啟同步' };
+    if (siteTarget.platform === 'framer' && !siteTarget.framer_project_id && !siteTarget.framer_project_url) {
+      return { enabled: false, reason: '尚未設定 Framer project' };
+    }
+    if (siteTarget.platform === 'shopify' && !siteTarget.shopify_shop_domain) {
+      return { enabled: false, reason: '尚未設定 Shopify shop domain' };
+    }
+    if (siteTarget.platform !== 'framer' && siteTarget.platform !== 'shopify') {
+      return { enabled: false, reason: '這個平台暫不支援自動寫入，請用 CSV／手動指引' };
+    }
+    if (approvedCount <= 0) return { enabled: false, reason: '先批准至少一張 ALT' };
+    return { enabled: true, reason: '' };
+  })();
 
   const viewTabs = (
     <AltPilotViewTabs
@@ -1178,6 +1344,19 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
           viewSwitch={viewTabs}
         />
 
+        <AltDiagnosticsPanel
+          siteId={siteId}
+          siteDomain={sites.find((site) => site.id === siteId)?.domainUrl || ''}
+          pageUrl={run?.page_url || url}
+          siteTarget={siteTarget}
+          schemaReady={siteTargetsSchemaReady}
+          canManage={canManage}
+          onSiteTargetSaved={(target) => {
+            setSiteTarget(target);
+            setSiteTargetsSchemaReady(true);
+          }}
+        />
+
         {error ? (
           <ErrorBanner
             message={error}
@@ -1226,6 +1405,9 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
                   onVerify={() => void handleVerify()}
                   verifying={verifying}
                   verifyResult={verifyResult}
+                  coverage={coverage}
+                  onLoadMore={() => void handleLoadMore()}
+                  loadingMore={loadingMore}
                 />
 
                 <AltImageTable
@@ -1233,7 +1415,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
                   selected={selected}
                   onToggle={handleToggle}
                   onToggleAll={handleToggleAll}
-                  onOpenDetail={setDetailUrl}
+                  onOpenDetail={setDetailIdentity}
                   onCopy={(text) => void handleCopy(text)}
                   onApprove={(id, alt) => void handleApprove(id, alt)}
                   onReject={(id) => void handleReject(id)}
@@ -1246,7 +1428,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
                     const targets = rows
                       .filter(
                         (row) =>
-                          selected.has(row.image.url) &&
+                          selected.has(imageIdentity(row.image)) &&
                           (!row.suggestion ||
                             row.suggestion.status === 'pending' ||
                             row.suggestion.status === 'failed'),
@@ -1270,7 +1452,31 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
                   onCopyAll={() => void handleCopyApproved()}
                   onMarkExported={() => void handleMarkExported()}
                   canMarkExported={Boolean(run && run.status !== 'exported')}
+                  onOpenSync={() => {
+                    setSyncPanelOpen(true);
+                    window.setTimeout(() => {
+                      document
+                        .getElementById('alt-sync-panel')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }, 0);
+                  }}
+                  syncEnabled={syncReadiness.enabled}
+                  syncReason={syncReadiness.reason}
+                  syncLabel={`自動同步（${approvedCount}）`}
                 />
+
+                <div id="alt-sync-panel">
+                  <AltSyncPanel
+                    run={run}
+                    siteTarget={siteTarget}
+                    schemaReady={siteTargetsSchemaReady}
+                    approvedCount={approvedCount}
+                    canManage={canManage}
+                    onSynced={() => {
+                      if (run) void refreshRun(run.id);
+                    }}
+                  />
+                </div>
 
                 <FramerPasteGuide />
               </>
@@ -1293,7 +1499,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
           row={detailRow}
           open={Boolean(detailRow)}
           onOpenChange={(open) => {
-            if (!open) setDetailUrl(null);
+            if (!open) setDetailIdentity(null);
           }}
           onCopy={(text) => void handleCopy(text)}
           onApprove={(id, alt) => void handleApprove(id, alt)}

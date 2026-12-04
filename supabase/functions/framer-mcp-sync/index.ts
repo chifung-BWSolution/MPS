@@ -25,6 +25,7 @@ import {
   touchSharedFramerTransport,
   upsertFramerConnection,
 } from "../_shared/framer-mcp.ts";
+import { execOnFramerProject as runSharedFramerExec } from "../_shared/framer-exec.ts";
 import {
   buildFramerPublishProgram,
   formatFramerPublishNote,
@@ -2880,78 +2881,8 @@ async function execOnFramerProject(input: {
   hintedSession?: { project_id?: string; project_session?: string } | null;
   program: string;
 }): Promise<{ payload: Record<string, unknown>; session: FramerActiveMcpSession | null }> {
-  const sessionKey = framerProjectSessionKey(input.projectId, input.sessionSlot);
-  const openGate = getFramerSessionOpenBlock(input.rowHolder.row, input.projectId, Date.now(), input.sessionSlot);
-  const cached = readCachedFramerSession(input.rowHolder.row, sessionKey);
-  const hinted = !openGate.blocked && !cached && input.hintedSession?.project_id === input.projectId
-    ? String(input.hintedSession.project_session || "").trim()
-    : "";
-  let active: FramerActiveMcpSession | null = cached || (hinted
-    ? {
-      project_id: input.projectId,
-      project_url: input.projectUrl,
-      mcp_session_id: null,
-      project_session: hinted,
-      opened_at: new Date().toISOString(),
-      last_used_at: new Date().toISOString(),
-    }
-    : null);
-
-  if (!active?.project_session) {
-    if (openGate.blocked) {
-      throw new Error(formatFramerSessionLimitError(`retry after ${openGate.retryAfterSeconds}s`));
-    }
-    await invokeFramer(input.supabase, input.accessToken, input.rowHolder, async (client) => {
-      const opened = await client.callTool("open_project", { projectId: input.projectUrl || input.projectId });
-      assertMcpOk(opened);
-      const projectSession = extractSessionHandle(opened);
-      if (!projectSession) {
-        throw new Error(`open_project 未回傳 session：${extractMcpText(opened).slice(0, 280)}`);
-      }
-      const nowIso = new Date().toISOString();
-      active = {
-        project_id: input.projectId,
-        project_url: input.projectUrl,
-        mcp_session_id: client.getSessionId(),
-        project_session: projectSession,
-        opened_at: nowIso,
-        last_used_at: nowIso,
-      };
-      await saveCachedFramerSession(input.supabase, sessionKey, active);
-      input.rowHolder.row = await loadFramerConnection(input.supabase);
-    }, { retryTransport: false, slot: input.sessionSlot });
-  }
-
-  try {
-    const payload = await invokeFramer(input.supabase, input.accessToken, input.rowHolder, async (client) => {
-      if (!active?.project_session) {
-        throw new Error(formatFramerSessionLimitError("missing project session"));
-      }
-      const result = await client.callTool("exec", {
-        session: active.project_session,
-        program: input.program,
-      });
-      assertMcpOk(result);
-      const nowIso = new Date().toISOString();
-      active = {
-        ...active,
-        project_url: input.projectUrl || active.project_url,
-        mcp_session_id: client.getSessionId() ?? active.mcp_session_id,
-        last_used_at: nowIso,
-      };
-      await saveCachedFramerSession(input.supabase, sessionKey, active);
-      return extractExecPayload(result);
-    }, { slot: input.sessionSlot });
-    return { payload, session: active };
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    if (isFramerSessionLimitError(msg)) throw error;
-    if (isFramerProjectSessionStaleError(msg)) {
-      await blockFramerProjectReopen(input.supabase, input.projectId, input.projectUrl, Date.now(), input.sessionSlot);
-      throw new Error(formatFramerSessionLimitError(msg));
-    }
-    throw error;
-  }
+  // 共用執行器：與 alt-pilot 使用同一套 open_project／exec／session 冷卻邏輯。
+  return runSharedFramerExec(input);
 }
 
 Deno.serve(async (req: Request) => {

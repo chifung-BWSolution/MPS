@@ -11,14 +11,14 @@ import {
 } from '@/components/ui/table';
 import type { AltImageCandidate, AltRow } from '@/lib/altTypes.ts';
 import { AltSuggestionRow } from './AltSuggestionRow';
-import { isPendingRow, isSelectableRow } from './AltPilotUtils';
+import { imageIdentity, isPendingRow, isSelectableRow } from './AltPilotUtils';
 
 export interface AltImageTableProps {
   rows: AltRow[];
   selected: Set<string>;
-  onToggle: (url: string) => void;
+  onToggle: (identity: string) => void;
   onToggleAll: () => void;
-  onOpenDetail: (url: string) => void;
+  onOpenDetail: (identity: string) => void;
   onCopy: (text: string) => void;
   onApprove: (id: string, alt: string) => void;
   onReject: (id: string) => void;
@@ -59,7 +59,7 @@ export function AltImageTable({
   busyForRow,
 }: AltImageTableProps) {
   const selectable = rows.filter(isSelectableRow);
-  const selectedRows = selectable.filter((row) => selected.has(row.image.url));
+  const selectedRows = selectable.filter((row) => selected.has(imageIdentity(row.image)));
   const allSelected = selectable.length > 0 && selectedRows.length === selectable.length;
   const someSelected = selectedRows.length > 0 && !allSelected;
   const generatableSelected = selectedRows.filter(
@@ -86,6 +86,18 @@ export function AltImageTable({
             disabled={selectable.length === 0 || generating || bulkBusy}
           >
             {allSelected ? '取消全選' : '全選'}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1.5 bg-white px-3 text-[12px]"
+            onClick={onApproveSelected}
+            disabled={generating || bulkBusy || generatableSelected.length === 0}
+            title="批准後才能進入 preflight 與自動同步"
+          >
+            {bulkBusy ? <Loader2 size={13} className="animate-spin" /> : null}
+            批准選取（{generatableSelected.length}）
           </Button>
           <Button
             type="button"
@@ -146,11 +158,11 @@ export function AltImageTable({
                 const suggestion = row.suggestion;
                 return (
                   <AltSuggestionRow
-                    key={row.image.url}
+                    key={imageIdentity(row.image)}
                     row={row}
-                    selected={selected.has(row.image.url)}
-                    onToggle={() => onToggle(row.image.url)}
-                    onOpenDetail={() => onOpenDetail(row.image.url)}
+                    selected={selected.has(imageIdentity(row.image))}
+                    onToggle={() => onToggle(imageIdentity(row.image))}
+                    onOpenDetail={() => onOpenDetail(imageIdentity(row.image))}
                     onCopy={onCopy}
                     onApprove={(alt) => suggestion && onApprove(suggestion.id, alt)}
                     onReject={() => suggestion && onReject(suggestion.id)}

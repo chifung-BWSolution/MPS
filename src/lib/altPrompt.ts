@@ -1,9 +1,12 @@
 /**
- * ALT Pilot · Prompt 組裝與模型輸出解析
+ * ALT Pilot · Prompt 組裝與模型輸出解析（v2）
  *
- * 重點不是「看圖說故事」，而是把圖片放回頁面脈絡：
- *   頁面主題 + 區塊標題 + 圖片附近文字 + 站點關鍵字 + 品牌語氣
- * 模型只回 JSON，解析失敗時由呼叫端決定是否重試。
+ * 重點不是「看圖說故事」，而是把圖片放回頁面脈絡，並讓模型使用「有 id 的證據」：
+ *   全頁證據（page evidence，一頁一次）
+ *   → 局部證據（前後 200 字、最近標題、caption，逐張）
+ *   → 關鍵詞候選（有來源、有排序原因，可完全不用）
+ *
+ * 模型只回 JSON；`used_*` 欄位會被品質規則核對，避免模型假裝用了證據。
  */
 
 import {
@@ -11,9 +14,17 @@ import {
   normalizeWhitespace,
   truncateText,
 } from './altText.ts';
+import {
+  formatKeywordCandidatesForPrompt,
+  formatLocalEvidenceForPrompt,
+  formatPageEvidenceForPrompt,
+} from './altEvidence.ts';
 import type {
   AltImageCandidate,
+  AltKeywordCandidate,
+  AltLocalEvidence,
   AltPageContext,
+  AltPageEvidence,
   AltRisk,
   AltSuggestionDraft,
 } from './altTypes.ts';
@@ -27,10 +38,16 @@ export class AltModelParseError extends Error {
   }
 }
 
+export const ALT_PROMPT_VERSION = 2;
+
 export interface BuildAltPromptInput {
   page: AltPageContext;
   image: AltImageCandidate;
+  /** 兼容舊呼叫：單一關鍵字會被視為候選之一。 */
   keyword?: string;
+  keywordCandidates?: AltKeywordCandidate[];
+  pageEvidence?: AltPageEvidence | null;
+  localEvidence?: AltLocalEvidence[];
   brandTone?: string;
   existingAlts?: string[];
 }
@@ -41,40 +58,57 @@ function languageRule(lang: string): string {
   return '與頁面相同的語言，20–60 個字（硬上限 125 字元）';
 }
 
+function renderKeywordCandidates(input: BuildAltPromptInput): string {
+  const candidates = input.keywordCandidates || [];
+  if (candidates.length > 0) return formatKeywordCandidatesForPrompt(candidates.slice(0, 12));
+  const legacy = normalizeWhitespace(input.keyword || '');
+  if (legacy) {
+    return `- （未建立候選集）本次指定關鍵字：${legacy}；可用則用一次，不可用就省略。`;
+  }
+  return '（沒有可用關鍵詞候選；不必硬塞關鍵詞）';
+}
+
 export function buildAltPrompt(input: BuildAltPromptInput): { system: string; user: string } {
   const { page, image } = input;
-  const keyword = normalizeWhitespace(input.keyword || '');
   const lang = page.lang || 'zh-HK';
-  const existing = (input.existingAlts || [])
+  const objects = (input.existingAlts || [])
     .map((alt) => normalizeWhitespace(alt))
     .filter(Boolean)
     .slice(0, 20);
+  const pageEvidence = input.pageEvidence ?? page.evidence ?? null;
+  const localEvidence = input.localEvidence ?? image.localEvidence ?? [];
 
   const system = [
-    '你是一位資深 SEO 與無障礙（WCAG）編輯。你的任務是為網站圖片寫 alt 文字，不是寫廣告文案。',
+    '你是一位資深無障礙（WCAG）與 SEO 編輯。你的任務是為網站圖片寫 alt 文字，不是寫廣告文案。',
+    '第一目標：讓看不到圖片的人理解畫面內容與它在這一頁的作用。SEO 是第二目標。',
     '',
     '## 必須遵守',
-    `1. 描述這張圖在這頁的角色與畫面，讓看不到圖的人也能理解內容。`,
-    `2. 至少包含一個具體視覺細節：物件、材質、顏色、動作、地點、人數、圖表類型。`,
-    `3. 自然融入頁面主關鍵字最多一次；不可堆砌、不可照抄 H1、不可只寫關鍵字。`,
+    '1. 描述這張圖在這頁的角色與畫面；至少一個具體視覺細節（物件、材質、顏色、動作、地點、人數、圖表類型）。',
+    '2. 只使用提供的證據（局部證據 ID、全頁證據 ID、關鍵詞候選 ID）；不要編造人物身分、品牌、地點或數據。',
+    '3. 關鍵詞是可選項：只有當它在這張圖的畫面或局部上下文真的成立時，才自然使用一次；不可堆砌、不可照抄 H1、不可只寫關鍵詞，也不可以每到一張圖就塞同一個詞。',
     `4. 語言：${languageRule(lang)}。`,
-    `5. 不要用「圖片／照片／圖像／image／photo／picture of」開頭；不要 emoji、引號、句末句號。`,
-    `6. 若圖片是純裝飾（漸變背景、分隔線、裝飾圖示），回 decorative=true 且 alt=""；不要硬寫。`,
-    `7. 不確定的人物身分、品牌、地點不要編造；用「設計師」「客戶」「辦公室」等角色或場景描述。`,
-    `8. 圖片含可讀文字（海報、圖表、招牌）時，只取關鍵 1–2 個詞，不要全文 OCR。`,
-    `9. 不要與同頁其他圖片的 alt 重複，也不要逐字重複圖片下方的 caption。`,
-    `10. 只輸出 JSON，不要 Markdown 圍欄、前言或解釋。`,
+    '5. 不要用「圖片／照片／圖像／image／photo／picture of」開頭；不要 emoji、引號、句末句號；不要用「點擊這裡／按此／見下圖」這類要視覺才能理解的指示。',
+    '6. 若圖片是純裝飾（漸變背景、分隔線、裝飾圖示），回 decorative=true 且 alt=""，並在 decorative_reason 說明原因；不要硬寫。',
+    '7. 圖片含可讀文字（海報、圖表、招牌）時，只取關鍵 1–2 個詞，不要全文 OCR。',
+    '8. 不要與同頁其他圖片的 alt 重複，也不要逐字重複圖片下方的 caption。',
+    '9. 如果證據不足，寧可寫得保守，並在 uncertainties 列出你不確定的地方；不要用猜測填空。',
+    '10. 只輸出 JSON，不要 Markdown 圍欄、前言或解釋。',
     '',
     '## 輸出 JSON（欄位必須齊全）',
     JSON.stringify(
       {
-        alt: '最終建議（字串）',
+        alt: '最終建議（字串；裝飾圖為空字串）',
         short_alt: '短版，≤60 字元（字串）',
         alternatives: ['備選 1', '備選 2'],
-        rationale: '一到兩句：為何這樣寫、用到哪個畫面細節與頁面主題',
+        rationale: '一到兩句：為何這樣寫、用到哪個畫面細節與哪個證據',
         confidence: 0.0,
         risk: 'low | medium | high',
         decorative: false,
+        decorative_reason: '若不是裝飾圖則空字串',
+        used_local_evidence_ids: ['le_...'],
+        used_page_evidence: 'pe_... 或空字串',
+        used_keyword_candidate_ids: ['kw_...'],
+        uncertainties: ['你不確定的地方，可空陣列'],
         issues: ['模型自覺的問題，可空陣列'],
       },
       null,
@@ -89,33 +123,44 @@ export function buildAltPrompt(input: BuildAltPromptInput): { system: string; us
     `- H1：${page.h1 || '（未提供）'}`,
     `- H2：${page.h2s.length > 0 ? page.h2s.join(' / ') : '（未提供）'}`,
     `- 頁面語言：${lang}`,
-    `- 主關鍵字：${keyword || '（未指定；不要硬塞關鍵字）'}`,
     `- 品牌語氣：${normalizeWhitespace(input.brandTone || '專業、可信、具體')}`,
     '',
-    '## 正文摘要',
-    truncateText(page.summary || '（此頁沒有可讀正文）', 2400),
+    '## 全頁證據（這一頁只建一次，所有圖片共用）',
+    formatPageEvidenceForPrompt(pageEvidence),
+    '',
+    '## 關鍵詞候選（有來源；可用可不用）',
+    renderKeywordCandidates(input),
     '',
     '## 這張圖片',
     `- 圖片 URL：${image.url}`,
     `- 檔名：${image.filename || '（無）'}`,
     `- 所在區塊：${image.location}`,
+    `- 頁面內位置：第 ${image.occurrenceIndex + 1} 個圖片實例${image.domPath ? `（${image.domPath}）` : ''}`,
     `- 現有 alt：${image.currentAlt || '（空白）'}`,
-    `- 最近的標題：${image.nearbyHeading || '（無）'}`,
+    `- 最近標題：${image.nearbyHeading || '（無）'}`,
     `- 圖片下方 caption：${image.nearbyCaption || '（無）'}`,
-    `- 圖片前一段文字：${image.nearbyParagraph || '（無）'}`,
+    `- 前一段文字：${image.nearbyParagraph || '（無）'}`,
+    `- 圖片前文（最多 200 字）：${image.contextBefore || '（無）'}`,
+    `- 圖片後文（最多 200 字）：${image.contextAfter || '（無）'}`,
+    '',
+    '## 局部證據（可用 ID 引用）',
+    formatLocalEvidenceForPrompt(localEvidence),
     image.decorative
-      ? '- 系統判斷：這張圖在 DOM 被標記為裝飾圖；若畫面確實沒有資訊價值，回 decorative=true、alt=""。'
-      : '',
+      ? `- 系統判斷：這張圖在 DOM 被標記為裝飾圖（${image.decorativeReason || '原因未記錄'}）；若畫面確實沒有資訊價值，回 decorative=true、alt=""。`
+      : image.localContextLimited
+        ? '- 系統判斷：這張圖前後沒有足夠可讀文字，局部上下文不足；請保守描述，並在 uncertainties 註明。'
+        : '',
   ].filter(Boolean);
 
-  if (existing.length > 0) {
-    userLines.push('', '## 同頁其他圖片的 alt（避免重複）', ...existing.map((alt) => `- ${alt}`));
+  if (objects.length > 0) {
+    userLines.push('', '## 同頁其他圖片的 alt（避免重複）', ...objects.map((alt) => `- ${alt}`));
   }
 
   userLines.push(
     '',
     '## 請回答',
     '只輸出一個 JSON 物件。alt 必須是可直接貼進 <img alt="..."> 的純文字。',
+    'used_local_evidence_ids / used_page_evidence / used_keyword_candidate_ids 只能填上面實際出現的 ID；沒有用到就給空值。',
   );
 
   return { system, user: userLines.join('\n') };
@@ -160,6 +205,19 @@ function asStringArray(value: unknown, limit: number): string[] {
   return result;
 }
 
+function asIdArray(value: unknown, limit: number): string[] {
+  if (!Array.isArray(value)) return [];
+  const result: string[] = [];
+  for (const item of value) {
+    const id = String(item ?? '').trim();
+    if (!/^[a-z]{2}_[a-z0-9_]+$/i.test(id)) continue;
+    if (result.includes(id)) continue;
+    result.push(id);
+    if (result.length >= limit) break;
+  }
+  return result;
+}
+
 function asRisk(value: unknown): AltRisk {
   return value === 'low' || value === 'medium' || value === 'high' ? value : 'medium';
 }
@@ -196,7 +254,12 @@ export function normalizeAltDraft(value: unknown): AltSuggestionDraft {
     confidence: asConfidence(record.confidence),
     risk: asRisk(record.risk),
     decorative,
+    decorative_reason: decorative ? truncateText(asString(record.decorative_reason), 200) : '',
     issues: asStringArray(record.issues, 6),
+    used_local_evidence_ids: asIdArray(record.used_local_evidence_ids, 8),
+    used_page_evidence: String(record.used_page_evidence ?? '').trim().slice(0, 64),
+    used_keyword_candidate_ids: asIdArray(record.used_keyword_candidate_ids, 6),
+    uncertainties: asStringArray(record.uncertainties, 5),
   };
 }
 

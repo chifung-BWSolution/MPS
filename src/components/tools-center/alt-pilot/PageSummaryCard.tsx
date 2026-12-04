@@ -21,6 +21,12 @@ import type {
   AltVerifyResult,
 } from '@/lib/altTypes.ts';
 
+export interface AltCoverageInfo {
+  covered: number;
+  total: number;
+  hasMore: boolean;
+}
+
 export interface PageSummaryCardProps {
   page: AltPageContext;
   run: AltRunRow | null;
@@ -32,6 +38,10 @@ export interface PageSummaryCardProps {
   onVerify: () => void;
   verifying: boolean;
   verifyResult: AltVerifyResult | null;
+  /** v2：這一頁的圖片實例覆蓋情況（不再在第 40 張靜默截斷）。 */
+  coverage?: AltCoverageInfo | null;
+  onLoadMore?: () => void;
+  loadingMore?: boolean;
 }
 
 export function PageSummaryCard({
@@ -45,9 +55,13 @@ export function PageSummaryCard({
   onVerify,
   verifying,
   verifyResult,
+  coverage,
+  onLoadMore,
+  loadingMore,
 }: PageSummaryCardProps) {
   const keywordValues = new Set(keywords.map((option) => option.keyword));
   const hasCurrentKeyword = keyword && !keywordValues.has(keyword);
+  const renderMode = page.renderMode || run?.render_mode;
 
   return (
     <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-4 shadow-card">
@@ -78,6 +92,20 @@ export function PageSummaryCard({
               <span>{page.wordCount > 0 ? `${page.wordCount} 字` : '字數未計算'}</span>
               <span>·</span>
               <span>{page.imageCount} 張可處理圖片</span>
+              {coverage ? (
+                <>
+                  <span>·</span>
+                  <span className={coverage.hasMore ? 'text-amber-700' : undefined}>
+                    已建檔 {coverage.covered}/{coverage.total}
+                  </span>
+                </>
+              ) : null}
+              {renderMode === 'rendered' ? (
+                <>
+                  <span>·</span>
+                  <span className="text-[#0D9488]">已用瀏覽器渲染</span>
+                </>
+              ) : null}
             </div>
             {page.h1 ? (
               <p className="mt-1.5 line-clamp-1 text-[12px] text-[#0d1a2d]">
@@ -139,6 +167,21 @@ export function PageSummaryCard({
             <ShieldCheck size={13} />
             {verifying ? '驗證中…' : '驗證已填'}
           </Button>
+          {coverage?.hasMore && onLoadMore ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onLoadMore}
+              disabled={loadingMore}
+              className="h-8 gap-1.5 border-amber-200 bg-amber-50 text-[12px] text-amber-800 hover:bg-amber-100"
+            >
+              <RefreshCw size={13} className={loadingMore ? 'animate-spin' : ''} />
+              {loadingMore
+                ? '載入中…'
+                : `載入其餘 ${Math.max(0, coverage.total - coverage.covered)} 張`}
+            </Button>
+          ) : null}
         </div>
       </div>
 
