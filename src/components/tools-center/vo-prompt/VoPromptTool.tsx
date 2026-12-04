@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, History as HistoryIcon, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertTriangle, History as HistoryIcon, Loader2, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ModelUsagePill } from '@/components/tools-center/ModelUsagePill';
@@ -91,7 +91,6 @@ export function VoPromptTool() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [service, setService] = useState<VideoPromptServiceStatus>('unknown');
-  const [checking, setChecking] = useState(true);
   const [attempted, setAttempted] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
@@ -105,7 +104,6 @@ export function VoPromptTool() {
     void checkVideoPromptService().then((status) => {
       if (!cancelled) {
         setService(status);
-        setChecking(false);
       }
     });
     return () => {
@@ -249,13 +247,6 @@ export function VoPromptTool() {
           生成服務尚未部署。部署 <code className="rounded bg-white/80 px-1">video-prompt-writer</code> 後再試。不會產生示範結果。
         </section>
       )}
-      {checking && service === 'unknown' && (
-        <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
-          <RefreshCw size={12} className="animate-spin" />
-          檢查生成服務…
-        </p>
-      )}
-
       {mode === 'history' ? (
         <FilmPromptHistoryView
           records={history.records}
