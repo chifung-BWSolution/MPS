@@ -500,7 +500,8 @@ async function resolveSiteContext(
     : null;
   const urlTarget = explicitTarget ? null : await findSiteTargetForUrl(admin, input.pageUrl);
   const hintedSiteId = String(input.siteId || "").trim();
-  const siteId = matchedSite?.id || hintedSiteId || urlTarget?.site_id || "";
+  // 已登記站點 > 已審核 target > 下拉提示；未登記但已加入 target 的新網域也會記到正確站點。
+  const siteId = matchedSite?.id || urlTarget?.site_id || hintedSiteId || "";
   const siteTarget =
     explicitTarget ||
     urlTarget ||

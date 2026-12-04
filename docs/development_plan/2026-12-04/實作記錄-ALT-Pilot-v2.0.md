@@ -125,7 +125,7 @@
 | 項目 | 狀態 |
 |---|---|
 | `20261204190000_alt_pilot_v2_sync.sql` | ✅ 已套用到 production（經 Management API，非 `db push`）；套用前已快照 alt_* 資料 |
-| `alt-pilot` Edge Function | ✅ 已部署 v32（2026-12-04 13:26 UTC） |
+| `alt-pilot` Edge Function | ✅ 已部署 v33（2026-12-04 13:33 UTC；v32 之後再修站點歸屬） |
 | 站點 target（BW 網域別名） | ✅ 已建立 2 筆（ws1、ws8），`sync_enabled=false`，只作分析／診斷白名單 |
 | 前端 | ✅ 已 push（Vercel 自動部署） |
 | Framer Publish／任何平台寫入 | ⛔ 未執行（`sync_enabled=false`，亦未按「確認同步」） |
@@ -183,7 +183,7 @@
   `(run_id,image_key)` 唯一索引、舊 `(run_id,image_url)` 約束已移除、
   206 筆舊資料 `image_key` 全部回填且無重複、`alt_settings.max_images_per_run=300`。
 - 3 張新表 RLS 已啟用、只有 authenticated SELECT、anon 權限 0。
-- `alt-pilot` v32 已包含 `diagnose_site`／`resolveSiteContext`／`loadRegisteredSites`。
+- `alt-pilot` v33 已包含 `diagnose_site`／`resolveSiteContext`／`loadRegisteredSites`；未登記但已加入 target 的新網域會歸屬到該 target 的站點。
 
 ### 回滾
 
