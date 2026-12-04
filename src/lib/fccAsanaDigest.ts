@@ -6,6 +6,8 @@ export type FccDigestTask = {
   completed: boolean | null;
   assignee: string;
   projects: string[];
+  source?: 'emailmeform' | 'form';
+  site?: string;
 };
 
 export const FCC_DIGEST_DEFAULT_TIME = '18:00';
@@ -164,8 +166,11 @@ function taskCards(tasks: FccDigestTask[], color: string): string {
     const projects = task.projects.length
       ? task.projects.map((project) => `<div style="margin:2px 0;font-size:14px;line-height:1.5;color:#0d1a2d;">${escapeHtml(project)}</div>`).join('')
       : '<div style="font-size:14px;line-height:1.5;color:#64748b;">未有專案</div>';
+    const sourceLabel = task.source === 'form' ? '表格' : task.source === 'emailmeform' ? 'EmailMeForm' : '';
+    const sourceLine = [sourceLabel, task.site || ''].filter(Boolean).join(' · ');
     return `<div style="margin-top:12px;border:1px solid #e6ebf2;border-left:4px solid ${color};border-radius:10px;padding:14px 16px;">
       <div style="display:inline-block;padding:4px 8px;border-radius:6px;background:${badgeBg};color:${badgeColor};font-size:13px;font-weight:700;line-height:1.4;">${badge}</div>
+      ${sourceLine ? `<div style="margin-top:8px;font-size:13px;line-height:1.4;color:#334155;">${escapeHtml(sourceLine)}</div>` : ''}
       <a href="${escapeHtml(task.url)}" style="display:block;margin-top:8px;color:${color};font-size:16px;font-weight:700;line-height:1.5;text-decoration:none;">${escapeHtml(task.title)}</a>
       <div style="margin-top:10px;font-size:12px;line-height:1.4;color:#64748b;">負責人</div>
       <div style="font-size:14px;line-height:1.5;color:#0d1a2d;">${escapeHtml(task.assignee || '未指派')}</div>
@@ -185,7 +190,7 @@ export function buildFccAsanaDigestEmail(input: { date: string; tasks?: FccDiges
     : [{ label: 'FC', color: '#0f766e', tasks: input.tasks || [] }];
   const count = departments.reduce((sum, department) => sum + department.tasks.length, 0);
   const subject = `查詢 Asana ${input.date} — 今日新開 ${count} 個 task`;
-  const intro = `${input.date}（香港時間）BW、FC、WP 合共新開 ${count} 個查詢 Asana task。`;
+  const intro = `${input.date}（香港時間）BW、FC、WP 合共新開 ${count} 個查詢 Asana task。EmailMeForm 是讀郵件開的，表格是 MPS 表格送出後開的。`;
   const sections = departments.map((department) => `
     <h2 style="margin:22px 0 0;font-size:16px;line-height:1.4;color:${department.color};">${escapeHtml(department.label)} · ${department.tasks.length} 個</h2>
     ${taskCards(department.tasks, department.color)}
@@ -195,14 +200,18 @@ export function buildFccAsanaDigestEmail(input: { date: string; tasks?: FccDiges
     '',
     ...departments.flatMap((department) => [
       `${department.label} · ${department.tasks.length} 個`,
-      ...(department.tasks.length === 0 ? ['今日沒有新開 task。', ''] : department.tasks.flatMap((task) => [
+      ...(department.tasks.length === 0 ? ['今日沒有新開 task。', ''] : department.tasks.flatMap((task) => {
+        const sourceLine = [task.source === 'form' ? '表格' : task.source === 'emailmeform' ? 'EmailMeForm' : '', task.site || ''].filter(Boolean).join(' · ');
+        return [
         task.completed == null ? '找不到 task' : task.completed ? '已完成' : '未完成',
+        ...(sourceLine ? [sourceLine] : []),
         task.title,
         `負責人：${task.assignee || '未指派'}`,
         `專案：${task.projects.join('；') || '未有專案'}`,
         task.url,
         '',
-      ])),
+      ];
+      })),
     ]),
   ].join('\n').trim();
   const notice = input.notice

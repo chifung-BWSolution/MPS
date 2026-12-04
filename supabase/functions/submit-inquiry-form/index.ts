@@ -66,6 +66,7 @@ type FormRow = {
   asana_assignee_gid: string;
   asana_collaborator_gids: string[];
   asana_task_name_template: string;
+  department: string;
 };
 
 const FILE_BUCKET = "inquiry-form-files";
@@ -361,7 +362,7 @@ Deno.serve(async (req: Request) => {
 
     const linkQuery = db
       .from("inquiry_form_links")
-      .select("id, form_id, website_id, webandsystem_list(website_name)");
+      .select("id, form_id, website_id, slug, webandsystem_list(website_name, domain_url)");
     const { data: link, error: linkError } = isUuid
       ? await linkQuery.eq("id", linkKey).maybeSingle()
       : await linkQuery.eq("slug", linkKey.toLowerCase()).maybeSingle();
@@ -468,6 +469,8 @@ Deno.serve(async (req: Request) => {
       ? link.webandsystem_list[0]
       : link.webandsystem_list;
     const websiteName = cleanText(joinedWebsite?.website_name);
+    const websiteDomain = cleanText(joinedWebsite?.domain_url);
+    const linkPath = cleanText(link.slug) ? `/inquiry/${cleanText(link.slug)}` : "";
     const submittedAt = new Date(submission.created_at).toLocaleString("zh-HK", {
       timeZone: "Asia/Hong_Kong",
       hour12: false,
@@ -499,12 +502,14 @@ Deno.serve(async (req: Request) => {
         const mail = buildInquirySubmissionEmail({
           formName: form.name,
           websiteName,
+          websiteDomain,
+          linkPath,
           answers: emailAnswers,
           subjectTemplate: form.notification_subject,
           showEmptyFields: form.notification_show_empty_fields,
           submittedAt,
           visitorIp: form.notification_include_ip ? ip : "",
-          referrer: form.notification_include_referrer ? referrer : "",
+          referrer,
         });
         const replyTo = answerValue(answers, form.notification_reply_to_field_id);
         await sendResendEmail({
@@ -527,6 +532,7 @@ Deno.serve(async (req: Request) => {
           const mail = buildInquiryAutoresponderEmail({
             formName: form.name,
             websiteName,
+            websiteDomain,
             answers: emailAnswers,
             senderName: form.autoresponder_sender_name,
             subjectTemplate: form.autoresponder_subject,
@@ -552,8 +558,10 @@ Deno.serve(async (req: Request) => {
 
     let asanaTaskGid = "";
     let asanaError = "";
+    let taskName = form.name;
+    let taskNotes = "";
+    const project = cleanText(form.asana_project_gid, 32);
     if (form.asana_enabled) {
-      const project = cleanText(form.asana_project_gid, 32);
       const assignee = cleanText(form.asana_assignee_gid, 32);
       if (!/^\d+$/.test(project) || !/^\d+$/.test(assignee)) {
         asanaError = "未設定 Asana 專案或負責人";
@@ -569,14 +577,14 @@ Deno.serve(async (req: Request) => {
           const workspace = cleanText(rule?.workspace_gid, 32);
           if (!/^\d+$/.test(workspace)) throw new Error("找不到 Asana workspace");
           const tokenAnswers = answers.map((answer) => ({ label: answer.label, value: answer.value }));
-          const taskName = applyInquiryEmailTokens(
+          taskName = applyInquiryEmailTokens(
             form.asana_task_name_template || "{{form_name}}",
             { formName: form.name, websiteName, answers: tokenAnswers },
-          ).replace(/[\r\n]+/g, " ").trim();
+          ).replace(/[\r\n]+/g, " ").trim() || form.name;
           const answerNotes = tokenAnswers
             .map((answer) => `${answer.label}: ${(Array.isArray(answer.value) ? answer.value.join("、") : answer.value) || "—"}`)
             .join("\n");
-          const taskNotes = [
+          taskNotes = [
             form.name,
             websiteName ? `網站：${websiteName}` : "",
             `來源頁面：${referrer || "沒有"}`,
@@ -608,6 +616,28 @@ Deno.serve(async (req: Request) => {
           asanaError = error instanceof Error ? error.message : String(error);
         }
       }
+    }
+
+    if (form.asana_enabled) {
+      const department = cleanText(form.department, 8);
+      const ruleCode = department === "FC" ? "fcc" : department === "WP" ? "wp" : "bw";
+      const receivedOn = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong" }).format(new Date());
+      const { error: jobError } = await db.from("asana_mail_jobs").insert({
+        rule_code: ruleCode,
+        gmail_message_id: `form:${submission.id}`,
+        subject: form.name,
+        received_on: receivedOn,
+        status: asanaTaskGid ? "created" : "error",
+        route: "form",
+        asana_task_gid: asanaTaskGid || null,
+        asana_project_gid: /^\d+$/.test(project) ? project : null,
+        task_name: taskName || form.name,
+        notes: taskNotes || form.name,
+        error: asanaError || null,
+        origin: "form",
+        site_name: websiteName,
+      });
+      if (jobError && !asanaError) asanaError = `task 已處理，未能寫入查詢紀錄：${jobError.message}`;
     }
 
     if (notificationError || autoresponderError || asanaTaskGid || asanaError) {

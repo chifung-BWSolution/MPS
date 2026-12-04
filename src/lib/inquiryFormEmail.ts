@@ -23,6 +23,24 @@ function answerText(value: string | string[]): string {
   return Array.isArray(value) ? value.join('、') : value;
 }
 
+function fieldTokenValue(answers: InquiryEmailAnswer[], label: string): string {
+  const textOf = (item?: InquiryEmailAnswer) => (item ? answerText(item.value).trim() : '');
+  const exact = answers.find((item) => item.label === label);
+  if (textOf(exact)) return textOf(exact);
+  let fallback: InquiryEmailAnswer | undefined;
+  if (label === '姓名') {
+    fallback = answers.find((item) => item.label.startsWith('姓名'));
+  } else if (label === '聯絡電話') {
+    fallback = answers.find((item) => /手提/.test(item.label) && /電話/.test(item.label))
+      || answers.find((item) => /電話/.test(item.label) && !/固網|公司電話/.test(item.label))
+      || answers.find((item) => /電話/.test(item.label));
+  } else if (label === '公司名稱') {
+    fallback = answers.find((item) => item.label === '公司/機構名稱')
+      || answers.find((item) => /公司/.test(item.label));
+  }
+  return textOf(fallback) || textOf(exact);
+}
+
 function answerPlainText(answer: InquiryEmailAnswer): string {
   const value = answerText(answer.value);
   const links = (answer.files || []).map((file) => `${file.name}: ${file.url}`);
@@ -38,22 +56,21 @@ export function applyInquiryEmailTokens(template: string, context: TokenContext)
     .replace(/\{\{\s*form_name\s*\}\}/gi, context.formName)
     .replace(/\{\{\s*website_name\s*\}\}/gi, context.websiteName);
   output = output.replace(/\{\{\s*field:([^}]+)\}\}/gi, (_match, rawLabel: string) => {
-    const label = String(rawLabel).trim();
-    const answer = context.answers.find((item) => item.label === label);
-    return answer ? answerText(answer.value) : '';
+    return fieldTokenValue(context.answers, String(rawLabel).trim());
   });
   return output;
 }
+
+const answerCell = 'padding:2px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;line-height:16px;mso-line-height-rule:exactly;vertical-align:top;';
 
 function answerRows(answers: InquiryEmailAnswer[], showEmptyFields: boolean): string {
   return answers
     .filter((answer) => showEmptyFields || hasAnswer(answer))
     .map((answer) => `
       <tr>
-        <th align="left" style="padding:10px 12px;border-bottom:1px solid #e2e8f0;color:#334155;font-size:13px;vertical-align:top;width:34%;">${escapeHtml(answer.label)}</th>
-        <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:14px;white-space:pre-wrap;">
-          ${escapeHtml(answerText(answer.value) || (answer.files?.length ? '' : '—'))}
-          ${(answer.files || []).map((file) => `<div style="margin-top:6px;"><a href="${escapeHtml(file.url)}" style="color:#0369a1;text-decoration:underline;">下載 ${escapeHtml(file.name)}</a></div>`).join('')}
+        <th align="left" style="${answerCell}color:#334155;font-weight:600;width:28%;">${escapeHtml(answer.label)}</th>
+        <td style="${answerCell}color:#0f172a;">
+          ${escapeHtml(answerText(answer.value) || (answer.files?.length ? '' : '—'))}${(answer.files || []).map((file) => ` <a href="${escapeHtml(file.url)}" style="color:#0369a1;text-decoration:underline;">下載 ${escapeHtml(file.name)}</a>`).join('')}
         </td>
       </tr>`).join('');
 }
@@ -66,11 +83,11 @@ function wrapEmail(title: string, intro: string, body: string): string {
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f1f5f9;padding:24px 12px;">
       <tr><td align="center">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:680px;background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
-          <tr><td style="background:#075985;padding:20px 24px;color:#ffffff;">
-            <h1 style="margin:0;font-size:21px;line-height:1.4;">${escapeHtml(title)}</h1>
+          <tr><td style="background:#075985;padding:10px 16px;color:#ffffff;">
+            <h1 style="margin:0;font-size:16px;line-height:20px;">${escapeHtml(title)}</h1>
           </td></tr>
-          <tr><td style="padding:24px;">
-            <p style="margin:0 0 18px;font-size:14px;line-height:1.7;color:#334155;white-space:pre-wrap;">${escapeHtml(intro)}</p>
+          <tr><td style="padding:10px 16px 12px;">
+            <p style="margin:0 0 8px;font-size:13px;line-height:18px;color:#334155;white-space:pre-wrap;">${escapeHtml(intro)}</p>
             ${body}
           </td></tr>
         </table>
@@ -80,9 +97,18 @@ function wrapEmail(title: string, intro: string, body: string): string {
 </html>`;
 }
 
+export function inquiryWebsiteLabel(name: string, domain = ''): string {
+  const cleanName = name.trim();
+  const cleanDomain = domain.trim().replace(/^https?:\/\//i, '').replace(/\/$/, '');
+  if (cleanName && cleanDomain) return `${cleanName}（${cleanDomain}）`;
+  return cleanName || cleanDomain || '未設定';
+}
+
 export function buildInquirySubmissionEmail(input: {
   formName: string;
   websiteName: string;
+  websiteDomain?: string;
+  linkPath?: string;
   answers: InquiryEmailAnswer[];
   subjectTemplate?: string;
   showEmptyFields?: boolean;
@@ -100,16 +126,17 @@ export function buildInquirySubmissionEmail(input: {
     context,
   ).replace(/[\r\n]+/g, ' ').trim().slice(0, 200) || `新表格回覆 — ${input.formName}`;
   const meta = [
-    input.websiteName ? `網站：${input.websiteName}` : '',
+    `連結所屬網站：${inquiryWebsiteLabel(input.websiteName, input.websiteDomain)}`,
+    `表格連結：${input.linkPath?.trim() || '沒有'}`,
+    `追蹤來源頁面：${input.referrer?.trim() || '沒有'}`,
     input.submittedAt ? `收到時間：${input.submittedAt}` : '',
     input.visitorIp ? `訪客 IP：${input.visitorIp}` : '',
-    input.referrer ? `來源頁面：${input.referrer}` : '',
   ].filter(Boolean);
   const rows = answerRows(input.answers, input.showEmptyFields === true);
   const html = wrapEmail(
     input.formName,
     ['收到一份新的表格回覆。', ...meta].join('\n'),
-    `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #e2e8f0;border-radius:6px;border-collapse:separate;border-spacing:0;">${rows}</table>`,
+    `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #e2e8f0;border-collapse:collapse;">${rows}</table>`,
   );
   const text = [
     input.formName,
@@ -125,6 +152,7 @@ export function buildInquirySubmissionEmail(input: {
 export function buildInquiryAutoresponderEmail(input: {
   formName: string;
   websiteName: string;
+  websiteDomain?: string;
   answers: InquiryEmailAnswer[];
   senderName?: string;
   subjectTemplate?: string;
@@ -144,20 +172,21 @@ export function buildInquiryAutoresponderEmail(input: {
     input.messageTemplate || '多謝你的查詢，我們已收到資料，會盡快跟進。',
     context,
   );
+  const websiteLine = `這是${inquiryWebsiteLabel(input.websiteName, input.websiteDomain)}的查詢。`;
   const copy = input.includeCopy
-    ? `<h2 style="margin:24px 0 8px;font-size:16px;">你送出的資料</h2>
-       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #e2e8f0;border-radius:6px;border-collapse:separate;border-spacing:0;">${answerRows(input.answers, true)}</table>`
+    ? `<h2 style="margin:12px 0 4px;font-size:14px;line-height:18px;">你送出的資料</h2>
+       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #e2e8f0;border-collapse:collapse;">${answerRows(input.answers, true)}</table>`
     : '';
   const html = wrapEmail(
     input.senderName || input.websiteName || input.formName,
-    message,
+    [message, websiteLine].filter(Boolean).join('\n'),
     copy,
   );
   const text = [
     message,
-    input.includeCopy ? '' : '',
+    websiteLine,
     ...(input.includeCopy
-      ? input.answers.map((answer) => `${answer.label}: ${answerPlainText(answer) || '—'}`)
+      ? ['', ...input.answers.map((answer) => `${answer.label}: ${answerPlainText(answer) || '—'}`)]
       : []),
   ].join('\n');
   return { subject, html, text };

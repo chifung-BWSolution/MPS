@@ -82,7 +82,7 @@ async function todayDepartments(supabase: Admin, now: Date) {
   for (const rule of RULE_CODES) {
     const jobs = await supabase
       .from("asana_mail_jobs")
-      .select("task_name, subject, asana_task_gid, created_at")
+      .select("task_name, subject, asana_task_gid, created_at, origin, site_name")
       .eq("rule_code", rule.code)
       .eq("status", "created")
       .gte("created_at", start)
@@ -97,6 +97,8 @@ async function todayDepartments(supabase: Admin, now: Date) {
       tasks.push({
         title: String(job.task_name || job.subject || `${rule.label} 查詢`).trim(),
         url: fccAsanaTaskUrl(gid),
+        source: job.origin === "form" ? "form" : "emailmeform",
+        site: String(job.site_name || "").trim(),
         ...facts,
       });
     }

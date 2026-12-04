@@ -40,10 +40,19 @@ type FieldDraft = {
   fileAccept: string[];
 };
 
+type FormDepartment = 'BW' | 'FC' | 'WP';
+
+const FORM_DEPARTMENTS: FormDepartment[] = ['BW', 'FC', 'WP'];
+
+function formDepartment(value: string | null | undefined): FormDepartment {
+  return value === 'FC' || value === 'WP' ? value : 'BW';
+}
+
 type FormDraft = {
   id: string;
   name: string;
   description: string;
+  department: FormDepartment;
   createdByName: string;
   updatedAt: string | null;
   languageCode: 'zh-Hant' | 'en';
@@ -90,6 +99,7 @@ type FormRow = {
   id: string;
   name: string;
   description: string | null;
+  department: string | null;
   created_by_name: string | null;
   updated_at: string;
   language_code: 'zh-Hant' | 'en';
@@ -304,6 +314,7 @@ function createFormDraft(displayName: string): FormDraft {
     id: crypto.randomUUID(),
     name: '',
     description: '',
+    department: 'BW',
     createdByName: displayName,
     updatedAt: null,
     languageCode: 'zh-Hant',
@@ -604,6 +615,7 @@ export function FormSettingsPage() {
   const [forms, setForms] = useState<FormDraft[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
+  const [departmentFilter, setDepartmentFilter] = useState<'all' | FormDepartment>('all');
   const [savingId, setSavingId] = useState<string | null>(null);
   const [downloadingPath, setDownloadingPath] = useState<string | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -673,6 +685,7 @@ export function FormSettingsPage() {
         id: row.id,
         name: row.name,
         description: row.description || '',
+        department: formDepartment(row.department),
         createdByName: row.created_by_name || '',
         updatedAt: row.updated_at,
         languageCode: row.language_code === 'en' ? 'en' : 'zh-Hant',
@@ -748,7 +761,7 @@ export function FormSettingsPage() {
     }
   }
 
-  const visibleForms = useMemo(() => {
+  const searchedForms = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return forms;
     return forms.filter((form) => {
@@ -756,12 +769,17 @@ export function FormSettingsPage() {
         const site = sites.find((item) => item.id === link.websiteId);
         return site ? websiteLabel(site) : '';
       });
-      return [form.name, form.createdByName, ...form.fields.map((field) => field.label), ...siteNames]
+      return [form.name, form.department, form.createdByName, ...form.fields.map((field) => field.label), ...siteNames]
         .join(' ')
         .toLowerCase()
         .includes(needle);
     });
   }, [forms, query, sites]);
+
+  const visibleForms = useMemo(() => {
+    if (departmentFilter === 'all') return searchedForms;
+    return searchedForms.filter((form) => form.department === departmentFilter);
+  }, [departmentFilter, searchedForms]);
 
   function updateForm(id: string, patch: Partial<FormDraft>) {
     setForms((current) => current.map((form) => (form.id === id ? { ...form, ...patch } : form)));
@@ -913,6 +931,7 @@ export function FormSettingsPage() {
     const formPayload = {
       name,
       description: form.description.trim(),
+      department: form.department,
       language_code: form.languageCode,
       timezone: form.timezone,
       published: form.published,
@@ -1090,6 +1109,26 @@ export function FormSettingsPage() {
             aria-label="搜尋表格"
             onChange={(event) => setQuery(event.target.value)}
           />
+          <div className="mb-2 flex flex-wrap gap-1" role="tablist" aria-label="表格分類">
+            {(['all', ...FORM_DEPARTMENTS] as const).map((department) => {
+              const count = department === 'all'
+                ? searchedForms.length
+                : searchedForms.filter((form) => form.department === department).length;
+              const active = departmentFilter === department;
+              return (
+                <button
+                  key={department}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`h-8 rounded-md px-2 text-[12px] font-medium ${active ? 'bg-sky-700 text-white' : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}
+                  onClick={() => setDepartmentFilter(department)}
+                >
+                  {department === 'all' ? '全部' : department} {count}
+                </button>
+              );
+            })}
+          </div>
           <div className="max-h-[70vh] space-y-1 overflow-y-auto">
             {loading && <p className="px-2 py-3 text-[14px] text-slate-600">載入中…</p>}
             {!loading && visibleForms.length === 0 && <p className="px-2 py-3 text-[14px] text-slate-600">未有表格</p>}
@@ -1104,7 +1143,10 @@ export function FormSettingsPage() {
                   className={`block w-full rounded-md px-3 py-2 text-left ${active ? 'bg-sky-50 text-sky-950' : 'text-slate-800 hover:bg-slate-50'}`}
                   onClick={() => setSelectedId(item.id)}
                 >
-                  <span className="block truncate text-[14px] font-semibold">{item.name.trim() || '未命名表格'}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">{item.department}</span>
+                    <span className="min-w-0 truncate text-[14px] font-semibold">{item.name.trim() || '未命名表格'}</span>
+                  </span>
                   <span className="mt-1 flex flex-wrap gap-x-2 text-[12px] text-slate-500">
                     <span>{item.fields.length} 欄</span>
                     <span>{item.links.length} 連結</span>
@@ -1379,10 +1421,22 @@ export function FormSettingsPage() {
                   <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <h3 className="text-[15px] font-semibold text-slate-950">基本資料</h3>
-                      <p className="mt-1 text-[13px] text-slate-600">設定客人看到的說明和語言。</p>
+                      <p className="mt-1 text-[13px] text-slate-600">設定分類、客人看到的說明和語言。</p>
                     </div>
                   </div>
                   <label className={fieldLabelClass}>
+                    分類
+                    <select
+                      className={`${inputClass} mt-1`}
+                      value={form.department}
+                      onChange={(event) => updateForm(form.id, { department: formDepartment(event.target.value) })}
+                    >
+                      {FORM_DEPARTMENTS.map((department) => (
+                        <option key={department} value={department}>{department}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className={`${fieldLabelClass} mt-4`}>
                     表格說明
                     <textarea
                       className={`${inputClass} mt-1 min-h-24 py-2`}
@@ -1521,7 +1575,7 @@ export function FormSettingsPage() {
                     />
                     <div className="space-y-1">
                       <label className="flex min-h-11 items-center gap-2 text-[14px] text-slate-900"><input type="checkbox" className="h-4 w-4" disabled={!form.notificationEnabled} checked={form.notificationShowEmptyFields} onChange={(event) => updateForm(form.id, { notificationShowEmptyFields: event.target.checked })} />顯示空白欄位</label>
-                      <label className="flex min-h-11 items-center gap-2 text-[14px] text-slate-900"><input type="checkbox" className="h-4 w-4" disabled={!form.notificationEnabled} checked={form.notificationIncludeReferrer} onChange={(event) => updateForm(form.id, { notificationIncludeReferrer: event.target.checked })} />有來源頁面時寫入電郵</label>
+                      <p className="flex min-h-11 items-center text-[14px] text-slate-800">通知會寫上連結所屬網站、表格連結，以及追蹤到的來源頁面。</p>
                       <label className="flex min-h-11 items-center gap-2 text-[14px] text-slate-900"><input type="checkbox" className="h-4 w-4" disabled={!form.notificationEnabled} checked={form.notificationIncludeIp} onChange={(event) => updateForm(form.id, { notificationIncludeIp: event.target.checked })} />包括訪客 IP</label>
                     </div>
                   </div>

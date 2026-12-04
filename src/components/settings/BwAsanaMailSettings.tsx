@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, ChevronRight, Mail, Plus, RefreshCw, Save, Search, X, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
+import { inquiryOriginClass, inquiryOriginLabel } from '@/lib/asanaInquiryOrigin';
 
 type Settings = {
   code: string;
@@ -24,7 +25,11 @@ type MailJob = {
   asana_task_gid: string | null;
   error: string | null;
   created_at: string;
+  origin: string | null;
+  site_name: string | null;
 };
+
+type JobOrigin = 'all' | 'emailmeform' | 'form';
 
 type TaskStory = {
   gid: string;
@@ -278,6 +283,7 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
   const [jobStatus, setJobStatus] = useState<'all' | 'created' | 'skipped' | 'error' | 'processing'>(panel === 'errors' ? 'error' : 'all');
   const [jobQuery, setJobQuery] = useState('');
   const [jobDraft, setJobDraft] = useState('');
+  const [jobOrigin, setJobOrigin] = useState<JobOrigin>('all');
   const [jobPage, setJobPage] = useState(0);
   const [jobTotal, setJobTotal] = useState(0);
   const [jobsLoading, setJobsLoading] = useState(true);
@@ -331,6 +337,7 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
   const loadJobs = async (
     status: 'all' | 'created' | 'skipped' | 'error' | 'processing',
     query: string,
+    origin: JobOrigin,
     page: number,
   ) => {
     setJobsLoading(true);
@@ -338,13 +345,14 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
     const from = page * JOB_PAGE_SIZE;
     let request = supabase
       .from('asana_mail_jobs')
-      .select('id, subject, received_on, status, task_name, notes, asana_task_gid, error, created_at', { count: 'exact' })
+      .select('id, subject, received_on, status, task_name, notes, asana_task_gid, error, created_at, origin, site_name', { count: 'exact' })
       .eq('rule_code', 'bw')
       .not('status', 'in', '(unmatched,ignored)')
       .order('created_at', { ascending: false });
     if (status !== 'all') request = request.eq('status', status);
+    if (origin !== 'all') request = request.eq('origin', origin);
     if (needle) {
-      request = request.or(`subject.ilike.%${needle}%,task_name.ilike.%${needle}%,notes.ilike.%${needle}%,error.ilike.%${needle}%`);
+      request = request.or(`subject.ilike.%${needle}%,task_name.ilike.%${needle}%,notes.ilike.%${needle}%,error.ilike.%${needle}%,site_name.ilike.%${needle}%`);
     }
     const { data, error, count } = await request.range(from, from + JOB_PAGE_SIZE - 1);
     if (error) toast.error(error.message);
@@ -353,7 +361,7 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
     if (page > lastPage) {
       setJobPage(lastPage);
       setJobsLoading(false);
-      await loadJobs(status, query, lastPage);
+      await loadJobs(status, query, origin, lastPage);
       return;
     }
     setJobs((data || []) as MailJob[]);
@@ -362,8 +370,8 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
   };
 
   useEffect(() => {
-    void loadJobs(jobStatus, jobQuery, jobPage);
-  }, [jobStatus, jobQuery, jobPage]);
+    void loadJobs(jobStatus, jobQuery, jobOrigin, jobPage);
+  }, [jobStatus, jobQuery, jobOrigin, jobPage]);
 
   useEffect(() => {
     void load();
@@ -474,7 +482,7 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
       const result = await callFunction<{ created?: number; skipped?: number; error?: string }>('sync-bw-asana-mail', {});
       if (result.error) toast.error(result.error);
       else toast.success(`已檢查。新開 ${result.created ?? 0} 個 task，略過 ${result.skipped ?? 0} 封。`);
-      await loadJobs(jobStatus, jobQuery, jobPage);
+      await loadJobs(jobStatus, jobQuery, jobOrigin, jobPage);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -950,6 +958,25 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
               </button>
             ))}
           </div>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {([
+              ['all', '全部來源'],
+              ['emailmeform', 'EmailMeForm'],
+              ['form', '表格'],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={`rounded-md px-2.5 py-1 text-[12px] ${jobOrigin === id ? 'bg-sky-700 text-white' : 'border border-border text-foreground hover:bg-muted/40'}`}
+                onClick={() => {
+                  setJobOrigin(id);
+                  setJobPage(0);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <form
             className="mt-2 flex flex-wrap gap-2"
             onSubmit={(event) => {
@@ -997,7 +1024,7 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
           </div>
         </div>
         {jobs.length === 0 && !jobsLoading && (
-          <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">{jobQuery || jobStatus !== 'all' ? '沒有符合的紀錄' : '未有處理紀錄'}</p>
+          <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">{jobQuery || jobStatus !== 'all' || jobOrigin !== 'all' ? '沒有符合的紀錄' : '未有處理紀錄'}</p>
         )}
         <div className="divide-y divide-border/40">
           {jobs.map((job) => {
@@ -1021,6 +1048,8 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
                         <time dateTime={job.created_at}>處理 {formatHkt(job.created_at)}</time>
                         {job.received_on && <span>收信 {formatReceived(job.received_on)}</span>}
                         <span className={`rounded px-1.5 py-0.5 ${jobStatusClass(job.status)}`}>{jobStatusLabel(job.status)}</span>
+                        <span className={`rounded px-1.5 py-0.5 ${inquiryOriginClass(job.origin)}`}>{inquiryOriginLabel(job.origin)}</span>
+                        {job.site_name && <span>{job.site_name}</span>}
                       </span>
                       <span className="block truncate text-[13px] font-medium text-foreground">{title}</span>
                     </span>
@@ -1040,8 +1069,8 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
                   <div className="space-y-3 px-4 pb-4 pl-9">
                     {job.error && <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-950">{job.error}</p>}
                     <div className="rounded-md border border-sky-200 bg-sky-50 p-3">
-                      <p className="text-[12px] font-medium text-sky-950">郵件</p>
-                      <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-md bg-white px-3 py-2 font-sans text-[13px] leading-6 text-foreground">{job.notes || '未有儲存郵件內容'}</pre>
+                      <p className="text-[12px] font-medium text-sky-950">{job.origin === 'form' ? '表格內容' : '郵件'}</p>
+                      <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-md bg-white px-3 py-2 font-sans text-[13px] leading-6 text-foreground">{job.notes || '未有儲存內容'}</pre>
                     </div>
                     {job.asana_task_gid && (
                       <div className="rounded-md border border-teal-200 bg-teal-50/70 p-3">

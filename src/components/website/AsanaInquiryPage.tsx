@@ -7,10 +7,12 @@ import { isSuperAdmin } from '@/lib/permissions';
 import { BwAsanaMailSettings } from '@/components/settings/BwAsanaMailSettings';
 import { FccAsanaMailSettings } from '@/components/settings/FccAsanaMailSettings';
 import { FccAsanaDigestSettings } from '@/components/settings/FccAsanaDigestSettings';
+import { inquiryOriginClass, inquiryOriginLabel } from '@/lib/asanaInquiryOrigin';
 
 type Dept = 'bw' | 'fc' | 'wp';
 type Section = 'records' | 'rules' | 'notify' | 'errors';
 type JobStatus = 'all' | 'created' | 'skipped' | 'error' | 'processing';
+type JobOrigin = 'all' | 'emailmeform' | 'form';
 
 type MailJob = {
   id: string;
@@ -23,6 +25,8 @@ type MailJob = {
   error: string | null;
   created_at: string;
   b2b_event_url: string | null;
+  origin: string | null;
+  site_name: string | null;
 };
 
 type TaskStory = { gid: string; at: string; by: string; subtype: string; label: string; text: string };
@@ -157,6 +161,7 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
   const [jobStatus, setJobStatus] = useState<JobStatus>(lockedStatus || 'all');
   const [jobQuery, setJobQuery] = useState('');
   const [jobDraft, setJobDraft] = useState('');
+  const [jobOrigin, setJobOrigin] = useState<JobOrigin>('all');
   const [jobPage, setJobPage] = useState(0);
   const [jobTotal, setJobTotal] = useState(0);
   const [jobsLoading, setJobsLoading] = useState(true);
@@ -166,18 +171,19 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
   const [syncing, setSyncing] = useState(false);
   const status = lockedStatus || jobStatus;
 
-  const loadJobs = async (nextStatus: JobStatus, query: string, page: number) => {
+  const loadJobs = async (nextStatus: JobStatus, query: string, origin: JobOrigin, page: number) => {
     setJobsLoading(true);
     const needle = query.replace(/[%_,]/g, ' ').trim();
     const from = page * PAGE_SIZE;
     let request = supabase
       .from('asana_mail_jobs')
-      .select('id, subject, received_on, status, task_name, notes, asana_task_gid, error, created_at, b2b_event_url', { count: 'exact' })
+      .select('id, subject, received_on, status, task_name, notes, asana_task_gid, error, created_at, b2b_event_url, origin, site_name', { count: 'exact' })
       .eq('rule_code', 'wp')
       .order('created_at', { ascending: false });
     if (nextStatus !== 'all') request = request.eq('status', nextStatus);
+    if (origin !== 'all') request = request.eq('origin', origin);
     if (needle) {
-      request = request.or(`subject.ilike.%${needle}%,task_name.ilike.%${needle}%,notes.ilike.%${needle}%,error.ilike.%${needle}%`);
+      request = request.or(`subject.ilike.%${needle}%,task_name.ilike.%${needle}%,notes.ilike.%${needle}%,error.ilike.%${needle}%,site_name.ilike.%${needle}%`);
     }
     const { data, error, count } = await request.range(from, from + PAGE_SIZE - 1);
     if (error) toast.error(error.message);
@@ -194,8 +200,8 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
   };
 
   useEffect(() => {
-    void loadJobs(status, jobQuery, jobPage);
-  }, [status, jobQuery, jobPage]);
+    void loadJobs(status, jobQuery, jobOrigin, jobPage);
+  }, [status, jobQuery, jobOrigin, jobPage]);
 
   const openJob = async (job: MailJob) => {
     const next = openJobId === job.id ? null : job.id;
@@ -221,7 +227,7 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
     try {
       const result = await callFunction<{ upserted?: number }>('sync-wp-asana-runs', {});
       toast.success(`已同步 ${result.upserted ?? 0} 筆 WP 紀錄`);
-      await loadJobs(status, jobQuery, jobPage);
+      await loadJobs(status, jobQuery, jobOrigin, jobPage);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -244,7 +250,7 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
             {syncing ? '同步中…' : '立即同步'}
           </button>
         </div>
-        <p className="text-[12px] text-muted-foreground">WP 的 task 仍由 Wine Passions Portal 開。這裡每 5 分鐘抄入最新狀態，包括之後補上的專案頁連結。</p>
+        <p className="text-[12px] text-muted-foreground">WP 的 EmailMeForm task 仍由 Wine Passions Portal 開，這裡每 5 分鐘抄入。表格送出後開的 task 會直接標成表格。</p>
         {!lockedStatus && (
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             {JOB_STATUS_FILTERS.map((filter) => (
@@ -262,6 +268,25 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
             ))}
           </div>
         )}
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {([
+            ['all', '全部來源'],
+            ['emailmeform', 'EmailMeForm'],
+            ['form', '表格'],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={`rounded-md px-2.5 py-1 text-[12px] ${jobOrigin === id ? 'bg-violet-700 text-white' : 'border border-border text-foreground hover:bg-muted/40'}`}
+              onClick={() => {
+                setJobOrigin(id);
+                setJobPage(0);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <form
           className="mt-3 flex flex-wrap gap-2"
           onSubmit={(event) => {
@@ -295,7 +320,7 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
         </div>
       </div>
       {jobs.length === 0 && !jobsLoading && (
-        <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">{jobQuery || status !== 'all' ? '沒有符合的紀錄' : '未有 WP 紀錄。同步之後會顯示。'}</p>
+        <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">{jobQuery || status !== 'all' || jobOrigin !== 'all' ? '沒有符合的紀錄' : '未有 WP 紀錄。同步之後會顯示。'}</p>
       )}
       <div className="divide-y divide-border/40">
         {jobs.map((job) => {
@@ -318,6 +343,8 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
                       <time dateTime={job.created_at}>處理 {formatHkt(job.created_at)}</time>
                       {job.received_on && <span>收信 {formatReceived(job.received_on)}</span>}
                       <span className={`rounded px-1.5 py-0.5 ${jobStatusClass(job.status)}`}>{jobStatusLabel(job.status)}</span>
+                      <span className={`rounded px-1.5 py-0.5 ${inquiryOriginClass(job.origin)}`}>{inquiryOriginLabel(job.origin)}</span>
+                      {job.site_name && <span>{job.site_name}</span>}
                     </span>
                     <span className="block truncate text-[13px] font-medium text-foreground">{title}</span>
                   </span>
@@ -333,8 +360,8 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
                 <div className="space-y-3 px-4 pb-4 pl-9">
                   {job.error && <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-950">{job.error}</p>}
                   <div className="rounded-md border border-sky-200 bg-sky-50 p-3">
-                    <p className="text-[12px] font-medium text-sky-950">郵件</p>
-                    <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-md bg-white px-3 py-2 font-sans text-[13px] leading-6 text-foreground">{job.notes || '未有儲存郵件內容'}</pre>
+                    <p className="text-[12px] font-medium text-sky-950">{job.origin === 'form' ? '表格內容' : '郵件'}</p>
+                    <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-md bg-white px-3 py-2 font-sans text-[13px] leading-6 text-foreground">{job.notes || '未有儲存內容'}</pre>
                   </div>
                   {job.asana_task_gid && (
                     <div className="rounded-md border border-teal-200 bg-teal-50/70 p-3">
@@ -479,7 +506,7 @@ export function AsanaInquiryPage() {
     <div className="space-y-5">
       <div>
         <h1 className="text-[32px] font-bold tracking-tight">Asana 查詢</h1>
-        <p className="mt-1 max-w-3xl text-[14px] leading-6 text-muted-foreground">BW、FC、WP 的 EmailMeForm 查詢同 Asana task 狀態放在同一頁。通知只設一次，一封電郵包含三個部門當日新開的 task。</p>
+        <p className="mt-1 max-w-3xl text-[14px] leading-6 text-muted-foreground">BW、FC、WP 的查詢同 Asana task 狀態放在同一頁。讀 EmailMeForm 郵件開的標 EmailMeForm，表格送出後開的標表格。寄去 brandingworks.services@gmail.com 的表格通知不會再開一次 task，因為讀信只處理 @emailmeform.com。通知只設一次，一封電郵包含三個部門當日新開的 task。</p>
       </div>
       {section !== 'notify' && (
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="部門">

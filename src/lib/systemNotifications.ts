@@ -113,7 +113,7 @@ export function buildSystemNotificationCatalog(): SystemNotificationDoc[] {
       name: '查詢 Asana 日報',
       kind: 'scheduled',
       subject: '查詢 Asana {日期} — 今日新開 {個數} 個 task',
-      purpose: '把當日 BW、FC、WP 新開的查詢 Asana task 放在同一封電郵，列出每個 task 的 Asana 連結和而家的狀態。',
+      purpose: '把當日 BW、FC、WP 新開的查詢 Asana task 放在同一封電郵。包括讀 EmailMeForm 郵件開的 task，以及表格設定送出後開的 task，並列出來源、Asana 連結和而家的狀態。',
       trigger: '排程 fcc-asana-digest 於本頁儲存的香港時間寄出。已啟用而且有至少一個收件人時才寄出。某個部門當日沒有新 task 仍會列出 0 個。同一日不會寄第二次。',
       frequency: describeFccDigestSchedule({
         enabled: false,
@@ -160,7 +160,7 @@ export function buildSystemNotificationCatalog(): SystemNotificationDoc[] {
       to: {
         addresses: [],
         summary: '每份表格「通知與回覆」內設定的收件人',
-        note: '每份表格有自己的 To 名單。Reply-to 可選用該表格其中一個電郵欄位。沒有 Cc、Bcc。主旨和是否包括空白欄位、來源頁面、訪客 IP 都由該表格設定。上載檔案以有效 7 日的私人下載連結附上。',
+        note: '每份表格有自己的 To 名單。Reply-to 可選用該表格其中一個電郵欄位。沒有 Cc、Bcc。主旨、是否包括空白欄位和訪客 IP 都由該表格設定。通知一定寫上連結所屬網站、表格連結，以及追蹤到的來源頁面；追蹤不到時來源頁面寫「沒有」。上載檔案以有效 7 日的私人下載連結附上。',
       },
       cc: [],
       bcc: [],
@@ -178,7 +178,7 @@ export function buildSystemNotificationCatalog(): SystemNotificationDoc[] {
       to: {
         addresses: [],
         summary: '表格內指定的客人電郵欄位',
-        note: '沒有固定收件人。每份表格可選擇一個電郵欄位作 To，並設定寄件人顯示名稱、Reply-to、主旨、內容及是否附上回覆副本。沒有 Cc、Bcc。副本內的檔案下載連結有效 7 日。',
+        note: '沒有固定收件人。每份表格可選擇一個電郵欄位作 To，並設定寄件人顯示名稱、Reply-to、主旨、內容及是否附上回覆副本。信內會寫明這是哪個網站的查詢。沒有 Cc、Bcc。副本內的檔案下載連結有效 7 日。',
       },
       cc: [],
       bcc: [],
@@ -391,6 +391,7 @@ function buildFccDigestPreview(): { html: string; subject: string } {
           completed: false,
           assignee: '範例同事',
           projects: ['BWL Active 1 準備報價單 Quote Stage'],
+          source: 'emailmeform',
         }],
       },
       {
@@ -402,6 +403,8 @@ function buildFccDigestPreview(): { html: string; subject: string } {
           completed: true,
           assignee: '範例同事',
           projects: ['FCC Active 1 到會報價 Catering Follow Up'],
+          source: 'form',
+          site: 'Food Channels',
         }],
       },
       { label: 'WP', color: '#6d28d9', tasks: [] },
@@ -435,6 +438,8 @@ function buildInquirySubmissionPreview(): { html: string; subject: string } {
   return buildInquirySubmissionEmail({
     formName: '辦公室工程查詢',
     websiteName: 'Office Design 辦公室設計工程',
+    websiteDomain: 'hkofficedesign.com',
+    linkPath: '/inquiry/office-quote-k4p7',
     answers: SAMPLE_INQUIRY_ANSWERS,
     submittedAt: '2026/11/27 14:30:00',
     referrer: 'https://hkofficedesign.com/contact',
@@ -445,6 +450,7 @@ function buildInquiryAutoresponderPreview(): { html: string; subject: string } {
   return buildInquiryAutoresponderEmail({
     formName: '辦公室工程查詢',
     websiteName: 'Office Design 辦公室設計工程',
+    websiteDomain: 'hkofficedesign.com',
     answers: SAMPLE_INQUIRY_ANSWERS,
     senderName: 'Office Design',
     messageTemplate: '陳大文你好，多謝你的查詢。我們已收到資料，會盡快跟進。',
