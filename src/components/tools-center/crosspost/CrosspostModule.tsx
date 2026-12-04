@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { useApp } from '@/context/AppContext';
 import { useCrosspostSets } from '@/hooks/useCrosspostSets';
 import { normalizeBrief, validateBrief, type CopyBrief } from '@/lib/crosspost';
+import { isAdminRole } from '@/lib/adminPermissions.ts';
 import {
   CrosspostError,
   checkCrosspostService,
@@ -14,6 +15,7 @@ import {
   type SavedCopySet,
 } from '@/lib/crosspostApi';
 import { ModelUsagePill } from '@/components/tools-center/ModelUsagePill';
+import { ToolHeaderActions } from '@/components/tools-center/ToolHeaderActions';
 import { CrosspostComposer } from './CrosspostComposer';
 import { CrosspostHistoryView } from './CrosspostHistoryView';
 import { CrosspostResultView } from './CrosspostResultView';
@@ -272,9 +274,9 @@ export function CrosspostModule() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-end gap-3">
+      <ToolHeaderActions>
         {mode === 'compose' && (
-          <p className="text-[11px] text-muted-foreground">
+          <p className="max-w-[22rem] text-right text-[11px] leading-relaxed text-muted-foreground">
             生成後自動存入歷史；字數超標只提示，不會自動裁剪。
           </p>
         )}
@@ -288,7 +290,7 @@ export function CrosspostModule() {
           {mode === 'history' ? <Sparkles size={13} /> : <HistoryIcon size={13} />}
           {mode === 'history' ? '返回生成' : '歷史紀錄'}
         </Button>
-      </div>
+      </ToolHeaderActions>
 
       {serviceStatus === 'missing' && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800">
@@ -348,6 +350,7 @@ export function CrosspostModule() {
           loading={loading}
           error={historyError}
           available={available}
+          canDelete={isAdminRole(user.role)}
           onOpen={handleOpen}
           onReuse={handleReuse}
           onDelete={handleDelete}

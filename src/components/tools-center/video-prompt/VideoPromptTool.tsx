@@ -3,6 +3,8 @@ import { AlertTriangle, History as HistoryIcon, Loader2, Sparkles, Upload } from
 import { toast } from 'sonner';
 
 import { ModelUsagePill } from '@/components/tools-center/ModelUsagePill';
+import { ToolHeaderActions } from '@/components/tools-center/ToolHeaderActions';
+import { isAdminRole } from '@/lib/adminPermissions.ts';
 import { Button } from '@/components/ui/button';
 import { useApp } from '@/context/AppContext';
 import { FilmPromptHistoryView } from '@/components/tools-center/film-prompt/FilmPromptHistoryView';
@@ -309,9 +311,11 @@ export function VideoPromptTool() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-end gap-3">
+      <ToolHeaderActions>
         {mode === 'compose' && (
-          <p className="text-[11px] text-muted-foreground">{FILM_PROMPT_HISTORY_NOTICE}</p>
+          <p className="max-w-[22rem] text-right text-[11px] leading-relaxed text-muted-foreground">
+            {FILM_PROMPT_HISTORY_NOTICE}
+          </p>
         )}
         <ModelUsagePill modelUsage={modelUsage} />
         <Button
@@ -323,7 +327,7 @@ export function VideoPromptTool() {
           {mode === 'history' ? <Sparkles size={13} /> : <HistoryIcon size={13} />}
           {mode === 'history' ? '返回生成' : '歷史紀錄'}
         </Button>
-      </div>
+      </ToolHeaderActions>
 
       {service === 'missing' && (
         <section className="rounded-md border border-amber-200 bg-amber-50 p-4 text-[12px] leading-relaxed text-amber-950">
@@ -336,6 +340,7 @@ export function VideoPromptTool() {
           loading={history.loading}
           error={history.error}
           available={history.available}
+          canDelete={isAdminRole(user.role)}
           detailOf={(record) => {
             const validated = validateVideoInput(record.input);
             return validated.input ? videoHistoryDetail(validated.input) : record.title;

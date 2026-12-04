@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ToolsModule } from '@/components/tools/ToolsModule';
 import { TrainingModule } from '@/components/training/TrainingModule';
 import { AiCaptionTool } from './AiCaptionTool';
@@ -13,8 +14,11 @@ import { VideoPromptTool } from './video-prompt/VideoPromptTool';
 import { VoPromptTool } from './vo-prompt/VoPromptTool';
 import { QuoteEventTool } from './quote-event/QuoteEventTool';
 import { QuoteWebTool } from './quote-web/QuoteWebTool';
+import { ToolHeaderActionsContext } from './ToolHeaderActions';
 
 export function ToolsCenterModule({ subModule }: { subModule?: string }) {
+  const [headerActionsEl, setHeaderActionsEl] = useState<HTMLDivElement | null>(null);
+
   if (subModule === 'social-automation') {
     return <ContentAutomationCenter />;
   }
@@ -45,11 +49,11 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
 
   const getTitle = () => {
     switch (subModule) {
-      case 'seo-radar': return { title: 'SEO 雷達', subtitle: '抓取真實熱門關鍵詞：GSC 28 天曝光＋Google 搜尋建議，勾選後採納進關鍵字庫。' };
+      case 'seo-radar': return { title: 'SEO 雷達', subtitle: '依據近 28 日搜尋數據，區分優先優化與表現下滑的搜尋詞，並建議先檢視現有頁面。' };
       case 'hotspot-radar': return { title: '熱點雷達', subtitle: '按領域整理有原帖、有事實、可直接動筆的選題；今日可開稿優先。' };
       case 'ai-keyword': return { title: 'AI 關鍵字生成器', subtitle: '一鍵生成 SEO 關鍵字並自動分級。' };
       case 'ai-title': return { title: 'AI SEO標題生成器', subtitle: '根據關鍵字生成優化的 SEO 標題。' };
-      case 'crosspost': return { title: 'AI跨平台一稿多發', subtitle: '一次輸入活動／產品核心資訊、目標受眾與 CTA，同步產出 IG、FB、Threads、小紅書與 eDM 五個版本，自動標示字數上限與 Hashtag 建議。' };
+      case 'crosspost': return { title: 'AI跨平台一稿多發', subtitle: '寫下活動重點，按年齡、性別與關注選擇受眾，並選行動號召或自行填寫。同步產出 IG、FB、Threads、小紅書與 eDM 五個版本，並標示字數上限與 Hashtag 建議。' };
       case 'ai-caption': return { title: 'AI 圖片說明生成', subtitle: '上傳圖片，自動生成 Alt Text、標題及 SEO 描述。' };
       case 'tone-rewrite': return { title: 'AI文案工坊', subtitle: '兩個子工具：文案多角度轉寫（廣告切角 A/B 矩陣）與語氣校對改寫（港式）；先把賣點轉成多角度版本，再把文字改對。' };
       case 'prompt-library': return { title: 'Prompt 資料庫', subtitle: '儲存、分類及重用 AI 提示詞，支持標籤及公開/私人設定。' };
@@ -94,12 +98,21 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
-        <p className="text-[14px] text-muted-foreground mt-1">{subtitle}</p>
+    <ToolHeaderActionsContext.Provider value={headerActionsEl}>
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <div className="min-w-0">
+            <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
+            <p className="mt-1 text-[14px] text-muted-foreground">{subtitle}</p>
+          </div>
+          {/* 工具自己的提示文字／模型用量／歷史紀錄按鈕都由 ToolHeaderActions portal 到這裡 */}
+          <div
+            ref={setHeaderActionsEl}
+            className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-3 empty:hidden"
+          />
+        </div>
+        {renderContent()}
       </div>
-      {renderContent()}
-    </div>
+    </ToolHeaderActionsContext.Provider>
   );
 }

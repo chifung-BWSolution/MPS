@@ -5,19 +5,8 @@
  * Edge Function 與前端共用同一份角色清單，避免只靠 UI 隱藏。
  */
 
-const ALT_MANAGER_ROLES = new Set([
-  'management',
-  'super_admin',
-  'administrator',
-  'admin',
-  'company_admin',
-  'system_dev',
-]);
+import { isAdminRole } from './adminPermissions.ts';
 
 export function canManageAltPilot(role: string | null | undefined): boolean {
-  const normalized = String(role || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]/g, '_');
-  return ALT_MANAGER_ROLES.has(normalized);
+  return isAdminRole(role);
 }

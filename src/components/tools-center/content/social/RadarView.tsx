@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  Eye,
   FileUp,
   Loader2,
   Plus,
@@ -23,7 +24,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { formatZoneDateTime, HONG_KONG_TIME_ZONE } from '@/lib/contentFormat.ts';
 import { useSocialWorkspace } from '@/hooks/useSocialWorkspace.ts';
-import type { SocialDeskEvent } from '@/hooks/useSocialDesk.ts';
+import type { SocialDeskEvent, SocialDeskPost } from '@/hooks/useSocialDesk.ts';
 import type { ContentViewProps } from '@/lib/contentNavigation.ts';
 import { ContentPageHeader } from '../shell/ContentPageHeader';
 import { ContentEmptyState } from '../shell/ContentEmptyState';
@@ -45,6 +46,17 @@ const SORT_OPTIONS: { id: SortBy; label: string }[] = [
   { id: 'heat', label: '熱度' },
   { id: 'score', label: '評分' },
 ];
+
+function latestGeneratedPost(
+  posts: readonly SocialDeskPost[],
+  eventId: string,
+): SocialDeskPost | null {
+  const matches = posts.filter(
+    (post) => post.event_id === eventId && post.status !== 'cancelled' && post.title.trim().length > 0,
+  );
+  matches.sort((left, right) => right.created_at.localeCompare(left.created_at));
+  return matches[0] ?? null;
+}
 
 function eventStatus(event: SocialDeskEvent): { label: string; tone: 'slate' | 'teal' | 'amber' | 'muted' } {
   if (event.status === 'used') return { label: '已生成', tone: 'teal' };
@@ -216,6 +228,14 @@ export function RadarView({ navigate }: ContentViewProps) {
         {sorted.map((event) => {
           const meta = eventStatus(event);
           const busy = acting === `generate_now:${event.id}`;
+          const generated = latestGeneratedPost(data?.posts ?? [], event.id);
+          /** 已生成過文章（稿件清單只載最近 50 篇，較舊的批次用 post_count 判斷） */
+          const hasGenerated = Boolean(generated) || event.post_count > 0;
+          const openGenerated = () =>
+            generated ? navigate('social', 'studio', generated.id) : navigate('social', 'queue');
+          const openGeneratedHint = generated
+            ? `打開審核工作室：${generated.title}`
+            : '批次不在最近載入的稿件清單，打開進度看板查看';
           return (
             <li
               key={event.id}
@@ -233,31 +253,28 @@ export function RadarView({ navigate }: ContentViewProps) {
                   <HeatBadge heat={event.heat} />
                 )}
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {event.url ? (
-                      <a
-                        href={event.url}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="min-w-0 truncate text-[14px] font-semibold text-[#0d1a2d] underline-offset-2 hover:text-teal-700 hover:underline"
-                      >
-                        {event.title || '（未命名熱點）'}
-                      </a>
-                    ) : (
-                      <span className="min-w-0 truncate text-[14px] font-semibold text-[#0d1a2d]">
-                        {event.title || '（未命名熱點）'}
-                      </span>
-                    )}
-                    <ContentStatusPill label={meta.label} tone={meta.tone} />
-                    <span className="rounded border border-[rgba(13,26,45,0.08)] bg-slate-50 px-1.5 py-[1px] text-[10.5px] font-semibold text-slate-500">
+                  {/* 第一行：原文標題不可點擊；跳轉原文的按鈕固定在最右邊 */}
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="min-w-0 flex-1 truncate text-[14px] font-semibold text-[#0d1a2d]"
+                      title={event.title || '（未命名熱點）'}
+                    >
+                      {event.title || '（未命名熱點）'}
+                    </span>
+                    <ContentStatusPill label={meta.label} tone={meta.tone} className="shrink-0" />
+                    <span className="shrink-0 rounded border border-[rgba(13,26,45,0.08)] bg-slate-50 px-1.5 py-[1px] text-[10.5px] font-semibold text-slate-500">
                       {event.source === 'rss' ? '自動抓取' : '人工貼上'}
                     </span>
+                    {event.url ? <OriginalLinkButton url={event.url} /> : null}
                   </div>
-                  {event.summary && (
-                    <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">
-                      {event.summary}
-                    </p>
-                  )}
+                  {hasGenerated ? (
+                    <GeneratedArticleLink
+                      articleTitle={generated?.title ?? null}
+                      postCount={event.post_count}
+                      tooltip={openGeneratedHint}
+                      onOpen={openGenerated}
+                    />
+                  ) : null}
                   <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
                     <span title={formatZoneDateTime(event.created_at, HONG_KONG_TIME_ZONE)}>
                       {relativeFromNow(event.created_at)}
@@ -275,23 +292,29 @@ export function RadarView({ navigate }: ContentViewProps) {
                   </div>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {hasGenerated ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={openGenerated}
+                      title={openGeneratedHint}
+                    >
+                      <Eye size={13} />
+                      查看生成文章
+                    </Button>
+                  ) : null}
                   <Button
                     size="sm"
-                    variant={event.post_count > 0 ? 'outline' : 'default'}
                     disabled={!!acting}
                     onClick={() => void handleGenerate(event)}
-                    title="立即產稿（同一事件只產一篇，重複的會自動併入既有事件）"
+                    title={
+                      hasGenerated
+                        ? '再次產稿（重複的會自動併入既有事件）'
+                        : '立即產稿（同一事件只產一篇，重複的會自動併入既有事件）'
+                    }
                   >
                     {busy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-                    {event.post_count > 0 ? '再生成' : '立即生成'}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => navigate('social', 'queue')}
-                    disabled={event.post_count === 0}
-                  >
-                    查看批次
+                    {hasGenerated ? '再次生成' : '立即生成'}
                   </Button>
                 </div>
               </div>
@@ -439,6 +462,71 @@ export function RadarView({ navigate }: ContentViewProps) {
         onImport={importEvents}
       />
     </div>
+  );
+}
+
+function GeneratedArticleLink({
+  articleTitle,
+  postCount,
+  tooltip,
+  onOpen,
+}: {
+  /** 已載入的稿件標題；null＝批次較舊、不在最近載入的清單 */
+  articleTitle: string | null;
+  postCount: number;
+  tooltip: string;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      title={tooltip}
+      className="group mt-1 flex w-full min-w-0 items-baseline gap-1 rounded text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-teal-500"
+    >
+      <span className="shrink-0 text-[12.5px] font-medium text-slate-500">已生成文章：</span>
+      <span className="min-w-0 truncate text-[12.5px] leading-relaxed text-slate-600 underline-offset-2 group-hover:text-teal-700 group-hover:underline">
+        {articleTitle ?? `打開進度看板查看（${postCount} 批）`}
+      </span>
+    </button>
+  );
+}
+
+function OriginalLinkButton({ url }: { url: string }) {
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer noopener"
+      title="打開原文"
+      aria-label="打開原文"
+      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[rgba(13,26,45,0.12)] text-slate-500 transition-colors hover:border-teal-300 hover:text-teal-700"
+    >
+      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+        <path
+          d="M6 3H3.5A1.5 1.5 0 0 0 2 4.5v8A1.5 1.5 0 0 0 3.5 14h8a1.5 1.5 0 0 0 1.5-1.5V10"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+        />
+        <path
+          d="M9 2h5v5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M14 2 7.5 8.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+        />
+      </svg>
+    </a>
   );
 }
 

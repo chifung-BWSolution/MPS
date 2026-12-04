@@ -17,6 +17,7 @@ export function FilmPromptHistoryView({
   loading,
   error,
   available,
+  canDelete,
   detailOf,
   emptyHint,
   onOpen,
@@ -28,6 +29,8 @@ export function FilmPromptHistoryView({
   loading: boolean;
   error: string | null;
   available: boolean;
+  /** 只有管理員可以看到刪除按鈕（高風險操作） */
+  canDelete: boolean;
   detailOf: (record: FilmPromptRecord) => string;
   emptyHint: string;
   onOpen: (record: FilmPromptRecord) => void;
@@ -63,7 +66,9 @@ export function FilmPromptHistoryView({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-[16px] font-bold text-[#0d1a2d]">歷史紀錄</h2>
-          <p className="mt-0.5 text-[12px] text-muted-foreground">最近 50 次生成；可重開結果、重用輸入或刪除。</p>
+          <p className="mt-0.5 text-[12px] text-muted-foreground">
+            最近 50 次生成；可重開結果、重用輸入{canDelete ? '或刪除' : ''}。
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
@@ -142,10 +147,12 @@ export function FilmPromptHistoryView({
                         <RotateCcw size={12} />
                         重用輸入
                       </button>
-                      <button type="button" onClick={() => setPendingDelete(record)} className="flex items-center gap-1 rounded px-2 py-1 text-[12px] text-rose-600 hover:bg-rose-50">
-                        <Trash2 size={12} />
-                        刪除
-                      </button>
+                      {canDelete ? (
+                        <button type="button" onClick={() => setPendingDelete(record)} className="flex items-center gap-1 rounded px-2 py-1 text-[12px] text-rose-600 hover:bg-rose-50">
+                          <Trash2 size={12} />
+                          刪除
+                        </button>
+                      ) : null}
                     </div>
                   </td>
                 </tr>

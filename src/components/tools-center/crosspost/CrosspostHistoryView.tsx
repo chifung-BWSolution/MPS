@@ -18,6 +18,8 @@ export interface CrosspostHistoryViewProps {
   loading: boolean;
   error: string | null;
   available: boolean;
+  /** 只有管理員可以看到刪除按鈕（高風險操作） */
+  canDelete: boolean;
   onOpen: (set: SavedCopySet) => void;
   onReuse: (set: SavedCopySet) => void;
   onDelete: (id: string) => Promise<void>;
@@ -41,6 +43,7 @@ export function CrosspostHistoryView({
   loading,
   error,
   available,
+  canDelete,
   onOpen,
   onReuse,
   onDelete,
@@ -81,7 +84,7 @@ export function CrosspostHistoryView({
         <div>
           <h2 className="text-[16px] font-bold text-[#0d1a2d]">歷史紀錄</h2>
           <p className="mt-0.5 text-[12px] text-muted-foreground">
-            最近 50 組生成紀錄；可重開結果、重用 brief 或刪除。
+            最近 50 組生成紀錄；可重開結果、重用 brief{canDelete ? ' 或刪除' : ''}。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -191,14 +194,16 @@ export function CrosspostHistoryView({
                         <RotateCcw size={12} />
                         重用 brief
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setPendingDelete(set)}
-                        className="flex items-center gap-1 rounded px-2 py-1 text-[12px] text-rose-600 hover:bg-rose-50"
-                      >
-                        <Trash2 size={12} />
-                        刪除
-                      </button>
+                      {canDelete ? (
+                        <button
+                          type="button"
+                          onClick={() => setPendingDelete(set)}
+                          className="flex items-center gap-1 rounded px-2 py-1 text-[12px] text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 size={12} />
+                          刪除
+                        </button>
+                      ) : null}
                     </div>
                   </td>
                 </tr>
