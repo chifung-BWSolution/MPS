@@ -15,7 +15,7 @@ import type {
   ContentGeneratedArticle,
   ContentLlmResult,
 } from "../../../src/lib/contentTypes.ts";
-import { resolveGeminiModel, TEXT_LLM_ORDER } from "../../../src/lib/llmProviderOrder.ts";
+import { resolveGeminiModel, resolveGrokModel, TEXT_LLM_ORDER } from "../../../src/lib/llmProviderOrder.ts";
 
 /**
  * Gemini 封裝（PRD §7.4、M2-02）
@@ -36,6 +36,7 @@ export type ContentLlmErrorCode =
   | "rate_limited"
   | "timeout"
   | "bad_json"
+  | "truncated"
   | "upstream_error";
 
 export class ContentLlmError extends Error {
@@ -408,4 +409,220 @@ export async function askTextLlmJson(
     }
   }
   return null;
+}
+
+/**
+ * 通用文字 JSON 呼叫。既有 callGeminiJson／callGrokJson 維持原狀。
+ * rejectTruncation 為 true 時，MAX_TOKENS／finish_reason=length 直接失敗，
+ * 不解析、也不補括號。
+ */
+export interface TextGenerationOptions {
+  prompt: string;
+  systemPrompt?: string;
+  model?: string;
+  timeoutMs?: number;
+  temperature?: number;
+  maxOutputTokens?: number;
+  usageFeature: string;
+  usageOperation: string;
+  rejectTruncation?: boolean;
+}
+
+export interface TextGenerationResult {
+  rawText: string;
+  finishReason: string | null;
+  model: string;
+  usage: ContentLlmResult<unknown>["usage"];
+  latencyMs: number;
+}
+
+export function isTruncatedFinishReason(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const token = value.trim().toUpperCase().replace(/[\s-]+/g, "_");
+  return token === "MAX_TOKENS" || token === "LENGTH" || token === "MAX_OUTPUT_TOKENS";
+}
+
+function usageFromCounts(model: string, tokensIn: number, tokensOut: number) {
+  return {
+    model,
+    tokens_in: tokensIn,
+    tokens_out: tokensOut,
+    cost_usd: estimateLlmCostUsd(model, tokensIn, tokensOut),
+  };
+}
+
+function assertNotTruncated(finishReason: string | null, rejectTruncation: boolean | undefined): void {
+  if (rejectTruncation && isTruncatedFinishReason(finishReason)) {
+    throw new ContentLlmError(
+      "truncated",
+      "模型輸出因長度上限被截斷，不能補上括號當作成功。",
+      { retryable: false },
+    );
+  }
+}
+
+export async function callGrokText(options: TextGenerationOptions): Promise<TextGenerationResult> {
+  const apiKey = grokApiKey();
+  if (!apiKey) {
+    throw new ContentLlmError("llm_not_configured", "缺少 XAI_API_KEY 或 GROK_API_KEY", { retryable: false });
+  }
+  const model = resolveGrokModel(options.model || (Deno.env.get("GROK_MODEL") || "").trim() || "grok-4.5");
+  const timeoutMs = Math.max(5_000, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchWithAiUsage(GROK_ENDPOINT, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        temperature: options.temperature ?? 0.2,
+        ...(options.maxOutputTokens ? { max_tokens: options.maxOutputTokens } : {}),
+        messages: [
+          { role: "system", content: options.systemPrompt || "只輸出合法 JSON，不要 Markdown。" },
+          { role: "user", content: options.prompt },
+        ],
+      }),
+      signal: controller.signal,
+    }, {
+      feature: options.usageFeature,
+      operation: options.usageOperation,
+      provider: "grok",
+      model,
+    });
+    const raw = await response.text().catch(() => "");
+    if (response.status === 429 || response.status === 402) {
+      throw new ContentLlmError("rate_limited", `Grok 額度或速率上限（${response.status}）`, { retryable: true });
+    }
+    if (!response.ok) {
+      throw new ContentLlmError(
+        "upstream_error",
+        `Grok 回應 ${response.status}：${raw.slice(0, 180)}`,
+        { retryable: response.status >= 500 },
+      );
+    }
+    let payload: {
+      choices?: Array<{ finish_reason?: string; message?: { content?: string } }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+    try {
+      payload = JSON.parse(raw) as typeof payload;
+    } catch {
+      throw new ContentLlmError("upstream_error", "Grok 回傳的不是 JSON", { retryable: true });
+    }
+    const finishReason = payload.choices?.[0]?.finish_reason ?? null;
+    assertNotTruncated(finishReason, options.rejectTruncation);
+    const text = payload.choices?.[0]?.message?.content?.trim() || "";
+    if (!text) throw new ContentLlmError("bad_json", "Grok 回傳空白內容", { retryable: true });
+    return {
+      rawText: text,
+      finishReason,
+      model,
+      usage: usageFromCounts(
+        model,
+        Number(payload.usage?.prompt_tokens) || 0,
+        Number(payload.usage?.completion_tokens) || 0,
+      ),
+      latencyMs: Date.now() - startedAt,
+    };
+  } catch (error) {
+    if (error instanceof ContentLlmError) throw error;
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new ContentLlmError("timeout", "Grok 逾時", { retryable: true });
+    }
+    throw new ContentLlmError(
+      "upstream_error",
+      error instanceof Error ? error.message : "Grok 失敗",
+      { retryable: true },
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function callGeminiText(options: TextGenerationOptions): Promise<TextGenerationResult> {
+  const apiKey = (Deno.env.get(ENV_API_KEY) || "").trim();
+  if (!apiKey) {
+    throw new ContentLlmError("llm_not_configured", `缺少 ${ENV_API_KEY}`, { retryable: false });
+  }
+  const model = resolveGeminiModel(options.model || defaultModel());
+  const timeoutMs = Math.max(5_000, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const systemPrompt = (options.systemPrompt || "").trim();
+  try {
+    const response = await fetchWithAiUsage(`${ENDPOINT}/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        ...(systemPrompt ? { systemInstruction: { parts: [{ text: systemPrompt }] } } : {}),
+        contents: [{ role: "user", parts: [{ text: options.prompt }] }],
+        generationConfig: {
+          temperature: options.temperature ?? 0.2,
+          maxOutputTokens: options.maxOutputTokens ?? 8_192,
+          responseMimeType: "application/json",
+        },
+        safetySettings: [],
+      }),
+      signal: controller.signal,
+    }, {
+      feature: options.usageFeature,
+      operation: options.usageOperation,
+      provider: "gemini",
+      model,
+    });
+    const raw = await response.text().catch(() => "");
+    if (response.status === 429 || response.status === 402) {
+      throw new ContentLlmError("rate_limited", `Gemini 額度或速率上限（${response.status}）`, { retryable: true });
+    }
+    if (!response.ok) {
+      throw new ContentLlmError(
+        "upstream_error",
+        `Gemini 回應 ${response.status}：${raw.slice(0, 180)}`,
+        { retryable: response.status >= 500 },
+      );
+    }
+    let payload: GeminiResponse & { candidates?: Array<{ finishReason?: string; content?: { parts?: { text?: string }[] } }> };
+    try {
+      payload = JSON.parse(raw) as typeof payload;
+    } catch {
+      throw new ContentLlmError("upstream_error", "Gemini 回傳的不是 JSON", { retryable: true });
+    }
+    const finishReason = payload.candidates?.[0]?.finishReason ?? null;
+    assertNotTruncated(finishReason, options.rejectTruncation);
+    const text = extractText(payload);
+    if (!text) throw new ContentLlmError("bad_json", "Gemini 回傳空白內容", { retryable: true });
+    const tokensIn = Number(payload.usageMetadata?.promptTokenCount) || 0;
+    const tokensOut = Number(payload.usageMetadata?.candidatesTokenCount) || 0;
+    return {
+      rawText: text,
+      finishReason,
+      model,
+      usage: usageFromCounts(model, tokensIn, tokensOut),
+      latencyMs: Date.now() - startedAt,
+    };
+  } catch (error) {
+    if (error instanceof ContentLlmError) throw error;
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new ContentLlmError("timeout", `Gemini 呼叫逾時（${timeoutMs}ms）`, { retryable: true });
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new ContentLlmError("timeout", `Gemini 呼叫逾時（${timeoutMs}ms）`, { retryable: true });
+    }
+    throw new ContentLlmError(
+      "upstream_error",
+      `Gemini 連線失敗：${error instanceof Error ? error.message : String(error)}`,
+      { retryable: true },
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 }

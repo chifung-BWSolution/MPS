@@ -168,3 +168,10 @@ verify_jwt = false
 # validate in-function with requireActor().
 [functions.quote-studio]
 verify_jwt = false
+
+# Video prompt writer (tools center): storyboard prompts and Cantonese VO tags.
+# User JWT is ES256 while the gateway checks HS256, so verify_jwt stays false.
+# The function calls requireActor() and rejects the anon key. It does not accept
+# an anon key as a logged-in user.
+[functions.video-prompt-writer]
+verify_jwt = false

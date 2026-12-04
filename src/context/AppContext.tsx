@@ -247,6 +247,8 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'quote-web', label: '開發項目清單生成', section: '活動策劃' },
       { id: 'ai-caption', label: 'AI 圖片說明生成', section: '媒體設計' },
       { id: 'prompt-library', label: 'Prompt 資料庫', section: '媒體設計' },
+      { id: 'ai-video-prompt', label: '分鏡提示詞生成', section: '影片製作' },
+      { id: 'cantonese-vo-prompt', label: '聲演提示詞生成', section: '影片製作' },
       { id: 'seo-radar', label: 'SEO 雷達', section: '廣告助手' },
       { id: 'ai-title', label: 'AI SEO標題生成器', section: '廣告助手' },
       { id: 'ai-keyword', label: 'AI 關鍵字生成器', section: '廣告助手' },

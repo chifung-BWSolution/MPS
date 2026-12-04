@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PRD-AI影片與廣東話VO提示詞-v1.0</title>
+  <style>
+    :root {
+      --teal-700: #0f766e;
+      --teal-800: #115e59;
+      --slate-50: #f8fafc;
+      --slate-100: #f1f5f9;
+      --slate-200: #e2e8f0;
+      --slate-600: #475569;
+      --slate-800: #1e293b;
+      --slate-900: #0f172a;
+      --amber-50: #fffbeb;
+      --amber-700: #b45309;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      font-size: 15px;
+      line-height: 1.7;
+      color: var(--slate-800);
+      background: var(--slate-100);
+    }
+    .hero {
+      background: linear-gradient(135deg, var(--teal-800), var(--slate-900));
+      color: #fff;
+      padding: 48px 24px 40px;
+    }
+    .wrap { max-width: 920px; margin: 0 auto; }
+    h1 { margin: 0 0 12px; font-size: 2rem; letter-spacing: -0.02em; }
+    .meta { display: flex; flex-wrap: wrap; gap: 16px; font-size: 0.875rem; opacity: 0.88; }
+    .card {
+      background: #fff;
+      border: 1px solid var(--slate-200);
+      border-radius: 12px;
+      padding: 24px;
+      margin: 20px 0;
+    }
+    h2 { margin: 0 0 12px; font-size: 1.25rem; }
+    h3 { margin: 18px 0 8px; font-size: 1rem; }
+    p { margin: 0 0 10px; }
+    ul, ol { margin: 0 0 10px; padding-left: 1.25rem; }
+    li { margin: 4px 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { border-bottom: 1px solid var(--slate-200); text-align: left; vertical-align: top; padding: 8px 10px; }
+    th { background: var(--slate-50); }
+    code { font-family: Consolas, "Courier New", monospace; font-size: 0.86em; background: var(--slate-100); padding: 1px 4px; border-radius: 4px; }
+    .note { background: var(--amber-50); color: var(--amber-700); border-radius: 8px; padding: 12px 14px; }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="wrap">
+      <h1>AI 影片與廣東話 VO 提示詞 v1.0</h1>
+      <div class="meta">
+        <span>規劃日期 2026-12-04</span>
+        <span>負責人 工具中心</span>
+        <span>狀態 已實作，待人工核對</span>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="card">
+      <h2>目的</h2>
+      <p>工具中心新增兩個獨立工具。分鏡提示詞生成把腳本整理成可貼到影片模型的英文鏡頭提示詞。聲演提示詞生成為單人廣東話旁白加上聲演標籤，原句保持不變。這一期只生成文字，不生成影片或音檔。</p>
+      <p>側欄名稱是「分鏡提示詞生成」和「聲演提示詞生成」，同屬「影片製作」。路由分別是 <code>#tools-center/ai-video-prompt</code> 與 <code>#tools-center/cantonese-vo-prompt</code>。</p>
+    </section>
+
+    <section class="card">
+      <h2>分鏡提示詞生成</h2>
+      <p>腳本必填，最多 6,000 個 Unicode 碼位。超過時明確拒絕，不截斷、不分批。視覺風格從預設清單勾選，至少一種。固定元素可留空；若上傳參考圖，再勾選要固定的項目，圖片本身不送出、不保存。目標片長預設 60 秒，只接受 10–120 的整數秒。鏡頭數預設自動，也可指定 1–12。畫面比例是 16:9、9:16、1:1 或 4:5。</p>
+      <p>系統先按段落、句子和子句切開原文。模型只回傳連續的片段編號，不重打原文。每個片段必須按原順序正好出現一次。漏字、改標點、改空白、重複、調序或加料都會失敗。</p>
+      <p>每鏡有一份連貫設定，以及由同一份結構組出的完整英文提示詞和精簡英文提示詞。同一角色、場景或風格編號，錨點文字必須相同。每鏡一個主要動作、一個主要運鏡，片長 2–15 秒，最多一位小數。全片合計與目標片長的誤差不可超過 0.5 秒。</p>
+      <p>摘要、來源說明、視覺假設和檢查結果用繁體中文。英文提示詞裡不能有中文。不捏造劇情、對白、關係或事實；只為了能拍而補上的畫面，放進視覺假設。</p>
+      <h3>失敗與警告</h3>
+      <p>壞掉或被截斷的 JSON、欄位缺失、片長或鏡數不合、引用了不存在的設定、原文沒有完整覆蓋、英文提示詞夾中文，都不會給出完成結果。截斷的輸出不會用補括號假裝成功。</p>
+      <p>起終狀態不接、軸線或視線或銀幕方向跳變、單鏡過載、原文比例和片長比例差太遠、出現視覺假設時，保留結果並警告。節奏、可拍性、主體是否清楚、光色、片長能不能播，以及在 Higgsfield 的實際畫面，仍要人看。提示詞不保證成片相同。</p>
+    </section>
+
+    <section class="card">
+      <h2>聲演提示詞生成</h2>
+      <p>旁白必填，最多 5,000 個碼位。只拒絕整段空白，不修剪、不改寫。可另填整體聲演風格、語速和重音備註。沒有 Voice ID，也沒有多說話人。</p>
+      <p>系統按標點和換行切開，每個字、空白、換行和表情符號都留下。超過 100 段時，合併相鄰較短的段，直到不多於 100 段，不丟字。原文裡如果本來就有 <code>[sad]</code> 這類字，必須原樣保留，不能當成標籤吃掉。</p>
+      <p>模型只回傳片段編號、句前標籤、句後標籤和繁體中文說明。後端只用白名單裡的標籤，再把標籤接到原本的句子上。拼回的原文必須和輸入完全相同。模型若交回一份改寫過的稿，整份拒絕。</p>
+      <p>同一句界的標籤不可重複。未知標籤、大小寫不同、巢狀標籤、SSML、音樂或音效標籤、插進詞中間，都整份拒絕。每句界最多 2 個、每段最多 4 個、全稿最多 60 個；超過只警告，標籤全部保留。某段沒有標註時，保留原文並警告。</p>
+      <p class="note">以 ElevenLabs Eleven v3 為目標；標籤效果及支援情況需在平台實測。目前登記的標籤都是未核實，不宣稱官方保證支援。</p>
+    </section>
+
+    <section class="card">
+      <h2>共用行為</h2>
+      <ul>
+        <li>寬螢幕左輸入、右結果；窄螢幕單欄。主要按鈕只有一個。</li>
+        <li>結果只在頁面狀態裡。重新整理或離開工具會遺失，頁面會先說明。不寫內容資料表，也不用 localStorage。</li>
+        <li>複製與下載使用該次結果對應的輸入。輸入改了之後，舊結果留下，並標明「結果對應上一版輸入」。</li>
+        <li>可以取消。取消不會自動重試。較舊的回應不能覆蓋較新的一次。失敗時保留上一份成功結果。生成中不能重複提交。</li>
+        <li>登入後才能呼叫。函式會確認登入身份，不接受 anon key 冒充使用者。模型順序是 Grok，失敗再 Gemini。伺服器預算 110 秒，前端 135 秒。格式錯誤可在同一模型重修一次；截斷、額度、逾時和上游錯誤不在同一模型上空修。全部失敗就回具體錯誤，不給假結果。</li>
+        <li>用量只記模型與操作，不記腳本內容。使用者輸入包在資料區，不能改系統規則。</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>不做的事</h2>
+      <ul>
+        <li>不呼叫 Higgsfield 或 ElevenLabs，不生成、不播放影片或音檔。</li>
+        <li>不綁模型、文生或圖生、seed。不切長稿、不串流、不背景工作、不單鏡重生成、不拖時間軸。</li>
+        <li>不上傳參考圖、分鏡圖或角色。聲演不做多說話人、選聲、SSML、發音字典或翻譯。</li>
+        <li>不做內容歷史、分享或版本。不保證零語意創作、外部畫面一致，或未核實標籤一定有效。</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>驗收</h2>
+      <table>
+        <thead><tr><th>項目</th><th>標準</th></tr></thead>
+        <tbody>
+          <tr><td>入口</td><td>兩個側欄項目，名稱與路由如上，不是同一個頁面的分頁。</td></tr>
+          <tr><td>分鏡</td><td>原文覆蓋、片長、英文提示詞和連貫錨點由程式檢查，不相信模型自己拼好的段落。</td></tr>
+          <tr><td>聲演</td><td>拼回原文必須等於輸入。標籤必須和白名單逐字相同。</td></tr>
+          <tr><td>失敗</td><td>截斷和不合規則都不產生完成結果。過密標籤和鏡頭警告仍保留結果。</td></tr>
+          <tr><td>自動測試</td><td><code>node scripts/run-video-prompt-test.ts</code>、<code>node scripts/run-vo-prompt-test.ts</code>、<code>node scripts/run-video-prompt-contract-test.ts</code>，以及 <code>npm run build</code>。</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+</body>
+</html>

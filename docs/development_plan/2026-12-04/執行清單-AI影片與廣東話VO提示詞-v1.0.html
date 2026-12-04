@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>執行清單-AI影片與廣東話VO提示詞-v1.0</title>
+  <style>
+    :root {
+      --teal-800: #115e59;
+      --slate-100: #f1f5f9;
+      --slate-200: #e2e8f0;
+      --slate-800: #1e293b;
+      --slate-900: #0f172a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      font-size: 15px;
+      line-height: 1.7;
+      color: var(--slate-800);
+      background: var(--slate-100);
+    }
+    .hero { background: linear-gradient(135deg, var(--teal-800), var(--slate-900)); color: #fff; padding: 40px 24px; }
+    .wrap { max-width: 920px; margin: 0 auto; }
+    h1 { margin: 0 0 8px; font-size: 1.8rem; }
+    .card { background: #fff; border: 1px solid var(--slate-200); border-radius: 12px; padding: 24px; margin: 20px 0; }
+    h2 { margin: 0 0 12px; font-size: 1.2rem; }
+    ul { margin: 0; padding-left: 1.25rem; }
+    li { margin: 6px 0; }
+    code { font-family: Consolas, "Courier New", monospace; font-size: 0.86em; }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="wrap">
+      <h1>執行清單 · AI 影片與廣東話 VO 提示詞 v1.0</h1>
+      <p>規劃日期 2026-12-04 · 負責人 工具中心</p>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="card">
+      <h2>已完成</h2>
+      <ul>
+        <li>分鏡提示詞生成與聲演提示詞生成的規則、組裝、白名單和前後端檢查。側欄顯示名稱已改為這兩個全名。</li>
+        <li>Edge Function <code>video-prompt-writer</code>，操作分 <code>shots</code> 與 <code>vo</code>。先確認登入，拒絕 anon key，Grok 失敗再試 Gemini。</li>
+        <li>工具中心兩個入口、結果頁、分段複製和下載。結果不進資料庫，也不進 localStorage。</li>
+        <li>工具中心規格與這份 PRD。不新增內容歷史表。</li>
+        <li>三個 Node 測試已通過。Vite 生產建置已完成。專案裡原有的 TypeScript 錯誤仍在，不在這次新增的檔案。<code>npm run lint</code> 因環境沒有 eslint 而無法執行。</li>
+      </ul>
+    </section>
+    <section class="card">
+      <h2>留待人工</h2>
+      <ul>
+        <li>登入後打開 <code>#tools-center/ai-video-prompt</code> 與 <code>#tools-center/cantonese-vo-prompt</code>，核對寬窄版面、取消、失敗保留上一份，以及重新整理後結果消失。</li>
+        <li>把一組分鏡提示詞生成的結果貼到 Higgsfield，看畫面是否能用。這一步不在系統裡呼叫 Higgsfield。</li>
+        <li>用指定聲音在 Eleven v3 試聽標籤。試過之後才能把該標籤標成已核實。這一步不在系統裡呼叫 ElevenLabs。</li>
+        <li>規劃中心的文件列表要另外登記。這次沒有寫 <code>development_plan</code> 資料表，避免把文件登記和內容歷史混在同一次資料變更裡。HTML 已放在 <code>docs/development_plan/2026-12-04/</code>。</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>
