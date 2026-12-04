@@ -167,6 +167,7 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'analytics-connections', label: '分析工具連接' },
       { id: 'form-settings', label: '表格設定' },
       { id: 'asana-inquiries', label: 'Asana 查詢', superAdminOnly: true },
+      { id: 'inquiry-stats', label: '查詢統計', superAdminOnly: true },
     ],
   },
   {

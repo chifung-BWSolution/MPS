@@ -63,6 +63,7 @@ import { GscReportModule } from './gsc/GscReportModule';
 import { WebsiteGscTab } from './gsc/WebsiteGscTab';
 import { AnalyticsConnectionsModule } from './AnalyticsConnectionsModule';
 import { AsanaInquiryPage } from './AsanaInquiryPage';
+import { InquiryAdsStatsPage } from './InquiryAdsStatsPage';
 import { FormSettingsPage } from './FormSettingsPage';
 
 const statusConfig = {
@@ -1341,7 +1342,7 @@ function websiteListPageOf(subModule?: string): WebsiteListPage {
 }
 
 function isWebsiteStandalonePage(subModule?: string): boolean {
-  return subModule === 'traffic' || subModule === 'gsc' || subModule === 'analytics-connections' || subModule === 'asana-inquiries' || subModule === 'form-settings';
+  return subModule === 'traffic' || subModule === 'gsc' || subModule === 'analytics-connections' || subModule === 'asana-inquiries' || subModule === 'inquiry-stats' || subModule === 'form-settings';
 }
 
 // ===== Main Export =====
@@ -1403,6 +1404,10 @@ export function WebsiteModule({ subModule }: { subModule?: string }) {
 
   if (subModule === 'asana-inquiries') {
     return <AsanaInquiryPage />;
+  }
+
+  if (subModule === 'inquiry-stats') {
+    return <InquiryAdsStatsPage />;
   }
 
   if (subModule === 'form-settings') {
