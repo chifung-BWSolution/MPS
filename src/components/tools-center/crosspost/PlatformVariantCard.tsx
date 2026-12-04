@@ -18,7 +18,14 @@ function counterClass(over: boolean, near: boolean): string {
   );
 }
 
-export function PlatformVariantCard({ variant }: { variant: CopyVariant }) {
+export function PlatformVariantCard({
+  variant,
+  showHeader = true,
+}: {
+  variant: CopyVariant;
+  /** 嵌在結果頁的平台區塊時，由外層提供標題與複製按鈕。 */
+  showHeader?: boolean;
+}) {
   const rule = PLATFORM_RULES[variant.platform];
   const evaluation = evaluateVariant(variant);
   const [copied, setCopied] = useState(false);
@@ -44,27 +51,29 @@ export function PlatformVariantCard({ variant }: { variant: CopyVariant }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="text-[15px] font-bold text-[#0d1a2d]">{rule.label} 版本</h3>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {rule.fullName}｜{platformRuleSummary(variant.platform)}
-          </p>
+      {showHeader ? (
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-[15px] font-bold text-[#0d1a2d]">{rule.label} 版本</h3>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              {rule.fullName}｜{platformRuleSummary(variant.platform)}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleCopyVariant}
+            className={cn(
+              'flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[12px] font-medium transition-colors',
+              copied
+                ? 'border-teal-200 bg-teal-50 text-teal-700'
+                : 'border-border bg-white text-[#0d1a2d]/75 hover:bg-muted/30',
+            )}
+          >
+            {copied ? <Check size={13} /> : <Copy size={13} />}
+            {copied ? '已複製' : '複製此版'}
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={handleCopyVariant}
-          className={cn(
-            'flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[12px] font-medium transition-colors',
-            copied
-              ? 'border-teal-200 bg-teal-50 text-teal-700'
-              : 'border-border bg-white text-[#0d1a2d]/75 hover:bg-muted/30',
-          )}
-        >
-          {copied ? <Check size={13} /> : <Copy size={13} />}
-          {copied ? '已複製' : '複製此版'}
-        </button>
-      </div>
+      ) : null}
 
       {rule.titleLimit !== null && (
         <div className="space-y-1">

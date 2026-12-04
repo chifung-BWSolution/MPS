@@ -93,7 +93,10 @@ export async function checkCrosspostService(): Promise<CrosspostServiceStatus> {
   }
 }
 
-export async function generateCrosspost(brief: CopyBrief): Promise<CrosspostGeneration> {
+export async function generateCrosspost(
+  brief: CopyBrief,
+  options: { signal?: AbortSignal } = {},
+): Promise<CrosspostGeneration> {
   const normalized = normalizeBrief(brief);
   const validationError = validateBrief(normalized);
   if (validationError) throw new CrosspostError('invalid_input', validationError);
@@ -109,6 +112,12 @@ export async function generateCrosspost(brief: CopyBrief): Promise<CrosspostGene
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 135_000);
+  const callerSignal = options.signal;
+  const abortFromCaller = () => controller.abort();
+  if (callerSignal) {
+    if (callerSignal.aborted) controller.abort();
+    else callerSignal.addEventListener('abort', abortFromCaller);
+  }
 
   let response: Response;
   try {
@@ -127,6 +136,9 @@ export async function generateCrosspost(brief: CopyBrief): Promise<CrosspostGene
     });
   } catch (error) {
     const aborted = error instanceof Error && error.name === 'AbortError';
+    if (aborted && callerSignal?.aborted) {
+      throw new CrosspostError('aborted', '已取消生成');
+    }
     if (aborted) {
       throw new CrosspostError('timeout', '生成逾時，請重試');
     }
@@ -139,6 +151,7 @@ export async function generateCrosspost(brief: CopyBrief): Promise<CrosspostGene
     );
   } finally {
     clearTimeout(timer);
+    callerSignal?.removeEventListener('abort', abortFromCaller);
   }
 
   if (response.status === 404) {

@@ -143,7 +143,7 @@ function AudienceFields({
         按年齡、性別與關注篩選。三項都要選；文案只會對準你選的人，不會自行假設職業或家庭。
       </p>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <div className="space-y-1.5">
           <label htmlFor="crosspost-audience-age" className="text-[12px] font-medium text-[#0d1a2d]/80">
             年齡階段
@@ -180,80 +180,80 @@ function AudienceFields({
             ))}
           </select>
         </div>
-      </div>
 
-      <div className="space-y-1.5">
-        <label htmlFor="crosspost-audience-interest" className="text-[12px] font-medium text-[#0d1a2d]/80">
-          興趣關注
-        </label>
-        <Popover open={interestOpen} onOpenChange={setInterestOpen}>
-          <PopoverTrigger asChild>
-            <button
-              id="crosspost-audience-interest"
-              type="button"
-              aria-expanded={interestOpen}
-              className={cn(controlClass, 'flex items-center justify-between gap-2 text-left')}
-            >
-              <span className={cn('min-w-0 truncate', selectedLabels.length === 0 && 'text-muted-foreground')}>
-                {selectedLabels.length > 0 ? selectedLabels.join('、') : '請選擇關注'}
-              </span>
-              <ChevronDown size={14} className="shrink-0 text-muted-foreground" />
-            </button>
-          </PopoverTrigger>
-          <PopoverContent
-            align="start"
-            className="w-[var(--radix-popover-trigger-width)] min-w-[240px] p-2"
-            style={{ width: 'var(--radix-popover-trigger-width)' }}
-          >
-            <div className="max-h-64 space-y-2 overflow-y-auto">
-              {AUDIENCE_INTEREST_GROUPS.map((group) => (
-                <div key={group.id}>
-                  <p className="px-2 py-1 text-[11px] font-semibold text-muted-foreground">{group.label}</p>
-                  {group.options.map((option) => {
-                    const selected = pick.interestIds.includes(option.id);
-                    const disabled = !selected && atInterestLimit;
-                    return (
-                      <label
-                        key={option.id}
-                        className={cn(
-                          'flex items-start gap-2 rounded px-2 py-1.5 text-[13px]',
-                          disabled ? 'cursor-not-allowed text-muted-foreground' : 'cursor-pointer hover:bg-muted/40',
-                        )}
-                      >
-                        <input
-                          type="checkbox"
-                          className="mt-0.5"
-                          checked={selected}
-                          disabled={disabled}
-                          onChange={() => {
-                            const toggled = toggleAudienceInterest(pick.interestIds, option.id);
-                            if (toggled.rejected) return;
-                            commit({ ...pick, interestIds: toggled.interestIds });
-                          }}
-                        />
-                        <span>{option.label}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-            <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/70 px-2 pt-2">
-              <p className="text-[11px] text-muted-foreground">
-                已選 {pick.interestIds.length}/{MAX_AUDIENCE_INTERESTS}
-                {atInterestLimit ? '，取消一項才能改選' : ''}
-              </p>
+        <div className="space-y-1.5 sm:col-span-2 xl:col-span-1">
+          <label htmlFor="crosspost-audience-interest" className="text-[12px] font-medium text-[#0d1a2d]/80">
+            興趣關注
+          </label>
+          <Popover open={interestOpen} onOpenChange={setInterestOpen}>
+            <PopoverTrigger asChild>
               <button
+                id="crosspost-audience-interest"
                 type="button"
-                disabled={pick.interestIds.length === 0}
-                onClick={() => commit({ ...pick, interestIds: [] })}
-                className="text-[11px] font-medium text-teal-700 disabled:cursor-not-allowed disabled:text-muted-foreground"
+                aria-expanded={interestOpen}
+                className={cn(controlClass, 'flex items-center justify-between gap-2 text-left')}
               >
-                清除
+                <span className={cn('min-w-0 truncate', selectedLabels.length === 0 && 'text-muted-foreground')}>
+                  {selectedLabels.length > 0 ? selectedLabels.join('、') : '請選擇關注'}
+                </span>
+                <ChevronDown size={14} className="shrink-0 text-muted-foreground" />
               </button>
-            </div>
-          </PopoverContent>
-        </Popover>
+            </PopoverTrigger>
+            <PopoverContent
+              align="start"
+              className="w-[var(--radix-popover-trigger-width)] min-w-[240px] p-2"
+              style={{ width: 'var(--radix-popover-trigger-width)' }}
+            >
+              <div className="max-h-64 space-y-2 overflow-y-auto">
+                {AUDIENCE_INTEREST_GROUPS.map((group) => (
+                  <div key={group.id}>
+                    <p className="px-2 py-1 text-[11px] font-semibold text-muted-foreground">{group.label}</p>
+                    {group.options.map((option) => {
+                      const selected = pick.interestIds.includes(option.id);
+                      const disabled = !selected && atInterestLimit;
+                      return (
+                        <label
+                          key={option.id}
+                          className={cn(
+                            'flex items-start gap-2 rounded px-2 py-1.5 text-[13px]',
+                            disabled ? 'cursor-not-allowed text-muted-foreground' : 'cursor-pointer hover:bg-muted/40',
+                          )}
+                        >
+                          <input
+                            type="checkbox"
+                            className="mt-0.5"
+                            checked={selected}
+                            disabled={disabled}
+                            onChange={() => {
+                              const toggled = toggleAudienceInterest(pick.interestIds, option.id);
+                              if (toggled.rejected) return;
+                              commit({ ...pick, interestIds: toggled.interestIds });
+                            }}
+                          />
+                          <span>{option.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+              <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/70 px-2 pt-2">
+                <p className="text-[11px] text-muted-foreground">
+                  已選 {pick.interestIds.length}/{MAX_AUDIENCE_INTERESTS}
+                  {atInterestLimit ? '，取消一項才能改選' : ''}
+                </p>
+                <button
+                  type="button"
+                  disabled={pick.interestIds.length === 0}
+                  onClick={() => commit({ ...pick, interestIds: [] })}
+                  className="text-[11px] font-medium text-teal-700 disabled:cursor-not-allowed disabled:text-muted-foreground"
+                >
+                  清除
+                </button>
+              </div>
+            </PopoverContent>
+          </Popover>
+        </div>
       </div>
 
       {legacy && (
@@ -479,17 +479,23 @@ export function CrosspostComposer({
   };
 
   return (
-    <section className="space-y-4 rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-5 shadow-card">
-      <div className="flex items-start gap-2">
-        <Sparkles size={18} className="mt-0.5 shrink-0 text-teal-600" />
-        <div>
-          <h2 className="text-[16px] font-bold text-[#0d1a2d]">輸入活動資料</h2>
-          <p className="mt-0.5 text-[12px] text-muted-foreground">
-            寫下活動或產品的重點，再選受眾與行動號召。AI 會按各平台語氣寫成各自的版本。
-          </p>
+    <section className="overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[rgba(13,26,45,0.06)] px-5 py-3.5">
+        <div className="flex min-w-0 items-start gap-2">
+          <Sparkles size={18} className="mt-0.5 shrink-0 text-teal-600" />
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-bold text-[#0d1a2d]">輸入活動資料</h2>
+            <p className="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">
+              寫下活動或產品的重點，再選受眾與行動號召。生成後會開啟獨立結果頁，可隨時返回修改再生成。
+            </p>
+          </div>
         </div>
+        <span className="shrink-0 rounded-full border border-[rgba(13,26,45,0.08)] bg-[#fbfdff] px-2.5 py-1 text-[11px] text-muted-foreground">
+          IG · FB · Threads · 小紅書 · eDM
+        </span>
       </div>
 
+      <div className="space-y-6 p-5">
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <label htmlFor="crosspost-core" className="text-[13px] font-medium">
@@ -509,9 +515,9 @@ export function CrosspostComposer({
               if (canGenerate) onGenerate();
             }
           }}
-          rows={6}
+          rows={8}
           placeholder="例：早鳥優惠 $1,880 三十分鐘療程，優惠期至 12 月 31 日，名額 50 位。"
-          className="w-full resize-y rounded-md border border-border bg-white px-3 py-2 text-[13px] leading-relaxed outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
+          className="min-h-[200px] w-full resize-y rounded-md border border-border bg-white px-3 py-2 text-[13px] leading-relaxed outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
         />
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[11px] text-muted-foreground">快速範例：</span>
@@ -646,34 +652,36 @@ export function CrosspostComposer({
         </div>
       )}
 
-      {missing.length > 0 && (
-        <p className="text-[12px] text-muted-foreground">
-          還需填寫：<span className="font-medium text-[#0d1a2d]">{missing.join('、')}</span>
-        </p>
-      )}
-
-      {error && (
-        <p role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
-          {error}
-        </p>
-      )}
-
-      <button
-        type="button"
-        onClick={onGenerate}
-        disabled={!canGenerate}
-        className={cn(
-          'flex w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 text-[14px] font-medium text-white transition-colors',
-          canGenerate ? 'bg-teal-600 hover:bg-teal-700 active:scale-[0.99]' : 'cursor-not-allowed bg-teal-600/50',
-        )}
-      >
-        {generating ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
-        {generating ? '生成中…（約 20–40 秒）' : '生成文案'}
-      </button>
-
-      <p className="text-center text-[11px] text-muted-foreground">
-        Ctrl／⌘ + Enter 也可生成；每次生成都會另行存入歷史。
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[rgba(13,26,45,0.06)] pt-4">
+        <div className="min-w-0 space-y-1">
+          {missing.length > 0 && (
+            <p className="text-[12px] text-muted-foreground">
+              還需填寫：<span className="font-medium text-[#0d1a2d]">{missing.join('、')}</span>
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
+              {error}
+            </p>
+          )}
+          <p className="text-[11px] text-muted-foreground">
+            Ctrl／⌘ + Enter 也可生成；每次生成都會另行存入歷史。
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onGenerate}
+          disabled={!canGenerate}
+          className={cn(
+            'inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md px-5 text-[13px] font-semibold text-white transition-colors',
+            canGenerate ? 'bg-teal-600 hover:bg-teal-700 active:scale-[0.99]' : 'cursor-not-allowed bg-teal-600/50',
+          )}
+        >
+          {generating ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+          {generating ? '生成中…（約 20–40 秒）' : '生成文案'}
+        </button>
+      </div>
+      </div>
     </section>
   );
 }

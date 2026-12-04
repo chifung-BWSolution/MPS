@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { isFilmPromptResultView } from '@/lib/filmPromptRoute';
+import { isCrosspostResultView } from '@/lib/crosspostRoute';
 import { ToolsModule } from '@/components/tools/ToolsModule';
 import { TrainingModule } from '@/components/training/TrainingModule';
 import { AiCaptionTool } from './AiCaptionTool';
@@ -16,8 +18,24 @@ import { QuoteEventTool } from './quote-event/QuoteEventTool';
 import { QuoteWebTool } from './quote-web/QuoteWebTool';
 import { ToolHeaderActionsContext } from './ToolHeaderActions';
 
+/** 結果頁會收起大標題，所以要跟著 hash（`?result=`）重新渲染。 */
+function useCurrentHash(): string {
+  const [hash, setHash] = useState(() => (typeof window === 'undefined' ? '' : window.location.hash));
+  useEffect(() => {
+    const sync = () => setHash(window.location.hash);
+    sync();
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
+  return hash;
+}
+
 export function ToolsCenterModule({ subModule }: { subModule?: string }) {
   const [headerActionsEl, setHeaderActionsEl] = useState<HTMLDivElement | null>(null);
+  const hash = useCurrentHash();
+  // 有獨立結果頁的工具（分鏡／聲演／跨平台）收起大標題，讓結果頁的標題列接手。
+  const resultView = isFilmPromptResultView(subModule, hash)
+    || (subModule === 'crosspost' && isCrosspostResultView(hash));
 
   if (subModule === 'social-automation') {
     return <ContentAutomationCenter />;
@@ -101,10 +119,12 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
     <ToolHeaderActionsContext.Provider value={headerActionsEl}>
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0">
-            <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
-            <p className="mt-1 text-[14px] text-muted-foreground">{subtitle}</p>
-          </div>
+          {!resultView && (
+            <div className="min-w-0">
+              <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
+              <p className="mt-1 text-[14px] text-muted-foreground">{subtitle}</p>
+            </div>
+          )}
           {/* 工具自己的提示文字／模型用量／歷史紀錄按鈕都由 ToolHeaderActions portal 到這裡 */}
           <div
             ref={setHeaderActionsEl}
