@@ -9,6 +9,8 @@ export async function requestImagePromptRewrite(input: {
   slotId: string;
   title: string;
   direction: string;
+  siteId?: string | null;
+  postId?: string | null;
 }): Promise<string> {
   const result = await invokeContentFunction<{ prompt?: string }>('content-social', {
     action: 'rewrite_image_prompt',
@@ -16,6 +18,8 @@ export async function requestImagePromptRewrite(input: {
     slot_id: input.slotId,
     title: input.title,
     direction: input.direction,
+    ...(input.siteId ? { site_id: input.siteId } : {}),
+    ...(input.postId ? { post_id: input.postId } : {}),
   });
   const prompt = result.prompt?.trim();
   if (!prompt) throw new Error('沒有產生新的提示詞');

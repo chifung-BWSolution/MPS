@@ -40,8 +40,10 @@ export const DEFAULT_SEO_DEFAULTS: ContentSeoDefaults = {
   categoryMap: {},
   robotsDraft: 'noindex,nofollow',
   robotsLive: 'index,follow',
-  wordCountMin: 800,
-  wordCountMax: 1500,
+  // 產稿篇幅（2026-12 起加倍：舊值 800–1500 產出的文章明顯偏短）。
+  // 站點完成風格蒸餾（site-style-distill）後，會以實測分位數覆寫這兩個值。
+  wordCountMin: 1600,
+  wordCountMax: 3000,
   internalLinksMin: 2,
   internalLinksMax: 3,
   bannedWords: [],

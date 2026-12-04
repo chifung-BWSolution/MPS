@@ -8,7 +8,7 @@
  * 因此不得引入任何瀏覽器或 Node API。
  */
 
-import type { ContentDomainId, EditorialProfile } from './contentDomains.ts';
+import type { ContentDomainId, EditorialProfile, SiteStyleProfile } from './contentDomains.ts';
 
 // ============================================================
 // 路由
@@ -805,6 +805,12 @@ export interface ContentBrief {
   writingDirection?: string | null;
   /** 這次熱點的素材。要求另寫，不要逐句複製。 */
   sourceMaterial?: string | null;
+  /**
+   * Agent 蒸餾的站點寫作風格（site-style-distill skill 產出，存 editorial_profile.style）。
+   * 有值時寫文 prompt 會加入風格卡、結構與用詞規則；字數目標以 wordCountMin/Max 為準
+   * （蒸餾流程會把量測結果寫回站點 seo_defaults）。
+   */
+  style?: SiteStyleProfile | null;
 }
 
 export interface ContentGeneratedArticle {

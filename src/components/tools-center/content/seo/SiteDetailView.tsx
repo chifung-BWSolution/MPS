@@ -142,6 +142,7 @@ import {
   removeSite,
   saveCredential,
   analyzeSite,
+  requestStyleDistill,
   saveSite,
   setSiteStatus,
   siteDisplayName,
@@ -870,6 +871,7 @@ function SettingsTab({
   const [draft, setDraft] = useState<SettingsDraft>(() => toSettingsDraft(site));
   const [saving, setSaving] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
+  const [requestingDistill, setRequestingDistill] = useState(false);
   // 只在站點設定真的變更（updated_at 由 DB trigger 更新）時重置表單，
   // 避免「儲存憑證／測試連線」的 refresh 把使用者尚未儲存的編輯洗掉。
   const siteVersion = `${site.website_profile_id}:${site.updated_at}`;
@@ -1076,14 +1078,30 @@ function SettingsTab({
                   {site.editorial_profile.domainSource === 'llm' ? '（模型判斷）' : '（手動）'}
                 </span>
               )}
+              {site.editorial_profile.style && (
+                <span className="mt-1 block text-teal-700">
+                  已寫入蒸餾風格（{site.editorial_profile.style.source.articlesAnalyzed || '?'} 篇訓練量測
+                  {site.editorial_profile.style.length.targetMinChars > 0 &&
+                    `，產稿目標 ${site.editorial_profile.style.length.targetMinChars}–${site.editorial_profile.style.length.targetMaxChars} 字`}
+                  ，每篇 {site.editorial_profile.style.images.perArticleMin}–{site.editorial_profile.style.images.perArticleMax} 張圖）。
+                  這列只表示 style 已在資料裡。重新分析只更新淺層摘要，不會覆蓋蒸餾結果，也不能代替 site-style-distill。
+                </span>
+              )}
+              {!site.editorial_profile.style && site.editorial_profile.styleDistillRequest && (
+                <span className="mt-1 block text-amber-800">
+                  深度蒸餾待執行（{site.editorial_profile.styleDistillRequest.requestedAt.slice(0, 16).replace('T', ' ')} 記下）。
+                  重新分析只更新文章方向，不會寫入風格。請用 site-style-distill skill 做 8 篇訓練與 4 篇封存。
+                </span>
+              )}
             </p>
+            <div className="mt-2 flex flex-wrap gap-2">
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className="mt-2 h-7 px-2 text-[11.5px]"
+              className="h-7 px-2 text-[11.5px]"
               disabled={!canManageSites || analyzing || dirty}
-              title={dirty ? '請先儲存領域變更' : '重新閱讀最近文章並更新文章方向'}
+              title={dirty ? '請先儲存領域變更' : '重新閱讀最近文章並更新文章方向。這不是深度蒸餾。'}
               onClick={() => {
                 setAnalyzing(true);
                 void analyzeSite(site.website_profile_id, {
@@ -1106,6 +1124,32 @@ function SettingsTab({
               {analyzing ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
               重新分析
             </Button>
+            {!site.editorial_profile.style && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 px-2 text-[11.5px]"
+                disabled={!canManageSites || requestingDistill}
+                title="只記下深度蒸餾待執行，不讀文章、不寫入風格"
+                onClick={() => {
+                  setRequestingDistill(true);
+                  void requestStyleDistill(site.website_profile_id, 'manual')
+                    .then(async (result) => {
+                      toast.message('深度蒸餾尚未執行', { description: result.message });
+                      await onRefresh();
+                    })
+                    .catch((thrown) => {
+                      toast.error('無法記下深度蒸餾要求', { description: contentErrorMessage(thrown) });
+                    })
+                    .finally(() => setRequestingDistill(false));
+                }}
+              >
+                {requestingDistill ? <Loader2 size={12} className="animate-spin" /> : null}
+                要求深度蒸餾
+              </Button>
+            )}
+            </div>
           </Field>
           <Field label="備註（選填）" className="sm:col-span-2 lg:col-span-3">
             <Textarea

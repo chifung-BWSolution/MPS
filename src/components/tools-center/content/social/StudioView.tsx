@@ -51,7 +51,7 @@ import {
   slotImageInFlight,
   type MediaSlot,
 } from '@/lib/contentDomains.ts';
-import { imagePromptCopiesSource, paragraphBeforeImage } from '@/lib/contentImagePlacement';
+import { imagePromptContext, imagePromptCopiesSource, imagePromptCopyGuard } from '@/lib/contentImagePlacement';
 import { ImagePromptRewriteFields, requestImagePromptRewrite } from '../ImagePromptRewrite';
 import { RegenerateContentDialog } from '../RegenerateContentDialog';
 
@@ -277,6 +277,7 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
         slotId,
         title: post.title,
         direction,
+        postId: post.id,
       });
       if (promptRequestRef.current !== requestId) return;
       setPromptDraft(prompt);
@@ -305,8 +306,12 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
     if (!pendingSlotId) return;
     const slotId = pendingSlotId;
     const prompt = promptDraft.trim();
-    const paragraph = paragraphBeforeImage(editing ? bodyMd : post.body_md, slotId, post.title);
-    if (imagePromptCopiesSource(prompt, paragraph)) {
+    const context = imagePromptContext(editing ? bodyMd : post.body_md, slotId, post.title);
+    if (context.anchor === 'missing') {
+      toast.error('找不到這張內文圖的插入位置，不能改用文章開頭');
+      return;
+    }
+    if (imagePromptCopiesSource(prompt, imagePromptCopyGuard(context))) {
       toast.error('提示詞不能直接貼上正文，請先按「重新生成 Prompt」');
       return;
     }

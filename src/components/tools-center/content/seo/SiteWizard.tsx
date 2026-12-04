@@ -96,6 +96,7 @@ import {
   listSiteCandidates,
   parseListInput,
   analyzeSite,
+  requestStyleDistill,
   runConnectionTest,
   saveSite,
   upsertSection,
@@ -347,6 +348,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
   const [testError, setTestError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<ContentConnectionTestResult | null>(null);
   const [testRequested, setTestRequested] = useState(false);
+  const [distillNotice, setDistillNotice] = useState<string | null>(null);
 
   // ------------------------------------------------------------
   // 候選站點（Edge Function：list_site_candidates）
@@ -552,6 +554,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
       setTestResult(null);
       setTestError(null);
       setTestProgress(null);
+      setDistillNotice(null);
     }
     setStep(index);
   };
@@ -622,6 +625,12 @@ export function SiteWizard({ navigate }: ContentViewProps) {
         brand_voice: brandVoice,
         domains,
       });
+      try {
+        const distill = await requestStyleDistill(siteId, 'site_onboarding');
+        setDistillNotice(distill.message);
+      } catch (thrown) {
+        setDistillNotice(`深度蒸餾要求沒有記下：${contentErrorMessage(thrown)}。文章方向分析不會代替蒸餾。`);
+      }
       const analysis = await analyzeSite(siteId, { preserveDomains: domains.length > 0 });
       if (analysis.warning) {
         toast.message('站點已儲存，領域分析未完成', { description: analysis.warning });
@@ -1440,6 +1449,12 @@ export function SiteWizard({ navigate }: ContentViewProps) {
                 回上一步調整
               </Button>
             </div>
+          </div>
+        )}
+
+        {distillNotice && (
+          <div className="rounded-md border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11.5px] leading-relaxed text-amber-950">
+            {distillNotice}
           </div>
         )}
 

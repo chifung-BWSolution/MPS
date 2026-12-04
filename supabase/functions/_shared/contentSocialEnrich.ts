@@ -22,6 +22,7 @@ import {
   DEFAULT_SEO_DEFAULTS,
 } from "../../../src/lib/contentFormat.ts";
 import {
+  editorialProfileAfterShallowAnalysis,
   emptyEditorialProfile,
   inferDomainsFromText,
   intersectDomains,
@@ -262,7 +263,7 @@ export async function refreshSiteDirection(
     domainSource = "manual";
   }
 
-  const profile: EditorialProfile = {
+  const profile = editorialProfileAfterShallowAnalysis(currentProfile, {
     summary: described.summary,
     preferences: described.preferences,
     sampleTitles: articles.map((item) => item.title).filter(Boolean).slice(0, 10),
@@ -271,7 +272,7 @@ export async function refreshSiteDirection(
     articlesAvailable: articles.length > 0,
     domainSource,
     note: articles.length > 0 ? null : "未讀到站內文章",
-  };
+  });
 
   const { error: updateError } = await db
     .from("content_sites")
@@ -446,6 +447,7 @@ export async function enrichSocialPost(
       language: text(raw.locale) || "zh-HK",
       writingDirection: direction || null,
       sourceMaterial: `熱點原題：${eventTitle || post.title || ""}\n社媒標題：${post.title ?? ""}\n摘要：${(post.body_md ?? "").replace(/\s+/g, " ").slice(0, 400)}`,
+      style: profile.style,
     };
 
     try {

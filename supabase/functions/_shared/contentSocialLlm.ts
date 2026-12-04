@@ -2,13 +2,28 @@ import { fetchWithAiUsage } from "./ai-usage.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { sameHeadline, type ComposedLongform } from "../../../src/lib/contentSocialGenerate.ts";
 import {
+  articleLengthShortfall,
   buildGenerationPrompt,
   isValidGeneratedArticle,
   parseGeneratedArticle,
 } from "../../../src/lib/contentGenerate.ts";
 import type { ContentBrief } from "../../../src/lib/contentTypes.ts";
-import { imagePromptCopiesSource } from "../../../src/lib/contentImagePlacement.ts";
-import { GEMINI_4_MODEL, resolveGeminiModel } from "../../../src/lib/llmProviderOrder.ts";
+import {
+  buildImagePromptInstruction,
+  imagePromptCopiesSource,
+  imagePromptCopyGuard,
+  type ImagePromptContext,
+} from "../../../src/lib/contentImagePlacement.ts";
+import { GEMINI_4_MODEL } from "../../../src/lib/llmProviderOrder.ts";
+
+function stripHttpUrls(text: string): string {
+  return (text || "")
+    .replace(/https?:\/\/[^\s<>"'）】]+/gi, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
 
 /**
  * 社媒文案 · Gemini 生成封裝
@@ -18,7 +33,7 @@ import { GEMINI_4_MODEL, resolveGeminiModel } from "../../../src/lib/llmProvider
  */
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
-/** 可用 CONTENT_SOCIAL_MODEL 或 GEMINI_MODEL 覆寫。寫成 grok 的舊值會被忽略。 */
+/** 社媒產稿固定 Gemini 4 Hydrogen。環境變數裡的其他型號不改變這條路徑。 */
 const DEFAULT_MODEL = GEMINI_4_MODEL;
 const DEFAULT_TIMEOUT_MS = 60_000;
 
@@ -36,9 +51,7 @@ export function grokConfigured(): boolean {
 }
 
 export function grokModel(): string {
-  const raw = (Deno.env.get("CONTENT_SOCIAL_MODEL") || Deno.env.get("GEMINI_MODEL") || "").trim();
-  if (!raw || raw.toLowerCase().startsWith("grok")) return DEFAULT_MODEL;
-  return resolveGeminiModel(raw);
+  return DEFAULT_MODEL;
 }
 
 function apiKey(): string {
@@ -49,10 +62,8 @@ function apiKey(): string {
   );
 }
 
-function socialTextModels(preferred?: string | null): string[] {
-  const first = resolveSocialModel(preferred);
-  return [first, "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"]
-    .filter((model, index, list) => list.indexOf(model) === index);
+function socialTextModels(): string[] {
+  return [DEFAULT_MODEL];
 }
 
 function modelIsBusy(status: number): boolean {
@@ -61,8 +72,8 @@ function modelIsBusy(status: number): boolean {
 
 function resolveSocialModel(override?: string | null): string {
   const raw = (override || "").trim();
-  if (!raw || raw.toLowerCase().startsWith("grok")) return grokModel();
-  return resolveGeminiModel(raw);
+  if (raw === DEFAULT_MODEL) return DEFAULT_MODEL;
+  return grokModel();
 }
 
 async function postGemini(params: {
@@ -150,7 +161,7 @@ export interface SocialLlmResult {
 const PLATFORM_RULES: Record<string, string> = {
   instagram: "Instagram：香港書面語，首句點出重點，3–5 個短句，emoji 少而準（✨👉），最後 5 個 hashtag。可在一處使用英文術語。",
   threads: "Threads：香港書面語，兩句內說完，加一條可以回答的問題，1–2 個 hashtag。不要寫成對話。",
-  facebook: "Facebook：香港書面語，兩個完整段落，說明文章處理什麼問題，可放連結，2–3 個 hashtag。",
+  facebook: "Facebook：香港書面語，兩個完整段落，說明文章處理什麼問題，不要放任何網址，2–3 個 hashtag。",
   xiaohongshu: "小紅書：香港書面語，不要簡體，不要「姊妹們」；🔥 開頭，1️⃣2️⃣3️⃣ 分點，5–6 個 hashtag。",
   youtube: "YouTube：香港書面語描述欄，兩段，寫清這一集的重點。",
   other: "其他平台：香港書面語，兩個短段，加 2 個 hashtag。",
@@ -162,7 +173,8 @@ const HK_WRITTEN_RULES = [
   "不要寫成台灣或內地書面語。避免：軟件寫成軟體、質素寫成品質、網絡寫成網路、短片寫成影片、信息、視頻、質量。",
   "在確實需要的位置加入少量英文業內用詞，例如 base、glow、finish、look、texture，像雜誌正文裡的術語。不要每句都夾英文，不要把整段改成英文，也不要把中文改寫成口號。",
   "品牌名、人名、產品名保持原樣。",
-  "標題必須改寫：不可照抄熱點原題，不可只加前綴、括號或標點。保留事實，改寫角度與句式，令標題和原題明顯不同。",
+  "標題必須改寫：不可照抄熱點原題，不可只加前綴、括號、標點或新聞來源名。標題與各平台文案都不可整句包含熱點原題。",
+  "不要在標題或文案貼上任何網址，也不要寫新聞媒體名稱當作出處。主站連結由系統在文章上線後補上。",
   "標題是讀者看到的新聞標題，不可出現「編輯室」「編輯部」「改寫」等內部字眼；不要自稱編輯部，也不要說明是改寫。",
 ].join("\n");
 
@@ -320,7 +332,6 @@ function buildPrompt(input: SocialLlmInput): string {
     `標題：${input.eventTitle}`,
     input.eventSummary ? `摘要：${input.eventSummary}` : "（沒有摘要，請按標題自行判斷重點）",
     input.groupName ? `品牌組：${input.groupName}` : "",
-    input.eventUrl ? `原文連結：${input.eventUrl}` : "",
     "",
     ...(input.regenerate
       ? [
@@ -335,8 +346,10 @@ function buildPrompt(input: SocialLlmInput): string {
     "",
     "## 文章要求",
     "- 香港書面語，句子完整、具體，不要口語，也不要台灣或內地用語",
-    "- 只有一個 H1（不要在 body_md 內），正文用 Markdown，**剛好 5 個 H2 小節**",
-    "- 每節 2–4 段，總字數 700–1000 字",
+    "- 只有一個 H1（不要在 body_md 內），正文用 Markdown，**5–6 個 H2 小節**",
+    "- 每節 3–5 段，每段 60–110 字；總字數 1400–2000 字（低於 1400 字視為不合格，寫足篇幅才可收尾）",
+    "- 每個小節各自完整：一個重點、具體細節、可執行建議；不要為湊字數重複同一句話",
+    "- 不要在正文插入圖片或圖片佔位符；配圖由系統統一處理",
     "- 具體、可執行；不要編造醫療療效、不要用「最」「保證」「第一」等絕對化宣稱",
     "- 不要輸出 JSON 以外的任何文字",
     "",
@@ -349,7 +362,7 @@ function buildPrompt(input: SocialLlmInput): string {
       {
         title: "改寫後的香港書面語標題，10–40 字，不可與熱點原題相同，不可出現「編輯室」「編輯部」「改寫」等內部字眼",
         excerpt: "摘要 80–140 字",
-        body_md: "## 小節一\\n\\n內容…（共 5 個 H2）",
+        body_md: "## 小節一\\n\\n內容…（共 5–6 個 H2，全篇 1400–2000 字）",
         hashtags: ["3–6 個 hashtag，不含 #"],
         copies: Object.fromEntries(platforms.map((platform) => [platform, "該平台文案"])),
       },
@@ -534,8 +547,7 @@ export interface SocialTopicScoreInput {
 }
 
 function topicScoreModels(): string[] {
-  const preferred = (Deno.env.get("CONTENT_SOCIAL_SCORE_MODEL") || "").trim();
-  return [...new Set([preferred, "gemini-3.8-flash", "gemini-4-hydrogen"].filter(Boolean))];
+  return [DEFAULT_MODEL];
 }
 
 /**
@@ -632,7 +644,7 @@ export async function composeWithGrok(input: SocialLlmInput): Promise<SocialLlmR
   const key = apiKey();
   if (!key) throw new SocialLlmError("not_configured", "缺少 GEMINI_API_KEY");
 
-  const models = socialTextModels(input.model);
+  const models = socialTextModels();
   const basePrompt = `你只輸出合法 JSON，不要加任何解釋或 markdown 圍欄。\n\n${buildPrompt(input)}`;
   const budget = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const started = Date.now();
@@ -677,7 +689,8 @@ export async function composeWithGrok(input: SocialLlmInput): Promise<SocialLlmR
         const rawCopies = (parsed.copies ?? {}) as Record<string, unknown>;
         const copies: Record<string, string> = {};
         for (const platform of input.platforms) {
-          const value = String(rawCopies[platform] ?? "").trim();
+          if (platform === "framer") continue;
+          const value = stripHttpUrls(String(rawCopies[platform] ?? ""));
           if (value) copies[platform] = value;
         }
         const headings = body.match(/^#{2,3}[ \t]*/gm) || [];
@@ -694,11 +707,12 @@ export async function composeWithGrok(input: SocialLlmInput): Promise<SocialLlmR
           extra = "標題不可包含「編輯室改寫」「編輯部如何看」等內部字眼；請直接寫成讀者看到的新聞標題，不要自稱編輯部或說明是改寫。";
           continue;
         }
-        if (sameHeadline(title, input.eventTitle)) {
+        const copyEcho = Object.values(copies).find((copy) => sameHeadline(copy, input.eventTitle));
+        if (sameHeadline(title, input.eventTitle) || copyEcho) {
           if (attempt === 1) {
-            throw new SocialLlmError("title_not_rewritten", "標題未改寫，仍然貼住熱點原題");
+            throw new SocialLlmError("title_not_rewritten", "標題或平台文案未改寫，仍然貼住熱點原題");
           }
-          extra = "上次標題與熱點原題太接近。請改寫標題：換角度、換句式，保留品牌和人名，不可整句相同，也不可只加幾個字。";
+          extra = "上次標題或平台文案與熱點原題太接近。請改寫：換角度、換句式，保留品牌和人名，不可整句包含原題，也不可只加來源名。不要貼任何網址。";
           continue;
         }
         return {
@@ -821,21 +835,40 @@ export async function generateSocialSiteArticle(
         if (!isValidGeneratedArticle(generated)) {
           throw new SocialLlmError("invalid_content", "Gemini 回傳的站內文章不完整");
         }
+        // 收集這一稿的問題：attempt 0 全部合併成一次重試提示；attempt 1
+        // 太短照收（交審核把關，總好過站點開天窗），標題問題仍視為失敗。
+        const hints: string[] = [];
+        const shortfall = articleLengthShortfall(generated, brief);
+        if (shortfall > 0) {
+          hints.push(
+            `上次正文明顯太短，未達 ${brief.wordCountMin} 字下限。請按篇幅結構（小節數 × 每節段數 × 每段字數）擴寫到 ${brief.wordCountMin}–${brief.wordCountMax} 字，每個小節補具體細節與可執行建議，不要重複句子湊字數。`,
+          );
+        }
         if (META_TITLE_LABEL.test(generated.title)) {
-          if (attempt === 1) {
-            throw new SocialLlmError("meta_title_label", "站內標題含內部編輯字眼（編輯室／編輯部／改寫）");
-          }
-          extra = "標題不可包含「編輯室改寫」「編輯部如何看」等內部字眼；請直接寫成讀者看到的新聞標題，不要自稱編輯部或說明是改寫。";
-          continue;
+          hints.push("標題不可包含「編輯室改寫」「編輯部如何看」等內部字眼；請直接寫成讀者看到的新聞標題，不要自稱編輯部或說明是改寫。");
         }
         const copied = sameHeadline(generated.title, brief.keyword)
           || (sourceTitle ? sameHeadline(generated.title, sourceTitle) : false)
           || (socialTitle ? sameHeadline(generated.title, socialTitle) : false);
-        if (!copied) return { generated };
-        if (attempt === 1) {
-          throw new SocialLlmError("title_not_rewritten", "站內標題未改寫，仍然貼住原題");
+        if (copied) {
+          hints.push("上次標題與原題或關鍵字太接近。請改寫標題：換角度、換句式，保留品牌和人名，不可整句相同。");
         }
-        extra = "上次標題與原題或關鍵字太接近。請改寫標題：換角度、換句式，保留品牌和人名，不可整句相同。";
+
+        if (hints.length === 0) return { generated };
+        if (attempt === 0) {
+          extra = hints.join("\n");
+          continue;
+        }
+        // 最後一次仍有問題：只對「太短」放行，標題問題照舊視為失敗
+        const titleProblem = hints.some((hint) => !hint.startsWith("上次正文明顯太短"));
+        if (!titleProblem) {
+          console.warn(`[content-social-llm] 站內文章重試後仍偏短（欠約 ${shortfall} 字），照收交審核`);
+          return { generated };
+        }
+        if (META_TITLE_LABEL.test(generated.title)) {
+          throw new SocialLlmError("meta_title_label", "站內標題含內部編輯字眼（編輯室／編輯部／改寫）");
+        }
+        throw new SocialLlmError("title_not_rewritten", "站內標題未改寫，仍然貼住原題");
       }
     } catch (error) {
       if (error instanceof SocialLlmError) {
@@ -866,27 +899,28 @@ export async function generateSocialSiteArticle(
 }
 
 /**
- * 社媒配圖提示詞。Gemini 只看圖片前面那一段，寫成畫面描述。
- * 不把正文原句放進提示詞；抄回原文就再問一次，仍抄就失敗。
+ * 社媒配圖提示詞。指示文由 buildImagePromptInstruction 產生：
+ *   - 內文圖：near／mid 決定主體與場景，global 是標題加完整正文（含插入點之後）
+ *   - 封面：只讀標題與完整正文來提煉全篇主題，不把開頭升成高權重
+ *   - 失錨：不呼叫模型
+ * visualStyle 是站點 coverStyle 或 inlineStyle；沒有就不套用固定視覺身份。
+ * 抄回原文就再問一次，仍抄就失敗。
  */
 export async function composeSocialImagePrompt(input: {
-  paragraph: string;
+  context: ImagePromptContext;
   title?: string;
   direction?: string;
+  visualStyle?: string;
   timeoutMs?: number;
-  /** 封面的近圖內容在摘錄開頭；文內圖的近圖內容在摘錄結尾。 */
-  near?: "start" | "end";
 }): Promise<string> {
   if (!apiKey()) throw new SocialLlmError("not_configured", "缺少 GEMINI_API_KEY");
-  const paragraph = input.paragraph.replace(/\s+/g, " ").trim().slice(0, 500);
-  if (paragraph.length < 8) throw new SocialLlmError("no_paragraph", "圖片前面沒有可分析的段落");
-  const direction = (input.direction || "").replace(/\s+/g, " ").trim().slice(0, 200);
-  const title = (input.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
-  const near = input.near === "start" ? "start" : "end";
+  if (input.context.anchor === "missing") {
+    throw new SocialLlmError("anchor_missing", "找不到內文圖插入點，不能改用文章開頭");
+  }
+  const copyCheckSource = imagePromptCopyGuard(input.context);
   const budgetMs = input.timeoutMs ?? 40_000;
   const deadline = Date.now() + budgetMs;
-  const models = [grokModel(), "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"]
-    .filter((model, index, list) => list.indexOf(model) === index);
+  const models = [DEFAULT_MODEL, DEFAULT_MODEL];
   let lastError: SocialLlmError | null = null;
 
   for (let attempt = 0; attempt < models.length; attempt += 1) {
@@ -899,30 +933,15 @@ export async function composeSocialImagePrompt(input: {
     try {
       const response = await postGemini({
         model,
-        prompt: [
-          "你是時尚雜誌的攝影指導。只根據圖片附近約 400 字寫一條中文生圖提示詞。",
-          near === "end"
-            ? "摘錄按閱讀順序排列，越靠近結尾就越接近圖片，置信度越高，應決定畫面主體；較前面的內容只作輔助。"
-            : "摘錄按閱讀順序排列，越靠近開頭就越接近封面，置信度越高，應決定畫面主體；較後面的內容只作輔助。",
-          "提示詞只用中文描述畫面：主體、物件、動作、場景、光線、構圖、鏡頭。",
-          "禁止把正文原句、摘錄或逐句照抄進提示詞。不要用引號包住原文。",
-          "畫面是寫實編輯照片，不要文字、浮水印、標誌。",
-          "不要使用這 400 字以外的文章內容。",
-          "若有改寫方向，畫面必須遵守。",
-          attempt === 0
-            ? ""
-            : "上一次你把正文抄進提示詞了。這次只寫攝影畫面，不要保留任何原文。",
-          '只輸出 JSON：{"prompt":"..."}',
-          "",
-          `主題（只用於辨認，不要把標題句子畫進畫面）：${title || "文章"}`,
-          "",
-          "圖片附近約 400 字（只供理解畫面，禁止抄進 prompt）：",
-          paragraph,
-          "",
-          `改寫方向：${direction || "依這一段的具體物件和動作，寫一個畫面"}`,
-        ].filter((line) => line !== "").join("\n"),
+        prompt: buildImagePromptInstruction({
+          context: input.context,
+          title: input.title,
+          direction: input.direction,
+          visualStyle: input.visualStyle,
+          retryWithoutCopy: attempt > 0,
+        }),
         temperature: attempt === 0 ? 0.4 : 0.2,
-        maxOutputTokens: 512,
+        maxOutputTokens: 1024,
         signal: controller.signal,
         operation: "social_image_prompt",
         thinking: model === grokModel(),
@@ -955,7 +974,7 @@ export async function composeSocialImagePrompt(input: {
       if (prompt.length < 20) {
         throw new SocialLlmError("invalid_content", "Gemini 回傳的配圖提示詞不可用");
       }
-      if (imagePromptCopiesSource(prompt, paragraph)) {
+      if (imagePromptCopiesSource(prompt, copyCheckSource)) {
         lastError = new SocialLlmError("copied_source", "Gemini 把正文寫進了提示詞，請再試一次");
         continue;
       }

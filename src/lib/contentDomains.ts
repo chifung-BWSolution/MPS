@@ -55,6 +55,140 @@ export function intersectDomains(
 
 export const COPY_PREVIEW_LIMIT = 96;
 
+/**
+ * 站點寫作風格蒸餾（Site Style Distill）
+ *
+ * 由接入 Agent 執行 `.claude/skills/site-style-distill` 產出：
+ * 量化部分（字數分位、配圖密度、插圖位置）來自 scripts/site-style-distill.mjs
+ * 對真實文章的量測，質化部分（風格卡、語氣、用詞）由 Agent 閱讀樣本後撰寫。
+ * 儲存在 content_sites.editorial_profile.style（jsonb，無需 migration）。
+ */
+export interface SiteStyleProfile {
+  version: 1;
+  /** 蒸餾完成時間（ISO） */
+  distilledAt: string;
+  /** 執行者標記，例如 'agent-skill:site-style-distill' */
+  distilledBy: string;
+  /** 量測來源：分析幾篇、用哪種方式抓取 */
+  source: {
+    articlesAnalyzed: number;
+    method: string;
+    sampleUrls: string[];
+  };
+  /** 文字量：實測分位數 + 產稿目標（會寫回 seo_defaults.wordCountMin/Max） */
+  length: {
+    medianChars: number;
+    p25Chars: number;
+    p75Chars: number;
+    targetMinChars: number;
+    targetMaxChars: number;
+  };
+  /** 結構：小節數、段長、開頭／結尾模式 */
+  structure: {
+    headingPattern: string;
+    paragraphChars: number;
+    introPattern: string;
+    closingPattern: string;
+  };
+  /** 語氣與用詞 */
+  voice: {
+    toneDescriptors: string[];
+    sentenceStyle: string;
+    lexicalRules: string[];
+    avoid: string[];
+  };
+  /** 配圖政策：每篇 4–6 張（含封面），密度與位置由實測推導 */
+  images: {
+    perArticleMin: number;
+    perArticleMax: number;
+    /** 大約每多少字正文配一張內文圖 */
+    charsPerImage: number;
+    placement: string[];
+    coverStyle: string;
+    inlineStyle: string;
+  };
+  /** 給寫文模型直接閱讀的蒸餾風格卡（≤1200 字，香港書面語） */
+  styleCard: string;
+}
+
+/**
+ * 新增站點時只記下「深度蒸餾尚未執行」。
+ * status 只允許 pending；寫入 style 才代表蒸餾結果存在，這個物件不能代表完成。
+ */
+export interface StyleDistillRequest {
+  status: 'pending';
+  requestedAt: string;
+  source: 'site_onboarding' | 'manual';
+}
+
+function asFiniteNumber(value: unknown, fallback = 0): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function asStringList(value: unknown, max: number, itemMax = 120): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => (typeof item === 'string' ? item.trim() : ''))
+    .filter(Boolean)
+    .map((item) => item.slice(0, itemMax))
+    .slice(0, max);
+}
+
+/** 防禦式解析：任何欄位缺失都給安全值；完全不是物件時回 null。 */
+export function parseSiteStyleProfile(value: unknown): SiteStyleProfile | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  const source = (row.source && typeof row.source === 'object' ? row.source : {}) as Record<string, unknown>;
+  const length = (row.length && typeof row.length === 'object' ? row.length : {}) as Record<string, unknown>;
+  const structure = (row.structure && typeof row.structure === 'object' ? row.structure : {}) as Record<string, unknown>;
+  const voice = (row.voice && typeof row.voice === 'object' ? row.voice : {}) as Record<string, unknown>;
+  const images = (row.images && typeof row.images === 'object' ? row.images : {}) as Record<string, unknown>;
+  const styleCard = typeof row.styleCard === 'string' ? row.styleCard.trim().slice(0, 1600) : '';
+  const targetMinChars = Math.max(0, Math.round(asFiniteNumber(length.targetMinChars)));
+  const targetMaxChars = Math.max(0, Math.round(asFiniteNumber(length.targetMaxChars)));
+  // 連目標字數與風格卡都沒有，視為未蒸餾
+  if (!styleCard && targetMinChars <= 0 && targetMaxChars <= 0) return null;
+  return {
+    version: 1,
+    distilledAt: typeof row.distilledAt === 'string' ? row.distilledAt : '',
+    distilledBy: typeof row.distilledBy === 'string' ? row.distilledBy : '',
+    source: {
+      articlesAnalyzed: Math.max(0, Math.round(asFiniteNumber(source.articlesAnalyzed))),
+      method: typeof source.method === 'string' ? source.method.slice(0, 120) : '',
+      sampleUrls: asStringList(source.sampleUrls, 12, 300),
+    },
+    length: {
+      medianChars: Math.max(0, Math.round(asFiniteNumber(length.medianChars))),
+      p25Chars: Math.max(0, Math.round(asFiniteNumber(length.p25Chars))),
+      p75Chars: Math.max(0, Math.round(asFiniteNumber(length.p75Chars))),
+      targetMinChars,
+      targetMaxChars: Math.max(targetMaxChars, targetMinChars),
+    },
+    structure: {
+      headingPattern: typeof structure.headingPattern === 'string' ? structure.headingPattern.slice(0, 240) : '',
+      paragraphChars: Math.max(0, Math.round(asFiniteNumber(structure.paragraphChars))),
+      introPattern: typeof structure.introPattern === 'string' ? structure.introPattern.slice(0, 240) : '',
+      closingPattern: typeof structure.closingPattern === 'string' ? structure.closingPattern.slice(0, 240) : '',
+    },
+    voice: {
+      toneDescriptors: asStringList(voice.toneDescriptors, 8, 40),
+      sentenceStyle: typeof voice.sentenceStyle === 'string' ? voice.sentenceStyle.slice(0, 240) : '',
+      lexicalRules: asStringList(voice.lexicalRules, 10, 160),
+      avoid: asStringList(voice.avoid, 10, 160),
+    },
+    images: {
+      perArticleMin: Math.min(6, Math.max(4, Math.round(asFiniteNumber(images.perArticleMin, 4)))),
+      perArticleMax: Math.min(6, Math.max(4, Math.round(asFiniteNumber(images.perArticleMax, 6)))),
+      charsPerImage: Math.min(2_000, Math.max(120, Math.round(asFiniteNumber(images.charsPerImage, 420)))),
+      placement: asStringList(images.placement, 8, 160),
+      coverStyle: typeof images.coverStyle === 'string' ? images.coverStyle.slice(0, 240) : '',
+      inlineStyle: typeof images.inlineStyle === 'string' ? images.inlineStyle.slice(0, 240) : '',
+    },
+    styleCard,
+  };
+}
+
 /** 超過上限時截斷，結尾一定是「…」。未超過則原樣返回。 */
 export function truncateCopyPreview(
   text: string | null | undefined,
@@ -100,12 +234,27 @@ export interface MediaSlotView extends MediaSlot {
 
 const SLOT_STATUSES: readonly MediaSlotStatus[] = ['empty', 'ok', 'failed', 'queued', 'generating'];
 
+/** 文內圖槽位數：文章配圖總數 4–6 張（含封面），即內文圖 3–5 張；短稿仍可只有 2 張內文圖。 */
+export const MIN_INLINE_IMAGE_SLOTS = 2;
+export const MAX_INLINE_IMAGE_SLOTS = 5;
+
+function inlineSlotFallback(index: number): MediaSlot {
+  return {
+    id: `inline-${index + 1}`,
+    role: 'inline',
+    alt: `文內配圖 ${index + 1}`,
+    status: 'empty',
+    asset_id: null,
+    error: null,
+  };
+}
+
 export function emptyMediaManifest(): MediaManifest {
   return {
     slots: [
       { id: 'cover', role: 'cover', alt: '封面', status: 'empty', asset_id: null, error: null },
-      { id: 'inline-1', role: 'inline', alt: '文內配圖 1', status: 'empty', asset_id: null, error: null },
-      { id: 'inline-2', role: 'inline', alt: '文內配圖 2', status: 'empty', asset_id: null, error: null },
+      inlineSlotFallback(0),
+      inlineSlotFallback(1),
     ],
   };
 }
@@ -142,18 +291,67 @@ export function slotImageInFlight(slot: MediaSlot, now = Date.now()): boolean {
   return now - started < MEDIA_GENERATING_STALE_MS;
 }
 
+/**
+ * 解析 media_manifest：
+ *   - 封面固定 1 個；內文圖保留資料裡實際存在的槽位（最多 MAX_INLINE_IMAGE_SLOTS），
+ *     不足 MIN_INLINE_IMAGE_SLOTS 時用預設空槽補齊（歷史資料只有 2 張內文圖）。
+ *   - 4–6 張配圖的「補槽」發生在產圖排程（queue_missing 依文章長度量身規劃），
+ *     這裡只負責忠實讀回，不憑空擴充。
+ */
 export function parseMediaManifest(value: unknown): MediaManifest {
   const fallback = emptyMediaManifest();
   if (!value || typeof value !== 'object') return fallback;
   const slots = (value as { slots?: unknown }).slots;
   if (!Array.isArray(slots) || slots.length === 0) return fallback;
-  const parsed = slots.map((slot, index) => parseSlot(slot, fallback.slots[index] ?? fallback.slots[0]));
+  const parsed = slots.map((slot, index) =>
+    parseSlot(slot, fallback.slots[index] ?? inlineSlotFallback(Math.max(0, index - 1))),
+  );
   const cover = parsed.find((slot) => slot.role === 'cover') ?? fallback.slots[0];
-  const inline = parsed.filter((slot) => slot.role === 'inline').slice(0, 2);
-  while (inline.length < 2) {
-    inline.push(fallback.slots[inline.length + 1]);
+  const inline = parsed.filter((slot) => slot.role === 'inline' && slot.id !== cover.id)
+    .slice(0, MAX_INLINE_IMAGE_SLOTS);
+  while (inline.length < MIN_INLINE_IMAGE_SLOTS) {
+    inline.push(inlineSlotFallback(inline.length));
   }
-  return { slots: [cover, inline[0], inline[1]] };
+  return { slots: [cover, ...inline] };
+}
+
+/**
+ * 依配圖計畫（planArticleImages 的輸出）重排 manifest 槽位：
+ *   - 計畫內的槽位：沿用同 id 的既有狀態（已生成／排隊中不會被重置），沒有就補空槽
+ *   - 計畫外但已生成（ok）的槽位：保留在最後（圖可能已插進正文，不可憑空丟掉）
+ *   - 計畫外且未完成（empty／failed）的槽位：丟棄，避免為不存在的位置生圖
+ * 回傳新 manifest；呼叫端負責落庫。
+ */
+export function reconcileMediaSlots(
+  manifest: MediaManifest,
+  plans: ReadonlyArray<{ slotId: string; alt: string }>,
+): MediaManifest {
+  const byId = new Map(manifest.slots.map((slot) => [slot.id, slot]));
+  const next: MediaSlot[] = [];
+  const used = new Set<string>();
+  for (const plan of plans) {
+    if (!plan.slotId || used.has(plan.slotId)) continue;
+    used.add(plan.slotId);
+    const existing = byId.get(plan.slotId);
+    if (existing) {
+      const isPlaceholderAlt = /^文內配圖 \d+$/.test(existing.alt) || existing.alt === '封面';
+      next.push(isPlaceholderAlt && plan.alt ? { ...existing, alt: plan.alt } : existing);
+    } else {
+      next.push({
+        id: plan.slotId,
+        role: plan.slotId === 'cover' ? 'cover' : 'inline',
+        alt: plan.alt || (plan.slotId === 'cover' ? '封面' : plan.slotId),
+        status: 'empty',
+        asset_id: null,
+        error: null,
+      });
+    }
+  }
+  for (const slot of manifest.slots) {
+    if (used.has(slot.id)) continue;
+    if (slot.status === 'ok' && slot.asset_id) next.push(slot);
+  }
+  return { slots: next };
 }
 
 export function mediaHasFailure(manifest: MediaManifest | null | undefined): boolean {
@@ -173,6 +371,13 @@ export interface EditorialProfile {
   articlesAvailable: boolean;
   domainSource: 'manual' | 'llm' | null;
   note: string | null;
+  /** Agent 蒸餾的完整寫作風格（site-style-distill skill 產出）；null = 未蒸餾 */
+  style: SiteStyleProfile | null;
+  /**
+   * 深度蒸餾要求。pending 只表示尚未執行；淺分析與青色狀態列都不能把它變成完成。
+   * null = 還沒有人要求。
+   */
+  styleDistillRequest: StyleDistillRequest | null;
 }
 
 export function emptyEditorialProfile(): EditorialProfile {
@@ -185,6 +390,47 @@ export function emptyEditorialProfile(): EditorialProfile {
     articlesAvailable: false,
     domainSource: null,
     note: null,
+    style: null,
+    styleDistillRequest: null,
+  };
+}
+
+function parseStyleDistillRequest(value: unknown): StyleDistillRequest | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  if (row.status !== 'pending') return null;
+  if (row.source !== 'site_onboarding' && row.source !== 'manual') return null;
+  if (typeof row.requestedAt !== 'string' || !row.requestedAt.trim()) return null;
+  return {
+    status: 'pending',
+    requestedAt: row.requestedAt,
+    source: row.source,
+  };
+}
+
+/** 只合併蒸餾要求，不建立、不覆蓋 style。 */
+export function mergeStyleDistillRequest(
+  editorialProfile: unknown,
+  request: StyleDistillRequest,
+): Record<string, unknown> {
+  const base = editorialProfile && typeof editorialProfile === 'object' && !Array.isArray(editorialProfile)
+    ? { ...(editorialProfile as Record<string, unknown>) }
+    : {};
+  base.styleDistillRequest = request;
+  return base;
+}
+
+/**
+ * 淺分析可以更新文章方向，但必須原樣保留已蒸餾的 style 與尚未執行的蒸餾要求。
+ */
+export function editorialProfileAfterShallowAnalysis(
+  current: EditorialProfile,
+  shallow: Omit<EditorialProfile, 'style' | 'styleDistillRequest'>,
+): EditorialProfile {
+  return {
+    ...shallow,
+    style: current.style,
+    styleDistillRequest: current.styleDistillRequest,
   };
 }
 
@@ -205,6 +451,8 @@ export function parseEditorialProfile(value: unknown): EditorialProfile {
     articlesAvailable: row.articlesAvailable === true,
     domainSource,
     note: typeof row.note === 'string' && row.note.trim() ? row.note.trim() : null,
+    style: parseSiteStyleProfile(row.style),
+    styleDistillRequest: parseStyleDistillRequest(row.styleDistillRequest),
   };
 }
 

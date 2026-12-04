@@ -45,7 +45,7 @@ import { ARTICLE_STATUS_LABEL, publishStage } from '@/lib/contentState.ts';
 import { can } from '@/lib/contentPermissions.ts';
 import { contentErrorMessage, invokeContentFunction } from '@/lib/contentApi.ts';
 import { parseMediaManifest } from '@/lib/contentDomains.ts';
-import { imagePromptCopiesSource, paragraphBeforeImage } from '@/lib/contentImagePlacement';
+import { imagePromptContext, imagePromptCopiesSource, imagePromptCopyGuard } from '@/lib/contentImagePlacement';
 import { ImagePromptRewriteFields, requestImagePromptRewrite } from '../ImagePromptRewrite';
 import { supabase } from '@/lib/supabase';
 import { isVersionConflictError, useContentArticle } from '@/hooks/useContentArticles';
@@ -685,6 +685,8 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
         slotId,
         title: article.title,
         direction,
+        siteId: article.site_id,
+        postId: linkedPostId,
       });
       if (promptRequestRef.current !== requestId) return;
       setPromptDraft(prompt);
@@ -712,8 +714,12 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
     const slotId = regenSlot;
     const prompt = promptDraft.trim();
     if (!slotId || !prompt || !draftValues) return;
-    const paragraph = paragraphBeforeImage(draftValues.body_md, slotId, article.title);
-    if (imagePromptCopiesSource(prompt, paragraph)) {
+    const context = imagePromptContext(draftValues.body_md, slotId, article.title);
+    if (context.anchor === 'missing') {
+      toast.error('找不到這張內文圖的插入位置，不能改用文章開頭');
+      return;
+    }
+    if (imagePromptCopiesSource(prompt, imagePromptCopyGuard(context))) {
       toast.error('提示詞不能直接貼上正文，請先按「重新生成 Prompt」');
       return;
     }

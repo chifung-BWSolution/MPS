@@ -27,6 +27,7 @@
 | 發布失敗 | 回執頁「失敗」可重試；連續失敗看憑證與站點健康 |
 | 站點憑證失效 | 告警 `credential_invalid`；到站點詳情重存憑證並測試連線 |
 | 熱點來源連續失敗 | 告警 `source_failing`；檢查 `content_sources.last_error`，必要時停用該來源 |
+| 站點產稿文風不像／明顯偏短 | 該站未完成風格蒸餾：琥珀色「待執行」時調用 `site-style-distill` skill（Beauty100 見 [content-style-distill-beauty100-session.md](content-style-distill-beauty100-session.md)）。青色「已寫入」只表示 style 在資料裡，不代表盲測或部署已通過。不要用「重新分析」代替蒸餾 |
 | Grok 超時／JSON 不合法 | 系統自動退回模板（稿件標「模板草稿」）；可在設定頁把模型換成 `grok-4.3` 以外的備援 |
 | 額度用盡 | 生成 job 順延到次日 00:05、slot `held`；調高上限或等隔日 |
 
@@ -84,5 +85,6 @@
 
 - 部署與回滾：[content-automation-deployment.md](content-automation-deployment.md)
 - 站點接入：[content-site-onboarding-sop.md](content-site-onboarding-sop.md)
+- 風格蒸餾：`.claude/skills/site-style-distill/SKILL.md`（Agent skill）；Beauty100 執行單 [content-style-distill-beauty100-session.md](content-style-distill-beauty100-session.md)
 - 故障排查：[content-troubleshooting.md](content-troubleshooting.md)
 - cron 設定：[content-cron-setup.md](content-cron-setup.md)

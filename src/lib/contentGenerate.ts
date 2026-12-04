@@ -19,6 +19,7 @@ import type {
   ContentSiteProfile,
   ContentSiteSection,
 } from './contentTypes.ts';
+import type { SiteStyleProfile } from './contentDomains.ts';
 import {
   countWords,
   domainFromUrl,
@@ -44,6 +45,8 @@ export interface BuildBriefInput {
   sitePages?: Pick<ContentSitePage, 'url' | 'title'>[];
   existingTitles?: string[];
   publishAt?: string | null;
+  /** Agent 蒸餾的站點寫作風格（editorial_profile.style）；沒有就傳 null */
+  style?: SiteStyleProfile | null;
 }
 
 export function buildBrief(input: BuildBriefInput): ContentBrief {
@@ -81,15 +84,87 @@ export function buildBrief(input: BuildBriefInput): ContentBrief {
     existingTitles: input.existingTitles || [],
     publishAt: input.publishAt ?? null,
     language: site.locale || seoDefaults.locale || 'zh-HK',
+    style: input.style ?? null,
   };
+}
+
+// ============================================================
+// 篇幅結構預算
+// ============================================================
+
+export interface ArticleStructureBudget {
+  /** 建議 H2 小節數 */
+  sections: number;
+  /** 每節段數（寫進 prompt 的文字，例如 "3–5"） */
+  paragraphsPerSection: string;
+  /** 每段字數（例如 "60–110"） */
+  paragraphChars: string;
+  /** 首段字數（例如 "80–140"） */
+  introChars: string;
+}
+
+/**
+ * 把「總字數」翻譯成模型可執行的結構預算。
+ * 只寫「2000 字」模型經常交 800 字；給它小節數 × 段數 × 每段字數才寫得足。
+ * 以目標中位數 ÷ 每節約 380 字推算小節數，夾在 3–7 個。
+ */
+export function articleStructureBudget(wordCountMin: number, wordCountMax: number): ArticleStructureBudget {
+  const min = Math.max(200, Math.round(wordCountMin) || 0);
+  const max = Math.max(min, Math.round(wordCountMax) || min);
+  const target = Math.round((min + max) / 2);
+  const sections = Math.min(7, Math.max(3, Math.round(target / 380)));
+  return {
+    sections,
+    paragraphsPerSection: '3–5',
+    paragraphChars: '60–110',
+    introChars: '80–140',
+  };
+}
+
+/**
+ * 正文是否明顯未達下限（給生成端「字數不足重試一次」用）。
+ * 門檻取下限的 75%：容忍計字差異，但擋掉只寫一半就走神的輸出。
+ * 回傳欠多少字（0 = 達標）。
+ */
+export function articleLengthShortfall(
+  article: Pick<ContentGeneratedArticle, 'body_md'>,
+  brief: Pick<ContentBrief, 'wordCountMin'>,
+): number {
+  const floor = Math.floor((Math.round(brief.wordCountMin) || 0) * 0.75);
+  if (floor <= 0) return 0;
+  const actual = countWords(article.body_md);
+  return actual >= floor ? 0 : floor - actual;
 }
 
 // ============================================================
 // Prompt
 // ============================================================
 
+/** 蒸餾風格區塊：有 style 才輸出；只列有內容的行，避免空標題誤導模型 */
+function stylePromptLines(style: SiteStyleProfile): string[] {
+  const lines: string[] = [
+    '',
+    '## 本站寫作風格（從本站真實文章蒸餾，語氣、結構與用詞必須貼合）',
+  ];
+  if (style.styleCard) lines.push(style.styleCard);
+  if (style.voice.toneDescriptors.length) {
+    lines.push(`- 語氣特徵：${style.voice.toneDescriptors.join('、')}`);
+  }
+  if (style.structure.headingPattern) lines.push(`- 小節結構：${style.structure.headingPattern}`);
+  if (style.structure.introPattern) lines.push(`- 開頭模式：${style.structure.introPattern}`);
+  if (style.structure.closingPattern) lines.push(`- 結尾模式：${style.structure.closingPattern}`);
+  if (style.voice.sentenceStyle) lines.push(`- 句式節奏：${style.voice.sentenceStyle}`);
+  for (const rule of style.voice.lexicalRules) lines.push(`- 用詞規則：${rule}`);
+  for (const item of style.voice.avoid) lines.push(`- 本站不這樣寫：${item}`);
+  lines.push(
+    '以上風格不能製造事實。即使風格像親身實測，也不得新增試用過程、醫療功效、認證、報價或背書。本次任務的事實資料、品牌禁用詞與事實邊界優先於風格。',
+  );
+  return lines;
+}
+
 export function buildGenerationPrompt(brief: ContentBrief): string {
   const fromSocial = Boolean(brief.sourceMaterial?.trim());
+  const budget = articleStructureBudget(brief.wordCountMin, brief.wordCountMax);
   const lines: string[] = [
     fromSocial
       ? '你是香港美妝時尚媒體的編輯，請用香港書面語寫一篇可直接上線的站內文章。'
@@ -105,6 +180,8 @@ export function buildGenerationPrompt(brief: ContentBrief): string {
   if (brief.cta) lines.push(`- 期望行動（CTA）：${brief.cta}`);
   if (brief.factBoundaries) lines.push(`- 事實邊界（不可踰越）：${brief.factBoundaries}`);
 
+  if (brief.style) lines.push(...stylePromptLines(brief.style));
+
   lines.push(
     '',
     '## 本次任務',
@@ -113,7 +190,8 @@ export function buildGenerationPrompt(brief: ContentBrief): string {
   if (brief.keywordIntent) lines.push(`- 搜尋意圖：${brief.keywordIntent}`);
   if (brief.cluster) lines.push(`- 主題叢集：${brief.cluster}`);
   lines.push(
-    `- 正文字數：${brief.wordCountMin}–${brief.wordCountMax} 字（以中文字數計）`,
+    `- 正文字數：${brief.wordCountMin}–${brief.wordCountMax} 字（以中文字數計；低於下限視為不合格，寫足篇幅才可收尾）`,
+    `- 篇幅結構：約 ${budget.sections} 個 H2 小節，每節 ${budget.paragraphsPerSection} 段，每段 ${budget.paragraphChars} 字；首段 ${budget.introChars} 字`,
     `- 內鏈：${brief.internalLinksMin}–${brief.internalLinksMax} 條，只能引用下列既有頁面`,
   );
 
@@ -157,11 +235,13 @@ export function buildGenerationPrompt(brief: ContentBrief): string {
   lines.push(
     '',
     '## 寫作規則',
-    '1. 只有一個 H1（標題），正文使用 Markdown，至少 2 個 H2 分節。',
+    '1. 只有一個 H1（標題），正文使用 Markdown，H2 小節數依上方篇幅結構，至少 2 個。',
     '2. 首段 2–3 句直接回答搜尋意圖，不要空話開場。',
-    '3. 具體、可驗證；不確定的事實不要編造，改寫成通用原則。',
-    '4. 不使用「最」「第一」「保證」等無法證實的絕對化宣稱。',
-    '5. 不要輸出解釋、前言、結語或 Markdown 圍欄，只輸出 JSON。',
+    '3. 每個 H2 小節各自完整：一個重點、具體細節、可執行建議；不要為湊字數重複同一句話。',
+    '4. 具體、可驗證；不確定的事實不要編造，改寫成通用原則。',
+    '5. 不使用「最」「第一」「保證」等無法證實的絕對化宣稱。',
+    '6. 不要在正文插入圖片、圖片佔位符或圖說；配圖由系統在定稿後統一處理。',
+    '7. 不要輸出解釋、前言、結語或 Markdown 圍欄，只輸出 JSON。',
     '',
     '## 輸出 JSON schema',
     JSON.stringify(
@@ -173,7 +253,7 @@ export function buildGenerationPrompt(brief: ContentBrief): string {
         excerpt: '摘要 80–160 字元',
         meta_title: '≤60 字元，含關鍵字',
         meta_description: '50–160 字元',
-        body_md: 'Markdown 正文（不含 H1）',
+        body_md: `Markdown 正文（不含 H1；${brief.wordCountMin}–${brief.wordCountMax} 字）`,
         keywords: ['2–5 個相關長尾詞'],
         internal_links: ['實際引用到的站內 URL'],
         json_ld_type: 'BlogPosting',

@@ -27,8 +27,10 @@ import {
 } from "../../../src/lib/contentBeauty100.ts";
 import {
   isContentDomainId,
+  mergeStyleDistillRequest,
   normalizeContentDomains,
   parseEditorialProfile,
+  type StyleDistillRequest,
 } from "../../../src/lib/contentDomains.ts";
 import { refreshSiteDirection } from "../_shared/contentSocialEnrich.ts";
 import {
@@ -878,7 +880,83 @@ async function handleUpsertSettings(body: Record<string, unknown>): Promise<Cont
         .single();
   throwDb(error, existing ? "更新站點設定失敗" : "接入站點失敗");
 
-  return toContentSite(data as ContentSiteRow);
+  let saved = data as ContentSiteRow;
+  if (!existing) {
+    const profile = parseEditorialProfile(saved.editorial_profile);
+    if (!profile.style && !profile.styleDistillRequest) {
+      const merged = mergeStyleDistillRequest(saved.editorial_profile, {
+        status: "pending",
+        requestedAt: new Date().toISOString(),
+        source: "site_onboarding",
+      });
+      const { data: marked, error: markError } = await db
+        .from("content_sites")
+        .update({ editorial_profile: merged })
+        .eq("website_profile_id", siteId)
+        .select("*")
+        .single();
+      throwDb(markError, "記下深度蒸餾要求失敗");
+      saved = marked as ContentSiteRow;
+    }
+  }
+
+  return toContentSite(saved);
+}
+
+/**
+ * 記下深度蒸餾要求。不讀文章、不呼叫模型、不寫入 style。
+ * analyze_site 仍是淺分析，不能用它的結果表示蒸餾完成。
+ */
+async function handleRequestStyleDistill(body: Record<string, unknown>): Promise<{
+  site_id: string;
+  status: "pending" | "already_distilled";
+  requested: boolean;
+  requested_at: string | null;
+  message: string;
+}> {
+  const db = serviceClient();
+  const siteId = requireSiteId(body);
+  const row = await loadSiteRow(db, siteId);
+  const profile = parseEditorialProfile(row.editorial_profile);
+  if (profile.style) {
+    return {
+      site_id: siteId,
+      status: "already_distilled",
+      requested: false,
+      requested_at: profile.styleDistillRequest?.requestedAt ?? null,
+      message: "此站已有蒸餾風格。這個動作不會覆寫 style，也不會執行淺分析。重新蒸餾請用 site-style-distill skill。",
+    };
+  }
+  if (profile.styleDistillRequest?.status === "pending") {
+    return {
+      site_id: siteId,
+      status: "pending",
+      requested: true,
+      requested_at: profile.styleDistillRequest.requestedAt,
+      message: "深度蒸餾已在等待執行。淺層文章分析不會完成它。請用 site-style-distill skill 做 8 篇訓練與 4 篇封存。",
+    };
+  }
+  const source: StyleDistillRequest["source"] = body.source === "site_onboarding"
+    ? "site_onboarding"
+    : "manual";
+  const request: StyleDistillRequest = {
+    status: "pending",
+    requestedAt: new Date().toISOString(),
+    source,
+  };
+  const merged = mergeStyleDistillRequest(row.editorial_profile, request);
+  const { error } = await db
+    .from("content_sites")
+    .update({ editorial_profile: merged })
+    .eq("website_profile_id", siteId);
+  throwDb(error, "記下深度蒸餾要求失敗");
+  return {
+    site_id: siteId,
+    status: "pending",
+    requested: true,
+    requested_at: request.requestedAt,
+    message: "已記下深度蒸餾要求，蒸餾尚未執行。這不是文章方向分析，也不會寫入風格。請用 site-style-distill skill 做 8 篇訓練與 4 篇封存。",
+  };
 }
 
 async function handleAnalyzeSite(body: Record<string, unknown>): Promise<unknown> {
@@ -1745,6 +1823,7 @@ const ACTION_HANDLERS: Record<string, ActionHandler> = {
   get: handleGet,
   upsert_settings: handleUpsertSettings,
   analyze_site: handleAnalyzeSite,
+  request_style_distill: handleRequestStyleDistill,
   set_status: handleSetStatus,
   remove_site: handleRemoveSite,
   list_sections: handleListSections,

@@ -32,7 +32,8 @@ BWA,https://example.com,zh-HK,文章,insights,news,owner@example.com,"專業、�
    - 發佈時間（站點時區）、lead time 48h、review cutoff 4h、單日上限
    - 模式：v1 一律 `manual`
 5. **連線測試**（5–10 分鐘）：精靈會逐項跑「設定完整 → 網域可達 → sitemap → 憑證」；失敗可回上一步且資料保留。
-6. **收尾**（2 分鐘）：到站點詳情確認 health=ok、`daily_article_limit` 仍為 0（等全站鋪開再開）。
+6. **風格蒸餾**（Agent 執行，不佔人手）：接入新站時系統只在 `editorial_profile.styleDistillRequest` 記下「深度蒸餾待執行」。這不是精靈裡的 `analyze_site`，也不會寫入風格。連線通過後，另調用 `site-style-distill` skill（`.claude/skills/site-style-distill/SKILL.md`）：先封存 4 篇 holdout，再只量測 8 篇 train，通過證據與盲測後才寫回 `editorial_profile.style` 與字數。未完成蒸餾的站先以全域預設產稿，但**接入驗收前必須補做**。
+7. **收尾**（2 分鐘）：到站點詳情確認 health=ok、`daily_article_limit` 仍為 0（等全站鋪開再開）。尚未蒸餾時應看到琥珀色「深度蒸餾待執行」，不是青色「已寫入蒸餾風格」。
 
 ## 3. 分批節奏
 
@@ -46,6 +47,7 @@ BWA,https://example.com,zh-HK,文章,insights,news,owner@example.com,"專業、�
 |---|---|
 | 連線測試 | health=ok（或只有 sitemap warning） |
 | 欄目 | 至少 1 個，slug 正確 |
+| 風格蒸餾 | 正式通過要有 8 篇 train、4 篇 holdout、證據與盲測。青色列只表示 style 已寫入，不能單獨當驗收。未蒸餾時應有待執行要求；「重新分析」不是蒸餾 |
 | 關鍵字 | 每站 ≥ 10 個 `pipeline_status='backlog'` |
 | 排程 | 未來 14 天 slots 數量與 cadence 相符 |
 | 內容包 | 可下載 zip，內含 article.html/md/meta.json/README/images |
@@ -69,6 +71,8 @@ BWA,https://example.com,zh-HK,文章,insights,news,owner@example.com,"專業、�
 cd D:\Project\MPS
 node scripts/content-remote-audit.mjs      # 遠端物件／migration 對齊
 node scripts/content-deploy-verify.mjs     # 部署後驗證
+node scripts/site-style-distill.mjs        # 風格蒸餾量測（由 site-style-distill skill 驅動）
 ```
 
 關鍵字 CSV 範本：`public/templates/content-keywords-template.csv`。
+既有站點重新蒸餾（例如 Beauty100）：照 `docs/content-style-distill-beauty100-session.md` 執行單。

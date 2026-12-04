@@ -12,6 +12,7 @@ import {
 } from "../_shared/contentAuth.ts";
 import { generateArticleWithLlm, llmConfigured } from "../_shared/contentLlm.ts";
 import { enrichSocialPost } from "../_shared/contentSocialEnrich.ts";
+import { syncSocialCopiesForArticle } from "../_shared/contentSocialLinks.ts";
 import { listAssetMarkers } from "../../../src/lib/contentImagePlacement.ts";
 import {
   AdapterError,
@@ -74,6 +75,7 @@ import {
 } from "../../../src/lib/contentPackage.ts";
 import { planSlots, validateCadence } from "../../../src/lib/contentPlanner.ts";
 import { evaluateSeoQa } from "../../../src/lib/contentSeoQa.ts";
+import { parseEditorialProfile } from "../../../src/lib/contentDomains.ts";
 import { assertTransition, canTransition, isApprovedForPublish } from "../../../src/lib/contentState.ts";
 import { ContentLlmError } from "../_shared/contentLlm.ts";
 import type {
@@ -1397,6 +1399,8 @@ async function generateArticleForKeyword(params: {
   const seoDefaults = normalizeSeoDefaults(site);
   const brandVoice = site.brand_voice || DEFAULT_BRAND_VOICE;
   const section = await resolveSectionForGeneration(supabase, slot.site_id, keyword, seoDefaults);
+  // Agent 蒸餾的站點寫作風格（site-style-distill skill 產出，存 editorial_profile.style）
+  const siteStyle = parseEditorialProfile(site.editorial_profile).style;
 
   // ---- 步驟 3–4：brief → Grok，失敗再 Gemini ----
   const brief = buildBrief({
@@ -1410,6 +1414,7 @@ async function generateArticleForKeyword(params: {
     sitePages,
     existingTitles,
     publishAt: slot.publish_at,
+    style: siteStyle,
   });
 
   let generated: ContentGeneratedArticle;
@@ -2155,6 +2160,11 @@ async function runAutoPublishJob(
         published_at: nowIso(),
         reason: null,
       });
+      try {
+        await syncSocialCopiesForArticle(supabase, article.id);
+      } catch (error) {
+        console.warn("content-worker: 主站連結寫入社媒文案失敗", errorMessage(error));
+      }
     } else {
       // draft 模式，或平台（如 Webflow）只建立內容但沒有公開 URL：誠實落「已建草稿」
       finalUrl = draftUrl || publicUrl;

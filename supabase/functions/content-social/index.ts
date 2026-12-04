@@ -31,6 +31,7 @@ import {
   normalizeContentDomains,
   parseEditorialProfile,
   parseMediaManifest,
+  reconcileMediaSlots,
   type MediaManifest,
   type MediaSlot,
 } from "../../../src/lib/contentDomains.ts";
@@ -38,11 +39,17 @@ import { generateRunningHubImage, RunningHubBusyError } from "../_shared/content
 import { generateXaiImage, xaiImageConfigured } from "../_shared/contentXaiImage.ts";
 import { generateGeminiImage, geminiImageConfigured } from "../_shared/contentGeminiImage.ts";
 import {
+  fallbackImagePrompt,
+  imagePromptContext,
   imagePromptCopiesSource,
-  paragraphBeforeImage,
+  imagePromptCopyGuard,
+  inlineSlotIndex,
   planArticleImages,
+  siteImageSettingsFromStyle,
   upsertSlotImage,
+  type ArticleImagePolicy,
   type PlannedSlotImage,
+  type SiteImageSettings,
 } from "../../../src/lib/contentImagePlacement.ts";
 // 匯入熱點的去重鍵與熱度：與 content-sources／看板共用同一套純函式（PRD §10）
 import {
@@ -65,6 +72,14 @@ import {
   socialPlatformLabel,
   type ComposedLongform,
 } from "../../../src/lib/contentSocialGenerate.ts";
+import { syncSocialCopiesForPost } from "../_shared/contentSocialLinks.ts";
+import {
+  detachAssetFromManifest,
+  detachAssetFromMarkdown,
+  isPublishedSiteArticleStatus,
+  isPurgeableSocialAsset,
+  SOCIAL_ASSET_TTL_MS,
+} from "../../../src/lib/contentSocialAssets.ts";
 import {
   composeSocialImagePrompt,
   composeWithGrok,
@@ -101,6 +116,15 @@ import {
   type ContentBrief,
   type ContentGeneratedArticle,
 } from "../../../src/lib/contentTypes.ts";
+
+function stripHttpUrls(text: string): string {
+  return (text || "")
+    .replace(/https?:\/\/[^\s<>"'）】]+/gi, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
 
 /**
  * content-social｜社媒自動營運（熱點 → 1 篇長文 + 每個帳號一條導流；同一事件不重複生成）
@@ -216,7 +240,14 @@ const READY_STATUS_SET: ReadonlySet<string> = new Set(READY_STATUSES);
 /** 建熱點卻沒有任何可產稿的組／帳號時的回應（第一次使用最常撞到，訊息要說真話） */
 const NO_ACCOUNTS_MESSAGE = "請先建立品牌組與社群帳號";
 
-const SERVICE_ACTIONS = new Set(["auto_tick", "llm_check", "dedupe_cleanup", "rewrite_post", "backfill_scores"]);
+const SERVICE_ACTIONS = new Set([
+  "auto_tick",
+  "llm_check",
+  "dedupe_cleanup",
+  "rewrite_post",
+  "backfill_scores",
+  "purge_social_assets",
+]);
 
 /** 自動營運總開關（存在 content_settings.feature_flags.social_autopilot；缺省＝開啟） */
 const AUTOPILOT_FLAG = "social_autopilot";
@@ -1076,8 +1107,10 @@ async function generateForEvent(
   // 2) 第一次產稿：整件事只呼叫一次模型、只寫一篇稿
   const accounts = uniqueRosterAccounts(eligible);
   if (accounts.length === 0) return [];
-  const platforms = [...new Set(accounts.map((account) => account.platform || "other"))];
-  const llm = await tryComposeWithLlm(event, groupNames.join("、"), platforms);
+  const thirdPartyPlatforms = [...new Set(accounts.map((account) => account.platform || "other"))]
+    .filter((platform) => platform !== "framer");
+  const promptPlatforms = thirdPartyPlatforms.length > 0 ? thirdPartyPlatforms : ["other"];
+  const llm = await tryComposeWithLlm(event, groupNames.join("、"), promptPlatforms);
   const longform =
     llm?.longform ??
     composeLongform({
@@ -1134,9 +1167,9 @@ async function generateForEvent(
     accounts,
     groupNames.join("、"),
     longform,
-    event,
     copiesByPlatform,
   );
+  await syncSocialCopiesForPost(db, post.id);
 
   // 用量與成本：只有真的呼叫 Gemini 才記
   if (llm) await recordSocialUsage(db, post.id, llm.usage);
@@ -1199,9 +1232,9 @@ async function insertPostWithoutFingerprint(
     accounts,
     groupNames.join("、"),
     longform,
-    event,
     llm ? new Map(Object.entries(llm.copies)) : undefined,
   );
+  await syncSocialCopiesForPost(db, post.id);
   if (llm) await recordSocialUsage(db, post.id, llm.usage);
   if (!event.summary) await fillEventSummary(db, event, longform.excerpt);
   await markEventUsed(db, event);
@@ -1314,7 +1347,6 @@ async function insertTargetsForAccounts(
   accounts: SocialAccountRow[],
   groupName: string,
   longform: ComposedLongform,
-  event: HotEventRow,
   copiesByPlatform?: Map<string, string>,
 ): Promise<SocialTargetRow[]> {
   const captionByPlatform = new Map<string, string>();
@@ -1322,6 +1354,8 @@ async function insertTargetsForAccounts(
 
   for (const account of accounts) {
     const platformKey = account.platform || "other";
+    // Framer 帳號是組的主站，不是站外貼文目標。
+    if (platformKey === "framer") continue;
     let caption = captionByPlatform.get(platformKey) ?? copiesByPlatform?.get(platformKey);
     if (caption === undefined) {
       caption = composeSocial({
@@ -1329,11 +1363,19 @@ async function insertTargetsForAccounts(
         title: longform.title,
         excerpt: longform.excerpt,
         hashtags: longform.hashtags,
-        // 熱點帶了原文連結就放進 CTA，導流才回得到站內
-        link: event.url ?? null,
         groupName,
       }).caption;
       captionByPlatform.set(platformKey, caption);
+    }
+    caption = stripHttpUrls(caption);
+    if (!caption) {
+      caption = stripHttpUrls(composeSocial({
+        platform: platformKey,
+        title: longform.title,
+        excerpt: longform.excerpt,
+        hashtags: longform.hashtags,
+        groupName,
+      }).caption);
     }
 
     const { data, error } = await db
@@ -1412,7 +1454,8 @@ async function ensureTargetsForEvent(
     // 指紋／標籤不影響導流文案，這裡只需 hashtag 來源
     hashtags: [],
   };
-  await insertTargetsForAccounts(db, post.id, missing, groupNames.join("、"), longform, event);
+  await insertTargetsForAccounts(db, post.id, missing, groupNames.join("、"), longform);
+  await syncSocialCopiesForPost(db, post.id);
 }
 
 /** 把重複稿的導流搬到保留稿後刪除（同帳號只留一份） */
@@ -2033,20 +2076,61 @@ async function articleSourceForPost(db: Db, post: SocialPostRow): Promise<string
   return body && body.trim() ? body : (post.body_md || "");
 }
 
+/**
+ * 站點蒸餾的配圖策略（style.images：每篇 4–6 張、每 N 字一張）。
+ * 讀第一個關聯站點的 editorial_profile.style；未蒸餾或讀取失敗回 undefined（用全域預設）。
+ * 所有 planArticleImages 呼叫必須用同一份策略，否則排隊時規劃出的 inline-4/5
+ * 在落位重排時找不到對應計畫，圖生成完卻插不回去。
+ */
+async function imagePolicyForPost(
+  db: Db,
+  postId: string,
+): Promise<SiteImageSettings> {
+  const empty: SiteImageSettings = { coverStyle: "", inlineStyle: "" };
+  const { data: links, error: linkError } = await db
+    .from("content_social_site_articles")
+    .select("article_id")
+    .eq("post_id", postId)
+    .limit(1);
+  if (linkError) throw new Error(`讀取配圖所屬文章失敗：${linkError.message}`);
+  const articleId = (links?.[0] as { article_id?: string } | undefined)?.article_id;
+  if (!articleId) return empty;
+  const { data: article, error: articleError } = await db
+    .from("content_articles")
+    .select("site_id")
+    .eq("id", articleId)
+    .maybeSingle();
+  if (articleError) throw new Error(`讀取文章站點失敗：${articleError.message}`);
+  const siteId = (article as { site_id?: string | null } | null)?.site_id;
+  if (!siteId) return empty;
+  const { data: site, error: siteError } = await db
+    .from("content_sites")
+    .select("editorial_profile")
+    .eq("website_profile_id", siteId)
+    .maybeSingle();
+  if (siteError) throw new Error(`讀取站點配圖政策失敗：${siteError.message}`);
+  if (!site) return empty;
+  return siteImageSettingsFromStyle(
+    parseEditorialProfile((site as { editorial_profile?: unknown }).editorial_profile).style,
+  );
+}
+
 async function placeSlotInDocuments(
   db: Db,
   post: SocialPostRow,
   plan: PlannedSlotImage,
   assetId: string,
-  options?: { onlyArticleId?: string },
+  options?: { onlyArticleId?: string; imagePolicy?: Partial<ArticleImagePolicy> },
 ): Promise<void> {
+  // 重排 slot 必須用與排隊時一致的配圖策略（呼叫端已算過就傳入，否則這裡補查）。
+  const policy = options?.imagePolicy ?? (await imagePolicyForPost(db, post.id)).policy;
   // 內文圖寫入 post body。用 updated_at 樂觀鎖重試：兩張圖同時完成時，
   // 後一張不可用舊 body 覆蓋前一張（否則第一張的 marker 會消失、圖片掉到最下面）。
   if (plan.slotId !== "cover") {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const current = await fetchPostRow(db, post.id);
       if (!current) return;
-      const socialPlan = planArticleImages(current.title || "文章", current.body_md)
+      const socialPlan = planArticleImages(current.title || "文章", current.body_md, { policy })
         .find((item) => item.slotId === plan.slotId) ?? plan;
       const nextBody = upsertSlotImage(
         current.body_md,
@@ -2092,7 +2176,7 @@ async function placeSlotInDocuments(
         image_asset_ids: unknown;
       } | null;
       if (!article) break;
-      const articlePlan = planArticleImages(article.title || post.title || "文章", article.body_md)
+      const articlePlan = planArticleImages(article.title || post.title || "文章", article.body_md, { policy })
         .find((item) => item.slotId === plan.slotId) ?? plan;
       const nextBody = plan.slotId === "cover"
         ? (article.body_md || "")
@@ -2100,13 +2184,18 @@ async function placeSlotInDocuments(
       const ids = Array.isArray(article.image_asset_ids)
         ? article.image_asset_ids.filter((id): id is string => typeof id === "string")
         : [];
-      const figures: Array<string | null> = [ids[0] ?? null, ids[1] ?? null];
-      if (plan.slotId === "inline-1") figures[0] = assetId;
-      if (plan.slotId === "inline-2") figures[1] = assetId;
-      const update: Record<string, unknown> = {
-        image_asset_ids: figures.filter((id): id is string => Boolean(id)),
-      };
-      if (plan.slotId === "cover") update.cover_asset_id = assetId;
+      const update: Record<string, unknown> = {};
+      if (plan.slotId === "cover") {
+        update.cover_asset_id = assetId;
+      } else {
+        // inline-N → image_asset_ids 第 N-1 位；陣列按槽位序成長，支援 3–5 張內文圖
+        const inlineIndex = inlineSlotIndex(plan.slotId);
+        if (inlineIndex === null) break;
+        const figures = [...ids];
+        while (figures.length <= inlineIndex) figures.push("");
+        figures[inlineIndex] = assetId;
+        update.image_asset_ids = figures.filter((id) => Boolean(id));
+      }
       if (nextBody !== (article.body_md || "")) {
         update.body_md = nextBody;
         update.body_html = renderMarkdownToHtml(nextBody);
@@ -2122,14 +2211,9 @@ async function placeSlotInDocuments(
   }
 }
 
-/** Gemini 配圖提示詞暫時失敗時的固定描述：只用標題／小節 alt，不抄正文。 */
-function buildFallbackImagePrompt(title: string, alt: string): string {
-  const subject = [alt, title]
-    .map((value) => (value || "").replace(/\s+/g, " ").trim())
-    .filter(Boolean)
-    .join("，")
-    .slice(0, 160);
-  return `寫實編輯照片，主體清楚：${subject || "美妝時尚產品與人物"}。自然光，高級時尚雜誌感，構圖乾淨，不要文字、浮水印、標誌。`;
+/** Gemini 配圖提示詞暫時失敗時的固定描述：只用標題／小節 alt，不抄正文，也不套用固定雜誌視覺。 */
+function buildFallbackImagePrompt(title: string, alt: string, visualStyle = ""): string {
+  return fallbackImagePrompt(title, alt, visualStyle);
 }
 
 interface GeneratedSlotImage {
@@ -2224,40 +2308,49 @@ async function generateOneSlot(
 ): Promise<MediaSlot> {
   const title = post.title || "文章";
   const source = await articleSourceForPost(db, post);
-  const plan = planArticleImages(title, source).find((item) => item.slotId === slot.id);
-  const alt = plan?.alt || slot.alt;
   // 提到 try 外面：生圖失敗也要把這次提交的提示詞寫回去，重開視窗才讀得到。
   let prompt = "";
+  let alt = slot.alt;
   try {
-    const paragraph = paragraphBeforeImage(source, slot.id, title);
+    const imageSettings = await imagePolicyForPost(db, post.id);
+    const policy = imageSettings.policy;
+    const plan = planArticleImages(title, source, { policy }).find((item) => item.slotId === slot.id);
+    alt = plan?.alt || slot.alt;
+    const visualStyle = slot.role === "cover" ? imageSettings.coverStyle : imageSettings.inlineStyle;
+    const context = imagePromptContext(source, slot.id, title);
+    if (context.anchor === "missing") {
+      throw new Error("找不到內文圖插入點，不能改用文章開頭");
+    }
+    const guard = imagePromptCopyGuard(context);
     const submitted = (promptOverride || "").trim();
-    if (submitted && imagePromptCopiesSource(submitted, paragraph)) {
+    if (submitted && imagePromptCopiesSource(submitted, guard)) {
       throw new Error("提示詞不能直接貼上正文，請先按「重新生成 Prompt」");
     }
     if (submitted) prompt = submitted;
     if (!prompt) {
       const stored = (slot.prompt || "").trim();
-      if (stored && !imagePromptCopiesSource(stored, paragraph)) prompt = stored;
+      if (stored && !imagePromptCopiesSource(stored, guard)) prompt = stored;
     }
     if (!prompt) {
       try {
         prompt = await composeSocialImagePrompt({
-          paragraph,
+          context,
           title,
-          near: slot.id === "cover" ? "start" : "end",
+          visualStyle,
           timeoutMs: 15_000,
         });
       } catch (error) {
+        if (error instanceof SocialLlmError && error.code === "anchor_missing") throw error;
         // Gemini 配圖提示詞可能因 429 配額／503 繁忙／回傳非法 JSON 而失敗；
         // 不讓整張圖就此失敗，改用只含標題與小節 alt 的固定描述。
         console.warn(
           `[content-social] 配圖提示詞失敗，改用固定描述（${post.id}/${slot.id}）：${errorMessage(error)}`,
         );
-        prompt = buildFallbackImagePrompt(title, alt);
+        prompt = buildFallbackImagePrompt(title, alt, visualStyle);
       }
     }
-    if (imagePromptCopiesSource(prompt, paragraph)) {
-      prompt = buildFallbackImagePrompt(title, alt);
+    if (imagePromptCopiesSource(prompt, guard)) {
+      prompt = buildFallbackImagePrompt(title, alt, visualStyle);
     }
     let image;
     try {
@@ -2309,7 +2402,7 @@ async function generateOneSlot(
     if (slot.role === "cover") {
       await db.from("content_social_posts").update({ cover_asset_id: assetId }).eq("id", post.id);
     }
-    if (plan) await placeSlotInDocuments(db, post, { ...plan, alt, prompt }, assetId);
+    if (plan) await placeSlotInDocuments(db, post, { ...plan, alt, prompt }, assetId, { imagePolicy: policy });
     return { ...slot, alt, prompt, status: "ok", asset_id: assetId, error: null, generating_at: null };
   } catch (error) {
     return {
@@ -2349,32 +2442,47 @@ async function handleGenerateMedia(
   const promptOverride = asTrimmedString(body.prompt);
   if (body.queue_missing === true) {
     const source = await articleSourceForPost(db, post);
-    const plans = planArticleImages(post.title || "文章", source);
+    const policy = (await imagePolicyForPost(db, post.id)).policy;
+    const plans = planArticleImages(post.title || "文章", source, { policy });
+    // 依文章實際文字量重排槽位（全篇 4–6 張：1 封面 + 3–5 內文圖）：
+    // 已生成／排隊中的同 id 槽位保留狀態；計畫外已生成的保留但不再重生；
+    // 計畫外未完成的丟棄，不為不存在的位置生圖。
+    const reconciled = reconcileMediaSlots(
+      manifest,
+      plans.map((plan) => ({ slotId: plan.slotId, alt: plan.alt })),
+    );
     const now = Date.now();
     let queued = 0;
-    for (let index = 0; index < manifest.slots.length; index += 1) {
-      const slot = manifest.slots[index];
+    const nextSlots: MediaSlot[] = [];
+    for (let index = 0; index < reconciled.slots.length; index += 1) {
+      const slot = reconciled.slots[index];
       const plan = plans.find((item) => item.slotId === slot.id);
-      if (slot.status === "ok" && slot.asset_id && plan) {
-        await placeSlotInDocuments(db, post, { ...plan, alt: slot.alt || plan.alt, prompt: slot.prompt || plan.prompt }, slot.asset_id);
+      if (!plan) {
+        nextSlots.push(slot);
+        continue;
+      }
+      if (slot.status === "ok" && slot.asset_id) {
+        await placeSlotInDocuments(db, post, { ...plan, alt: slot.alt || plan.alt, prompt: slot.prompt || plan.prompt }, slot.asset_id, { imagePolicy: policy });
+        nextSlots.push(slot);
         continue;
       }
       if (slot.status === "queued" || slot.status === "generating") {
         if (slot.status === "queued") queued += 1;
+        nextSlots.push(slot);
         continue;
       }
-      manifest.slots[index] = {
+      nextSlots.push({
         ...slot,
         status: "queued",
         asset_id: null,
         error: null,
         queued_at: new Date(now + index).toISOString(),
-      };
+      });
       queued += 1;
     }
     const { error } = await db
       .from("content_social_posts")
-      .update({ media_manifest: { slots: manifest.slots } })
+      .update({ media_manifest: { slots: nextSlots } })
       .eq("id", post.id);
     throwDb(error, "更新配圖狀態失敗");
     if (queued > 0) continueQueuedMedia();
@@ -2382,7 +2490,8 @@ async function handleGenerateMedia(
   }
   if (body.place_only === true) {
     const source = await articleSourceForPost(db, post);
-    const plans = planArticleImages(post.title || "文章", source);
+    const policy = (await imagePolicyForPost(db, post.id)).policy;
+    const plans = planArticleImages(post.title || "文章", source, { policy });
     for (const slot of manifest.slots) {
       if (slot.status !== "ok" || !slot.asset_id) continue;
       const plan = plans.find((item) => item.slotId === slot.id);
@@ -2392,7 +2501,7 @@ async function handleGenerateMedia(
       slot.alt = slot.alt && slot.alt !== "文內配圖 1" && slot.alt !== "文內配圖 2" && slot.alt !== "封面"
         ? slot.alt
         : plan.alt;
-      await placeSlotInDocuments(db, post, { ...plan, alt: slot.alt, prompt }, slot.asset_id);
+      await placeSlotInDocuments(db, post, { ...plan, alt: slot.alt, prompt }, slot.asset_id, { imagePolicy: policy });
     }
     const { error } = await db
       .from("content_social_posts")
@@ -3869,23 +3978,61 @@ async function handleUpdateTarget(
 
 // ============================================================
 // 動作：rewrite_image_prompt
-// 只把圖片正前方最近一段交給模型，依改寫方向重寫提示詞。不讀整篇文章。
+// 依槽位契約重寫提示詞：內文圖用 near／mid／全文，封面用全文主題。
+// 站點視覺風格從 post 或 site 讀入；沒有就不套用固定視覺身份。
 // ============================================================
 
-async function handleRewriteImagePrompt(body: Record<string, unknown>): Promise<{ prompt: string }> {
+async function visualStyleForRewrite(
+  db: Db,
+  body: Record<string, unknown>,
+  slotId: string,
+): Promise<string> {
+  const explicit = asTrimmedString(body.visual_style);
+  if (explicit) return explicit;
+  const postId = asTrimmedString(body.post_id);
+  if (postId) {
+    const settings = await imagePolicyForPost(db, postId);
+    return slotId === "cover" ? settings.coverStyle : settings.inlineStyle;
+  }
+  const siteId = asTrimmedString(body.site_id);
+  if (!siteId) return "";
+  const { data, error } = await db
+    .from("content_sites")
+    .select("editorial_profile")
+    .eq("website_profile_id", siteId)
+    .maybeSingle();
+  if (error) throw new Error(`讀取站點視覺風格失敗：${error.message}`);
+  const settings = siteImageSettingsFromStyle(
+    parseEditorialProfile((data as { editorial_profile?: unknown } | null)?.editorial_profile).style,
+  );
+  return slotId === "cover" ? settings.coverStyle : settings.inlineStyle;
+}
+
+async function handleRewriteImagePrompt(
+  db: Db,
+  body: Record<string, unknown>,
+): Promise<{ prompt: string }> {
   const markdown = typeof body.markdown === "string" ? body.markdown : "";
   const slotId = asTrimmedString(body.slot_id) ?? "cover";
   const title = asTrimmedString(body.title) ?? "";
   const direction = (asTrimmedString(body.direction) ?? "").slice(0, 200);
-  const paragraph = paragraphBeforeImage(markdown, slotId, title);
-  if (!paragraph) fail(400, "no_paragraph", "圖片前面沒有可分析的段落");
+  const context = imagePromptContext(markdown, slotId, title);
+  if (context.anchor === "missing") {
+    fail(400, "anchor_missing", "找不到內文圖插入點，不能改用文章開頭");
+  }
+  let visualStyle = "";
+  try {
+    visualStyle = await visualStyleForRewrite(db, body, slotId);
+  } catch (error) {
+    fail(502, "image_policy_read_failed", error instanceof Error ? error.message : "讀取站點視覺風格失敗");
+  }
 
   try {
     const prompt = await composeSocialImagePrompt({
-      paragraph,
+      context,
       title,
       direction,
-      near: slotId === "cover" ? "start" : "end",
+      visualStyle,
     });
     return { prompt };
   } catch (error) {
@@ -4922,8 +5069,13 @@ async function loadRewriteTargets(db: Db, postId: string): Promise<RewriteTarget
  * 重寫正文後把「已經生成好的」內文圖插回 Markdown。
  * 舊流程靠 enrich 之後的 kickAutomaticImages 才補回，這裡先補，避免工作室預覽短暫缺圖。
  */
-function restoreInlineImageMarkers(title: string, bodyMd: string, manifest: MediaManifest): string {
-  const plans = planArticleImages(title, bodyMd);
+function restoreInlineImageMarkers(
+  title: string,
+  bodyMd: string,
+  manifest: MediaManifest,
+  policy?: Partial<ArticleImagePolicy>,
+): string {
+  const plans = planArticleImages(title, bodyMd, { policy });
   let next = bodyMd;
   for (const slot of manifest.slots) {
     if (slot.role !== "inline" || slot.status !== "ok" || !slot.asset_id) continue;
@@ -4945,8 +5097,9 @@ async function composeRewrittenPost(input: {
   direction: string;
   timeoutMs: number;
 }): Promise<SocialLlmResult> {
-  const platforms = input.platforms.length > 0
-    ? input.platforms
+  const requested = input.platforms.filter((platform) => platform && platform !== "framer");
+  const platforms = requested.length > 0
+    ? requested
     : ["instagram", "threads", "facebook", "xiaohongshu"];
   try {
     return await composeWithGrok({
@@ -5094,6 +5247,7 @@ async function buildRewrittenSiteArticleBrief(
       `社媒標題：${rewritten.title}`,
       `摘要：${rewritten.bodyMd.replace(/\s+/g, " ").slice(0, 400)}`,
     ].join("\n"),
+    style: profile.style,
   };
 }
 
@@ -5201,7 +5355,8 @@ async function reapplyInlineMediaForArticle(
   articleId: string,
 ): Promise<void> {
   const manifest = parseMediaManifest(post.media_manifest);
-  const plans = planArticleImages(title, bodyMd);
+  const policy = (await imagePolicyForPost(db, post.id)).policy;
+  const plans = planArticleImages(title, bodyMd, { policy });
   for (const slot of manifest.slots) {
     if (slot.role !== "inline" || slot.status !== "ok" || !slot.asset_id) continue;
     const plan = plans.find((item) => item.slotId === slot.id);
@@ -5212,7 +5367,7 @@ async function reapplyInlineMediaForArticle(
         { ...post, title, body_md: bodyMd },
         { ...plan, alt: slot.alt || plan.alt, prompt: slot.prompt || plan.prompt },
         slot.asset_id,
-        { onlyArticleId: articleId },
+        { onlyArticleId: articleId, imagePolicy: policy },
       );
     } catch (error) {
       console.warn(`[content-social] 重插內文圖失敗（${articleId}／${slot.id}）：${errorMessage(error)}`);
@@ -5272,6 +5427,7 @@ async function handleRewritePost(
     finalTitle,
     llm.longform.body_md,
     parseMediaManifest(post.media_manifest),
+    (await imagePolicyForPost(db, post.id)).policy,
   );
   const { error: updateError } = await db
     .from("content_social_posts")
@@ -5299,6 +5455,7 @@ async function handleRewritePost(
     if (copyError) console.warn(`[content-social] 更新導流失敗（${target.id}）：${dbError(copyError)}`);
   }
 
+  await syncSocialCopiesForPost(db, post.id);
   await recordSocialUsage(db, post.id, llm.usage);
 
   const enrich = await enrichSocialPost(db, post.id, Date.now(), { rewriteExisting: true });
@@ -5421,6 +5578,7 @@ async function handleRegenerateContent(
     finalTitle,
     llm.longform.body_md,
     parseMediaManifest(post.media_manifest),
+    (await imagePolicyForPost(db, post.id)).policy,
   );
 
   // 生成期間可能有人把這批發佈了：文章頁只寫文章，社媒頁直接 409；兩者都不覆寫已發佈文案。
@@ -5495,6 +5653,8 @@ async function handleRegenerateContent(
     updatedPlatforms.add(platform);
   }
 
+  await syncSocialCopiesForPost(db, post.id);
+
   const updatedCopies: Record<string, string> = {};
   for (const platform of updatedPlatforms) {
     const copy = llm.copies[platform];
@@ -5519,6 +5679,178 @@ async function handleRegenerateContent(
   };
 }
 
+async function detachExpiredSocialAsset(db: Db, assetId: string): Promise<void> {
+  const postSelect = "id, body_md, media_manifest, cover_asset_id";
+  const [byCover, byBody, byManifest] = await Promise.all([
+    db.from("content_social_posts").select(postSelect).eq("cover_asset_id", assetId),
+    db.from("content_social_posts").select(postSelect).ilike("body_md", `%${assetId}%`),
+    db.from("content_social_posts").select(postSelect).contains("media_manifest", { slots: [{ asset_id: assetId }] }),
+  ]);
+  const posts = new Map<string, {
+    id: string;
+    body_md: string | null;
+    media_manifest: unknown;
+    cover_asset_id: string | null;
+  }>();
+  for (const result of [byCover, byBody, byManifest]) {
+    if (result.error) {
+      console.warn(`[content-social] 讀取社媒稿配圖失敗：${dbError(result.error)}`);
+      continue;
+    }
+    for (const row of (result.data ?? []) as {
+      id: string;
+      body_md: string | null;
+      media_manifest: unknown;
+      cover_asset_id: string | null;
+    }[]) {
+      posts.set(row.id, row);
+    }
+  }
+  for (const post of posts.values()) {
+    const body = detachAssetFromMarkdown(post.body_md || "", assetId);
+    const manifest = detachAssetFromManifest(parseMediaManifest(post.media_manifest), assetId);
+    const { error } = await db
+      .from("content_social_posts")
+      .update({
+        cover_asset_id: post.cover_asset_id === assetId ? null : post.cover_asset_id,
+        body_md: body,
+        body_html: renderMarkdownToHtml(body),
+        media_manifest: manifest,
+      })
+      .eq("id", post.id);
+    if (error) console.warn(`[content-social] 清除社媒稿配圖失敗（${post.id}）：${dbError(error)}`);
+  }
+
+  const articleSelect = "id, status, cover_asset_id, image_asset_ids, body_md";
+  const [byArticleCover, byArticleBody, byArticleImages] = await Promise.all([
+    db.from("content_articles").select(articleSelect).eq("cover_asset_id", assetId),
+    db.from("content_articles").select(articleSelect).ilike("body_md", `%${assetId}%`),
+    db.from("content_articles").select(articleSelect).contains("image_asset_ids", [assetId]),
+  ]);
+  const articles = new Map<string, {
+    id: string;
+    status: string | null;
+    cover_asset_id: string | null;
+    image_asset_ids: unknown;
+    body_md: string | null;
+  }>();
+  for (const result of [byArticleCover, byArticleBody, byArticleImages]) {
+    if (result.error) {
+      console.warn(`[content-social] 讀取文章配圖失敗：${dbError(result.error)}`);
+      continue;
+    }
+    for (const row of (result.data ?? []) as {
+      id: string;
+      status: string | null;
+      cover_asset_id: string | null;
+      image_asset_ids: unknown;
+      body_md: string | null;
+    }[]) {
+      articles.set(row.id, row);
+    }
+  }
+  for (const article of articles.values()) {
+    if (isPublishedSiteArticleStatus(article.status)) continue;
+    const imageIds = Array.isArray(article.image_asset_ids)
+      ? article.image_asset_ids.filter((id): id is string => typeof id === "string" && id !== assetId)
+      : [];
+    const body = detachAssetFromMarkdown(article.body_md || "", assetId);
+    const { error } = await db
+      .from("content_articles")
+      .update({
+        cover_asset_id: article.cover_asset_id === assetId ? null : article.cover_asset_id,
+        image_asset_ids: imageIds,
+        body_md: body,
+        body_html: renderMarkdownToHtml(body),
+      })
+      .eq("id", article.id);
+    if (error) console.warn(`[content-social] 清除文章配圖失敗（${article.id}）：${dbError(error)}`);
+  }
+}
+
+/** 每天清一次：只刪超過 30 天、路徑 social/ 的本地素材。已發佈站點文章仍引用的留下。 */
+async function handlePurgeSocialAssets(db: Db): Promise<{ scanned: number; deleted: number; kept: number }> {
+  const cutoff = new Date(Date.now() - SOCIAL_ASSET_TTL_MS).toISOString();
+  const { data, error } = await db
+    .from("content_assets")
+    .select("id, bucket, storage_path, source, created_at")
+    .like("storage_path", "social/%")
+    .lt("created_at", cutoff)
+    .limit(80);
+  throwDb(error, "讀取過期社媒素材失敗");
+  const rows = (data ?? []) as {
+    id: string;
+    bucket: string | null;
+    storage_path: string;
+    source: string | null;
+    created_at: string;
+  }[];
+
+  const { data: publishedRows, error: publishedError } = await db
+    .from("content_articles")
+    .select("cover_asset_id, image_asset_ids")
+    .in("status", ["published", "manual_done"]);
+  throwDb(publishedError, "讀取已發佈文章配圖失敗");
+  const keep = new Set<string>();
+  for (const article of (publishedRows ?? []) as {
+    cover_asset_id?: string | null;
+    image_asset_ids?: unknown;
+  }[]) {
+    if (article.cover_asset_id) keep.add(article.cover_asset_id);
+    if (Array.isArray(article.image_asset_ids)) {
+      for (const id of article.image_asset_ids) {
+        if (typeof id === "string" && id) keep.add(id);
+      }
+    }
+  }
+
+  let deleted = 0;
+  let kept = 0;
+  for (const row of rows) {
+    let referenced = keep.has(row.id);
+    if (!referenced) {
+      const { data: bodyHit, error: bodyError } = await db
+        .from("content_articles")
+        .select("id")
+        .in("status", ["published", "manual_done"])
+        .ilike("body_md", `%${row.id}%`)
+        .limit(1);
+      if (bodyError) {
+        console.warn(`[content-social] 檢查已發佈正文失敗（${row.id}）：${dbError(bodyError)}`);
+        kept += 1;
+        continue;
+      }
+      referenced = (bodyHit ?? []).length > 0;
+    }
+    const purge = isPurgeableSocialAsset({
+      storagePath: row.storage_path,
+      source: row.source,
+      createdAt: row.created_at,
+      now: Date.now(),
+      referencedByPublishedArticle: referenced,
+    });
+    if (!purge) {
+      kept += 1;
+      continue;
+    }
+    await detachExpiredSocialAsset(db, row.id);
+    const bucket = row.bucket || STORAGE_BUCKET;
+    const { error: storageError } = await db.storage.from(bucket).remove([row.storage_path]);
+    if (storageError && !/not found|404/i.test(storageError.message || "")) {
+      console.warn(`[content-social] 刪除素材檔失敗，明天再試（${row.id}）：${storageError.message}`);
+      kept += 1;
+      continue;
+    }
+    const { error: deleteError } = await db.from("content_assets").delete().eq("id", row.id);
+    if (deleteError) {
+      console.warn(`[content-social] 刪除素材列失敗（${row.id}）：${dbError(deleteError)}`);
+      continue;
+    }
+    deleted += 1;
+  }
+  return { scanned: rows.length, deleted, kept };
+}
+
 const ACTION_HANDLERS: Record<string, ActionHandler> = {
   list: (db, _actor, body) => handleList(db, body),
   create_event: (db, _actor, body) => handleCreateEvent(db, body),
@@ -5536,13 +5868,14 @@ const ACTION_HANDLERS: Record<string, ActionHandler> = {
   update_post: (db, _actor, body) => handleUpdatePost(db, body),
   update_target: (db, _actor, body) => handleUpdateTarget(db, body),
   generate_media: (db, _actor, body) => handleGenerateMedia(db, body),
-  rewrite_image_prompt: (_db, _actor, body) => handleRewriteImagePrompt(body),
+  rewrite_image_prompt: (db, _actor, body) => handleRewriteImagePrompt(db, body),
   regenerate_content: (db, actor, body) => handleRegenerateContent(db, actor, body),
   schedule_post: (db, _actor, body) => handleSchedulePost(db, body),
   social_package: (db, actor, body) => handleSocialPackage(db, actor, body),
   autopilot_status: (db) => handleAutopilotStatus(db),
   set_autopilot: (db, _actor, body) => handleSetAutopilot(db, body),
   auto_tick: (db) => handleAutoTick(db),
+  purge_social_assets: (db) => handlePurgeSocialAssets(db),
   backfill_scores: (db) => handleBackfillScores(db),
   dedupe_cleanup: (db, _actor, body) => handleDedupeCleanup(db, body),
   llm_check: (_db, _actor, body) => handleLlmCheck(body),

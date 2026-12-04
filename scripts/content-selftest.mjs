@@ -10,7 +10,11 @@
  */
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test, report } from './_selftest-harness.mjs';
+
+const repoRoot = path.resolve(import.meta.dirname, '..');
 
 const format = await import('../src/lib/contentFormat.ts');
 const planner = await import('../src/lib/contentPlanner.ts');
@@ -18,6 +22,8 @@ const state = await import('../src/lib/contentState.ts');
 const seoQa = await import('../src/lib/contentSeoQa.ts');
 const digest = await import('../src/lib/contentDigest.ts');
 const generate = await import('../src/lib/contentGenerate.ts');
+const imagePlacement = await import('../src/lib/contentImagePlacement.ts');
+const contentDomains = await import('../src/lib/contentDomains.ts');
 const media = await import('../src/lib/contentMedia.ts');
 const pkg = await import('../src/lib/contentPackage.ts');
 const permissions = await import('../src/lib/contentPermissions.ts');
@@ -303,7 +309,8 @@ function goodArticle(overrides = {}) {
       '驗收時請逐項核對機電點位、天花平整度、櫃體收口與消防設備。',
       '',
       '[裝修案例](/portfolio) 與 [服務流程](/process) 可以看到更多實例。',
-      '這次的分享希望讓你在第一次辦公室裝修時少走彎路，預算與工期都能在掌握之中。'.repeat(24),
+      // wordCountMin 已加倍到 1600（DEFAULT_SEO_DEFAULTS）；重複句撐足字數讓硬檢查聚焦其他項目
+      '這次的分享希望讓你在第一次辦公室裝修時少走彎路，預算與工期都能在掌握之中。'.repeat(48),
     ].join('\n'),
     meta_title: '香港辦公室裝修指南：預算、工期與驗收重點',
     meta_description:
@@ -513,6 +520,313 @@ test('生成：buildBrief 帶入站點語氣與限制', () => {
   const socialPrompt = generate.buildGenerationPrompt(socialBrief);
   assert.match(socialPrompt, /香港書面語/);
   assert.match(socialPrompt, /標題必須改寫/);
+});
+
+test('生成：篇幅結構預算把總字數翻譯成小節與段數', () => {
+  const budget = generate.articleStructureBudget(1600, 3000);
+  assert.ok(budget.sections >= 4 && budget.sections <= 7, `sections=${budget.sections}`);
+  // 字數加倍後小節數要跟住加（舊 800–1500 對應約 3 節）
+  assert.ok(budget.sections >= generate.articleStructureBudget(800, 1500).sections);
+  assert.match(budget.paragraphsPerSection, /^\d+–\d+$/);
+  const brief = generate.buildBrief({
+    site: { id: 's1', website_name: 'BWA', domain_url: 'https://example.com', platform: null, brand: null, status: null, level: null },
+    keyword: '底妝',
+    brandVoice,
+    seoDefaults: { ...seoDefaults, wordCountMin: 1600, wordCountMax: 3000 },
+  });
+  const prompt = generate.buildGenerationPrompt(brief);
+  assert.match(prompt, /1600–3000 字/);
+  assert.match(prompt, new RegExp(`約 ${budget.sections} 個 H2 小節`));
+  assert.match(prompt, /不要在正文插入圖片/);
+});
+
+test('生成：字數不足偵測（下限 75% 起計）', () => {
+  const brief = { wordCountMin: 1600 };
+  const short = { body_md: '字'.repeat(1000) };
+  const enough = { body_md: '字'.repeat(1300) };
+  assert.ok(generate.articleLengthShortfall(short, brief) > 0);
+  assert.equal(generate.articleLengthShortfall(enough, brief), 0);
+  assert.equal(generate.articleLengthShortfall(short, { wordCountMin: 0 }), 0);
+});
+
+test('生成：蒸餾風格卡寫進 prompt，未蒸餾不出現風格區塊', () => {
+  const style = contentDomains.parseSiteStyleProfile({
+    version: 1,
+    distilledAt: '2026-12-04T00:00:00.000Z',
+    distilledBy: 'agent-skill:site-style-distill',
+    source: { articlesAnalyzed: 10, method: 'supabase-rest', sampleUrls: ['https://x/1'] },
+    length: { medianChars: 2200, p25Chars: 1800, p75Chars: 2600, targetMinChars: 1800, targetMaxChars: 2600 },
+    structure: { headingPattern: '4–6 個短標題 H2', paragraphChars: 90, introPattern: '首段直接點出痛點', closingPattern: '總結＋行動建議' },
+    voice: { toneDescriptors: ['專業', '親切'], sentenceStyle: '短句為主', lexicalRules: ['英文術語限業內常用字'], avoid: ['不寫網紅口吻'] },
+    images: { perArticleMin: 4, perArticleMax: 6, charsPerImage: 450, placement: ['各 H2 首段後'], coverStyle: '產品特寫', inlineStyle: '使用情境' },
+    styleCard: '本站文章以實測角度切入，先講結論再拆解步驟。',
+  });
+  assert.ok(style);
+  const brief = generate.buildBrief({
+    site: { id: 's1', website_name: 'Beauty100', domain_url: 'https://www.beauty100-magazine.com', platform: null, brand: null, status: null, level: null },
+    keyword: '底妝',
+    brandVoice,
+    seoDefaults,
+    style,
+  });
+  const prompt = generate.buildGenerationPrompt(brief);
+  assert.match(prompt, /本站寫作風格/);
+  assert.match(prompt, /實測角度切入/);
+  assert.match(prompt, /語氣特徵：專業、親切/);
+  assert.match(prompt, /本站不這樣寫：不寫網紅口吻/);
+  assert.match(prompt, /不得新增試用過程、醫療功效、認證、報價或背書/);
+  assert.match(prompt, /事實邊界優先於風格/);
+  const plainBrief = generate.buildBrief({
+    site: { id: 's1', website_name: 'BWA', domain_url: null, platform: null, brand: null, status: null, level: null },
+    keyword: '底妝',
+    brandVoice,
+    seoDefaults,
+  });
+  assert.ok(!generate.buildGenerationPrompt(plainBrief).includes('本站寫作風格'));
+});
+
+test('配圖：內文圖數量按文字量 3–5 張（全篇 4–6 張）', () => {
+  const build = (chars) => {
+    // 六個小節、每節字數均分，模擬真實長文
+    const per = Math.ceil(chars / 6);
+    return Array.from({ length: 6 }, (_, i) => `## 小節${i + 1}\n\n${'內容'.repeat(Math.ceil(per / 2))}`).join('\n\n');
+  };
+  const count = (chars, policy) =>
+    imagePlacement.planArticleImages('標題', build(chars), policy ? { policy } : undefined).length;
+  assert.equal(count(1600), 4);  // 1 封面 + 3 內文圖
+  assert.equal(count(2000), 5);  // 1 封面 + 4 內文圖
+  assert.equal(count(3000), 6);  // 1 封面 + 5 內文圖（封頂）
+  assert.equal(count(600), 4);   // 下限：再短也有 4 張
+  // 蒸餾政策覆寫：每 300 字一張 → 2000 字 = 1 + 5 張
+  assert.equal(count(2000, { charsPerImage: 300 }), 6);
+  // 內文圖上限 5：政策再鬆都唔會超過全篇 6 張
+  assert.ok(count(99999, { charsPerImage: 120 }) <= 6);
+});
+
+test('配圖：計畫對相同正文穩定，插圖後重排不移位', () => {
+  const body = [
+    '## 甲', '', `第一段內容${'字'.repeat(200)}`, '', `第二段內容${'字'.repeat(200)}`,
+    '## 乙', '', `乙一段${'字'.repeat(200)}`, '', `乙二段${'字'.repeat(200)}`,
+    '## 丙', '', `丙一段${'字'.repeat(200)}`, '', `丙二段${'字'.repeat(200)}`,
+    '## 丁', '', `丁一段${'字'.repeat(200)}`, '', `丁二段${'字'.repeat(200)}`,
+  ].join('\n');
+  const plans = imagePlacement.planArticleImages('標題', body);
+  const again = imagePlacement.planArticleImages('標題', body);
+  assert.deepEqual(plans, again);
+  // 插入第一張圖後，其餘槽位的錨點與段落序不得改變
+  const inserted = imagePlacement.upsertSlotImage(body, plans[1], '11111111-1111-4111-8111-111111111111');
+  const replanned = imagePlacement.planArticleImages('標題', inserted);
+  assert.deepEqual(
+    replanned.map((p) => [p.slotId, p.anchorHeading, p.paragraphIndex]),
+    plans.map((p) => [p.slotId, p.anchorHeading, p.paragraphIndex]),
+  );
+  // 同一小節放多張時段落序遞增，不會疊在同一位置
+  const oneSection = `## 唯一小節\n\n${'內容'.repeat(600)}`;
+  const packed = imagePlacement.planArticleImages('標題', oneSection);
+  const indices = packed.filter((p) => p.slotId !== 'cover').map((p) => p.paragraphIndex);
+  assert.deepEqual(indices, [...new Set(indices)]);
+});
+
+test('配圖：提示詞上下文分層（100 字內高、200 字內中、全文低）', () => {
+  const para = (label, chars) => `${label}${'字'.repeat(chars)}`;
+  const body = [
+    `## 前段\n\n${para('甲', 150)}`,
+    `## 目標小節\n\n${para('乙', 120)}\n\n${para('丙', 130)}`,
+  ].join('\n\n');
+  const plans = imagePlacement.planArticleImages('測試標題', body);
+  const target = plans.find((p) => p.slotId === 'inline-1');
+  const marked = imagePlacement.upsertSlotImage(body, target, '22222222-2222-4222-8222-222222222222');
+  const context = imagePlacement.imagePromptContext(marked, 'inline-1', '測試標題');
+  assert.ok(context.near.length > 0 && context.near.length <= 100);
+  assert.ok(context.mid.length <= 100);
+  // near 是插圖點前最近一段的結尾；mid 緊接其前，兩帶不重疊
+  assert.ok(context.local.endsWith(context.near));
+  assert.equal(context.role, 'inline');
+  assert.equal(context.anchor, 'anchored');
+  assert.match(context.global, /標題：測試標題/);
+  assert.ok(context.global.includes('甲'));
+  assert.ok(context.global.includes('丙'));
+  // 封面：不把開頭升成 near／mid，全文仍含開頭與後段
+  const cover = imagePlacement.imagePromptContext(body, 'cover', '測試標題');
+  assert.equal(cover.role, 'cover');
+  assert.equal(cover.anchor, 'cover');
+  assert.equal(cover.near, '');
+  assert.equal(cover.mid, '');
+  assert.ok(cover.global.includes('甲'));
+  assert.ok(cover.global.includes('丙'));
+});
+
+test('配圖：局部與全文衝突時主體來自 near，後文仍在 global', () => {
+  const mid = '棚內燈光'.repeat(25);
+  const near = '紫外線相機下手部補塗'.repeat(10);
+  const after = `海灘防曬${'沙'.repeat(600)}`;
+  const body = `${mid}${near}\n\n![圖](mps-asset:inline-1:22222222-2222-4222-8222-222222222222)\n\n${after}`;
+  const context = imagePlacement.imagePromptContext(body, 'inline-1', '海灘防曬');
+  assert.equal(context.anchor, 'anchored');
+  assert.equal(context.near.length, 100);
+  assert.ok(context.near.includes('紫外線相機下手部補塗'));
+  assert.equal(context.near.includes('海灘'), false);
+  assert.equal(context.near.includes('沙'), false);
+  assert.ok(context.global.includes('海灘防曬'));
+  assert.ok(context.global.includes('沙'.repeat(40)));
+  const prompt = imagePlacement.buildImagePromptInstruction({
+    context,
+    visualStyle: '冷白棚燈，無品牌識別',
+  });
+  assert.match(prompt, /不得推翻高權重/);
+  assert.ok(prompt.includes(context.near));
+  assert.ok(prompt.includes('沙'.repeat(40)));
+  assert.match(prompt, /冷白棚燈，無品牌識別/);
+  assert.equal(prompt.includes('時尚雜誌'), false);
+});
+
+test('配圖：三個插入點各自的 near／mid 不共用首圖主體', () => {
+  const section = (nearToken, midToken) => `${midToken.repeat(20)}${nearToken.repeat(20)}`;
+  const brush = section('刷具清潔近', '刷具清潔遠');
+  const color = section('色差比較近', '色差比較遠');
+  const night = section('晚間卸妝近', '晚間卸妝遠');
+  const body = [
+    brush,
+    '![甲](mps-asset:inline-1:11111111-1111-4111-8111-111111111111)',
+    color,
+    '![乙](mps-asset:inline-2:22222222-2222-4222-8222-222222222222)',
+    night,
+    '![丙](mps-asset:inline-3:33333333-3333-4333-8333-333333333333)',
+  ].join('\n\n');
+  const first = imagePlacement.imagePromptContext(body, 'inline-1', '保養步驟');
+  const second = imagePlacement.imagePromptContext(body, 'inline-2', '保養步驟');
+  const third = imagePlacement.imagePromptContext(body, 'inline-3', '保養步驟');
+  assert.ok(first.near.includes('刷具清潔近'));
+  assert.ok(first.mid.includes('刷具清潔遠'));
+  assert.equal(first.near.includes('色差比較近'), false);
+  assert.ok(second.near.includes('色差比較近'));
+  assert.ok(second.mid.includes('色差比較遠'));
+  assert.equal(second.near.includes('刷具清潔近'), false);
+  assert.equal(second.mid.includes('刷具清潔'), false);
+  assert.ok(third.near.includes('晚間卸妝近'));
+  assert.ok(third.mid.includes('晚間卸妝遠'));
+  assert.equal(third.near.includes('刷具清潔近'), false);
+  assert.ok(first.global.includes('晚間卸妝近'));
+  assert.notEqual(first.near, second.near);
+  assert.notEqual(second.near, third.near);
+});
+
+test('配圖：封面不被開頭綁架，改由全文主題決定', () => {
+  const opening = '早上趕地鐵差點遲到車廂裡都是通勤的人'.repeat(4);
+  const ending = '敏感肌護理先停用刺激成分再用溫和修護'.repeat(8);
+  const body = `${opening}\n\n## 護理\n\n${ending}`;
+  const cover = imagePlacement.imagePromptContext(body, 'cover', '敏感肌護理');
+  assert.equal(cover.near, '');
+  assert.equal(cover.mid, '');
+  assert.ok(cover.global.includes('趕地鐵'));
+  assert.ok(cover.global.includes('敏感肌護理先停用刺激成分'));
+  const prompt = imagePlacement.buildImagePromptInstruction({ context: cover });
+  assert.match(prompt, /開頭沒有額外優先權/);
+  assert.match(prompt, /全篇主題/);
+  assert.equal(prompt.includes('【高權重'), false);
+  assert.ok(prompt.includes('敏感肌護理先停用刺激成分'));
+  assert.equal(prompt.includes('時尚雜誌'), false);
+});
+
+test('配圖：無前文留空，失錨不退回文章開頭', () => {
+  const later = '後面這段是通勤軼事不應成為高權重';
+  const anchored = imagePlacement.imagePromptContext(
+    `![圖](mps-asset:inline-1:33333333-3333-4333-8333-333333333333)\n\n${later}`,
+    'inline-1',
+    '標題',
+  );
+  assert.equal(anchored.anchor, 'anchored');
+  assert.equal(anchored.near, '');
+  assert.equal(anchored.mid, '');
+  const emptyPrompt = imagePlacement.buildImagePromptInstruction({ context: anchored });
+  const high = emptyPrompt.split('【高權重 · 插入點前 100 字】')[1].split('【中權重')[0];
+  assert.match(high, /（無）/);
+  assert.equal(high.includes('通勤'), false);
+  assert.ok(emptyPrompt.includes('通勤軼事'));
+
+  const body = `## 小節\n\n${'開場正文'.repeat(40)}`;
+  const missing = imagePlacement.imagePromptContext(body, 'inline-9', '標題');
+  assert.equal(missing.anchor, 'missing');
+  assert.equal(missing.near, '');
+  assert.equal(missing.mid, '');
+  assert.equal(missing.near.startsWith('開場'), false);
+  assert.throws(
+    () => imagePlacement.buildImagePromptInstruction({ context: missing }),
+    (error) => {
+      assert.equal(error instanceof imagePlacement.ImagePromptContractError, true);
+      assert.equal(error.code, 'anchor_missing');
+      assert.match(error.message, /不能改用文章開頭/);
+      return true;
+    },
+  );
+});
+
+test('配圖：站點視覺風格進入指示，事實不被風格污染', () => {
+  const cover = imagePlacement.imagePromptContext('敏感肌只用溫和修護。', 'cover', '修護');
+  const prompt = imagePlacement.buildImagePromptInstruction({
+    context: cover,
+    visualStyle: '親身實測的真實感',
+  });
+  assert.match(prompt, /親身實測的真實感/);
+  assert.match(prompt, /不得新增試用、醫療功效、認證、報價或背書/);
+  const fallback = imagePlacement.fallbackImagePrompt('修護', '封面', '親身實測的真實感');
+  assert.match(fallback, /親身實測的真實感/);
+  assert.match(fallback, /不得因此加入試用、醫療功效、認證、報價、背書或標誌/);
+  assert.equal(fallback.includes('時尚雜誌'), false);
+  assert.equal(fallback.includes('美妝時尚'), false);
+});
+
+test('配圖政策：查詢使用 website_profile_id，錯誤不得靜默改用預設', () => {
+  const source = readFileSync(path.join(repoRoot, 'supabase/functions/content-social/index.ts'), 'utf8');
+  const start = source.indexOf('async function imagePolicyForPost');
+  const end = source.indexOf('async function placeSlotInDocuments');
+  assert.ok(start >= 0 && end > start);
+  const fn = source.slice(start, end);
+  assert.match(fn, /\.eq\("website_profile_id", siteId\)/);
+  assert.doesNotMatch(fn, /\.eq\("id", siteId\)/);
+  assert.match(fn, /if \(linkError\) throw new Error/);
+  assert.match(fn, /if \(articleError\) throw new Error/);
+  assert.match(fn, /if \(siteError\) throw new Error/);
+  assert.doesNotMatch(fn, /return undefined/);
+  assert.doesNotMatch(fn, /catch \(error\)/);
+});
+
+test('深度蒸餾要求不呼叫淺分析，也不能把完成狀態寫進要求', () => {
+  const source = readFileSync(path.join(repoRoot, 'supabase/functions/content-sites/index.ts'), 'utf8');
+  const start = source.indexOf('async function handleRequestStyleDistill');
+  const end = source.indexOf('async function handleAnalyzeSite');
+  assert.ok(start >= 0 && end > start);
+  const fn = source.slice(start, end);
+  assert.match(fn, /mergeStyleDistillRequest/);
+  assert.match(fn, /already_distilled/);
+  assert.doesNotMatch(fn, /refreshSiteDirection|handleAnalyzeSite|analyze_site/);
+  assert.match(source, /request_style_distill: handleRequestStyleDistill/);
+  const insert = source.slice(source.indexOf('async function handleUpsertSettings'), start);
+  assert.match(insert, /source: "site_onboarding"/);
+});
+
+test('配圖政策：沒有風格不帶政策，有風格才帶視覺欄位', () => {
+  const empty = imagePlacement.siteImageSettingsFromStyle(null);
+  assert.equal(empty.policy, undefined);
+  assert.equal(empty.coverStyle, '');
+  assert.equal(empty.inlineStyle, '');
+  const style = contentDomains.parseSiteStyleProfile({
+    styleCard: '卡',
+    length: { targetMinChars: 1600, targetMaxChars: 3000 },
+    images: { charsPerImage: 300, coverStyle: ' 棚拍 ', inlineStyle: '使用情境' },
+  });
+  const settings = imagePlacement.siteImageSettingsFromStyle(style);
+  assert.equal(settings.policy.charsPerImage, 300);
+  assert.equal(settings.coverStyle, '棚拍');
+  assert.equal(settings.inlineStyle, '使用情境');
+});
+
+test('配圖：inlineSlotIndex 只認 inline-1…inline-5', () => {
+  assert.equal(imagePlacement.inlineSlotIndex('inline-1'), 0);
+  assert.equal(imagePlacement.inlineSlotIndex('inline-5'), 4);
+  assert.equal(imagePlacement.inlineSlotIndex('inline-6'), null);
+  assert.equal(imagePlacement.inlineSlotIndex('cover'), null);
+  assert.equal(imagePlacement.inlineSlotIndex('inline-x'), null);
 });
 
 test('生成：buildArticleJsonLd 產出合法結構（不再 ReferenceError）', () => {

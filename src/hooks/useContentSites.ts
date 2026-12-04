@@ -1023,7 +1023,31 @@ export interface SiteAnalysisResult {
   warning: string | null;
 }
 
-/** 讀最近文章、補空的領域、更新文章方向。失敗不影響已儲存的站點設定。 */
+export interface StyleDistillRequestResult {
+  site_id: string;
+  status: 'pending' | 'already_distilled';
+  requested: boolean;
+  requested_at: string | null;
+  message: string;
+}
+
+/**
+ * 記下深度蒸餾要求。不讀文章、不寫入風格。
+ * 回傳 pending 只表示尚未執行；already_distilled 表示已有 style，這次沒有覆寫。
+ */
+export async function requestStyleDistill(
+  siteId: string,
+  source: 'site_onboarding' | 'manual' = 'manual',
+): Promise<StyleDistillRequestResult> {
+  if (!siteId) throw new Error('缺少站點 ID，無法要求深度蒸餾。');
+  return callSiteFunction<StyleDistillRequestResult>({
+    action: 'request_style_distill',
+    site_id: siteId,
+    source,
+  });
+}
+
+/** 讀最近文章、補空的領域、更新文章方向。這是淺分析，不會完成風格蒸餾。 */
 export async function analyzeSite(
   siteId: string,
   options?: { preserveDomains?: boolean },
