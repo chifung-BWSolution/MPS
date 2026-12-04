@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
-import { isFilmPromptResultView } from '@/lib/filmPromptRoute';
-import { isCrosspostResultView } from '@/lib/crosspostRoute';
+import { ArrowLeft } from 'lucide-react';
+import {
+  filmPromptKindForSubModule,
+  filmPromptRouteConfig,
+  isFilmPromptResultView,
+} from '@/lib/filmPromptRoute';
+import { CROSSPOST_BASE_HASH, isCrosspostResultView } from '@/lib/crosspostRoute';
 import { ToolsModule } from '@/components/tools/ToolsModule';
 import { TrainingModule } from '@/components/training/TrainingModule';
 import { AiCaptionTool } from './AiCaptionTool';
@@ -33,9 +38,29 @@ function useCurrentHash(): string {
 export function ToolsCenterModule({ subModule }: { subModule?: string }) {
   const [headerActionsEl, setHeaderActionsEl] = useState<HTMLDivElement | null>(null);
   const hash = useCurrentHash();
-  // 有獨立結果頁的工具（分鏡／聲演／跨平台）收起大標題，讓結果頁的標題列接手。
+  // 有獨立結果頁的工具（分鏡／聲演／跨平台）收起大標題，把「返回編輯」放到左上角。
   const resultView = isFilmPromptResultView(subModule, hash)
     || (subModule === 'crosspost' && isCrosspostResultView(hash));
+
+  const resultBackHash = (() => {
+    if (!resultView) return null;
+    const kind = filmPromptKindForSubModule(subModule);
+    if (kind) return filmPromptRouteConfig(kind).baseHash;
+    if (subModule === 'crosspost') return CROSSPOST_BASE_HASH;
+    return null;
+  })();
+
+  const backToCompose = () => {
+    if (!resultBackHash || typeof window === 'undefined') return;
+    if (window.location.hash !== resultBackHash) {
+      window.location.hash = resultBackHash;
+    }
+    try {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    } catch {
+      /* ignore */
+    }
+  };
 
   if (subModule === 'social-automation') {
     return <ContentAutomationCenter />;
@@ -119,7 +144,16 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
     <ToolHeaderActionsContext.Provider value={headerActionsEl}>
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          {!resultView && (
+          {resultView ? (
+            <button
+              type="button"
+              onClick={backToCompose}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border bg-white px-2.5 text-[12px] font-medium text-[#0d1a2d]/80 transition-colors hover:border-teal-200 hover:bg-teal-50 hover:text-teal-700"
+            >
+              <ArrowLeft size={13} />
+              返回編輯
+            </button>
+          ) : (
             <div className="min-w-0">
               <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
               <p className="mt-1 text-[14px] text-muted-foreground">{subtitle}</p>

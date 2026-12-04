@@ -16,13 +16,12 @@ import {
 import { cn } from '@/lib/utils';
 import { CopyButton } from '../shared/CopyButton';
 import { downloadUtf8Text } from '../shared/downloadText';
+import { ToolHeaderActions } from '../ToolHeaderActions';
 import {
-  ResultPageBar,
   RESULT_PRIMARY_BUTTON,
   RESULT_SECONDARY_BUTTON,
   RESULT_SECTION_OFFSET,
   ResultStateCard,
-  formatResultMoment,
   scrollToResultSection,
 } from '../shared/ResultPageChrome';
 
@@ -83,50 +82,28 @@ export function VoPromptResultPage({
   onRetry: () => void;
   onCancel: () => void;
 }) {
-  const meta = result
-    ? [
-        `${result.segments.length} 段`,
-        result.model,
-        formatResultMoment(result.generatedAt),
-      ].filter(Boolean).join(' · ')
-    : generating
-      ? '正在標註，完成後會自動顯示'
-      : hydrating
-        ? '正在載入這次結果'
-        : '聲演提示詞結果';
-
   return (
     <div className="space-y-5">
-      <ResultPageBar
-        eyebrow="聲演提示詞生成"
-        title="聲演標註結果"
-        meta={meta}
-        onBack={onBack}
-        actions={
-          result ? (
-            <>
-              <CopyButton text={result.exportText} label="全部複製" />
-              <button
-                type="button"
-                onClick={() => downloadUtf8Text('聲演提示詞生成.txt', result.exportText)}
-                className={RESULT_SECONDARY_BUTTON}
-              >
-                <Download size={12} />
-                下載
-              </button>
-              <button type="button" onClick={onRetry} disabled={generating} className={RESULT_SECONDARY_BUTTON}>
-                <RefreshCw size={12} />
-                重新生成
-              </button>
-            </>
-          ) : generating ? (
-            <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-teal-200 bg-teal-50 px-3 text-[12px] font-medium text-teal-700">
-              <Loader2 size={13} className="animate-spin" />
-              生成中
-            </span>
-          ) : null
-        }
-      />
+      {/* 返回編輯在頁首左側；複製、下載與重新生成直接放進頁首右側。 */}
+      <ToolHeaderActions>
+        {result ? (
+          <>
+            <CopyButton text={result.exportText} label="全部複製" />
+            <button
+              type="button"
+              onClick={() => downloadUtf8Text('聲演提示詞生成.txt', result.exportText)}
+              className={RESULT_SECONDARY_BUTTON}
+            >
+              <Download size={12} />
+              下載
+            </button>
+            <button type="button" onClick={onRetry} disabled={generating} className={RESULT_SECONDARY_BUTTON}>
+              <RefreshCw size={12} />
+              重新生成
+            </button>
+          </>
+        ) : null}
+      </ToolHeaderActions>
 
       {!result && generating ? (
         <ResultStateCard
@@ -302,7 +279,7 @@ export function VoPromptResultPage({
 function ResultRail({ result }: { result: VoPromptResultData }) {
   return (
     <aside className="hidden xl:block">
-      <div className="space-y-4 xl:sticky xl:top-[calc(48px+var(--app-banner-h)+84px)]">
+      <div className="space-y-4 xl:sticky xl:top-[calc(48px+var(--app-banner-h)+16px)]">
         <section className="rounded-lg border border-teal-200 bg-teal-50/70 p-4 shadow-card">
           <p className="flex items-center gap-2 text-[13px] font-bold text-teal-900">
             <CheckCircle2 size={15} className="shrink-0 text-teal-600" />

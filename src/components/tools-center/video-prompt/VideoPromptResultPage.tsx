@@ -21,13 +21,12 @@ import {
 import { cn } from '@/lib/utils';
 import { CopyButton } from '../shared/CopyButton';
 import { downloadUtf8Text } from '../shared/downloadText';
+import { ToolHeaderActions } from '../ToolHeaderActions';
 import {
-  ResultPageBar,
   RESULT_PRIMARY_BUTTON,
   RESULT_SECONDARY_BUTTON,
   RESULT_SECTION_OFFSET,
   ResultStateCard,
-  formatResultMoment,
   scrollToResultSection,
 } from '../shared/ResultPageChrome';
 
@@ -65,52 +64,28 @@ export function VideoPromptResultPage({
 }) {
   const [modes, setModes] = useState<Record<number, 'full' | 'concise'>>({});
 
-  const meta = result
-    ? [
-        `${result.shots.length} 鏡`,
-        `${formatSeconds(result.input.durationSeconds)} 秒`,
-        result.input.aspectRatio,
-        result.model,
-        formatResultMoment(result.generatedAt),
-      ].filter(Boolean).join(' · ')
-    : generating
-      ? '正在生成，完成後會自動顯示'
-      : hydrating
-        ? '正在載入這次結果'
-        : '分鏡提示詞結果';
-
   return (
     <div className="space-y-5">
-      <ResultPageBar
-        eyebrow="分鏡提示詞生成"
-        title="分鏡結果"
-        meta={meta}
-        onBack={onBack}
-        actions={
-          result ? (
-            <>
-              <CopyButton text={result.exportText} label="全部複製" />
-              <button
-                type="button"
-                onClick={() => downloadUtf8Text('分鏡提示詞生成.txt', result.exportText)}
-                className={RESULT_SECONDARY_BUTTON}
-              >
-                <Download size={12} />
-                下載
-              </button>
-              <button type="button" onClick={onRetry} disabled={generating} className={RESULT_SECONDARY_BUTTON}>
-                <RefreshCw size={12} />
-                重新生成
-              </button>
-            </>
-          ) : generating ? (
-            <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-teal-200 bg-teal-50 px-3 text-[12px] font-medium text-teal-700">
-              <Loader2 size={13} className="animate-spin" />
-              生成中
-            </span>
-          ) : null
-        }
-      />
+      {/* 返回編輯在頁首左側；複製、下載與重新生成直接放進頁首右側。 */}
+      <ToolHeaderActions>
+        {result ? (
+          <>
+            <CopyButton text={result.exportText} label="全部複製" />
+            <button
+              type="button"
+              onClick={() => downloadUtf8Text('分鏡提示詞生成.txt', result.exportText)}
+              className={RESULT_SECONDARY_BUTTON}
+            >
+              <Download size={12} />
+              下載
+            </button>
+            <button type="button" onClick={onRetry} disabled={generating} className={RESULT_SECONDARY_BUTTON}>
+              <RefreshCw size={12} />
+              重新生成
+            </button>
+          </>
+        ) : null}
+      </ToolHeaderActions>
 
       {!result && generating ? (
         <ResultStateCard
@@ -291,7 +266,7 @@ export function VideoPromptResultPage({
 function ResultRail({ result }: { result: VideoPromptResultData }) {
   return (
     <aside className="hidden xl:block">
-      <div className="space-y-4 xl:sticky xl:top-[calc(48px+var(--app-banner-h)+84px)]">
+      <div className="space-y-4 xl:sticky xl:top-[calc(48px+var(--app-banner-h)+16px)]">
         <nav aria-label="結果頁目錄" className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card">
           <p className="px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">目錄</p>
           <div className="mt-2 space-y-0.5">

@@ -30,8 +30,8 @@ import { CopyButton } from '../shared/CopyButton';
 import { copyTextToClipboard } from './clipboard';
 import { PlatformVariantCard } from './PlatformVariantCard';
 import type { CrosspostGenerationState } from './types';
+import { ToolHeaderActions } from '../ToolHeaderActions';
 import {
-  ResultPageBar,
   RESULT_PRIMARY_BUTTON,
   RESULT_SECONDARY_BUTTON,
   RESULT_SECTION_OFFSET,
@@ -141,18 +141,6 @@ export function CrosspostResultPage({
   onCancel: () => void;
   onRetrySave: () => void;
 }) {
-  const meta = generation
-    ? [
-        `${generation.variants.length}/${PLATFORM_ORDER.length} 平台`,
-        generation.model,
-        formatResultMoment(generation.generatedAt || generation.savedAt),
-      ].filter(Boolean).join(' · ')
-    : generating
-      ? '正在生成，完成後會自動顯示'
-      : hydrating
-        ? '正在載入這次結果'
-        : '跨平台文案結果';
-
   const handleDownload = () => {
     if (!generation) return;
     const markdown = toMarkdown({
@@ -176,39 +164,29 @@ export function CrosspostResultPage({
 
   return (
     <div className="space-y-5">
-      <ResultPageBar
-        eyebrow="AI跨平台一稿多發"
-        title="跨平台文案結果"
-        meta={meta}
-        onBack={onBack}
-        actions={
-          generation ? (
-            <>
-              <button
-                type="button"
-                onClick={() => { void handleCopyAll(); }}
-                className={RESULT_SECONDARY_BUTTON}
-              >
-                <Copy size={12} />
-                全部複製
-              </button>
-              <button type="button" onClick={handleDownload} className={RESULT_SECONDARY_BUTTON}>
-                <Download size={12} />
-                下載 .md
-              </button>
-              <button type="button" onClick={onRegenerate} disabled={generating} className={RESULT_SECONDARY_BUTTON}>
-                <RefreshCw size={12} />
-                重新生成
-              </button>
-            </>
-          ) : generating ? (
-            <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-teal-200 bg-teal-50 px-3 text-[12px] font-medium text-teal-700">
-              <Loader2 size={13} className="animate-spin" />
-              生成中
-            </span>
-          ) : null
-        }
-      />
+      {/* 返回編輯在頁首左側；複製、下載與重新生成直接放進頁首右側。 */}
+      <ToolHeaderActions>
+        {generation ? (
+          <>
+            <button
+              type="button"
+              onClick={() => { void handleCopyAll(); }}
+              className={RESULT_SECONDARY_BUTTON}
+            >
+              <Copy size={12} />
+              全部複製
+            </button>
+            <button type="button" onClick={handleDownload} className={RESULT_SECONDARY_BUTTON}>
+              <Download size={12} />
+              下載 .md
+            </button>
+            <button type="button" onClick={onRegenerate} disabled={generating} className={RESULT_SECONDARY_BUTTON}>
+              <RefreshCw size={12} />
+              重新生成
+            </button>
+          </>
+        ) : null}
+      </ToolHeaderActions>
 
       {!generation && generating ? (
         <ResultStateCard
@@ -330,7 +308,7 @@ export function CrosspostResultPage({
 function ResultRail({ brief, generation }: { brief: CopyBrief; generation: CrosspostGenerationState }) {
   return (
     <aside className="hidden xl:block">
-      <div className="space-y-4 xl:sticky xl:top-[calc(48px+var(--app-banner-h)+84px)]">
+      <div className="space-y-4 xl:sticky xl:top-[calc(48px+var(--app-banner-h)+16px)]">
         <nav aria-label="平台索引" className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card">
           <p className="px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">平台</p>
           <div className="mt-2 space-y-0.5">

@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react';
-import { ArrowLeft } from 'lucide-react';
 
 /**
  * 工具結果頁的共用外框。
  *
- * 結果頁是獨立網址（`?result=<runId>`），頂部黏著一條回到輸入頁的標題列，
- * 下方留給各工具自己的目錄、摘要與逐段內容。
+ * 結果頁是獨立網址（`?result=<runId>`）；「返回編輯」與操作按鈕都放在頁首，
+ * 頁面本身直接由目錄、摘要與逐段內容開始。
  */
 
 export const RESULT_PRIMARY_BUTTON =
@@ -13,44 +12,6 @@ export const RESULT_PRIMARY_BUTTON =
 
 export const RESULT_SECONDARY_BUTTON =
   'inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-white px-3 text-[12px] font-medium text-[#0d1a2d]/80 transition-colors hover:border-teal-200 hover:bg-teal-50 hover:text-teal-700 disabled:cursor-not-allowed disabled:opacity-50';
-
-export function ResultPageBar({
-  eyebrow,
-  title,
-  meta,
-  onBack,
-  actions,
-}: {
-  eyebrow: string;
-  title: string;
-  meta?: string | null;
-  onBack: () => void;
-  actions: ReactNode;
-}) {
-  return (
-    <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 border-b border-[rgba(13,26,45,0.08)] bg-[#f5f8fc]/95 px-6 pb-3 pt-2 backdrop-blur-sm">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border bg-white px-2.5 text-[12px] font-medium text-[#0d1a2d]/80 transition-colors hover:border-teal-200 hover:bg-teal-50 hover:text-teal-700"
-        >
-          <ArrowLeft size={13} />
-          返回編輯
-        </button>
-        <span aria-hidden className="hidden h-7 w-px bg-[rgba(13,26,45,0.12)] sm:block" />
-        <div className="min-w-0 flex-1">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-teal-700">{eyebrow}</p>
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-            <h2 className="text-[18px] font-bold leading-tight text-[#0d1a2d]">{title}</h2>
-            {meta ? <p className="text-[12px] leading-relaxed text-muted-foreground">{meta}</p> : null}
-          </div>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{actions}</div>
-      </div>
-    </div>
-  );
-}
 
 type ResultStateTone = 'loading' | 'error' | 'neutral';
 
@@ -110,5 +71,5 @@ export function scrollToResultSection(id: string): void {
   target.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-/** 所有結果頁 section 共用的捲動預留高度。 */
-export const RESULT_SECTION_OFFSET = 'scroll-mt-[calc(48px+var(--app-banner-h)+88px)]';
+/** 所有結果頁 section 共用的捲動預留高度（只留固定頁首，沒有第二條工具列）。 */
+export const RESULT_SECTION_OFFSET = 'scroll-mt-[calc(48px+var(--app-banner-h)+16px)]';
