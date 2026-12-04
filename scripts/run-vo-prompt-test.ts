@@ -6,8 +6,12 @@
 import assert from 'node:assert/strict';
 
 import {
+  VO_EMPHASIS_OPTIONS,
+  VO_NOTE_MAX_CODE_POINTS,
+  VO_PACE_OPTIONS,
   VO_SEGMENT_MAX,
   VO_SOURCE_MAX_CODE_POINTS,
+  VO_STYLE_OPTIONS,
   VO_SYSTEM_PROMPT,
   VO_TAG_REGISTRY,
   VoPromptError,
@@ -61,6 +65,18 @@ assert.equal(VO_TAG_REGISTRY.some((tag) => /music|gunshot|<break|ssml/i.test(tag
 assert.ok(voTagBySyntax('[sad]'));
 assert.equal(voTagBySyntax('[Sad]'), null);
 assert.equal(voTagBySyntax('[music]'), null);
+
+for (const options of [VO_STYLE_OPTIONS, VO_PACE_OPTIONS, VO_EMPHASIS_OPTIONS]) {
+  assert.equal(options[0]?.label, '不指定');
+  assert.equal(options[0]?.value, '');
+  assert.ok(options.length >= 12);
+  assert.equal(new Set(options.map((option) => option.label)).size, options.length);
+  assert.equal(new Set(options.map((option) => option.value)).size, options.length);
+  for (const option of options) {
+    assert.ok(countCodePoints(option.value) <= VO_NOTE_MAX_CODE_POINTS, option.label);
+    if (option.value) assert.ok(option.value.length > 12, option.label);
+  }
+}
 
 // 2. 原文逐字保留，不 trim
 assert.equal(VO_SOURCE_MAX_CODE_POINTS, 5000);

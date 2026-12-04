@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertTriangle, History as HistoryIcon, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { toast } from 'sonner';
 
 import { ModelUsagePill } from '@/components/tools-center/ModelUsagePill';
+import { Button } from '@/components/ui/button';
+import { FilmPromptHistoryView } from '@/components/tools-center/film-prompt/FilmPromptHistoryView';
+import { useApp } from '@/context/AppContext';
+import { useFilmPromptHistory } from '@/hooks/useFilmPromptHistory';
+import { FILM_PROMPT_HISTORY_NOTICE, voHistoryDetail, voHistoryTitle } from '@/lib/filmPromptHistory';
+import { saveFilmPromptGeneration, type FilmPromptRecord } from '@/lib/filmPromptHistoryApi';
 import {
   VideoPromptRequestError,
   checkVideoPromptService,
@@ -9,16 +16,19 @@ import {
   type VideoPromptServiceStatus,
 } from '@/lib/videoPromptApi';
 import {
-  VO_EPHEMERAL_NOTICE,
+  VO_EMPHASIS_OPTIONS,
+  VO_PACE_OPTIONS,
   VO_PLATFORM_DISCLAIMER,
   VO_SOURCE_MAX_CODE_POINTS,
+  VO_STYLE_OPTIONS,
   countCodePoints,
   createDefaultVoDraft,
+  revalidateVoResult,
   validateVoInput,
+  type VoDirectionOption,
   type VoPromptDraft,
   type VoPromptResult,
 } from '@/lib/voPrompt';
-import type { AltModelUsagePoint } from '@/lib/altModels';
 import { Textarea } from '@/components/ui/textarea';
 import { VoPromptResult as VoPromptResultView } from './VoPromptResult';
 
@@ -26,14 +36,62 @@ function signature(draft: VoPromptDraft): string {
   return JSON.stringify([draft.source, draft.style, draft.pace, draft.emphasisNotes]);
 }
 
+function selectedOption(options: readonly VoDirectionOption[], value: string): string {
+  return options.some((option) => option.value === value) ? value : '';
+}
+
+function VoDirectionSelect({
+  id,
+  label,
+  note,
+  value,
+  options,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  note: string;
+  value: string;
+  options: readonly VoDirectionOption[];
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const current = options.find((option) => option.value === value);
+  return (
+    <div className="mt-4">
+      <label htmlFor={id} className="block text-[13px] font-medium">
+        {label} <span className="font-normal text-muted-foreground">{note}</span>
+      </label>
+      <select
+        id={id}
+        value={selectedOption(options, value)}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-1 h-9 w-full rounded-md border border-input bg-white px-3 text-[13px] disabled:opacity-50"
+      >
+        {options.map((option) => (
+          <option key={option.label} value={option.value}>{option.label}</option>
+        ))}
+      </select>
+      {current?.value ? (
+        <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{current.value}</p>
+      ) : null}
+    </div>
+  );
+}
+
 export function VoPromptTool() {
+  const { user } = useApp();
+  const history = useFilmPromptHistory('vo');
+  const [mode, setMode] = useState<'compose' | 'history'>('compose');
   const [draft, setDraft] = useState<VoPromptDraft>(() => createDefaultVoDraft());
   const [result, setResult] = useState<VoPromptResult | null>(null);
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [service, setService] = useState<VideoPromptServiceStatus>('unknown');
   const [checking, setChecking] = useState(true);
-  const [usage, setUsage] = useState<AltModelUsagePoint[]>([]);
   const [attempted, setAttempted] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
@@ -79,10 +137,28 @@ export function VoPromptTool() {
       const next = await generateVoPrompt(current.input, { signal: controller.signal });
       if (requestIdRef.current !== requestId) return;
       setResult(next);
-      if (next.model && next.generatedAt) {
-        setUsage((previous) => [...previous, { model: next.model, createdAt: next.generatedAt }]);
-      }
       setService('ready');
+      setSaveError(null);
+      try {
+        await saveFilmPromptGeneration({
+          kind: 'vo',
+          title: voHistoryTitle(next.input.source),
+          input: next.input,
+          result: next,
+          provider: next.provider,
+          model: next.model,
+          createdBy: user.id,
+          createdByName: user.name,
+        });
+        if (requestIdRef.current !== requestId) return;
+        void history.refresh({ silent: true });
+        toast.success('已生成並存入歷史');
+      } catch (saveCaught) {
+        if (requestIdRef.current !== requestId) return;
+        const message = saveCaught instanceof Error ? saveCaught.message : '未能存入歷史';
+        setSaveError(message);
+        toast.error('已生成，但未能存入歷史');
+      }
     } catch (caught) {
       if (requestIdRef.current !== requestId) return;
       if (caught instanceof VideoPromptRequestError) {
@@ -108,23 +184,64 @@ export function VoPromptTool() {
     setGenerating(false);
   };
 
-  const loadExample = () => {
-    setDraft({
-      source: '今朝落雨，我行到街口先記得帶遮。算啦，買杯熱咖啡，慢慢行返公司。',
-      style: '平靜，像講給朋友聽',
-      pace: '中等，句號稍停',
-      emphasisNotes: '「慢慢」可以稍為放慢',
-    });
+  const modelUsage = useMemo(() => {
+    const points = history.records
+      .filter((record) => record.model)
+      .map((record) => ({ model: record.model as string, createdAt: record.createdAt }));
+    if (result?.model) points.push({ model: result.model, createdAt: result.generatedAt });
+    return points;
+  }, [history.records, result]);
+
+  const applyRecordInput = (record: FilmPromptRecord) => {
+    const validated = validateVoInput(record.input);
+    if (!validated.ok || !validated.input) {
+      toast.error(validated.issues[0]?.message || '這筆歷史的輸入無法讀回');
+      return null;
+    }
+    return validated;
+  };
+
+  const openRecord = (record: FilmPromptRecord) => {
+    const validated = applyRecordInput(record);
+    if (!validated?.input) return;
+    try {
+      setDraft(validated.draft);
+      setResult(revalidateVoResult(record.result, validated.input));
+      setError(null);
+      setSaveError(null);
+      setMode('compose');
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : '這筆歷史無法開啟');
+    }
+  };
+
+  const reuseRecord = (record: FilmPromptRecord) => {
+    const validated = applyRecordInput(record);
+    if (!validated) return;
+    setDraft(validated.draft);
+    setResult(null);
     setError(null);
+    setSaveError(null);
+    setMode('compose');
+    toast.success('已填入上次旁白，按「生成聲演提示詞」重新生成');
   };
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] leading-relaxed text-amber-900">
-          {VO_EPHEMERAL_NOTICE}
-        </p>
-        <ModelUsagePill modelUsage={usage} />
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {mode === 'compose' && (
+          <p className="text-[11px] text-muted-foreground">{FILM_PROMPT_HISTORY_NOTICE}</p>
+        )}
+        <ModelUsagePill modelUsage={modelUsage} />
+        <Button
+          type="button"
+          size="sm"
+          className="h-8 gap-1.5 bg-teal-600 px-3 text-[12px] text-white hover:bg-teal-700"
+          onClick={() => setMode((current) => (current === 'history' ? 'compose' : 'history'))}
+        >
+          {mode === 'history' ? <Sparkles size={13} /> : <HistoryIcon size={13} />}
+          {mode === 'history' ? '返回生成' : '歷史紀錄'}
+        </Button>
       </div>
 
       {service === 'missing' && (
@@ -139,6 +256,30 @@ export function VoPromptTool() {
         </p>
       )}
 
+      {mode === 'history' ? (
+        <FilmPromptHistoryView
+          records={history.records}
+          loading={history.loading}
+          error={history.error}
+          available={history.available}
+          detailOf={(record) => {
+            const validated = validateVoInput(record.input);
+            if (!validated.input) return record.title;
+            const match = VO_STYLE_OPTIONS.find((option) => option.value === validated.input?.style);
+            const label = match ? (match.value ? match.label : '風格不指定') : null;
+            return voHistoryDetail(validated.input.style, label);
+          }}
+          emptyHint="按右上角「返回生成」貼上旁白即可開始。"
+          onOpen={openRecord}
+          onReuse={reuseRecord}
+          onDelete={async (id) => {
+            await history.remove(id);
+            if (result) setResult(null);
+            toast.success('已刪除');
+          }}
+          onRefresh={() => { void history.refresh(); }}
+        />
+      ) : (
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
         <section className="rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-5">
           <div className="flex items-center justify-between gap-3">
@@ -156,43 +297,35 @@ export function VoPromptTool() {
           />
           <p className="mt-2 text-[12px] leading-relaxed text-muted-foreground">{VO_PLATFORM_DISCLAIMER}</p>
 
-          <label htmlFor="vo-style" className="mt-4 block text-[13px] font-medium">
-            整體聲演風格 <span className="font-normal text-muted-foreground">選填，單人旁白</span>
-          </label>
-          <Textarea
+          <VoDirectionSelect
             id="vo-style"
+            label="整體聲演風格"
+            note="選填，單人旁白"
             value={draft.style}
-            onChange={(event) => patch({ style: event.target.value })}
-            className="mt-1 min-h-[72px] resize-y text-[13px]"
+            options={VO_STYLE_OPTIONS}
+            disabled={generating}
+            onChange={(style) => patch({ style })}
           />
-          <label htmlFor="vo-pace" className="mt-4 block text-[13px] font-medium">
-            語速 <span className="font-normal text-muted-foreground">選填</span>
-          </label>
-          <Textarea
+          <VoDirectionSelect
             id="vo-pace"
+            label="語速"
+            note="選填"
             value={draft.pace}
-            onChange={(event) => patch({ pace: event.target.value })}
-            className="mt-1 min-h-[72px] resize-y text-[13px]"
+            options={VO_PACE_OPTIONS}
+            disabled={generating}
+            onChange={(pace) => patch({ pace })}
           />
-          <label htmlFor="vo-emphasis" className="mt-4 block text-[13px] font-medium">
-            重音備註 <span className="font-normal text-muted-foreground">選填</span>
-          </label>
-          <Textarea
+          <VoDirectionSelect
             id="vo-emphasis"
+            label="重音備註"
+            note="選填"
             value={draft.emphasisNotes}
-            onChange={(event) => patch({ emphasisNotes: event.target.value })}
-            className="mt-1 min-h-[72px] resize-y text-[13px]"
+            options={VO_EMPHASIS_OPTIONS}
+            disabled={generating}
+            onChange={(emphasisNotes) => patch({ emphasisNotes })}
           />
 
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4">
-            <button
-              type="button"
-              onClick={loadExample}
-              disabled={generating}
-              className="inline-flex h-8 items-center rounded-md border border-border bg-white px-3 text-[12px] font-medium text-muted-foreground hover:border-teal-200 hover:bg-teal-50 hover:text-teal-700 disabled:opacity-50"
-            >
-              載入示例
-            </button>
+          <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
             <div className="flex items-center gap-2">
               {generating && (
                 <button
@@ -220,9 +353,6 @@ export function VoPromptTool() {
               {validation.issues[0].message}
             </p>
           )}
-          <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
-            只生成標註稿，不呼叫配音服務，也不寫入資料庫。原句裡的字、標點和空白都不會被改。
-          </p>
         </section>
 
         <div className="space-y-4">
@@ -257,6 +387,11 @@ export function VoPromptTool() {
               </button>
             </section>
           )}
+          {saveError && (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] leading-relaxed text-amber-900">
+              這次結果還在畫面上，但沒有寫入歷史：{saveError}
+            </p>
+          )}
           {result && <VoPromptResultView key={result.generatedAt} result={result} stale={stale} />}
           {!result && !generating && !error && (
             <p className="rounded-md border border-dashed border-border px-4 py-8 text-center text-[13px] text-muted-foreground">
@@ -265,6 +400,7 @@ export function VoPromptTool() {
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

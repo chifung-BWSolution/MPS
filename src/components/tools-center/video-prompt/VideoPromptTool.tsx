@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Loader2, RefreshCw, Sparkles, Upload } from 'lucide-react';
+import { AlertTriangle, History as HistoryIcon, Loader2, RefreshCw, Sparkles, Upload } from 'lucide-react';
+import { toast } from 'sonner';
 
 import { ModelUsagePill } from '@/components/tools-center/ModelUsagePill';
+import { Button } from '@/components/ui/button';
+import { useApp } from '@/context/AppContext';
+import { FilmPromptHistoryView } from '@/components/tools-center/film-prompt/FilmPromptHistoryView';
+import { useFilmPromptHistory } from '@/hooks/useFilmPromptHistory';
+import { FILM_PROMPT_HISTORY_NOTICE, videoHistoryDetail, videoHistoryTitle } from '@/lib/filmPromptHistory';
+import { saveFilmPromptGeneration, type FilmPromptRecord } from '@/lib/filmPromptHistoryApi';
 import {
   VideoPromptRequestError,
   checkVideoPromptService,
@@ -9,18 +16,17 @@ import {
   type VideoPromptServiceStatus,
 } from '@/lib/videoPromptApi';
 import {
-  VIDEO_EPHEMERAL_NOTICE,
   VIDEO_SCRIPT_MAX_CODE_POINTS,
   VIDEO_VISUAL_STYLES,
   countCodePoints,
   createDefaultVideoDraft,
   formatVisualStyle,
   parseVisualStyleSelection,
+  revalidateVideoResult,
   validateVideoInput,
   type VideoPromptDraft,
   type VideoPromptResult,
 } from '@/lib/videoPrompt';
-import type { AltModelUsagePoint } from '@/lib/altModels';
 import {
   Dialog,
   DialogContent,
@@ -83,13 +89,16 @@ function signature(draft: VideoPromptDraft): string {
 }
 
 export function VideoPromptTool() {
+  const { user } = useApp();
+  const history = useFilmPromptHistory('video');
+  const [mode, setMode] = useState<'compose' | 'history'>('compose');
   const [draft, setDraft] = useState<VideoPromptDraft>(() => createDefaultVideoDraft());
   const [result, setResult] = useState<VideoPromptResult | null>(null);
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [service, setService] = useState<VideoPromptServiceStatus>('unknown');
   const [checking, setChecking] = useState(true);
-  const [usage, setUsage] = useState<AltModelUsagePoint[]>([]);
   const [attempted, setAttempted] = useState(false);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [imageName, setImageName] = useState('');
@@ -148,10 +157,28 @@ export function VideoPromptTool() {
       const next = await generateVideoPrompt(current.input, { signal: controller.signal });
       if (requestIdRef.current !== requestId) return;
       setResult(next);
-      if (next.model && next.generatedAt) {
-        setUsage((previous) => [...previous, { model: next.model, createdAt: next.generatedAt }]);
-      }
       setService('ready');
+      setSaveError(null);
+      try {
+        await saveFilmPromptGeneration({
+          kind: 'video',
+          title: videoHistoryTitle(next.input.title, next.input.script),
+          input: next.input,
+          result: next,
+          provider: next.provider,
+          model: next.model,
+          createdBy: user.id,
+          createdByName: user.name,
+        });
+        if (requestIdRef.current !== requestId) return;
+        void history.refresh({ silent: true });
+        toast.success('已生成並存入歷史');
+      } catch (saveCaught) {
+        if (requestIdRef.current !== requestId) return;
+        const message = saveCaught instanceof Error ? saveCaught.message : '未能存入歷史';
+        setSaveError(message);
+        toast.error('已生成，但未能存入歷史');
+      }
     } catch (caught) {
       if (requestIdRef.current !== requestId) return;
       if (caught instanceof VideoPromptRequestError) {
@@ -175,6 +202,48 @@ export function VideoPromptTool() {
     busyRef.current = false;
     abortRef.current?.abort();
     setGenerating(false);
+  };
+
+  const modelUsage = useMemo(() => {
+    const points = history.records
+      .filter((record) => record.model)
+      .map((record) => ({ model: record.model as string, createdAt: record.createdAt }));
+    if (result?.model) points.push({ model: result.model, createdAt: result.generatedAt });
+    return points;
+  }, [history.records, result]);
+
+  const applyRecordInput = (record: FilmPromptRecord) => {
+    const validated = validateVideoInput(record.input);
+    if (!validated.ok || !validated.input) {
+      toast.error(validated.issues[0]?.message || '這筆歷史的輸入無法讀回');
+      return null;
+    }
+    return validated;
+  };
+
+  const openRecord = (record: FilmPromptRecord) => {
+    const validated = applyRecordInput(record);
+    if (!validated?.input) return;
+    try {
+      setDraft(validated.draft);
+      setResult(revalidateVideoResult(record.result, validated.input));
+      setError(null);
+      setSaveError(null);
+      setMode('compose');
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : '這筆歷史無法開啟');
+    }
+  };
+
+  const reuseRecord = (record: FilmPromptRecord) => {
+    const validated = applyRecordInput(record);
+    if (!validated) return;
+    setDraft(validated.draft);
+    setResult(null);
+    setError(null);
+    setSaveError(null);
+    setMode('compose');
+    toast.success('已填入上次輸入，按「生成分鏡提示詞」重新生成');
   };
 
   const styleLabels = parseVisualStyleSelection(draft.visualStyle) ?? [];
@@ -242,11 +311,20 @@ export function VideoPromptTool() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] leading-relaxed text-amber-900">
-          {VIDEO_EPHEMERAL_NOTICE}
-        </p>
-        <ModelUsagePill modelUsage={usage} />
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {mode === 'compose' && (
+          <p className="text-[11px] text-muted-foreground">{FILM_PROMPT_HISTORY_NOTICE}</p>
+        )}
+        <ModelUsagePill modelUsage={modelUsage} />
+        <Button
+          type="button"
+          size="sm"
+          className="h-8 gap-1.5 bg-teal-600 px-3 text-[12px] text-white hover:bg-teal-700"
+          onClick={() => setMode((current) => (current === 'history' ? 'compose' : 'history'))}
+        >
+          {mode === 'history' ? <Sparkles size={13} /> : <HistoryIcon size={13} />}
+          {mode === 'history' ? '返回生成' : '歷史紀錄'}
+        </Button>
       </div>
 
       {service === 'missing' && (
@@ -261,6 +339,27 @@ export function VideoPromptTool() {
         </p>
       )}
 
+      {mode === 'history' ? (
+        <FilmPromptHistoryView
+          records={history.records}
+          loading={history.loading}
+          error={history.error}
+          available={history.available}
+          detailOf={(record) => {
+            const validated = validateVideoInput(record.input);
+            return validated.input ? videoHistoryDetail(validated.input) : record.title;
+          }}
+          emptyHint="按右上角「返回生成」貼上腳本即可開始。"
+          onOpen={openRecord}
+          onReuse={reuseRecord}
+          onDelete={async (id) => {
+            await history.remove(id);
+            if (result) setResult(null);
+            toast.success('已刪除');
+          }}
+          onRefresh={() => { void history.refresh(); }}
+        />
+      ) : (
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
         <section className="rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-5">
           <div className="flex items-center justify-between gap-3">
@@ -418,6 +517,11 @@ export function VideoPromptTool() {
               </div>
             )}
             {imageError && <p className="mt-1 text-[12px] text-rose-600">{imageError}</p>}
+            {!imageUrl && draft.lockedRequirements ? (
+              <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
+                上次固定：{draft.lockedRequirements}。參考圖不會存入歷史，要再固定畫面請重新上傳。
+              </p>
+            ) : null}
             <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
               圖片只留在這個頁面，不會上傳，也不會寫進提示詞。提示詞只收到勾選的要素名稱。
             </p>
@@ -485,6 +589,11 @@ export function VideoPromptTool() {
               </button>
             </section>
           )}
+          {saveError && (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] leading-relaxed text-amber-900">
+              這次結果還在畫面上，但沒有寫入歷史：{saveError}
+            </p>
+          )}
           {result && <VideoPromptResultView key={result.generatedAt} result={result} stale={stale} />}
           {!result && !generating && !error && (
             <p className="rounded-md border border-dashed border-border px-4 py-8 text-center text-[13px] text-muted-foreground">
@@ -493,6 +602,7 @@ export function VideoPromptTool() {
           )}
         </div>
       </div>
+      )}
 
       <Dialog open={elementOpen} onOpenChange={setElementOpen}>
         <DialogContent className="max-w-lg">

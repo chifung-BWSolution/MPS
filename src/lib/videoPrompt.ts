@@ -89,7 +89,6 @@ export function parseVisualStyleSelection(value: string): string[] | null {
   return VIDEO_VISUAL_STYLES.filter((style) => selected.has(style));
 }
 
-export const VIDEO_EPHEMERAL_NOTICE = "結果只保留在目前頁面。重新整理或離開此工具會遺失結果。";
 export const VIDEO_OUTPUT_DISCLAIMER =
   "提示詞採通用格式，兼容 Higgsfield，但不綁定特定模型、文生或圖生模式，也不設定 seed。外部模型的畫面仍須實測，不能保證最終結果完全一致。";
 export const VIDEO_MANUAL_REVIEW_NOTE =
