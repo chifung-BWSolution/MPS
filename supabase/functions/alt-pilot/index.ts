@@ -84,7 +84,7 @@ import {
 } from "./guard.ts";
 import { rendererConfigured, renderPage } from "./renderer.ts";
 import { AltProviderError, generateVision, type ProviderResult } from "./providers.ts";
-import { buildLocalEvidence } from "../../../src/lib/altEvidence.ts";
+import { buildLocalEvidence, normalizeLocalEvidenceList } from "../../../src/lib/altEvidence.ts";
 import {
   AltSyncRequestError,
   altSyncSchemaReady,
@@ -855,6 +855,14 @@ function normalizeImageInputs(value: unknown, max: number, pageUrl: string): Alt
 
     const contextBefore = truncateText(asString(record.context_before ?? record.contextBefore), 200);
     const contextAfter = truncateText(asString(record.context_after ?? record.contextAfter), 200);
+    // 分析頁面帶回的證據最完整（含 heading／caption）；優先用它，
+    // 只有沒有帶回時才由 context 欄位重建，避免歷史紀錄生成時丟失證據。
+    const providedEvidence = normalizeLocalEvidenceList(
+      record.localEvidence ?? record.local_evidence,
+      imageKey,
+    );
+    const evidenceText = (kind: AltImageCandidate["localEvidence"][number]["kind"]): string =>
+      providedEvidence.find((evidence) => evidence.kind === kind)?.text || "";
     const candidate: AltImageCandidate = {
       url,
       filename: truncateText(asString(record.filename), 120),
@@ -867,9 +875,18 @@ function normalizeImageInputs(value: unknown, max: number, pageUrl: string): Alt
       role: asString(record.role),
       decorative: Boolean(record.decorative),
       skipReason: null,
-      nearbyHeading: truncateText(asString(record.nearbyHeading ?? record.nearby_heading), 220),
-      nearbyCaption: truncateText(asString(record.nearbyCaption ?? record.nearby_caption), 220),
-      nearbyParagraph: truncateText(asString(record.nearbyParagraph ?? record.nearby_paragraph), 220),
+      nearbyHeading: truncateText(
+        asString(record.nearbyHeading ?? record.nearby_heading) || evidenceText("heading"),
+        220,
+      ),
+      nearbyCaption: truncateText(
+        asString(record.nearbyCaption ?? record.nearby_caption) || evidenceText("caption"),
+        220,
+      ),
+      nearbyParagraph: truncateText(
+        asString(record.nearbyParagraph ?? record.nearby_paragraph) || evidenceText("paragraph"),
+        220,
+      ),
       imageKey,
       occurrenceIndex,
       domPath: truncateText(asString(record.dom_path ?? record.domPath), 400),
@@ -895,7 +912,9 @@ function normalizeImageInputs(value: unknown, max: number, pageUrl: string): Alt
       ),
       platformHint: asString(record.platformHint ?? record.platform_hint),
     };
-    candidate.localEvidence = buildLocalEvidence(candidate);
+    candidate.localEvidence = providedEvidence.length > 0
+      ? providedEvidence
+      : buildLocalEvidence(candidate);
     candidate.localEvidenceIds = candidate.localEvidence.map((evidence) => evidence.id);
 
     images.push(candidate);
@@ -1808,9 +1827,13 @@ async function handleRegenerate(admin: DbClient, body: Record<string, unknown>) 
   const usage: UsageState = { calls: usageToday.today, limit: usageToday.limit };
 
   const record = suggestion as Record<string, unknown>;
-  const localEvidence = Array.isArray(record.local_evidence)
-    ? (record.local_evidence as AltImageCandidate["localEvidence"])
-    : [];
+  const imageKeyForEvidence = String(record.image_key || "");
+  const localEvidence = normalizeLocalEvidenceList(
+    record.local_evidence,
+    imageKeyForEvidence,
+  );
+  const evidenceText = (kind: AltImageCandidate["localEvidence"][number]["kind"]): string =>
+    localEvidence.find((evidence) => evidence.kind === kind)?.text || "";
   const image: AltImageCandidate = {
     url: String(record.image_url),
     filename: String(record.filename || ""),
@@ -1823,10 +1846,10 @@ async function handleRegenerate(admin: DbClient, body: Record<string, unknown>) 
     role: "",
     decorative: Boolean(record.decorative),
     skipReason: null,
-    nearbyHeading: "",
-    nearbyCaption: "",
-    nearbyParagraph: String(record.context_excerpt || ""),
-    imageKey: String(record.image_key || ""),
+    nearbyHeading: evidenceText("heading"),
+    nearbyCaption: evidenceText("caption"),
+    nearbyParagraph: evidenceText("paragraph") || String(record.context_excerpt || ""),
+    imageKey: imageKeyForEvidence,
     occurrenceIndex: Number(record.occurrence_index) || 0,
     domPath: String(record.dom_path || ""),
     sourceAttributes: (record.source_attributes as Record<string, string>) || {},

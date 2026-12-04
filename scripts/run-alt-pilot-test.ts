@@ -77,6 +77,7 @@ import {
 } from '../src/lib/altSiteTargets.ts';
 import { countWords, sliceContextAfter, sliceContextBefore, truncateText } from '../src/lib/altText.ts';
 import { formatAltQuota, isAltQuotaExceeded } from '../src/lib/altQuota.ts';
+import { normalizeLocalEvidenceList } from '../src/lib/altEvidence.ts';
 import { altModelRankMark, pickCurrentModelUsage, rankUsedAltModels } from '../src/lib/altModels.ts';
 import { connectedModelMenu, TEXT_LLM_ORDER } from '../src/lib/llmProviderOrder.ts';
 import { canManageAltPilot } from '../src/lib/altPermissions.ts';
@@ -290,6 +291,37 @@ assert.equal(prompt.user.includes('office 01'), true);
 assert.equal(prompt.user.includes(candidates[0].id), true);
 assert.equal(prompt.user.includes(framer.page.evidence!.id), true);
 assert.equal(prompt.user.includes('圖片前文'), true);
+assert.equal(prompt.user.includes('圖片後文'), true);
+// v2.1：頁面正文摘要要一起餵給模型，不能只有章節摘要。
+assert.equal(prompt.user.includes('## 頁面文字摘要'), true);
+assert.equal(prompt.user.includes('淺木色地台配合落地玻璃'), true);
+assert.equal(prompt.user.includes('## 局部證據'), true);
+
+// 由 DB／客戶端帶回的 local evidence：保留有效 ID、補回失效 ID、去重與截斷。
+const restoredEvidence = normalizeLocalEvidenceList(
+  [
+    { id: 'le_keep1230', kind: 'heading', text: '開放式辦公室', chars: 6 },
+    { kind: 'caption', text: '中環辦公室項目：開放式工作區', chars: 14 },
+    { id: 'bad-id', kind: 'paragraph', text: '中環辦公室項目：開放式工作區', chars: 14 },
+    { kind: 'unknown_kind', text: '  多餘空白   的文字  ' },
+    { kind: 'paragraph', text: '   ' },
+    { kind: 'preceding_text', text: '前文' },
+  ],
+  'ik_test',
+);
+assert.equal(restoredEvidence.length, 5);
+assert.equal(restoredEvidence[0].id, 'le_keep1230');
+assert.equal(restoredEvidence[0].kind, 'heading');
+assert.equal(restoredEvidence[1].kind, 'caption');
+// 無效 ID 會用穩定雜湊補回
+assert.match(restoredEvidence[2].id, /^le_[0-9a-f]+2$/);
+assert.equal(restoredEvidence[2].kind, 'paragraph');
+// 未知 kind 收斂成 paragraph；多餘空白正規化、空白項目丟棄
+assert.equal(restoredEvidence[3].kind, 'paragraph');
+assert.equal(restoredEvidence[3].text, '多餘空白 的文字');
+assert.equal(restoredEvidence[4].kind, 'preceding_text');
+assert.equal(normalizeLocalEvidenceList(null, 'ik_test').length, 0);
+assert.equal(normalizeLocalEvidenceList([], 'ik_test').length, 0);
 
 const draft = parseAltModelJson(
   '```json\n{"alt":"淺木色開放式辦公室，設計師在落地窗前討論平面圖","short_alt":"淺木色開放式辦公室","alternatives":["設計師在窗邊討論平面圖"],"rationale":"以材質與動作描述畫面。","confidence":0.86,"risk":"low","decorative":false,"issues":[],"used_local_evidence_ids":["le_abc1230"],"used_page_evidence":"pe_x","used_keyword_candidate_ids":["kw_abc123"],"uncertainties":["不確定窗外的樓層"]}\n```',

@@ -244,6 +244,53 @@ export function hasLocalEvidence(image: AltLocalEvidenceSource): boolean {
   ].some((value) => normalizeWhitespace(value || '').length >= 4);
 }
 
+const LOCAL_EVIDENCE_KINDS = new Set<AltLocalEvidence['kind']>([
+  'heading',
+  'caption',
+  'paragraph',
+  'preceding_text',
+  'following_text',
+  'link',
+  'list',
+]);
+
+/**
+ * 把「客戶端／DB 帶回來的 local evidence」正規化。
+ *
+ * 為什麼需要：正式流程會由分析結果帶回 `localEvidence`（含標題／caption 兩項），
+ * 但 suggestions 只分開存 context_before／context_after／context_excerpt，沒有
+ * 獨立欄位存 nearbyHeading／nearbyCaption。若每次生成都重建 evidence，從歷史
+ * 紀錄生成時就會少了標題與 caption 證據。所以優先用呼叫端帶回的清單，
+ * 只有真的沒有時才由欄位重建。
+ */
+export function normalizeLocalEvidenceList(
+  value: unknown,
+  imageKey: string,
+  limit = MAX_EVIDENCE_ITEMS,
+): AltLocalEvidence[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const result: AltLocalEvidence[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const record = item as Record<string, unknown>;
+    const kindRaw = String(record.kind ?? '').trim() as AltLocalEvidence['kind'];
+    const kind = LOCAL_EVIDENCE_KINDS.has(kindRaw) ? kindRaw : 'paragraph';
+    const text = truncateText(normalizeWhitespace(String(record.text ?? '')), MAX_EVIDENCE_CHARS);
+    if (!text) continue;
+    const key = `${kind}:${text}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const providedId = String(record.id ?? '').trim();
+    const id = /^le_[A-Za-z0-9_]+$/.test(providedId)
+      ? providedId
+      : buildLocalEvidenceId(imageKey || 'unknown', kind, result.length);
+    result.push({ id, kind, text, chars: countChars(text) });
+    if (result.length >= Math.max(1, limit)) break;
+  }
+  return result;
+}
+
 export function evidenceTier(
   image: AltLocalEvidenceSource & { localEvidence?: AltLocalEvidence[] },
   pageEvidence: AltPageEvidence | null | undefined,

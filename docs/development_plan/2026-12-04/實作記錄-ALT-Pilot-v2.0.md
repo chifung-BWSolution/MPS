@@ -206,6 +206,35 @@
 
 ---
 
+## 2.3 生成 ALT 的上下文鏈路（2026-12-04 稽核）
+
+生成時實際送給模型的上下文：
+
+1. **頁面**：URL／title／H1／H2／語言。
+2. **全頁證據**：`page_evidence`（意圖、受眾、主題、實體、章節摘要）。
+3. **頁面正文節錄**（最多 2400 字）。
+4. **關鍵詞候選**：`source`、`search_volume`、GSC `impressions`、排序原因；可以完全不用。
+5. **這張圖**：URL、檔名、頁首/主文/頁尾、第 N 個實例＋DOM path、現有 alt、
+   最近標題、caption、前一段文字、前後各最多 200 字。
+6. **局部證據**（有 ID）＋同頁其他圖片 ALT（避免重複）。
+7. **圖片本身**：base64 送 Gemini `inline_data`／Grok `image_url`。
+
+稽核發現並修正：
+
+- v2 prompt 曾漏掉頁面正文摘要（只剩章節摘要，長文或無 H2 的頁面上下文變薄）
+  → 已加回「頁面文字摘要」2400 字。
+- 由歷史紀錄／重新載入後生成會丟失 heading／caption 證據：`alt_suggestions` 沒有
+  獨立欄位存 `nearbyHeading`／`nearbyCaption`，而 Edge 每次都重建 evidence
+  → 改為優先採用呼叫端帶回的 `local_evidence`，只在沒有時重建；`regenerate`
+  亦由 evidence 補回 label。
+- **舊 run 限制**：v2 之前建立的 run 沒有 `page_evidence`／`keyword_candidates`，
+  舊 suggestions 也沒有 `context_before`／`context_after`；對舊 run 生成只有
+  title／H1／H2 與 `context_excerpt`。請先「重新分析」該頁再生成。
+
+部署：`alt-pilot` v35（純 Edge Function，無 DB 變更）。
+
+---
+
 ## 3. 站點資料審核清單（需要在 UI 或 SQL 人工決定）
 
 在「ALT Pilot → 站點連線與診斷 → 站點 target」逐站處理：
