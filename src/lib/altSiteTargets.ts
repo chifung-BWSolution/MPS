@@ -5,8 +5,32 @@
  * 同步到哪個 project」。這裡只做正規化與安全檢查，讀寫在 Edge Function。
  */
 
-import { normalizeHost, normalizeHostList } from './altUrl.ts';
+import { hostMatches, hostOf, normalizeHost, normalizeHostList } from './altUrl.ts';
 import type { AltPlatform, AltSiteTargetInput, AltSiteTargetRow } from './altTypes.ts';
+
+/** UI 只需要的站點欄位（WebsiteProfileFull 的子集）。 */
+export interface AltSiteLike {
+  id: string;
+  websiteName?: string;
+  domainUrl?: string;
+}
+
+/**
+ * 由頁面 URL 找對應站點（取最長網域）。下拉選單可能停在上一個站點，
+ * 但分析／批次都應以 URL 為準，避免「貼了 A 站 URL 卻被 B 站白名單擋住」。
+ */
+export function findSiteForUrl<T extends AltSiteLike>(
+  sites: readonly T[],
+  rawUrl: string,
+): T | null {
+  const host = hostOf(rawUrl);
+  if (!host) return null;
+  const matches = sites.filter((site) => site.domainUrl && hostMatches(host, hostOf(site.domainUrl)));
+  if (matches.length === 0) return null;
+  return matches.reduce((best, current) =>
+    hostOf(current.domainUrl || '').length > hostOf(best.domainUrl || '').length ? current : best,
+  );
+}
 
 const PLATFORM_ALIASES: Record<string, AltPlatform> = {
   framer: 'framer',

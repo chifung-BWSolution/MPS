@@ -253,8 +253,11 @@ END $$;
 
 -- 舊唯一鍵 UNIQUE(run_id, image_url) 會把同頁同 URL 的兩個實例合併，
 -- 依 PRD §5 改為 (run_id, image_key)。
--- 既有列沒有 image_key，先用 md5 補一個穩定值，新的唯一索引才能建立；
--- 新資料由 Edge Function 寫入 ik_ 開頭的實例鍵。
+-- 先用已知名稱移除（production 的實際名稱）；再用 pg_constraint 迴圈處理改名或
+-- 由資料庫自動命名的情況。`attname` 是 name 型別，array_agg 要轉 text 才能比較。
+ALTER TABLE public.alt_suggestions
+  DROP CONSTRAINT IF EXISTS alt_suggestions_run_id_image_url_key;
+
 DO $$
 DECLARE
   constraint_row record;
@@ -265,7 +268,7 @@ BEGIN
     WHERE conrelid = 'public.alt_suggestions'::regclass
       AND contype = 'u'
       AND (
-        SELECT array_agg(attname ORDER BY attnum)
+        SELECT array_agg(attname::text ORDER BY attnum)
         FROM pg_attribute
         WHERE attrelid = pg_constraint.conrelid
           AND attnum = ANY (pg_constraint.conkey)
@@ -275,6 +278,8 @@ BEGIN
   END LOOP;
 END $$;
 
+-- 既有列沒有 image_key，先用 md5 補一個穩定值，新的唯一索引才能建立；
+-- 新資料由 Edge Function 寫入 ik_ 開頭的實例鍵。
 UPDATE public.alt_suggestions
    SET image_key = 'lk_' || left(md5(run_id::text || '|' || image_url), 24)
  WHERE image_key IS NULL OR image_key = '';
@@ -292,7 +297,31 @@ CREATE INDEX IF NOT EXISTS alt_suggestions_mapping_status_idx
 -- ------------------------------------------------------------
 -- alt_settings · v1 的 40 張上限是靜默截斷的根因；新預設改 300，
 -- 既有的 40 也一併調整（只改這個新表的單列設定，不動任何使用者資料表）。
+--
+-- v1 的 CHECK 是 1–200，300 會撞 constraint，所以先放寬 alt_settings 自己的
+-- max_images_per_run 上限（只影響這張 ALT 設定表）。
 -- ------------------------------------------------------------
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'alt_settings_max_images_per_run_check'
+      AND conrelid = 'public.alt_settings'::regclass
+  ) THEN
+    ALTER TABLE public.alt_settings DROP CONSTRAINT alt_settings_max_images_per_run_check;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'alt_settings_max_images_per_run_v2_check'
+      AND conrelid = 'public.alt_settings'::regclass
+  ) THEN
+    ALTER TABLE public.alt_settings
+      ADD CONSTRAINT alt_settings_max_images_per_run_v2_check
+      CHECK (max_images_per_run BETWEEN 1 AND 500);
+  END IF;
+END $$;
+
 ALTER TABLE public.alt_settings ALTER COLUMN max_images_per_run SET DEFAULT 300;
 
 UPDATE public.alt_settings

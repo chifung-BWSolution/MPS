@@ -69,6 +69,7 @@ import {
   targetAltOf,
 } from '../src/lib/altSync.ts';
 import {
+  findSiteForUrl,
   normalizePlatform,
   resolveSiteAllowedHosts,
   siteTargetSyncReadiness,
@@ -769,6 +770,21 @@ const goodValidation = validateSiteTargetInput({
 });
 assert.equal(goodValidation.ok, true);
 assert.deepEqual(goodValidation.target.allowed_hosts, ['example.com']);
+
+// URL → 站點解析：貼任何已登記站點的 URL 都應對應到它，不受下拉選單影響。
+const siteDirectory = [
+  { id: 'ws1', websiteName: 'BW', domainUrl: 'https://www.bwteam.com/' },
+  { id: 'ws8', websiteName: 'BW Office', domainUrl: 'https://brandingworks-office.com/' },
+  { id: 'ws50', websiteName: 'Sub', domainUrl: 'https://shop.brandingworks-office.com/' },
+  { id: 'ws60', websiteName: 'No domain', domainUrl: null as unknown as string },
+];
+assert.equal(findSiteForUrl(siteDirectory, 'https://www.bwteam.com/office-design')?.id, 'ws1');
+assert.equal(findSiteForUrl(siteDirectory, 'https://brandingworks-office.com/page')?.id, 'ws8');
+// 取最長網域：子網域站點優先於主網域
+assert.equal(findSiteForUrl(siteDirectory, 'https://shop.brandingworks-office.com/x')?.id, 'ws50');
+assert.equal(findSiteForUrl(siteDirectory, 'https://unknown.example.com/'), null);
+assert.equal(findSiteForUrl(siteDirectory, 'not a url'), null);
+assert.equal(findSiteForUrl([], 'https://www.bwteam.com/'), null);
 
 const targetRow: AltSiteTargetRow = {
   id: 'target-1',

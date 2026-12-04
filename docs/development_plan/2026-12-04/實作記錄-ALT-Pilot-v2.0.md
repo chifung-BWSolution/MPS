@@ -120,26 +120,89 @@
 
 ## 2. 未執行事項（需要你明確批准或需要憑證／網路）
 
-### 部署順序（批准後請照這個順序）
+### 部署狀態（2026-12-04 21:2x 更新，已獲批准執行方案 A）
 
-1. **先審查並套用** `20261204190000_alt_pilot_v2_sync.sql`（本機先跑、確認沒有 drift 衝突）。
-2. **再部署 Edge Functions**：`alt-pilot`、`framer-mcp-sync`（後者只是改用共用執行器，行為不變）。
-3. **最後建置／部署前端**。
-4. 第一個真實同步：指定測試站、單頁、單圖 → preflight → 確認 → 讀回 → 公開頁驗證。
+| 項目 | 狀態 |
+|---|---|
+| `20261204190000_alt_pilot_v2_sync.sql` | ✅ 已套用到 production（經 Management API，非 `db push`）；套用前已快照 alt_* 資料 |
+| `alt-pilot` Edge Function | ✅ 已部署 v32（2026-12-04 13:26 UTC） |
+| 站點 target（BW 網域別名） | ✅ 已建立 2 筆（ws1、ws8），`sync_enabled=false`，只作分析／診斷白名單 |
+| 前端 | ✅ 已 push（Vercel 自動部署） |
+| Framer Publish／任何平台寫入 | ⛔ 未執行（`sync_enabled=false`，亦未按「確認同步」） |
+| 76 站唯讀回歸 | ⏳ 未執行（需要外網與站點清單；本機可逐站診斷） |
+| 30 張盲測 | ⏳ 未執行（需要真實 Vision 呼叫與人工標記；評分器已備好，見 §7） |
+| production authenticated E2E | ⏳ 未執行（需要正式登入 JWT；請在 UI 用 admin 帳號試一次） |
 
-> 順序不能顛倒：新版 `analyze`／`generate` 會寫 v2 欄位，migration 未套用時會明確
-> 回 `schema_missing`（不會寫半套資料），但功能會暫時不可用。
+### 部署順序（已完成的部分）
+
+1. ~~審查並套用 `20261204190000_alt_pilot_v2_sync.sql`~~ ✅
+2. ~~部署 `alt-pilot` Edge Function~~ ✅（`framer-mcp-sync` 行為不變，未重新部署）
+3. ~~建置／push 前端~~ ✅
+4. 第一個真實同步：指定測試站、單頁、單圖 → preflight → 確認 → 讀回 → 公開頁驗證。⏳
+
+> 套用時修正了兩個只在真實 schema 才出現的問題：
+> - `pg_attribute.attname` 是 `name` 型別，`array_agg` 要 cast `::text` 才能與 `text[]` 比較；
+>   同時先用已知約束名 `alt_suggestions_run_id_image_url_key` 移除舊唯一鍵。
+> - v1 的 `alt_settings.max_images_per_run` CHECK 是 1–200，300 會撞 constraint；
+>   migration 先放寬成 1–500（只改 ALT 自己的設定表）。
+
+---
+
+## 2.1 生產修正：白名單與「URL → 站點」（2026-12-04）
+
+### 現象
+
+- 選單停在「Food Channels 開幕禮」，貼 `bwdesign-office.com/...` → 「此網域未登記」。
+- 兩個頁籤都有大量站點無法分析。
+
+### 根因
+
+1. **白名單被下拉選單限制**：`analyze` 只用「目前選取的 site_id」載入 allowed hosts；
+   貼其他已登記站點的 URL 一律被擋，與網域本身是否合法無關。
+2. **production 仍是 v1**：`alt-pilot` 部署版本 31（2026-11-30），v2 程式與 migration 都未上線，
+   所以「站點 target／allowed hosts」在 UI 根本存不進去。
+3. **新網域確實未登記**：`bwdesign-office.com` 不在 `webandsystem_list`；
+   `www.bwteam.com` 301 → `www.bwdesign.asia`（新主網域，也未登記）。
+   這兩個一定要加入 allowed hosts 才會通，不是程式誤判。
+
+### 修正
+
+- Edge Function：
+  - 白名單改成 **`ALT_ALLOWED_HOSTS` ＋ 全部已登記站點 ＋ 已審核 target 別名**，
+    與下拉選單脫鉤；逐跳 allowlist／私人 IP 檢查沒有放寬。
+  - 新增 **URL 優先的站點解析**（`resolveSiteContext`）：貼任何已登記站點的 URL，
+    自動把 run／關鍵詞／target 記到正確站點；子網域取最長匹配。
+  - `HOST_NOT_ALLOWED` 訊息會列出目前已登記網域樣本，讓使用者知道要加哪一個。
+  - 站點盤點（discover）仍只列「這次選取站點」的頁面，不會因白名單變寬而混入其他站。
+- 前端：分析前先以 URL 對應站點並自動切換下拉；對應不到時顯示提示。
+- 資料：新增 2 筆已核實的 BW 網域別名（見 §3）。
+
+### 生產驗證（唯讀／部署後）
+
+- migration 後：7 張 `alt_*` 表、`alt_runs` 8 個新欄位、`alt_suggestions` 22 個新欄位、
+  `(run_id,image_key)` 唯一索引、舊 `(run_id,image_url)` 約束已移除、
+  206 筆舊資料 `image_key` 全部回填且無重複、`alt_settings.max_images_per_run=300`。
+- 3 張新表 RLS 已啟用、只有 authenticated SELECT、anon 權限 0。
+- `alt-pilot` v32 已包含 `diagnose_site`／`resolveSiteContext`／`loadRegisteredSites`。
+
+### 回滾
+
+- 程式：重新部署上一版 `alt-pilot`（v31）即可回到舊白名單邏輯。
+- 資料：新增的 3 張表與欄位可保留（不影響 v1 程式）；如要完全回滾，見 §8。
+- 站點 target：`update public.alt_site_targets set sync_enabled=false;` 已預設關閉；
+  亦可刪除新增的 2 筆（不影響 `webandsystem_list`）。
+
+---
+
+## 2.2 其他未執行事項
 
 | 項目 | 為什麼沒有做 |
 |---|---|
-| 執行 `20261204190000_alt_pilot_v2_sync.sql` | 你要求未經批准不要跑 migration；倉庫另有既有 drift，需先人工審查 |
-| 部署 Edge Functions | 未經批准不部署 |
-| Framer Publish／任何平台寫入 | 未經批准不 Publish、不批量同步 |
-| `git push` | AGENTS.md 明確禁止未經要求推送 |
-| 76 站唯讀回歸 | 需要外網與正式站點清單；本機沒有執行 |
+| Framer Publish／任何平台寫入 | 未經批准不 Publish、不批量同步（站點 target 亦保持 `sync_enabled=false`） |
+| 76 站唯讀回歸 | 需要外網與正式站點清單；本機可逐站診斷 |
 | 30 張盲測 | 需要真實 Vision 呼叫與人工標記；評分器已備好（見 §7） |
 | production authenticated E2E | 需要正式登入 JWT |
-| 站點資料人工審核（BW 兩個新網域、Wine College、Foodchannels、平台更正） | 屬資料審核；程式已支援 allowed hosts 與平台覆寫，但沒有替你核准任何網域 |
+| 站點資料人工審核（Wine College、Foodchannels、其餘平台更正） | 屬資料審核；程式已支援 allowed hosts 與平台覆寫，但沒有替你核准任何網域 |
 
 ---
 
@@ -149,8 +212,9 @@
 
 | 站點 | 建議 |
 |---|---|
-| `www.bwteam.com` → `bwdesign.asia` | 確認屬同一品牌後，在 allowed hosts 加入 `bwdesign.asia`；canonical URL 設新網域 |
-| `brandingworks-office.com` → `bwoffice.asia` | 同上 |
+| `www.bwteam.com` → `www.bwdesign.asia` | ✅ 2026-12-04 已核實（301，`primary_domain_redirection`），已加入 ws1 的 allowed hosts |
+| `brandingworks-office.com` → `www.bwoffice.asia` | ✅ 已核實（301，`primary_domain_redirection`），已加入 ws8 的 allowed hosts |
+| `bwdesign-office.com` | ✅ live Framer 站（200）；已作為 ws8 的 allowed host（辦公室傢俬系列） |
 | `www.winecollege.org` → `wine.education` | **先確認**是否認可的新站；未確認前不要加白名單 |
 | `www.foodchannels-drink.com` → `riccardofranchini.com` | 異常轉址；**不可**加白名單，先查域名狀態 |
 | `brandingworks-furniture.com`（HTML 約 4MB） | 8MB 串流上限已可處理；若仍超限再調 `ALT_MAX_HTML_BYTES` |

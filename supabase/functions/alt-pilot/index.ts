@@ -28,7 +28,7 @@ import {
   parseAltModelJson,
 } from "../../../src/lib/altPrompt.ts";
 import { combineIssues, evaluateAlt, normalizeModelIssues } from "../../../src/lib/altQuality.ts";
-import { hostMatches, normalizeAssetUrl, normalizePageUrl } from "../../../src/lib/altUrl.ts";
+import { hostMatches, hostOf, normalizeAssetUrl, normalizeHost, normalizePageUrl } from "../../../src/lib/altUrl.ts";
 import { isSitemapUrl, parseSitemap } from "../../../src/lib/altSitemap.ts";
 import { normalizeForCompare, normalizeWhitespace, truncateText } from "../../../src/lib/altText.ts";
 import {
@@ -70,7 +70,7 @@ import {
   failureSuggestions,
   looksLikeJsShell,
 } from "../../../src/lib/altDiagnostics.ts";
-import { normalizePlatform, resolveSiteAllowedHosts } from "../../../src/lib/altSiteTargets.ts";
+import { normalizePlatform, normalizeSiteTarget, resolveSiteAllowedHosts } from "../../../src/lib/altSiteTargets.ts";
 import {
   AltFetchError,
   bytesToBase64,
@@ -90,6 +90,7 @@ import {
   altSyncSchemaReady,
   loadSiteTargetById,
   loadSiteTargets,
+  resolveSiteTargetForRun,
   saveSiteTarget,
 } from "./siteTargetStore.ts";
 import {
@@ -350,65 +351,174 @@ async function loadSitePlatform(admin: DbClient, siteId: string): Promise<string
 function envAllowedHosts(): string[] {
   return (Deno.env.get("ALT_ALLOWED_HOSTS") || "")
     .split(",")
-    .map((value) => value.trim())
+    .map((value) => normalizeHost(value))
     .filter(Boolean);
 }
 
+interface RegisteredSite {
+  id: string;
+  name: string;
+  rawDomain: string;
+  host: string;
+  platform: string;
+}
+
+/** 一次讀齊已登記站點；白名單與「URL → 站點」解析都用它。 */
+async function loadRegisteredSites(admin: DbClient): Promise<RegisteredSite[]> {
+  const { data, error } = await admin
+    .from("webandsystem_list")
+    .select("id, website_name, domain_url, platform");
+  if (error) throw error;
+
+  const sites: RegisteredSite[] = [];
+  for (const row of data || []) {
+    const rawDomain = String(row.domain_url || "").trim();
+    if (!rawDomain) continue;
+    let host = "";
+    try {
+      const parsed = new URL(/^[a-z][a-z0-9+.-]*:/i.test(rawDomain) ? rawDomain : `https://${rawDomain}`);
+      host = normalizeHost(parsed.hostname);
+    } catch {
+      // 忽略格式不良的既有資料
+      continue;
+    }
+    if (!host) continue;
+    sites.push({
+      id: String(row.id || ""),
+      name: String(row.website_name || ""),
+      rawDomain,
+      host,
+      platform: String(row.platform || ""),
+    });
+  }
+  return sites;
+}
+
+/** 已審核的網域別名（alt_site_targets）；migration 未套用時回空陣列。 */
+async function loadApprovedAliasHosts(admin: DbClient): Promise<string[]> {
+  const { data, error } = await admin
+    .from("alt_site_targets")
+    .select("allowed_hosts, canonical_url");
+  if (error) {
+    if (isMissingTable(error)) return [];
+    throw error;
+  }
+  const hosts: string[] = [];
+  for (const row of data || []) {
+    for (const value of (row.allowed_hosts as string[] | null) || []) {
+      const host = normalizeHost(String(value || ""));
+      if (host) hosts.push(host);
+    }
+    const canonical = String(row.canonical_url || "").trim();
+    if (canonical) {
+      try {
+        const parsed = new URL(/^[a-z][a-z0-9+.-]*:/i.test(canonical) ? canonical : `https://${canonical}`);
+        const host = normalizeHost(parsed.hostname);
+        if (host) hosts.push(host);
+      } catch {
+        // 忽略格式不良的 canonical URL
+      }
+    }
+  }
+  return hosts;
+}
+
 /**
- * 允許抓取的 hosts：ALT_ALLOWED_HOSTS + 站點 target（含網域別名）+ 站點主檔網域。
- * v2 起 alt_site_targets 是主要來源；v1 的 webandsystem_list 仍保留相容。
+ * 所有可抓取的頁面 hosts：ALT_ALLOWED_HOSTS + **全部已登記站點** + 已審核別名。
+ *
+ * 關鍵：白名單不再只看「下拉選單目前選中的站點」。使用者貼任何一個公司已登記
+ * 站點的 URL 都應該可以分析，否則換站測試就會被上一個選取站點擋住。
  */
 async function loadAllowedHosts(
   admin: DbClient,
-  siteId: string,
   siteTarget?: AltSiteTargetRow | null,
 ): Promise<string[]> {
-  let target = siteTarget ?? null;
-  if (!target && siteId) {
-    const { data, error } = await admin
-      .from("alt_site_targets")
-      .select("*")
-      .eq("site_id", siteId)
-      .limit(1)
-      .maybeSingle();
-    if (error && !isMissingTable(error)) throw error;
-    target = data ? (data as AltSiteTargetRow) : null;
-  }
-
-  const siteDomain = await loadSiteDomain(admin, siteId);
-
-  if (target) {
-    // 站點 target 存在時只信任它（含 env）；空清單就讓 guard 明確拒絕，
-    // 不可退回「所有已登記站點」而放寬白名單。
-    return resolveSiteAllowedHosts({
-      target: {
-        allowed_hosts: Array.isArray(target.allowed_hosts) ? target.allowed_hosts : [],
-        canonical_url: String(target.canonical_url || ""),
-      },
-      siteDomain,
-      envHosts: envAllowedHosts(),
-    });
-  }
-
-  // 沒有 target 時沿用 v1：所有已登記站點的網域 + env。
   const hosts = new Set<string>(envAllowedHosts());
-  let query = admin.from("webandsystem_list").select("id, domain_url");
-  if (siteId) query = query.eq("id", siteId);
-  const { data, error } = await query;
-  if (error) throw error;
-
-  for (const row of data || []) {
-    const domain = String(row.domain_url || "").trim();
-    if (!domain) continue;
-    try {
-      const parsed = new URL(/^[a-z][a-z0-9+.-]*:/i.test(domain) ? domain : `https://${domain}`);
-      hosts.add(parsed.hostname.toLowerCase().replace(/^www\./, ""));
-    } catch {
-      // 忽略格式不良的既有資料
+  for (const site of await loadRegisteredSites(admin)) hosts.add(site.host);
+  for (const host of await loadApprovedAliasHosts(admin)) hosts.add(host);
+  if (siteTarget) {
+    for (const host of resolveSiteAllowedHosts({ target: siteTarget, envHosts: [] })) {
+      hosts.add(host);
     }
   }
-
   return Array.from(hosts);
+}
+
+/** 由頁面 URL 找最相符的已登記站點（取最長網域，避免 example.com 蓋過 sub.example.com）。 */
+function findRegisteredSiteForUrl(
+  sites: RegisteredSite[],
+  pageUrl: string,
+): RegisteredSite | null {
+  const host = hostOf(pageUrl);
+  if (!host) return null;
+  const matches = sites.filter((site) => hostMatches(host, site.host));
+  if (matches.length === 0) return null;
+  return matches.reduce((best, current) => (current.host.length > best.host.length ? current : best));
+}
+
+/** 由頁面 URL 找已審核的站點 target（allowed hosts／canonical 命中）。 */
+async function findSiteTargetForUrl(
+  admin: DbClient,
+  pageUrl: string,
+): Promise<AltSiteTargetRow | null> {
+  const host = hostOf(pageUrl);
+  if (!host) return null;
+  const { data, error } = await admin.from("alt_site_targets").select("*");
+  if (error) {
+    if (isMissingTable(error)) return null;
+    throw error;
+  }
+  for (const row of data || []) {
+    const target = normalizeSiteTarget(row as Partial<AltSiteTargetRow>);
+    const candidates = [...target.allowed_hosts, hostOf(target.canonical_url)].filter(Boolean);
+    if (candidates.some((candidate) => hostMatches(host, candidate))) return target;
+  }
+  return null;
+}
+
+interface AltSiteContext {
+  siteId: string;
+  siteDomain: string;
+  siteTarget: AltSiteTargetRow | null;
+  allowedHosts: string[];
+  sites: RegisteredSite[];
+  matchedSite: RegisteredSite | null;
+}
+
+/**
+ * 解析這次請求要用的站點：**URL 的網域優先**，其次才是下拉選單的 site_id。
+ * 這樣資料會記到正確站點，白名單也不會被上一個選取站點限制。
+ */
+async function resolveSiteContext(
+  admin: DbClient,
+  input: { siteId?: string; siteTargetId?: string; pageUrl: string },
+): Promise<AltSiteContext> {
+  const sites = await loadRegisteredSites(admin);
+  const matchedSite = findRegisteredSiteForUrl(sites, input.pageUrl);
+  const explicitTarget = input.siteTargetId
+    ? await loadSiteTargetById(admin, input.siteTargetId)
+    : null;
+  const urlTarget = explicitTarget ? null : await findSiteTargetForUrl(admin, input.pageUrl);
+  const hintedSiteId = String(input.siteId || "").trim();
+  const siteId = matchedSite?.id || hintedSiteId || urlTarget?.site_id || "";
+  const siteTarget =
+    explicitTarget ||
+    urlTarget ||
+    (siteId ? await resolveSiteTargetForRun(admin, { siteId }) : null);
+  const siteDomain =
+    matchedSite?.rawDomain || (siteId ? await loadSiteDomain(admin, siteId) : "");
+  const allowedHosts = await loadAllowedHosts(admin, siteTarget);
+  return { siteId, siteDomain, siteTarget, allowedHosts, sites, matchedSite };
+}
+
+/** HOST_NOT_ALLOWED 時附上目前白名單樣本，讓使用者知道要登記哪個網域。 */
+function withRegisteredHostsHint(message: string, hosts: string[]): string {
+  if (hosts.length === 0) {
+    return `${message} 目前沒有任何已登記網域；請在「網站+系統」加入，或設定 ALT_ALLOWED_HOSTS。`;
+  }
+  const sample = hosts.slice(0, 8).join("、");
+  const suffix = hosts.length > 8 ? "…" : "";
+  return `${message} 目前已登記的網域例如：${sample}${suffix}。`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1080,11 +1190,13 @@ async function handleDiscover(admin: DbClient, body: Record<string, unknown>) {
     inputUrl || new URL("/sitemap.xml", normalizePageUrl(siteDomain)).href,
     siteDomain || undefined,
   );
-  const allowedHosts = await loadAllowedHosts(admin, siteId);
+  const allowedHosts = await loadAllowedHosts(admin);
   const root = await fetchSitemapText(sitemapUrl, allowedHosts);
   const parsed = parseSitemap(root.xml, root.finalUrl);
   const warnings: string[] = [];
   const pages = new Set<string>();
+  // 白名單是所有已登記站點；但「站點盤點」只列這次選取站點的頁面。
+  const siteHost = hostOf(siteDomain);
 
   const addPages = (urls: string[]): void => {
     for (const url of urls) {
@@ -1093,7 +1205,10 @@ async function handleDiscover(admin: DbClient, body: Record<string, unknown>) {
       if (isSitemapUrl(url)) continue;
       try {
         const host = new URL(url).hostname;
-        if (allowedHosts.some((allowed) => hostMatches(host, allowed))) pages.add(url);
+        const inScope = siteHost
+          ? hostMatches(host, siteHost)
+          : allowedHosts.some((allowed) => hostMatches(host, allowed));
+        if (inScope) pages.add(url);
       } catch {
         // skip malformed URL
       }
@@ -1131,9 +1246,12 @@ async function handleDiscover(admin: DbClient, body: Record<string, unknown>) {
 async function handleDiagnoseSite(admin: DbClient, body: Record<string, unknown>): Promise<AltDiagnoseResult> {
   const siteId = asString(body.site_id).trim();
   const siteTargetId = asString(body.site_target_id).trim();
-  const siteTarget = siteTargetId ? await loadSiteTargetById(admin, siteTargetId) : null;
-  const siteDomain = await loadSiteDomain(admin, siteId);
-  const rawUrl = asString(body.url).trim() || siteDomain || String(siteTarget?.canonical_url || "");
+  const preliminaryTarget = siteTargetId ? await loadSiteTargetById(admin, siteTargetId) : null;
+  const preliminaryDomain = await loadSiteDomain(admin, siteId);
+  const rawUrl =
+    asString(body.url).trim() ||
+    preliminaryDomain ||
+    String(preliminaryTarget?.canonical_url || "");
 
   if (!rawUrl) {
     throw new AltRequestError("invalid_url", "請提供要診斷的頁面 URL 或站點網域", 400);
@@ -1141,7 +1259,7 @@ async function handleDiagnoseSite(admin: DbClient, body: Record<string, unknown>
 
   let pageUrl: string;
   try {
-    pageUrl = normalizePageUrl(rawUrl, siteDomain || undefined);
+    pageUrl = normalizePageUrl(rawUrl, preliminaryDomain || undefined);
   } catch (error) {
     throw new AltRequestError(
       "invalid_url",
@@ -1150,7 +1268,9 @@ async function handleDiagnoseSite(admin: DbClient, body: Record<string, unknown>
     );
   }
 
-  const allowedHosts = await loadAllowedHosts(admin, siteId, siteTarget);
+  // URL 的網域優先：即使下拉選單停在上一個站點，也能診斷正確的站點。
+  const context = await resolveSiteContext(admin, { siteId, siteTargetId, pageUrl });
+  const allowedHosts = context.allowedHosts;
   const maxBytes = resolveHtmlByteLimit(Deno.env.get("ALT_MAX_HTML_BYTES"));
   const diagnosed = await diagnoseSite(pageUrl, allowedHosts, { maxBytes });
 
@@ -1169,15 +1289,22 @@ async function handleDiagnoseSite(admin: DbClient, body: Record<string, unknown>
     ? detectPlatformFromHtml(diagnosed.html, diagnosed.finalUrl)
     : { platform: 'unknown' as const, evidence: [] as string[] };
 
-  const sitePlatformValue = await loadSitePlatform(admin, siteId);
-  const platform = siteTarget?.platform && siteTarget.platform !== "unknown"
-    ? siteTarget.platform
+  const sitePlatformValue = await loadSitePlatform(admin, context.siteId || siteId);
+  const platform = context.siteTarget?.platform && context.siteTarget.platform !== "unknown"
+    ? context.siteTarget.platform
     : platformInfo.platform !== "unknown"
       ? platformInfo.platform
       : normalizePlatform(sitePlatformValue);
 
   const errorCode = diagnosed.errorCode;
   const notes: string[] = [];
+  if (!context.matchedSite) {
+    notes.push(
+      `網域 ${hostOf(pageUrl) || '（未知）'} 不在「網站+系統」的已登記網域內；請加入該站點，或在站點 target 的 allowed hosts 加入。`,
+    );
+  } else if (context.matchedSite.id !== siteId) {
+    notes.push(`已按 URL 對應到站點「${context.matchedSite.name || context.matchedSite.id}」。`);
+  }
   if (summary) {
     notes.push(`可讀文字 ${summary.textChars} 字、段落 ${summary.paragraphCount} 個、圖片 ${summary.imageElements} 個。`);
   }
@@ -1212,7 +1339,10 @@ async function handleDiagnoseSite(admin: DbClient, body: Record<string, unknown>
     allowed_hosts: allowedHosts,
     hops,
     error_code: errorCode,
-    error_message: diagnosed.errorMessage,
+    error_message:
+      errorCode === "HOST_NOT_ALLOWED" || errorCode === "REDIRECT_HOST_NOT_ALLOWED"
+        ? withRegisteredHostsHint(diagnosed.errorMessage, allowedHosts)
+        : diagnosed.errorMessage,
     failure_class: failureClassOf(errorCode),
     suggestions: failureSuggestions(errorCode, {
       status: diagnosed.httpStatus,
@@ -1250,12 +1380,11 @@ async function handleAnalyze(
 
   const siteId = asString(body.site_id).trim();
   const siteTargetId = asString(body.site_target_id).trim();
-  const siteTarget = siteTargetId ? await loadSiteTargetById(admin, siteTargetId) : null;
-  const siteDomain = await loadSiteDomain(admin, siteId);
+  const preliminaryDomain = await loadSiteDomain(admin, siteId);
 
   let pageUrl: string;
   try {
-    pageUrl = normalizePageUrl(asString(body.url), siteDomain || undefined);
+    pageUrl = normalizePageUrl(asString(body.url), preliminaryDomain || undefined);
   } catch (error) {
     throw new AltRequestError(
       "invalid_url",
@@ -1263,6 +1392,12 @@ async function handleAnalyze(
       400,
     );
   }
+
+  // URL 的網域優先：貼任何已登記站點的 URL 都不應被下拉選單的上一個站點擋住，
+  // 分析結果也要記到正確站點（關鍵詞、站點 target、同步都用它）。
+  const siteContext = await resolveSiteContext(admin, { siteId, siteTargetId, pageUrl });
+  const effectiveSiteId = siteContext.siteId;
+  const siteTarget = siteContext.siteTarget;
 
   const requestedOffset = Math.max(0, Math.floor(asNumber(body.image_offset, 0)));
   const requestedLimit = Math.max(
@@ -1299,12 +1434,35 @@ async function handleAnalyze(
   }
   const limit = Math.max(1, Math.min(requestedLimit, remaining > 0 ? remaining : requestedLimit));
 
-  const allowedHosts = await loadAllowedHosts(admin, siteId, siteTarget);
+  const allowedHosts = siteContext.allowedHosts;
   const maxBytes = resolveHtmlByteLimit(Deno.env.get("ALT_MAX_HTML_BYTES"));
 
-  let fetched = await fetchPageHtml(pageUrl, allowedHosts, { maxBytes });
+  let fetched: Awaited<ReturnType<typeof fetchPageHtml>>;
+  try {
+    fetched = await fetchPageHtml(pageUrl, allowedHosts, { maxBytes });
+  } catch (error) {
+    if (
+      error instanceof AltFetchError &&
+      (error.code === "HOST_NOT_ALLOWED" || error.code === "REDIRECT_HOST_NOT_ALLOWED")
+    ) {
+      throw new AltFetchError(
+        error.code,
+        withRegisteredHostsHint(error.message, allowedHosts),
+        error.status,
+        error.hops,
+      );
+    }
+    throw error;
+  }
   let renderMode: "static" | "rendered" = "static";
   const notes: string[] = [];
+  if (!siteContext.matchedSite) {
+    notes.push(
+      `網域 ${hostOf(pageUrl) || '（未知）'} 不在「網站+系統」的已登記網域內；請先加入該站點，或在站點 target 的 allowed hosts 加入後重試。`,
+    );
+  } else if (siteContext.matchedSite.id !== siteId) {
+    notes.push(`已按 URL 對應到站點「${siteContext.matchedSite.name || siteContext.matchedSite.id}」。`);
+  }
 
   let analysis = analyzePage(fetched.html, fetched.finalUrl, {
     imageOffset: offset,
@@ -1369,7 +1527,7 @@ async function handleAnalyze(
 
   const keywordCandidates = await buildCandidatesForPage(
     admin,
-    siteId,
+    effectiveSiteId,
     pageUrl,
     analysis.page.canonical,
   );
@@ -1385,7 +1543,7 @@ async function handleAnalyze(
   }
 
   const detectedPlatform = detectPlatformFromHtml(fetched.html, fetched.finalUrl).platform;
-  const sitePlatformColumn = detectedPlatform !== "unknown" ? "" : await loadSitePlatform(admin, siteId);
+  const sitePlatformColumn = detectedPlatform !== "unknown" ? "" : await loadSitePlatform(admin, effectiveSiteId);
   const platform = siteTarget?.platform && siteTarget.platform !== "unknown"
     ? siteTarget.platform
     : detectedPlatform !== "unknown"
@@ -1422,7 +1580,7 @@ async function handleAnalyze(
     const { data, error } = await admin
       .from("alt_runs")
       .insert({
-        site_id: siteId || null,
+        site_id: effectiveSiteId || null,
         site_target_id: siteTarget?.id ?? null,
         page_url: pageUrl,
         page_host: analysis.page.host,
@@ -1743,7 +1901,7 @@ async function handleRegenerate(admin: DbClient, body: Record<string, unknown>) 
 
 async function handleVerify(admin: DbClient, body: Record<string, unknown>): Promise<AltVerifyResult> {
   const run = await loadRun(admin, asString(body.run_id));
-  const allowedHosts = await loadAllowedHosts(admin, run.site_id || "");
+  const allowedHosts = await loadAllowedHosts(admin);
   const fetched = await fetchPageHtml(run.page_url, allowedHosts);
   const analysis = analyzePage(fetched.html, fetched.finalUrl, { imageLimit: 500 });
   const suggestions = await loadSuggestions(admin, run.id);
@@ -1898,11 +2056,7 @@ async function handleVerifySync(
   const target = bundle.job.site_target_id
     ? await loadSiteTargetById(admin, String(bundle.job.site_target_id))
     : null;
-  const allowedHosts = await loadAllowedHosts(
-    admin,
-    String(bundle.job.site_id || target?.site_id || ""),
-    target,
-  );
+  const allowedHosts = await loadAllowedHosts(admin, target);
   return verifySync(admin, { jobId, allowedHosts });
 }
 

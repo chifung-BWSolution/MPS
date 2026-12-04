@@ -76,6 +76,7 @@ import {
   replaceRunHash,
   suggestionIdentity,
 } from './AltPilotUtils';
+import { findSiteForUrl } from '@/lib/altSiteTargets.ts';
 import { AltRunHistory } from './AltRunHistory';
 import { FramerPasteGuide } from './FramerPasteGuide';
 import { PageSummaryCard } from './PageSummaryCard';
@@ -666,9 +667,18 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         const site = sites.find((item) => item.id === effectiveSiteId);
         const normalized = normalizePageUrl(rawUrl, site?.domainUrl);
         setUrl(normalized);
+        // URL 的網域優先：貼任何已登記站點的 URL 都自動對應到該站點，
+        // 不再被下拉選單的上一個站點限制。
+        const matchedSite = findSiteForUrl(sites, normalized);
+        const targetSiteId = matchedSite?.id || effectiveSiteId;
+        if (matchedSite && matchedSite.id !== siteId) {
+          setSiteId(matchedSite.id);
+          toast.info(`已對應站點：${matchedSite.websiteName || matchedSite.id}`);
+        }
         const data = await invokeAltFunction<AltAnalyzeResponse>('analyze', {
-          site_id: effectiveSiteId || undefined,
-          site_target_id: siteTarget?.site_id === effectiveSiteId ? siteTarget?.id : undefined,
+          site_id: targetSiteId || undefined,
+          site_target_id:
+            matchedSite && siteTarget?.site_id === matchedSite.id ? siteTarget?.id : undefined,
           url: normalized,
           keyword: keyword || undefined,
         });

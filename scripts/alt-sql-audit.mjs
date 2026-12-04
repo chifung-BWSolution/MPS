@@ -112,17 +112,29 @@ if (!existsSync(v2File)) {
     }
   }
 
-  // DROP CONSTRAINT 只允許出現在 alt_suggestions 的 pg_constraint 迴圈內
+  // DROP CONSTRAINT 只允許 3 個：
+  //   1. 已知名稱的 alt_suggestions 舊唯一鍵
+  //   2. pg_constraint 迴圈的保險
+  //   3. 放寬 alt_settings.max_images_per_run 的 1–200 CHECK（改成 1–500）
   const dropConstraints = (sql.match(/\bdrop\s+constraint\b/gi) || []).length;
-  if (dropConstraints > 1) {
+  if (dropConstraints > 3) {
     failures.push(`v2: too many DROP CONSTRAINT (${dropConstraints})`);
   }
-  if (dropConstraints === 1) {
+  if (dropConstraints >= 1) {
+    if (!/drop\s+constraint\s+if\s+exists\s+alt_suggestions_run_id_image_url_key/i.test(sql)) {
+      failures.push('v2: missing guarded drop of alt_suggestions_run_id_image_url_key');
+    }
     if (!/'public\.alt_suggestions'::regclass/.test(sql)) {
       failures.push('v2: DROP CONSTRAINT is not scoped to public.alt_suggestions');
     }
     if (!/from\s+pg_constraint/i.test(sql)) {
       failures.push('v2: DROP CONSTRAINT is not guarded by pg_constraint lookup');
+    }
+    if (!/alt_settings_max_images_per_run_check/i.test(sql)) {
+      failures.push('v2: missing guarded drop of alt_settings max_images_per_run check');
+    }
+    if (!/'public\.alt_settings'::regclass/.test(sql)) {
+      failures.push('v2: alt_settings constraint change is not scoped to public.alt_settings');
     }
   }
 
