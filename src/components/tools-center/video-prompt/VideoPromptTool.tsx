@@ -277,7 +277,7 @@ export function VideoPromptTool() {
             className="mt-1 min-h-[180px] resize-y bg-[#fbfdff] text-[13px] leading-relaxed"
           />
 
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="mt-4 grid grid-cols-2 gap-3">
             <label className="text-[13px] font-medium">
               目標片長（秒）
               <Input
@@ -320,36 +320,35 @@ export function VideoPromptTool() {
                 ))}
               </select>
             </label>
-          </div>
-
-          <div className="mt-4">
-            <p className="text-[13px] font-medium">視覺風格 <span className="font-normal text-rose-600">必選</span></p>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  disabled={generating}
-                  className="mt-1 flex h-9 w-full items-center justify-between rounded-md border border-input bg-transparent px-3 text-left text-[13px] disabled:opacity-50"
-                >
-                  <span className={styleLabels.length === 0 ? 'text-muted-foreground' : ''}>{styleSummary}</span>
-                  <span className="text-[11px] text-muted-foreground">{styleLabels.length}/{VIDEO_VISUAL_STYLES.length}</span>
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent className="max-h-72 w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto">
-                {VIDEO_VISUAL_STYLES.map((style) => (
-                  <DropdownMenuCheckboxItem
-                    key={style}
-                    checked={styleLabels.includes(style)}
-                    onSelect={(event) => {
-                      event.preventDefault();
-                      toggleStyle(style);
-                    }}
+            <div>
+              <p className="text-[13px] font-medium">視覺風格 <span className="font-normal text-muted-foreground">必選</span></p>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    disabled={generating}
+                    className="mt-1 flex h-9 w-full items-center justify-between rounded-md border border-input bg-transparent px-3 text-left text-[13px] disabled:opacity-50"
                   >
-                    {style}
-                  </DropdownMenuCheckboxItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
+                    <span className={styleLabels.length === 0 ? 'text-muted-foreground' : ''}>{styleSummary}</span>
+                    <span className="text-[11px] text-muted-foreground">{styleLabels.length}/{VIDEO_VISUAL_STYLES.length}</span>
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="max-h-72 w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto">
+                  {VIDEO_VISUAL_STYLES.map((style) => (
+                    <DropdownMenuCheckboxItem
+                      key={style}
+                      checked={styleLabels.includes(style)}
+                      onSelect={(event) => {
+                        event.preventDefault();
+                        toggleStyle(style);
+                      }}
+                    >
+                      {style}
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
 
           <div className="mt-4">
@@ -424,7 +423,7 @@ export function VideoPromptTool() {
             </p>
           </div>
 
-          <div className="mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-border/60 pt-4">
+          <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
             <div className="flex items-center gap-2">
               {generating && (
                 <button
@@ -452,9 +451,6 @@ export function VideoPromptTool() {
               {validation.issues[0].message}
             </p>
           )}
-          <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
-            只生成提示詞，不呼叫影片模型，也不寫入資料庫。請勿輸入未公開的客戶資料。
-          </p>
         </section>
 
         <div className="space-y-4">
