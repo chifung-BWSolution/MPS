@@ -1301,7 +1301,9 @@ async function handleDiagnoseSite(admin: DbClient, body: Record<string, unknown>
   const notes: string[] = [];
   if (!context.matchedSite) {
     notes.push(
-      `網域 ${hostOf(pageUrl) || '（未知）'} 不在「網站+系統」的已登記網域內；請加入該站點，或在站點 target 的 allowed hosts 加入。`,
+      context.siteTarget
+        ? `網域 ${hostOf(pageUrl) || '（未知）'} 未登記在「網站+系統」，但已用站點 target 的 allowed hosts 處理。`
+        : `網域 ${hostOf(pageUrl) || '（未知）'} 不在「網站+系統」的已登記網域內；請加入該站點，或在站點 target 的 allowed hosts 加入。`,
     );
   } else if (context.matchedSite.id !== siteId) {
     notes.push(`已按 URL 對應到站點「${context.matchedSite.name || context.matchedSite.id}」。`);
@@ -1459,7 +1461,9 @@ async function handleAnalyze(
   const notes: string[] = [];
   if (!siteContext.matchedSite) {
     notes.push(
-      `網域 ${hostOf(pageUrl) || '（未知）'} 不在「網站+系統」的已登記網域內；請先加入該站點，或在站點 target 的 allowed hosts 加入後重試。`,
+      siteTarget
+        ? `網域 ${hostOf(pageUrl) || '（未知）'} 未登記在「網站+系統」，但已用站點 target 的 allowed hosts 處理（site_id=${siteTarget.site_id || '未綁定'}）。`
+        : `網域 ${hostOf(pageUrl) || '（未知）'} 不在「網站+系統」的已登記網域內；請先加入該站點，或在站點 target 的 allowed hosts 加入後重試。`,
     );
   } else if (siteContext.matchedSite.id !== siteId) {
     notes.push(`已按 URL 對應到站點「${siteContext.matchedSite.name || siteContext.matchedSite.id}」。`);

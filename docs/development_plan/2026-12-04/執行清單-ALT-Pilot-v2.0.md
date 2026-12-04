@@ -5,7 +5,7 @@
 
 > 狀態標記：`[x]` 已完成（含 production 部署）；`[ ]` 未完成或仍需要你批准
 > （Publish、批量同步、需要外網或正式 JWT 的驗收）。
-> 2026-12-04 21:2x：已按方案 A 套用 v2 migration、部署 `alt-pilot` v33、push 前端。
+> 2026-12-04 21:3x：已按方案 A 套用 v2 migration、部署 `alt-pilot` v34、push 前端。
 
 ## P0：站點連線與診斷
 
@@ -64,7 +64,7 @@
 - [ ] 測試站同步讀回一致率 100%，重複同步不產生重複寫入或覆蓋新內容。（需真實測試站與批准）
 - [x] 確認前端、log、CSV、localStorage、ALT 表均無 token。（程式審查；新增表無 token 欄位、token 只放 header）
 - [x] 更新功能文件、錯誤碼、OAuth／Custom App 設定指南及回滾方式。（`實作記錄-ALT-Pilot-v2.0.md`）
-- [x] 部署、push 已取得批准並完成：migration 已套用、`alt-pilot` v33 已部署、前端已 push。
+- [x] 部署、push 已取得批准並完成：migration 已套用、`alt-pilot` v34 已部署、前端已 push。
 - [ ] Publish、批量同步仍須逐次批准；站點 target 保持 `sync_enabled=false`。
 
 ## 註記
