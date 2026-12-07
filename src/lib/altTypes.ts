@@ -79,7 +79,12 @@ export type AltRenderMode = 'static' | 'rendered';
  */
 export interface AltPlatformMeta {
   shopify_shop_domain: string;
-  framer_project_id: string;
+  /**
+   * 公開 HTML 的 Framer **site id**（framerusercontent.com/sites/<id>）。
+   * 這不是 Framer project id，不可拿去組 https://framer.com/projects/<id>；
+   * 編輯器 project id 只從已確認的 alt_site_targets 讀。
+   */
+  framer_site_id: string;
   canonical_url: string;
   /** 哪些 HTML 特徵提供了這些值，方便診斷。 */
   evidence: string[];

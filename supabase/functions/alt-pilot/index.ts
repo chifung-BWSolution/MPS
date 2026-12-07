@@ -782,7 +782,7 @@ async function persistPlatformMeta(
   clearWhenEmpty = false,
 ): Promise<boolean> {
   if (!runId) return false;
-  const hasValue = Boolean(meta.shopify_shop_domain || meta.framer_project_id);
+  const hasValue = Boolean(meta.shopify_shop_domain || meta.framer_site_id);
   if (!hasValue && !clearWhenEmpty) return false;
   const { error } = await admin
     .from("alt_runs")
@@ -1675,7 +1675,7 @@ async function handleAnalyze(
       admin,
       run.id,
       platformMeta,
-      Boolean(existingRun?.platform_meta?.shopify_shop_domain || existingRun?.platform_meta?.framer_project_id),
+      Boolean(existingRun?.platform_meta?.shopify_shop_domain || existingRun?.platform_meta?.framer_site_id),
     )
   ) {
     run = { ...run, platform_meta: platformMeta };

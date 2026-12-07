@@ -116,7 +116,7 @@ function extractShopifyShopDomain(html: string): string {
   return '';
 }
 
-function extractFramerProjectId(html: string): string {
+function extractFramerSiteId(html: string): string {
   const siteMatch = /framerusercontent\.com\/sites\/([A-Za-z0-9]+)/i.exec(html);
   const fromSite = normalizeFramerProjectId(siteMatch?.[1]);
   if (fromSite) return fromSite;
@@ -134,7 +134,7 @@ function extractFramerProjectId(html: string): string {
 export function emptyAltPlatformMeta(): AltPlatformMeta {
   return {
     shopify_shop_domain: '',
-    framer_project_id: '',
+    framer_site_id: '',
     canonical_url: '',
     evidence: [],
   };
@@ -149,15 +149,15 @@ export function extractPlatformMeta(html: string, finalUrl: string): AltPlatform
     const shopifyShopDomain = extractShopifyShopDomain(source);
     if (shopifyShopDomain) evidence.push('Shopify.shop');
 
-    const framerProjectId = extractFramerProjectId(source);
-    if (framerProjectId) evidence.push('Framer site');
+    const framerSiteId = extractFramerSiteId(source);
+    if (framerSiteId) evidence.push('Framer site');
 
     const canonicalUrl = extractCanonicalUrl(source, finalUrl);
     if (canonicalUrl) evidence.push('canonical URL');
 
     return {
       shopify_shop_domain: shopifyShopDomain,
-      framer_project_id: framerProjectId,
+      framer_site_id: framerSiteId,
       canonical_url: canonicalUrl,
       evidence: evidence.slice(0, 8),
     };
@@ -181,7 +181,8 @@ export function normalizeAltPlatformMeta(value: unknown): AltPlatformMeta {
 
   return {
     shopify_shop_domain: normalizeShopifyShopDomain(record.shopify_shop_domain),
-    framer_project_id: normalizeFramerProjectId(record.framer_project_id),
+    // 舊資料把 site id 存在 framer_project_id；讀回時統一成 framer_site_id。
+    framer_site_id: normalizeFramerProjectId(record.framer_site_id ?? record.framer_project_id),
     canonical_url: safeHttpUrl(record.canonical_url),
     evidence,
   };

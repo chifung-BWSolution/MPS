@@ -70,7 +70,7 @@ export function inferAltFillPlatform(input: {
   if (target?.platform && target.platform !== 'unknown') return target.platform;
 
   const hasShopify = Boolean(input.runMeta?.shopify_shop_domain);
-  const hasFramer = Boolean(input.runMeta?.framer_project_id);
+  const hasFramer = Boolean(input.runMeta?.framer_site_id);
   if (hasShopify && hasFramer) {
     return input.runPlatform === 'shopify' ? 'shopify' : 'framer';
   }
@@ -162,13 +162,10 @@ function safeFramerProjectUrl(raw: unknown): string {
 
 function framerProjectBase(
   target: AltSiteTargetRow | null | undefined,
-  meta: AltPlatformMeta | null | undefined,
 ): string {
   const fromUrl = safeFramerProjectUrl(target?.framer_project_url);
   if (fromUrl) return fromUrl;
-  const id =
-    normalizeFramerProjectId(target?.framer_project_id) ||
-    normalizeFramerProjectId(meta?.framer_project_id);
+  const id = normalizeFramerProjectId(target?.framer_project_id);
   return id ? `https://framer.com/projects/${id}` : '';
 }
 
@@ -265,9 +262,13 @@ export function resolveAltFillTarget(input: {
   }
 
   if (platform === 'framer') {
-    const project = framerProjectBase(input.siteTarget, input.runMeta);
+    const project = framerProjectBase(input.siteTarget);
     if (!project) {
-      return publicFallback(platform, pageUrl, '缺少 Framer project id／URL，無法開啟專案');
+      return publicFallback(
+        platform,
+        pageUrl,
+        '尚未在站點 target 對應 Framer project（公開 HTML 的 sites/<id> 不是 project id），開公開頁',
+      );
     }
 
     const nodeId = framerNodeId(input.suggestion, input.syncItem);

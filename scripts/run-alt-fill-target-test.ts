@@ -76,7 +76,7 @@ function framerTarget(patch: Partial<AltSiteTargetRow> = {}): AltSiteTargetRow {
     'https://www.bwteam.com/',
   );
   assert.equal(meta.shopify_shop_domain, 'bwteam.myshopify.com');
-  assert.equal(meta.framer_project_id, '');
+  assert.equal(meta.framer_site_id, '');
   assert.equal(meta.canonical_url, 'https://www.bwteam.com/');
   assert.ok(meta.evidence.includes('Shopify.shop'));
 }
@@ -86,7 +86,7 @@ function framerTarget(patch: Partial<AltSiteTargetRow> = {}): AltSiteTargetRow {
     '<meta name="framer-search-index" content="https://framerusercontent.com/sites/5CQGO9JikGSjOCRugZFa5m/searchIndex.json">',
     'https://artdimensions.asia/',
   );
-  assert.equal(meta.framer_project_id, '5CQGO9JikGSjOCRugZFa5m');
+  assert.equal(meta.framer_site_id, '5CQGO9JikGSjOCRugZFa5m');
   assert.equal(meta.shopify_shop_domain, '');
 }
 
@@ -94,7 +94,7 @@ function framerTarget(patch: Partial<AltSiteTargetRow> = {}): AltSiteTargetRow {
   const meta = extractPlatformMeta('<html><head><title>No platform</title></head></html>', 'https://example.com/');
   assert.deepEqual(meta, {
     shopify_shop_domain: '',
-    framer_project_id: '',
+    framer_site_id: '',
     canonical_url: 'https://example.com/',
     evidence: ['canonical URL'],
   });
@@ -111,11 +111,11 @@ function framerTarget(patch: Partial<AltSiteTargetRow> = {}): AltSiteTargetRow {
   assert.deepEqual(
     normalizeAltPlatformMeta({
       shopify_shop_domain: 'javascript:alert(1)',
-      framer_project_id: 'x',
+      framer_site_id: 'x',
       canonical_url: 'data:text/html,hi',
       evidence: ['ok', 1, 'x'.repeat(200)],
     }),
-    { shopify_shop_domain: '', framer_project_id: '', canonical_url: '', evidence: ['ok'] },
+    { shopify_shop_domain: '', framer_site_id: '', canonical_url: '', evidence: ['ok'] },
   );
 }
 
@@ -312,7 +312,7 @@ function framerTarget(patch: Partial<AltSiteTargetRow> = {}): AltSiteTargetRow {
   assert.equal(
     inferAltFillPlatform({
       siteTarget: null,
-      runMeta: { ...emptyAltPlatformMeta(), framer_project_id: '5CQGO9JikGSjOCRugZFa5m' },
+      runMeta: { ...emptyAltPlatformMeta(), framer_site_id: '5CQGO9JikGSjOCRugZFa5m' },
       runPlatform: 'shopify',
     }),
     'framer',
@@ -323,7 +323,7 @@ function framerTarget(patch: Partial<AltSiteTargetRow> = {}): AltSiteTargetRow {
       runMeta: {
         ...emptyAltPlatformMeta(),
         shopify_shop_domain: 'bwteam.myshopify.com',
-        framer_project_id: '5CQGO9JikGSjOCRugZFa5m',
+        framer_site_id: '5CQGO9JikGSjOCRugZFa5m',
       },
       runPlatform: 'framer',
     }),
@@ -335,7 +335,7 @@ function framerTarget(patch: Partial<AltSiteTargetRow> = {}): AltSiteTargetRow {
       runMeta: {
         ...emptyAltPlatformMeta(),
         shopify_shop_domain: 'bwteam.myshopify.com',
-        framer_project_id: '5CQGO9JikGSjOCRugZFa5m',
+        framer_site_id: '5CQGO9JikGSjOCRugZFa5m',
       },
       runPlatform: 'shopify',
     }),
