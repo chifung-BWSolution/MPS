@@ -116,12 +116,23 @@ interface WizardStepMeta {
 }
 
 const WIZARD_STEPS: readonly WizardStepMeta[] = [
-  { key: 'site', label: '選站', hint: '從站點主檔挑一個網站' },
-  { key: 'sections', label: '欄目', hint: '文章要發到哪個欄目' },
-  { key: 'voice', label: '語言與語氣', hint: 'Locale、讀者、禁用詞' },
-  { key: 'cadence', label: '節奏與發布', hint: '頻率、時間、發布模式' },
-  { key: 'test', label: '連線測試', hint: '基本設定 → 首頁可開啟 → 網站地圖 → 登入憑證' },
+  { key: 'site', label: '選擇網站與領域', hint: '從官網主檔挑選，並選領域' },
+  { key: 'sections', label: '選擇欄目', hint: '文章要發到哪個欄目' },
+  { key: 'voice', label: '品牌語氣', hint: '讀者、語氣與不能寫的話' },
+  { key: 'cadence', label: '發佈方式與頻率', hint: '自動發佈、手動複製或存草稿，以及每週哪幾天' },
+  { key: 'test', label: '測試連線並啟用', hint: '綠燈後就可以開始；進階 SEO 會套用預設值' },
 ];
+
+const WIZARD_PHASES: readonly { label: string; hint: string; steps: readonly number[] }[] = [
+  { label: '選擇網站與領域', hint: '挑選官網、領域與欄目', steps: [0, 1] },
+  { label: '設定發佈方式與頻率', hint: '自動發佈、手動複製或存草稿', steps: [2, 3] },
+  { label: '測試連線並啟用', hint: '綠燈即完成', steps: [4] },
+];
+
+function wizardPhaseIndex(step: number): number {
+  const found = WIZARD_PHASES.findIndex((phase) => phase.steps.includes(step));
+  return found >= 0 ? found : 0;
+}
 
 const LAST_STEP = WIZARD_STEPS.length - 1;
 
@@ -188,19 +199,19 @@ function StepBar({
   onSelect: (index: number) => void;
 }) {
   return (
-    <ol className="grid gap-2 sm:grid-cols-5">
-      {WIZARD_STEPS.map((meta, index) => {
-        const done = index < current;
-        const active = index === current;
-        // 只允許點回上一步（往前請用「下一步」，確保每一步都通過驗證）
-        const reachable = index <= current;
+    <ol className="grid gap-2 sm:grid-cols-3">
+      {WIZARD_PHASES.map((meta, index) => {
+        const phaseStep = meta.steps[0] ?? 0;
+        const done = wizardPhaseIndex(current) > index;
+        const active = wizardPhaseIndex(current) === index;
+        const reachable = phaseStep <= current;
         return (
-          <li key={meta.key}>
+          <li key={meta.label}>
             <button
               type="button"
               disabled={!reachable}
-              onClick={() => onSelect(index)}
-              title={reachable ? `回到第 ${index + 1} 步：${meta.label}` : `請用「下一步」前往第 ${index + 1} 步`}
+              onClick={() => onSelect(phaseStep)}
+              title={reachable ? meta.hint : '請用「下一步」繼續'}
               className={cn(
                 'flex w-full items-start gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors',
                 active
@@ -712,8 +723,8 @@ export function SiteWizard({ navigate }: ContentViewProps) {
 
   const pageHeader = (
     <ContentPageHeader
-      title="接入新站"
-      subtitle="5 步完成接入：選站 → 欄目 → 語言與語氣 → 節奏與發布 → 連線測試。每一步都可回頭修改，資料不會丟。"
+      title="接入新網站"
+      subtitle="3 步完成：選擇網站與領域、設定發佈方式與頻率、測試連線並啟用。進階 SEO 會自動套用，不必手填。"
       actions={
         <Button variant="outline" size="sm" onClick={() => navigate('seo', 'sites')}>
           <ArrowLeft size={13} />
@@ -786,10 +797,10 @@ export function SiteWizard({ navigate }: ContentViewProps) {
     return (
       <div className="space-y-5">
         {pageHeader}
-        <div className="grid gap-2 sm:grid-cols-5">
-          {WIZARD_STEPS.map((meta) => (
+        <div className="grid gap-2 sm:grid-cols-3">
+          {WIZARD_PHASES.map((meta) => (
             <div
-              key={meta.key}
+              key={meta.label}
               className="h-14 animate-pulse rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card"
             />
           ))}
@@ -1539,7 +1550,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
         <div className="min-w-0 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
           <div className="flex flex-wrap items-center gap-2 border-b border-[rgba(13,26,45,0.08)] px-4 py-2.5">
             <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10.5px] font-bold text-teal-700">
-              步驟 {step + 1} / {WIZARD_STEPS.length}
+              第 {wizardPhaseIndex(step) + 1} 步 / {WIZARD_PHASES.length}
             </span>
             <h2 className="text-[14px] font-bold text-[#0d1a2d]">{WIZARD_STEPS[step].label}</h2>
             <span className="text-[11.5px] text-muted-foreground">{WIZARD_STEPS[step].hint}</span>

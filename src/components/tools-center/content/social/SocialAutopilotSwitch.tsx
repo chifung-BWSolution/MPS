@@ -55,12 +55,14 @@ export function SocialAutopilotSwitch({ className }: { className?: string }) {
         {loading ? '讀取中' : enabled ? '運行中' : '已暫停'}
       </span>
       {acting && <Loader2 size={12} className="animate-spin text-slate-400" />}
-      <Switch
-        checked={enabled}
-        disabled={!canManage || acting || loading}
-        onCheckedChange={(next) => void handleToggle(next)}
-        aria-label="切換自動營運"
-      />
+      {canManage ? (
+        <Switch
+          checked={enabled}
+          disabled={acting || loading}
+          onCheckedChange={(next) => void handleToggle(next)}
+          aria-label="切換自動營運"
+        />
+      ) : null}
     </div>
   );
 }

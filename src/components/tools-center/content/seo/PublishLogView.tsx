@@ -34,8 +34,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { ContentViewProps } from '@/lib/contentNavigation.ts';
-import { pageMeta } from '@/lib/contentNavigation.ts';
+import { pageMeta, type ContentViewProps } from '@/lib/contentNavigation.ts';
 import type { ContentPublishAction, ContentPublishLog } from '@/lib/contentTypes.ts';
 import { can } from '@/lib/contentPermissions.ts';
 import { formatZoneDateTime } from '@/lib/contentFormat.ts';
@@ -60,6 +59,8 @@ import { ContentPageHeader } from '../shell/ContentPageHeader';
 import { ContentEmptyState } from '../shell/ContentEmptyState';
 import { ContentStatusPill } from '../shell/ContentStatusPill';
 import { SiteSelect } from '../shared/SiteSelect';
+
+type PublishLogTab = 'pending' | 'logs';
 
 const LOG_PAGE_SIZE = 15;
 const DAY_MS = 86_400_000;
@@ -175,7 +176,11 @@ function httpToneClass(status: number | null): string {
   return 'text-teal-700';
 }
 
-export function PublishLogView({ route, navigate }: ContentViewProps) {
+export function PublishLogView({
+  route,
+  navigate,
+  initialTab = 'pending',
+}: ContentViewProps & { initialTab?: PublishLogTab }) {
   const meta = pageMeta(route);
   const { systemUser } = useAuth();
   const role = systemUser?.role ?? null;
@@ -197,7 +202,7 @@ export function PublishLogView({ route, navigate }: ContentViewProps) {
     actingArticleId,
   } = useContentPublishLogs();
 
-  const [tab, setTab] = useState<'pending' | 'logs'>('pending');
+  const [tab, setTab] = useState<PublishLogTab>(initialTab);
   const [selectedSiteId, setSelectedSiteId] = useState<string | null>(null);
   const [actionFilter, setActionFilter] = useState<'all' | ContentPublishAction>('all');
   const [resultFilter, setResultFilter] = useState<ResultFilter>('all');
@@ -751,7 +756,7 @@ export function PublishLogView({ route, navigate }: ContentViewProps) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList>
             <TabsTrigger value="pending" className="gap-1.5">
-              待回填
+              待我發佈
               <span
                 className={cn(
                   'rounded-full px-1.5 text-[10px] font-semibold',
@@ -769,7 +774,7 @@ export function PublishLogView({ route, navigate }: ContentViewProps) {
               )}
             </TabsTrigger>
             <TabsTrigger value="logs" className="gap-1.5">
-              回執紀錄
+              發佈紀錄
               <span className="rounded-full bg-slate-100 px-1.5 text-[10px] font-semibold text-slate-500">
                 {logs.length}
               </span>

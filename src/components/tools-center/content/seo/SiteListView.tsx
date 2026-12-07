@@ -52,7 +52,6 @@ import {
   ADAPTER_LABEL,
   CADENCE_FREQUENCY_LABEL,
   PUBLISH_MODE_LABEL,
-  TIER_LABEL,
 } from '@/lib/contentState';
 import { domainFromUrl, formatZoneDateTime } from '@/lib/contentFormat';
 import { contentErrorMessage } from '@/lib/contentApi';
@@ -62,7 +61,6 @@ import {
   type ContentListFocus,
   type ContentSiteStatus,
   type ContentSiteWithProfile,
-  type ContentTier,
 } from '@/lib/contentTypes';
 import type { ContentViewProps } from '@/lib/contentNavigation';
 import {
@@ -74,12 +72,6 @@ import {
   setSiteStatus,
   type ContentSiteTodayCounts,
 } from '@/hooks/useContentSites';
-
-const TIER_BADGE_CLASS: Record<ContentTier, string> = {
-  A1: 'bg-teal-600 text-white',
-  A2: 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200',
-  B: 'bg-slate-100 text-slate-600',
-};
 
 const SITE_STATUS_LABEL: Record<ContentSiteStatus, string> = {
   active: '啟用中',
@@ -195,15 +187,6 @@ function SiteCard({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span
-            title={TIER_LABEL[site.tier] ?? site.tier}
-            className={cn(
-              'inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10.5px] font-bold leading-4',
-              TIER_BADGE_CLASS[site.tier],
-            )}
-          >
-            {site.tier}
-          </span>
           <ContentStatusPill status={site.health} machine="health" />
           {looksLikeBeauty100 && (
             <ContentStatusPill
@@ -379,15 +362,6 @@ function Beauty100SiteCard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span
-              title={TIER_LABEL[site.tier] ?? site.tier}
-              className={cn(
-                'inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10.5px] font-bold leading-4',
-                TIER_BADGE_CLASS[site.tier],
-              )}
-            >
-              {site.tier}
-            </span>
             <ContentStatusPill status={site.health} machine="health" />
             <ContentStatusPill
               label={configured ? 'Beauty100 自動發佈' : '尚未啟用自動發佈'}
@@ -697,8 +671,8 @@ export function SiteListView({ navigate }: ContentViewProps) {
 
   const header = (
     <ContentPageHeader
-      title="內容自動化 · 站點"
-      subtitle="接入網站、設定節奏與 SEO 預設；健康狀態、今日產出與待處理事項一眼看見。"
+      title="官網站點"
+      subtitle="接入官網、看連線是否正常、今天發了幾篇。進階的 SEO 模板會自動套用，不必在這裡填。"
       actions={
         <>
           <Button

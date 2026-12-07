@@ -158,11 +158,9 @@ import { SeoDefaultsForm } from './SeoDefaultsForm';
 // ============================================================
 
 const TAB_ITEMS = [
-  { value: 'settings', label: '設定', icon: Settings2 },
-  { value: 'sections', label: '欄目', icon: LayoutList },
-  { value: 'keywords', label: '關鍵字', icon: KeyRound },
-  { value: 'articles', label: '文章', icon: FileText },
-  { value: 'health', label: '健康', icon: Activity },
+  { value: 'settings', label: '基本與發佈設定', icon: Settings2 },
+  { value: 'health', label: '連線健康', icon: Activity },
+  { value: 'content', label: '網站文章與關鍵字', icon: FileText },
 ] as const;
 
 type DetailTab = (typeof TAB_ITEMS)[number]['value'];
@@ -2609,8 +2607,8 @@ export function SiteDetailView({ route, navigate }: ContentViewProps) {
                 >
                   <Icon size={13} />
                   {item.label}
-                  {item.value === 'sections' && sectionCounts.total > 0 && (
-                    <span className="rounded bg-slate-100 px-1 text-[10px] font-bold text-slate-500">
+                  {item.value === 'settings' && sectionCounts.total > 0 && (
+                    <span className="rounded bg-slate-100 px-1 text-[10px] font-bold text-slate-600">
                       {sectionCounts.total}
                     </span>
                   )}
@@ -2648,25 +2646,26 @@ export function SiteDetailView({ route, navigate }: ContentViewProps) {
               onConfirm={() => void handleRemoveSite()}
             />
             <div className="mt-3">
-              <SeoDefaultsCard site={site} canManageSites={canManageSites} onSaved={refresh} />
+              <SectionsTab
+                site={site}
+                sections={sections}
+                canManageSites={canManageSites}
+                onRefresh={refresh}
+              />
             </div>
+            <details className="mt-3 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
+              <summary className="cursor-pointer px-4 py-3 text-[13px] font-semibold text-[#0d1a2d]">
+                進階技術設定
+              </summary>
+              <div className="border-t border-[rgba(13,26,45,0.06)] px-2 py-3">
+                <SeoDefaultsCard site={site} canManageSites={canManageSites} onSaved={refresh} />
+              </div>
+            </details>
           </TabsContent>
 
-          <TabsContent value="sections" className="mt-0">
-            <SectionsTab
-              site={site}
-              sections={sections}
-              canManageSites={canManageSites}
-              onRefresh={refresh}
-            />
-          </TabsContent>
-
-          <TabsContent value="keywords" className="mt-0">
-            <KeywordsTab site={site} navigate={navigate} />
-          </TabsContent>
-
-          <TabsContent value="articles" className="mt-0">
+          <TabsContent value="content" className="mt-0 space-y-3">
             <ArticlesTab site={site} navigate={navigate} />
+            <KeywordsTab site={site} navigate={navigate} />
           </TabsContent>
 
           <TabsContent value="health" className="mt-0">

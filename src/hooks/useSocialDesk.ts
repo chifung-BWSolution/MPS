@@ -161,7 +161,9 @@ export interface SocialDeskHook {
   error: string | null;
   missingSchema: boolean;
   refresh: () => Promise<void>;
-  createEvent: (input: SocialDeskCreateEventInput) => Promise<void>;
+  createEvent: (
+    input: SocialDeskCreateEventInput,
+  ) => Promise<{ eventId: string | null; postId: string | null }>;
   generateNow: (eventId: string) => Promise<void>;
   review: (
     postId: string,
@@ -434,12 +436,23 @@ export function useSocialDesk(): SocialDeskHook {
       if (!title) throw new Error('請輸入熱點標題');
       const url = (input.url || '').trim();
       const summary = (input.summary || '').trim();
-      await runMutation('create_event', {
+      const payload = await runMutation('create_event', {
         action: 'create_event',
         title,
         ...(url ? { url } : {}),
         ...(summary ? { summary } : {}),
       });
+      const record = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const event = record.event && typeof record.event === 'object'
+        ? (record.event as Record<string, unknown>)
+        : null;
+      const posts = Array.isArray(record.posts) ? record.posts : [];
+      const firstPost = posts[0] && typeof posts[0] === 'object'
+        ? (posts[0] as Record<string, unknown>)
+        : null;
+      const eventId = typeof event?.id === 'string' ? event.id : null;
+      const postId = typeof firstPost?.id === 'string' ? firstPost.id : null;
+      return { eventId, postId };
     },
     [runMutation],
   );

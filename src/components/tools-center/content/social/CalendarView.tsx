@@ -202,7 +202,7 @@ export function CalendarView({ navigate }: ContentViewProps) {
   return (
     <div className="space-y-4">
       <ContentPageHeader
-        title="發佈日曆"
+        title="週日曆"
         subtitle="拖動批次改期（預設 10:00）；已發佈或有待發的批次不可拖。"
         actions={
           <>

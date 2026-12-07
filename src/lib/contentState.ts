@@ -299,9 +299,9 @@ export const ADAPTER_REQUIRES_COVER: Readonly<Record<string, boolean>> = {
 };
 
 export const PUBLISH_MODE_LABEL: Record<string, string> = {
-  manual: '人工發佈',
-  draft: '建立草稿',
-  direct: '直接公開',
+  manual: '手動複製發佈',
+  draft: '自動存為草稿',
+  direct: '自動發佈',
 };
 
 // ============================================================
@@ -327,9 +327,9 @@ export const ADAPTER_OPTION_LABEL: Record<string, string> = {
 };
 
 export const PUBLISH_MODE_OPTION_LABEL: Record<string, string> = {
-  manual: '人工發佈（下載內容包，自己貼上網站）',
-  draft: '建立草稿（自動送進官網草稿匣，確認後再公開）',
-  direct: '直接公開（自動發佈到官網）',
+  manual: '手動複製發佈（複製內容，自己貼上網站後回填連結）',
+  draft: '自動存為草稿（送進官網草稿匣，確認後再公開）',
+  direct: '自動發佈（到點直接發到官網）',
 };
 
 export const SECTION_TYPE_OPTION_LABEL: Record<string, string> = {

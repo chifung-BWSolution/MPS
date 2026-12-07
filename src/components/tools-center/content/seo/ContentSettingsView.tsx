@@ -74,23 +74,23 @@ const MODEL_DESCRIPTION: Record<string, string> = {
 const BREAKER_OPTIONS: { value: ContentBreakerMode; label: string; description: string }[] = [
   {
     value: 'full',
-    label: '完整生成（full）',
-    description: 'LLM 全文、SEO 評分與配圖全部執行；預設值，品質最好。',
+    label: '完整模式',
+    description: '文章、品質檢查與配圖都照常做。品質最好，也最花 AI 額度。',
   },
   {
     value: 'single_score',
-    label: '單次評分（single_score）',
-    description: '降一級：只做一次 SEO 評分，跳過重複評分呼叫以節省 token。',
+    label: '精簡檢查',
+    description: '文章照常寫，品質檢查只做一次，少花一些額度。',
   },
   {
     value: 'vector_only',
-    label: '只用圖卡（vector_only）',
-    description: '再降一級：配圖只產 SVG 圖卡，不呼叫外部模型／抓取。',
+    label: '僅用圖卡',
+    description: '配圖只用系統圖卡，不再額外產生圖片。',
   },
   {
     value: 'fetch_only',
-    label: '只抓取（fetch_only）',
-    description: '最低一級：只抓取與排程資料，不呼叫 LLM（額度用盡時的最後一級）。',
+    label: '暫停 AI 生成',
+    description: '只保留抓熱點與排程，不再呼叫 AI 寫文。額度用盡時用這一檔。',
   },
 ];
 
@@ -428,8 +428,8 @@ export function ContentSettingsView({ navigate }: ContentViewProps) {
             SEO · 全域設定
           </span>
         }
-        title="內容自動化 · 設定"
-        subtitle="模型、每日上限、熔斷與每日日報。儲存後即時生效；出廠每日篇數上限為 0（不自動生成），需由人明確開啟。"
+        title="AI 模型與安全上限"
+        subtitle="選擇生成模型、每天最多寫幾篇，以及省錢保護模式。儲存後立即生效。出廠每天 0 篇，要由人打開才會自動生成。"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -471,7 +471,7 @@ export function ContentSettingsView({ navigate }: ContentViewProps) {
         <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-amber-900">
           <ShieldAlert size={15} className="mt-0.5 shrink-0" />
           <p>
-            目前角色為「{describeRole(systemUser?.role)}」，只能檢視全域設定。修改模型、每日上限、熔斷與日報需要管理層權限。
+            目前角色為「{describeRole(systemUser?.role)}」，只能查看。修改模型、每日上限、省錢保護與日報需要管理層權限。
           </p>
         </div>
       )}
@@ -673,19 +673,19 @@ export function ContentSettingsView({ navigate }: ContentViewProps) {
           {/* 3. 熔斷 */}
           <SectionCard
             icon={ShieldAlert}
-            title="熔斷（breaker_mode）"
-            description="成本／錯誤時的降級階梯：full → single_score → vector_only → fetch_only。設定值即時生效，實際判定由 worker 執行。"
+            title="省錢保護模式"
+            description="額度不夠或錯誤變多時，系統會少做一些事。由完整模式降到精簡檢查、僅用圖卡，最後可以暫停 AI 生成。"
           >
             <div className="grid gap-4 md:grid-cols-[minmax(0,320px)_minmax(0,1fr)] md:items-start">
               <div className="space-y-1.5">
-                <FieldLabel>熔斷模式</FieldLabel>
+                <FieldLabel>保護檔位</FieldLabel>
                 <Select
                   value={draft.breaker_mode}
                   onValueChange={(value) => update({ breaker_mode: value as ContentBreakerMode })}
                   disabled={!canManage || saving}
                 >
                   <SelectTrigger className="h-9 text-[13px]">
-                    <SelectValue placeholder="選擇熔斷模式" />
+                    <SelectValue placeholder="選擇保護檔位" />
                   </SelectTrigger>
                   <SelectContent>
                     {BREAKER_OPTIONS.map((option) => (

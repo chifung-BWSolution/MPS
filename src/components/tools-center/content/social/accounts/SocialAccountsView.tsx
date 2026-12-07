@@ -491,12 +491,19 @@ function AccountsTable({
 // 主頁
 // ============================================================
 
-export function SocialAccountsView({ route, navigate }: ContentViewProps) {
+export function SocialAccountsView({
+  route,
+  navigate,
+  presentation = 'full',
+}: ContentViewProps & { presentation?: 'full' | 'groups' | 'accounts' }) {
   const { systemUser } = useAuth();
   // 組／帳號管理屬站點層設定，只有管理層可改；寫手只能看與送審文章
   const canWrite = can({ role: systemUser?.role ?? null }, 'manage_sites');
-  const tab: AccountsTab = route.id === 'accounts' ? 'accounts' : 'groups';
+  const lockedTab: AccountsTab | null =
+    presentation === 'accounts' ? 'accounts' : presentation === 'groups' ? 'groups' : null;
+  const tab: AccountsTab = lockedTab ?? (route.id === 'accounts' ? 'accounts' : 'groups');
   const setTab = (next: AccountsTab) => {
+    if (lockedTab) return;
     navigate('social', 'accounts', next === 'accounts' ? 'accounts' : null);
   };
 
@@ -831,14 +838,18 @@ export function SocialAccountsView({ route, navigate }: ContentViewProps) {
 
   const header = (
     <ContentPageHeader
-      eyebrow={<span className="text-teal-700">社媒營運 · 設定</span>}
-      title="品牌與帳號"
-      subtitle="組＝一組跨平台帳號；組管理決定誰會收到內容，同一個帳號可以同時屬於多個組。"
+      eyebrow={<span className="text-teal-700">社媒自動化營運</span>}
+      title={presentation === 'accounts' ? '社媒賬號' : '賬號分組'}
+      subtitle={
+        presentation === 'accounts'
+          ? '集中管理 IG、FB、Threads、小紅書等賬號的登入狀態。要組隊發任務，請到右邊的賬號分組。'
+          : '把官網與社媒賬號組成一個營運專案：綁定主站、勾選成員、貼上推廣連結、設定每天最多生成幾篇。'
+      }
       actions={
         <>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate('social', 'overview')}>
             <Users size={13} />
-            今日工作
+            今日待辦
           </Button>
           <Button variant="outline" size="sm" className="gap-1.5" disabled={acting !== null} onClick={() => void handleRefresh()}>
             <RefreshCw size={13} className={acting !== null ? 'animate-spin' : undefined} />
@@ -859,16 +870,18 @@ export function SocialAccountsView({ route, navigate }: ContentViewProps) {
             )}
             檢測全部
           </Button>
+          {presentation !== 'accounts' && (
           <Button
             size="sm"
             className="gap-1"
             disabled={!canWrite}
             onClick={() => setNewGroupOpen(true)}
-            title={canWrite ? '建立新的品牌組' : '需要生成／編輯權限'}
+            title={canWrite ? '建立新的賬號分組' : '需要管理層權限'}
           >
             <Plus size={13} />
-            新建組
+            新建賬號分組
           </Button>
+          )}
         </>
       }
     />
@@ -879,8 +892,8 @@ export function SocialAccountsView({ route, navigate }: ContentViewProps) {
       return (
         <ContentEmptyState
           icon={Users}
-          title="還沒有品牌組"
-          description="先建立一個組（例如「Beauty100 美妝組」），再把帳號加進來；之後生成內容就能整組交付。"
+          title="還沒有賬號分組"
+          description="先建立一個分組（例如「Beauty100 美妝組」），再把官網與社媒賬號加進來；之後生成內容就會整組交付。"
           action={
             <Button size="sm" className="gap-1" disabled={!canWrite} onClick={() => setNewGroupOpen(true)}>
               <Plus size={13} />
@@ -963,7 +976,7 @@ export function SocialAccountsView({ route, navigate }: ContentViewProps) {
               onClick={() => setCreateAccountsOpen(true)}
             >
               <Plus size={13} />
-              新增帳號
+              新增社媒賬號
             </Button>
           }
         />
@@ -981,7 +994,7 @@ export function SocialAccountsView({ route, navigate }: ContentViewProps) {
                   onClick={() => setCreateAccountsOpen(true)}
                 >
                   <Plus size={13} />
-                  新增帳號
+                  新增社媒賬號
                 </Button>
               }
               className="border-0 shadow-none"
@@ -1065,10 +1078,12 @@ export function SocialAccountsView({ route, navigate }: ContentViewProps) {
     return (
       <Tabs value={tab} onValueChange={(value) => setTab(value as AccountsTab)}>
         <div className="flex flex-wrap items-center justify-between gap-3">
+          {presentation === 'full' && (
           <TabsList>
-            <TabsTrigger value="groups">組管理（{groups.length}）</TabsTrigger>
-            <TabsTrigger value="accounts">編輯帳號（{activeAccounts.length}）</TabsTrigger>
+            <TabsTrigger value="groups">賬號分組（{groups.length}）</TabsTrigger>
+            <TabsTrigger value="accounts">社媒賬號（{activeAccounts.length}）</TabsTrigger>
           </TabsList>
+          )}
           <span className="text-[12px] text-muted-foreground">
             {tab === 'groups'
               ? '每個組決定帳號集合；同一個帳號可以同時屬於多個組（用「編輯組」多選）。'
@@ -1079,7 +1094,7 @@ export function SocialAccountsView({ route, navigate }: ContentViewProps) {
         {!canWrite && (
           <div className="mt-3">
             <InlineAlert tone="warn">
-              你的角色可以查看品牌與帳號，但不能編輯（需要生成／編輯權限）。
+              你的角色可以查看，但不能修改賬號或分組（需要管理層權限）。
             </InlineAlert>
           </div>
         )}

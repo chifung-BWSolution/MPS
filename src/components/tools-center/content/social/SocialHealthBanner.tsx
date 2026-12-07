@@ -15,8 +15,13 @@ const SEVERITY_ICON = {
   info: Info,
 } as const;
 
+export interface SocialHealthBannerItem extends SocialAlertItem {
+  actionLabel?: string;
+  onAction?: () => void;
+}
+
 export interface SocialHealthBannerProps {
-  alerts: SocialAlertItem[];
+  alerts: SocialHealthBannerItem[];
   loading?: boolean;
   onRefresh?: () => void;
   className?: string;
@@ -72,13 +77,24 @@ export function SocialHealthBanner({
               )}
             >
               <Icon size={13} className="mt-0.5 shrink-0" />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <span className="font-semibold">
                   {alert.title}
                   {alert.count > 0 ? `（${alert.count}）` : ''}
                 </span>
                 <span className="ml-1 opacity-80">{alert.detail}</span>
               </div>
+              {alert.onAction && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 shrink-0 bg-white px-2 text-[11.5px]"
+                  onClick={alert.onAction}
+                >
+                  {alert.actionLabel || '立即處理'}
+                </Button>
+              )}
             </li>
           );
         })}

@@ -1316,9 +1316,65 @@ test('路由：hash 解析與組裝、非法值回落', () => {
     navigation.buildContentHash('seo', 'plan', 'abc'),
     '#tools-center/social-automation?zone=seo&page=plan&id=abc',
   );
-  assert.equal(navigation.pageMeta({ zone: 'seo', page: 'plan' }).label, '排程表');
+  assert.equal(navigation.pageMeta({ zone: 'seo', page: 'plan' }).label, '站點排程表');
   assert.equal(navigation.isPageInZone('social', 'radar'), true);
   assert.equal(navigation.isPageInZone('seo', 'radar'), false);
+});
+
+test('路由：舊連結翻譯到單一工作台', async () => {
+  const shell = await import('../src/lib/contentShell.ts');
+  assert.equal(
+    shell.buildContentShellHash(shell.parseContentShell('#tools-center/social-automation?zone=social&page=overview')),
+    '#tools-center/social-automation?page=today&tab=review',
+  );
+  assert.equal(
+    shell.buildContentShellHash(shell.parseContentShell('#tools-center/social-automation?zone=social&page=queue')),
+    '#tools-center/social-automation?page=today&tab=all&view=board',
+  );
+  assert.equal(
+    shell.buildContentShellHash(shell.parseContentShell('#tools-center/social-automation?zone=social&page=studio&id=p1')),
+    '#tools-center/social-automation?page=studio&type=social&id=p1',
+  );
+  assert.equal(
+    shell.buildContentShellHash(shell.parseContentShell('#tools-center/social-automation?zone=social&page=accounts')),
+    '#tools-center/social-automation?page=groups',
+  );
+  assert.equal(
+    shell.buildContentShellHash(shell.parseContentShell('#tools-center/social-automation?zone=seo&page=sites')),
+    '#tools-center/social-automation?page=accounts&tab=sites',
+  );
+  assert.equal(
+    shell.buildContentShellHash(shell.parseContentShell('#tools-center/social-automation?zone=seo&page=site')),
+    '#tools-center/social-automation?page=accounts&tab=sites&action=new',
+  );
+  assert.equal(
+    shell.buildContentShellHash(shell.parseContentShell('#tools-center/social-automation?zone=seo&page=site&id=s1')),
+    '#tools-center/social-automation?page=accounts&tab=sites&id=s1',
+  );
+  assert.equal(
+    shell.buildContentShellHash(shell.parseContentShell('#tools-center/social-automation?zone=seo&page=plan&focus=missing')),
+    '#tools-center/social-automation?page=calendar&tab=plan&focus=missing',
+  );
+  assert.equal(
+    shell.buildContentShellHash(shell.parseContentShell('#tools-center/social-automation?zone=seo&page=articles&focus=pending')),
+    '#tools-center/social-automation?page=today&tab=review&source=seo&focus=pending',
+  );
+  assert.equal(
+    shell.buildContentShellHash(shell.parseContentShell('#tools-center/social-automation?zone=seo&page=studio&id=a1')),
+    '#tools-center/social-automation?page=studio&type=article&id=a1',
+  );
+  assert.equal(
+    shell.buildContentShellHash(shell.parseContentShell('#tools-center/social-automation?zone=seo&page=settings')),
+    '#tools-center/social-automation?page=admin&tab=settings',
+  );
+  assert.equal(
+    shell.parseContentShell('#tools-center/social-automation?zone=seo&page=keywords&id=k1').redirect,
+    'seo-radar',
+  );
+  const roundTrip = shell.parseContentShell('#tools-center/social-automation?page=calendar&tab=logs');
+  assert.equal(roundTrip.page, 'calendar');
+  assert.equal(roundTrip.tab, 'logs');
+  assert.equal(shell.shellToLegacy(roundTrip).page, 'publish');
 });
 
 // ============================================================

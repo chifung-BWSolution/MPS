@@ -14,8 +14,8 @@ export interface ContentZoneTabsProps {
 }
 
 /**
- * 兩區切換（PRD §5.1）：社媒營運 / 網站內容自動化。
- * 樣式對映 MPS：白卡 + 深藍選中態；寬度由 FeatureTabs 統一貼合文字。
+ * @deprecated 雙區切換已從社媒自動化營運移除。保留檔案只為避免舊引用在合併期間直接消失。
+ * 新殼層使用 SocialSubNav 的六格菜單。
  */
 export function ContentZoneTabs({ zone, onChange, counts, className }: ContentZoneTabsProps) {
   const zones: ContentZone[] = ['social', 'seo'];

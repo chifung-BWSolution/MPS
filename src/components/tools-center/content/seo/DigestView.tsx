@@ -304,7 +304,7 @@ export function DigestView({ navigate }: ContentViewProps) {
   if (!canView) {
     return (
       <div className="space-y-5">
-        <ContentPageHeader title="內容自動化 · 每日日報" subtitle="預覽、寄送與寄送紀錄。" />
+        <ContentPageHeader title="每日 Email 日報" subtitle="預覽、寄送與寄送紀錄。" />
         <ContentEmptyState
           icon={ShieldAlert}
           tone="warning"
@@ -323,7 +323,7 @@ export function DigestView({ navigate }: ContentViewProps) {
             SEO · 每日營運摘要
           </span>
         }
-        title="內容自動化 · 每日日報"
+        title="每日 Email 日報"
         subtitle="預覽指定日期的日報、手動寄送或測試寄送給自己，並檢視最近 30 筆寄送紀錄與重寄。未設定 Resend 或尚未寄出時一律標示「未寄出」。"
         actions={
           <div className="flex flex-wrap items-center gap-2">

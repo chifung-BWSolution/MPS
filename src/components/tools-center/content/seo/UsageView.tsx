@@ -235,8 +235,8 @@ export function UsageView({ navigate }: ContentViewProps) {
             SEO · 成本與額度
           </span>
         }
-        title="內容自動化 · 用量"
-        subtitle="今日呼叫、今日生成篇數、近 7 天 token 與估算成本；上限與剩餘同步自全域設定。成本為依 LLM_PRICING 的估算，實際以 Google 帳單為準。"
+        title="AI 用量與費用"
+        subtitle="今天用了多少 AI 額度、近 7 天的呼叫趨勢，以及估算費用。費用是估算，實際以帳單為準。"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
