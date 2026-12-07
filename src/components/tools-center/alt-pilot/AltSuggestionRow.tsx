@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import {
   CheckCircle2,
   Copy,
@@ -29,7 +29,7 @@ export interface AltSuggestionRowProps {
   onToggle: () => void;
   onOpenDetail: () => void;
   onCopy: (text: string) => void;
-  onApprove: (alt: string) => void;
+  onApprove: (alt: string, options?: { openFill?: boolean }) => void;
   onReject: () => void;
   onUnapprove: () => void;
   onRegenerate: () => void;
@@ -50,7 +50,7 @@ function IconAction({
   children,
 }: {
   label: string;
-  onClick: () => void;
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   disabled?: boolean;
   children: ReactNode;
 }) {
@@ -279,10 +279,10 @@ export function AltSuggestionRow({
                   : hasHardIssue(suggestion)
                     ? '有硬性品質問題，修正後才可批准'
                     : generated && (Boolean(draft.trim()) || Boolean(savedAlt) || Boolean(suggestion?.decorative))
-                      ? '批准'
+                      ? '批准（複製 ALT；有平台設定時開新分頁。Shift+click 只批准）'
                       : '尚未生成，不能批准'
               }
-              onClick={() => onApprove(draft.trim() || savedAlt)}
+              onClick={(event) => onApprove(draft.trim() || savedAlt, { openFill: !event.shiftKey })}
               disabled={
                 busy ||
                 suggestion?.status === 'failed' ||

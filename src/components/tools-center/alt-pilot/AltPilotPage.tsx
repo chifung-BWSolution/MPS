@@ -19,6 +19,7 @@ import {
   isAltSyncSchemaMissing,
   listAltRuns,
   markAltRunExported,
+  normalizeAltRun,
   rejectAltSuggestions,
   resetAltSuggestion,
   updateAltSuggestion,
@@ -35,6 +36,12 @@ import {
   toTsv,
 } from '@/lib/altCsv.ts';
 import type { AltModelUsagePoint } from '@/lib/altModels.ts';
+import {
+  buildAltCopyText,
+  resolveAltFillTarget,
+  siteTargetForRun,
+  type AltFillHandoffItem,
+} from '@/lib/altFillTargets.ts';
 import { canManageAltPilot } from '@/lib/altPermissions.ts';
 import { evaluateAlt } from '@/lib/altQuality.ts';
 import { truncateText } from '@/lib/altText.ts';
@@ -45,6 +52,7 @@ import type {
   AltImageCandidate,
   AltKeywordOption,
   AltPageContext,
+  AltPlatform,
   AltRegenerateResponse,
   AltRow,
   AltRunRow,
@@ -58,6 +66,7 @@ import { AltBatchPage } from './AltBatchPage';
 import { AltDetailDrawer } from './AltDetailDrawer';
 import { AltDiagnosticsPanel } from './AltDiagnosticsPanel';
 import { AltEmptyState } from './AltEmptyState';
+import { AltFillHandoffDialog } from './AltFillHandoffDialog';
 import { AltPilotDemoPage } from './AltPilotDemoPage';
 import { AltExportBar } from './AltExportBar';
 import { AltImageTable } from './AltImageTable';
@@ -99,6 +108,35 @@ function runMatchesSite(
   if (!site.domainUrl) return false;
   const host = run.page_host || hostOf(run.page_url);
   return hostMatches(host, hostOf(site.domainUrl));
+}
+
+/**
+ * 在使用者點擊的同步階段先開空白分頁，等批准完成後再導航。
+ * 若直接等 await 後才 window.open，會被瀏覽器當成 popup 攔截。
+ */
+function openAltFillTab(): Window | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const tab = window.open('about:blank', '_blank');
+    if (!tab) return null;
+    try {
+      tab.opener = null;
+    } catch {
+      // 部分瀏覽器不允許改 opener；不影響後續導航。
+    }
+    try {
+      tab.document.write(
+        '<!doctype html><html lang="zh-HK"><head><meta charset="utf-8"><title>ALT Pilot</title></head>' +
+          '<body style="margin:0;padding:24px;font-family:system-ui,sans-serif;color:#0d1a2d">正在開啟平台…</body></html>',
+      );
+      tab.document.close();
+    } catch {
+      // 空白分頁仍可導航，忽略寫入失敗。
+    }
+    return tab;
+  } catch {
+    return null;
+  }
 }
 
 function ErrorBanner({ message, onRetry }: { message: string; onRetry: () => void }) {
@@ -324,6 +362,8 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const [coverage, setCoverage] = useState<{ covered: number; total: number; hasMore: boolean } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [syncPanelOpen, setSyncPanelOpen] = useState(false);
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [handoffItems, setHandoffItems] = useState<AltFillHandoffItem[]>([]);
   const canManage = canManageAltPilot(user.role);
 
   const runIdRef = useRef<string | null>(null);
@@ -446,6 +486,8 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       setDrafts({});
       setVerifyResult(null);
       setSyncPanelOpen(false);
+      setHandoffOpen(false);
+      setHandoffItems([]);
       replaceRunHash(bundle.run.id);
     } catch (loadError) {
       if (isAltSchemaMissing(loadError)) setSchemaMissing(true);
@@ -508,6 +550,8 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     setVerifyResult(null);
     setCoverage(null);
     setSyncPanelOpen(false);
+    setHandoffOpen(false);
+    setHandoffItems([]);
     replaceRunHash(null);
   }, []);
 
@@ -614,6 +658,56 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const exportableCount = liveSuggestions.filter(isExportableSuggestion).length;
   const failedCount = suggestions.filter((suggestion) => suggestion.status === 'failed').length;
 
+  // 批准後導航用：站點 target 的已確認平台優先，其次用分析時偵測到的平台；
+  // 舊 run 的 platform 可能是 unknown，但 platform_meta 仍可推回平台。
+  const effectiveSiteTarget = siteTargetForRun(siteTarget, run);
+  const metaPlatform: AltPlatform | '' = run?.platform_meta?.shopify_shop_domain
+    ? 'shopify'
+    : run?.platform_meta?.framer_project_id
+      ? 'framer'
+      : '';
+  const fillPlatform: AltPlatform =
+    effectiveSiteTarget?.platform && effectiveSiteTarget.platform !== 'unknown'
+      ? effectiveSiteTarget.platform
+      : run?.platform && run.platform !== 'unknown'
+        ? run.platform
+        : metaPlatform || 'unknown';
+  const previewFillTarget = resolveAltFillTarget({
+    platform: fillPlatform,
+    pageUrl: run?.page_url || '',
+    siteTarget: effectiveSiteTarget,
+    runMeta: run?.platform_meta ?? null,
+  });
+  const approveLabel =
+    previewFillTarget.kind === 'shopify_admin'
+      ? '批准並開啟 Shopify'
+      : previewFillTarget.kind === 'framer_editor'
+        ? '批准並開啟 Framer'
+        : '批准並複製 ALT';
+
+  const buildHandoffItem = (
+    suggestion: AltSuggestionRow,
+    altOverride?: string,
+  ): AltFillHandoffItem => {
+    const target = resolveAltFillTarget({
+      platform: fillPlatform,
+      pageUrl: run?.page_url || '',
+      siteTarget: effectiveSiteTarget,
+      runMeta: run?.platform_meta ?? null,
+      suggestion,
+    });
+    const alt = buildAltCopyText(
+      altOverride ?? suggestion.final_alt ?? suggestion.suggested_alt,
+      suggestion.decorative,
+    );
+    return {
+      id: suggestion.id,
+      filename: suggestion.filename || String(suggestion.image_url || '').split('/').pop() || '圖片',
+      alt,
+      target,
+    };
+  };
+
   const openInventoryRun = useCallback(
     async (runId: string) => {
       latestRequestRef.current += 1;
@@ -682,13 +776,15 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
           url: normalized,
           keyword: keyword || undefined,
         });
-        setRun(data.run);
+        setRun(normalizeAltRun(data.run));
         runIdRef.current = data.run.id;
         replaceRunHash(data.run.id);
         setPage(data.page);
         setImages(data.images);
         setSuggestions([]);
         setDrafts({});
+        setHandoffOpen(false);
+        setHandoffItems([]);
         setKeyword(data.run.keyword || keyword);
         setUsage(data.usage);
         const total = data.image_total ?? data.run.image_count ?? data.images.length;
@@ -907,18 +1003,71 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     });
   };
 
-  const handleApprove = async (id: string, alt: string) => {
+  const handleApprove = async (
+    id: string,
+    alt: string,
+    options?: { openFill?: boolean },
+  ) => {
     const suggestion = suggestions.find((item) => item.id === id);
     if (!suggestion) return;
+    const shouldOpen = options?.openFill !== false;
+
+    // 先同步解析目標、複製 ALT、開空白分頁；這些都要在使用者點擊的
+    // user activation 內完成，否則 popup／clipboard 會被瀏覽器攔截。
+    const handoffItem = buildHandoffItem(suggestion, alt);
+    const copyPromise = copyTextToClipboard(handoffItem.alt);
+    const tab = shouldOpen && handoffItem.target.url ? openAltFillTab() : null;
+
     setBusyKey(id);
     try {
       const saved = await saveInlineAlt(id, alt);
-      if (!saved) return;
+      if (!saved) {
+        tab?.close();
+        return;
+      }
       const updated = await approveAltSuggestions([id], reviewerId);
       mergeSuggestions(updated);
       await refreshRun(suggestion.run_id);
-      toast.success('已批准');
+
+      const approved = updated.find((row) => row.id === id) || saved;
+      const finalItem = buildHandoffItem(approved, alt);
+
+      if (!shouldOpen) {
+        const copied = await copyPromise.catch(() => false);
+        toast.success(copied ? '已批准並複製 ALT' : '已批准');
+        return;
+      }
+
+      if (tab && !tab.closed && finalItem.target.url) {
+        let navigated = false;
+        try {
+          tab.location.replace(finalItem.target.url);
+          navigated = true;
+        } catch {
+          // fall through to the handoff dialog
+        }
+        if (navigated) {
+          const copied = await copyPromise.catch(() => false);
+          toast.success(
+            copied
+              ? `已批准並複製 ALT；已開啟${finalItem.target.label}`
+              : `已批准並開啟${finalItem.target.label}；剪貼簿被拒，請手動複製`,
+          );
+          return;
+        }
+      }
+
+      tab?.close();
+      setHandoffItems([finalItem]);
+      setHandoffOpen(true);
+      const copied = await copyPromise.catch(() => false);
+      toast.success(
+        copied
+          ? '已批准並複製 ALT；請在交接視窗選擇要開啟的平台'
+          : '已批准；剪貼簿被拒，請在交接視窗手動複製',
+      );
     } catch (approveError) {
+      tab?.close();
       toast.error(altErrorMessage(approveError));
     } finally {
       setBusyKey(null);
@@ -1016,10 +1165,17 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       mergeSuggestions(updated);
       await refreshRun(targets[0].suggestion!.run_id);
       setSelected(new Set());
+      const handoff = updated.map((row) => buildHandoffItem(row));
+      if (handoff.length > 0) {
+        setHandoffItems(handoff);
+        setHandoffOpen(true);
+      }
       if (skipped.length > 0) {
-        toast.warning(`已批准 ${updated.length} 張；${skipped.length} 張有硬性品質問題未批准：${skipped[0]}`);
+        toast.warning(
+          `已批准 ${updated.length} 張；${skipped.length} 張有硬性品質問題未批准：${skipped[0]}。請在交接視窗前往平台。`,
+        );
       } else {
-        toast.success(`已批准 ${updated.length} 張`);
+        toast.success(`已批准 ${updated.length} 張；請在交接視窗前往平台貼上 ALT。`);
       }
     } catch (approveError) {
       toast.error(altErrorMessage(approveError));
@@ -1427,7 +1583,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
                   onToggleAll={handleToggleAll}
                   onOpenDetail={setDetailIdentity}
                   onCopy={(text) => void handleCopy(text)}
-                  onApprove={(id, alt) => void handleApprove(id, alt)}
+                  onApprove={(id, alt, options) => void handleApprove(id, alt, options)}
                   onReject={(id) => void handleReject(id)}
                   onUnapprove={(id) => void handleUnapprove(id)}
                   onRegenerate={(id) => void handleRegenerate(id)}
@@ -1512,13 +1668,20 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
             if (!open) setDetailIdentity(null);
           }}
           onCopy={(text) => void handleCopy(text)}
-          onApprove={(id, alt) => void handleApprove(id, alt)}
+          onApprove={(id, alt, options) => void handleApprove(id, alt, options)}
           onReject={(id) => void handleReject(id)}
           onUnapprove={(id) => void handleUnapprove(id)}
           onRegenerate={(id) => void handleRegenerate(id)}
           onGenerateOne={handleGenerateOne}
           onSaveAlt={handleSaveAlt}
           busy={detailBusy}
+          approveLabel={approveLabel}
+        />
+
+        <AltFillHandoffDialog
+          open={handoffOpen}
+          onOpenChange={setHandoffOpen}
+          items={handoffItems}
         />
       </div>
     </TooltipProvider>

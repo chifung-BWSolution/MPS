@@ -35,13 +35,15 @@ export interface AltDetailDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCopy: (text: string) => void;
-  onApprove: (id: string, alt: string) => void;
+  onApprove: (id: string, alt: string, options?: { openFill?: boolean }) => void;
   onReject: (id: string) => void;
   onUnapprove: (id: string) => void;
   onRegenerate: (id: string) => void;
   onGenerateOne: (image: AltImageCandidate) => void;
   onSaveAlt: (id: string, alt: string) => void;
   busy: boolean;
+  /** 由外殼依平台提供，例如「批准並開啟 Shopify」。 */
+  approveLabel?: string;
 }
 
 export function AltDetailDrawer({
@@ -56,6 +58,7 @@ export function AltDetailDrawer({
   onGenerateOne,
   onSaveAlt,
   busy,
+  approveLabel = '批准並開啟平台',
 }: AltDetailDrawerProps) {
   const [imageFailed, setImageFailed] = useState(false);
   const suggestion = row?.suggestion || null;
@@ -442,7 +445,7 @@ export function AltDetailDrawer({
                         type="button"
                         size="sm"
                         className="gap-1.5 bg-[#0D9488] text-white hover:bg-[#0b8076]"
-                        onClick={() => onApprove(suggestion.id, draftAlt || savedAlt)}
+                        onClick={(event) => onApprove(suggestion.id, draftAlt || savedAlt, { openFill: !event.shiftKey })}
                         disabled={
                           busy ||
                           suggestion.status === 'failed' ||
@@ -452,11 +455,11 @@ export function AltDetailDrawer({
                         title={
                           suggestion.issues.some((issue) => issue.severity === 'hard')
                             ? '有硬性品質問題，修正後才可批准'
-                            : '批准後才能進入 preflight 與自動同步'
+                            : '批准後會複製 ALT 並開新分頁；不會自動寫入平台。Shift+click 只批准'
                         }
                       >
                         <CheckCircle2 size={13} />
-                        批准
+                        {approveLabel}
                       </Button>
                     )}
                     <Button

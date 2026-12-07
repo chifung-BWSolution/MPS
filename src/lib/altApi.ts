@@ -41,6 +41,7 @@ import {
   type AltUsageSummary,
 } from '@/lib/altTypes.ts';
 import { normalizeSiteTarget } from '@/lib/altSiteTargets.ts';
+import { normalizeAltPlatformMeta } from '@/lib/altPlatformMeta.ts';
 import { asItemStatus, asMappingStatus, asPlatform } from '@/lib/altSync.ts';
 
 export class AltApiError extends Error {
@@ -299,6 +300,7 @@ export function normalizeAltRun(row: Partial<AltRunRow> | null | undefined): Alt
     platform: row?.platform ? asPlatform(row.platform) : undefined,
     site_target_id: row?.site_target_id ? String(row.site_target_id) : null,
     render_mode: row?.render_mode === 'rendered' ? 'rendered' : 'static',
+    platform_meta: normalizeAltPlatformMeta(row?.platform_meta),
   };
 }
 

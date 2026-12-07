@@ -20,7 +20,7 @@ export interface AltImageTableProps {
   onToggleAll: () => void;
   onOpenDetail: (identity: string) => void;
   onCopy: (text: string) => void;
-  onApprove: (id: string, alt: string) => void;
+  onApprove: (id: string, alt: string, options?: { openFill?: boolean }) => void;
   onReject: (id: string) => void;
   onUnapprove: (id: string) => void;
   onRegenerate: (id: string) => void;
@@ -72,7 +72,8 @@ export function AltImageTable({
         <div>
           <h2 className="text-[15px] font-semibold text-[#0d1a2d]">圖片與 ALT</h2>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
-            生成後可直接複製或匯出；裝飾圖會建議 <code className="rounded bg-[#f5f8fc] px-1">alt=""</code>。
+            批准時會複製 ALT 並開平台填寫頁；裝飾圖會建議{' '}
+            <code className="rounded bg-[#f5f8fc] px-1">alt=""</code>。也可逐張複製或匯出。
           </p>
         </div>
 
@@ -94,7 +95,7 @@ export function AltImageTable({
             className="h-8 gap-1.5 bg-white px-3 text-[12px]"
             onClick={onApproveSelected}
             disabled={generating || bulkBusy || generatableSelected.length === 0}
-            title="批准後才能進入 preflight 與自動同步"
+            title="批准後會複製 ALT 並開啟平台填寫頁；批次批准只開一個交接視窗"
           >
             {bulkBusy ? <Loader2 size={13} className="animate-spin" /> : null}
             批准選取（{generatableSelected.length}）
@@ -164,7 +165,7 @@ export function AltImageTable({
                     onToggle={() => onToggle(imageIdentity(row.image))}
                     onOpenDetail={() => onOpenDetail(imageIdentity(row.image))}
                     onCopy={onCopy}
-                    onApprove={(alt) => suggestion && onApprove(suggestion.id, alt)}
+                    onApprove={(alt, options) => suggestion && onApprove(suggestion.id, alt, options)}
                     onReject={() => suggestion && onReject(suggestion.id)}
                     onUnapprove={() => suggestion && onUnapprove(suggestion.id)}
                     onRegenerate={() => suggestion && onRegenerate(suggestion.id)}

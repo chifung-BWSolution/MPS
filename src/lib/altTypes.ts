@@ -73,6 +73,18 @@ export type AltPlatform =
 
 export type AltRenderMode = 'static' | 'rendered';
 
+/**
+ * 分析時從公開 HTML 抽出的平台導航中繼資料。
+ * 只保存公開資訊（shop domain／Framer project id），不含 token、cookie。
+ */
+export interface AltPlatformMeta {
+  shopify_shop_domain: string;
+  framer_project_id: string;
+  canonical_url: string;
+  /** 哪些 HTML 特徵提供了這些值，方便診斷。 */
+  evidence: string[];
+}
+
 export interface AltPageContext {
   url: string;
   host: string;
@@ -269,6 +281,8 @@ export interface AltRunRow {
   platform?: AltPlatform;
   site_target_id?: string | null;
   render_mode?: AltRenderMode;
+  /** 批准後導航用的公開平台中繼資料；舊 run 沒有這個欄位。 */
+  platform_meta?: AltPlatformMeta | null;
 }
 
 export interface AltSuggestionRow {
@@ -664,7 +678,7 @@ export const ALT_RUN_STATUS_LABELS: Record<AltRunStatus, string> = {
 
 export const ALT_SUGGESTION_STATUS_LABELS: Record<AltSuggestionStatus, string> = {
   pending: '已生成',
-  approved: '已生成',
+  approved: '已批准',
   rejected: '已忽略',
   exported: '已匯出',
   failed: '生成失敗',

@@ -44,6 +44,7 @@ import {
   type AltKeywordCandidate,
   type AltPageContext,
   type AltPlatformMappingStatus,
+  type AltPlatformMeta,
   type AltRisk,
   type AltRunRow,
   type AltSettingsRow,
@@ -70,6 +71,7 @@ import {
   failureSuggestions,
   looksLikeJsShell,
 } from "../../../src/lib/altDiagnostics.ts";
+import { extractPlatformMeta } from "../../../src/lib/altPlatformMeta.ts";
 import { normalizePlatform, normalizeSiteTarget, resolveSiteAllowedHosts } from "../../../src/lib/altSiteTargets.ts";
 import {
   AltFetchError,
@@ -757,6 +759,38 @@ async function loadRun(admin: DbClient, runId: string): Promise<AltRunRow> {
   if (error) throw error;
   if (!data) throw new AltRequestError("not_found", "找不到這次 ALT 分析紀錄", 404);
   return data as AltRunRow;
+}
+
+function isMissingPlatformMetaColumn(error: unknown): boolean {
+  const shape = error as { code?: string; message?: string; details?: string };
+  const text = `${shape?.code || ""} ${shape?.message || ""} ${shape?.details || ""}`;
+  return (
+    (shape?.code === "PGRST204" || shape?.code === "42703") &&
+    /platform_meta/i.test(text)
+  );
+}
+
+/**
+ * 平台導航中繼資料獨立寫入，不影響 analyze 主流程。
+ * 若 migration 尚未套用（欄位不存在），安靜跳過，前端 fallback 公開頁；
+ * 其他 DB 錯誤仍然照常拋出，不吞掉真正的問題。
+ */
+async function persistPlatformMeta(
+  admin: DbClient,
+  runId: string,
+  meta: AltPlatformMeta,
+  clearWhenEmpty = false,
+): Promise<boolean> {
+  if (!runId) return false;
+  const hasValue = Boolean(meta.shopify_shop_domain || meta.framer_project_id);
+  if (!hasValue && !clearWhenEmpty) return false;
+  const { error } = await admin
+    .from("alt_runs")
+    .update({ platform_meta: meta })
+    .eq("id", runId);
+  if (!error) return true;
+  if (isMissingPlatformMetaColumn(error)) return false;
+  throw error;
 }
 
 async function loadSuggestions(admin: DbClient, runId: string): Promise<AltSuggestionRow[]> {
@@ -1574,6 +1608,9 @@ async function handleAnalyze(
       ? detectedPlatform
       : normalizePlatform(sitePlatformColumn);
 
+  // 只抽公開的 shop domain／Framer project id，供批准後開後台；不保存 token 或登入態。
+  const platformMeta = extractPlatformMeta(fetched.html, fetched.finalUrl);
+
   let run: AltRunRow;
   if (existingRun) {
     const { data, error } = await admin
@@ -1631,6 +1668,17 @@ async function handleAnalyze(
       .single();
     if (error) throw error;
     run = data as AltRunRow;
+  }
+
+  if (
+    await persistPlatformMeta(
+      admin,
+      run.id,
+      platformMeta,
+      Boolean(existingRun?.platform_meta?.shopify_shop_domain || existingRun?.platform_meta?.framer_project_id),
+    )
+  ) {
+    run = { ...run, platform_meta: platformMeta };
   }
 
   await persistAnalyzedImages(
