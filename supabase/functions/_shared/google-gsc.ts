@@ -302,6 +302,9 @@ export type GscSearchAnalyticsRow = {
   position: number;
 };
 
+/** Search Analytics 單次查詢的讀取上限。達到這個數量就視為明細被截斷。 */
+export const GSC_ANALYTICS_ROW_CAP = 50_000;
+
 export async function fetchSearchAnalytics(
   accessToken: string,
   siteUrl: string,
@@ -317,7 +320,7 @@ export async function fetchSearchAnalytics(
   const out: GscSearchAnalyticsRow[] = [];
   let startRow = 0;
   const pageSize = 25000;
-  const maxRows = 50_000;
+  const maxRows = GSC_ANALYTICS_ROW_CAP;
 
   while (startRow < maxRows) {
     const res = await fetch(url, {

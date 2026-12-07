@@ -11,32 +11,22 @@ import {
   serviceClient,
   type ContentActor,
 } from "../_shared/contentAuth.ts";
-import { fetchSuggestions } from "../_shared/google-suggest.ts";
-import { fetchSearchAnalytics, getGscAccessToken } from "../_shared/google-gsc.ts";
-import { loadGscMetrics } from "./gsc-aggregate.ts";
+import {
+  probeCurrentPages,
+  reviewCurrentPage,
+  scanSiteForRadar,
+  setPrimaryResource,
+  RadarFlowError,
+} from "./publish.ts";
 import {
   RADAR_MANUAL_BUDGET_MS,
   RADAR_MANUAL_SITE_LIMIT,
   RADAR_MAX_IDEAS,
-  RADAR_SCAN_BUDGET_MS,
   RADAR_SITE_LIMIT,
-  RADAR_WINDOW_DAYS,
-  attachSuggestChildren,
   canEnqueueRadarIdea,
-  classifyRadarRows,
   clampLimit,
-  isSiteImpressionDrop,
-  periodImpressionTotals,
-  radarSplitDate,
-  radarSuggestSeeds,
-  radarWindowStart,
 } from "../../../src/lib/seoRadar.ts";
 import type { RadarIdeaDraft } from "../../../src/lib/seoRadar.ts";
-import {
-  detectMarket,
-  isRadarMarketCode,
-  marketForCode,
-} from "../../../src/lib/seoRadarMarket.ts";
 import type { RadarMarket } from "../../../src/lib/seoRadarMarket.ts";
 
 /**
@@ -91,6 +81,7 @@ interface ScanSiteResult {
   suggest_terms: number;
   ideas: RadarIdeaDraft[];
   warnings: string[];
+  published: boolean;
 }
 
 class RadarHttpError extends Error {
@@ -176,25 +167,6 @@ async function loadSite(db: Db, siteId: string): Promise<SiteRow> {
   return data as SiteRow;
 }
 
-async function resolveGscSiteUrls(db: Db, site: SiteRow): Promise<string[]> {
-  const urls = new Set<string>();
-  const direct = (site.gsc_site_url ?? "").trim();
-  if (direct) urls.add(direct);
-
-  const { data, error } = await db
-    .from("gsc_sites")
-    .select("site_url")
-    .eq("website_profile_id", site.id);
-  throwDb(error, "讀取 GSC 站點對映失敗");
-
-  for (const row of (data ?? []) as { site_url: string | null }[]) {
-    const siteUrl = (row.site_url ?? "").trim();
-    if (siteUrl) urls.add(siteUrl);
-  }
-
-  return [...urls];
-}
-
 // ============================================================
 // 抓取
 // ============================================================
@@ -247,103 +219,14 @@ async function finishRun(
   }
 }
 
-async function attachLandingPages(
-  db: Db,
-  siteUrls: readonly string[],
-  ideas: RadarIdeaDraft[],
-  warnings: string[],
-): Promise<void> {
-  const heads = ideas.filter(
-    (idea) => idea.is_primary && (idea.action === "hold" || idea.action === "recover"),
-  ).slice(0, 12);
-  if (heads.length === 0 || siteUrls.length === 0) return;
-
-  let token = "";
-  try {
-    token = await getGscAccessToken(db);
-  } catch (error) {
-    console.error("[seo-radar] landing token:", error);
-    warnings.push("landing_page_unavailable");
-    return;
-  }
-
-  const startDate = radarWindowStart(RADAR_WINDOW_DAYS);
-  const endDate = new Date().toISOString().slice(0, 10);
-  for (const idea of heads) {
-    try {
-      const rows = await fetchSearchAnalytics(
-        token,
-        siteUrls[0],
-        startDate,
-        endDate,
-        ["page"],
-        "final",
-        [{ dimension: "query", operator: "equals", expression: idea.keyword }],
-      );
-      idea.landing_checked = true;
-      const best = [...rows].sort((a, b) => b.impressions - a.impressions)[0];
-      idea.target_url = best?.keys[0] ?? null;
-      if (idea.target_url) {
-        idea.score_reason = [idea.score_reason, "已有對應頁面，建議先檢視該頁"].filter(Boolean).join("。");
-      }
-    } catch (error) {
-      console.error("[seo-radar] landing page:", error);
-      warnings.push("landing_page_unavailable");
-      return;
-    }
-  }
-}
-
 async function scanSite(
   db: Db,
   site: SiteRow,
   marketOverride: unknown,
   limit: number,
+  runId: string,
 ): Promise<ScanSiteResult> {
-  const market = isRadarMarketCode(marketOverride)
-    ? marketForCode(marketOverride)
-    : detectMarket(site.domain_url);
-
-  const warnings: string[] = [];
-  const siteUrls = await resolveGscSiteUrls(db, site);
-
-  let gscIdeas: RadarIdeaDraft[] = [];
-  if (siteUrls.length === 0) {
-    warnings.push("gsc_not_linked");
-  } else {
-    const rows = await loadGscMetrics(db, siteUrls, radarWindowStart(RADAR_WINDOW_DAYS));
-    if (rows.length === 0) {
-      warnings.push("gsc_no_recent_data");
-    } else {
-      const totals = periodImpressionTotals(rows, radarSplitDate());
-      if (isSiteImpressionDrop(totals.early, totals.late)) warnings.push("site_impression_drop");
-      gscIdeas = classifyRadarRows(rows).ideas;
-      if (gscIdeas.length === 0) warnings.push("gsc_no_terms");
-      await attachLandingPages(db, siteUrls, gscIdeas, warnings);
-    }
-  }
-
-  const seeds = radarSuggestSeeds(gscIdeas);
-  const suggest = seeds.length === 0
-    ? { terms: [], errors: [] as string[] }
-    : await fetchSuggestions(seeds, {
-      hl: market.hl,
-      gl: market.gl,
-      deadline: Date.now() + RADAR_SCAN_BUDGET_MS,
-    });
-  if (suggest.errors.length > 0) warnings.push("suggest_unavailable");
-
-  const suggestIdeas = attachSuggestChildren(suggest.terms, gscIdeas);
-  const ideas = [...gscIdeas, ...suggestIdeas].slice(0, limit);
-  if (ideas.length === 0) warnings.push("ideas_empty");
-
-  return {
-    market,
-    gsc_terms: gscIdeas.length,
-    suggest_terms: suggestIdeas.length,
-    ideas,
-    warnings,
-  };
+  return scanSiteForRadar(db, site, marketOverride, limit, runId);
 }
 
 async function persistIdeas(
@@ -414,7 +297,7 @@ async function handleScan(body: Record<string, unknown>) {
   const runId = await startRun(db, "manual");
 
   try {
-    const result = await scanSite(db, site, body.market_override, limit);
+    const result = await scanSite(db, site, body.market_override, limit, runId);
     const { inserted, updated } = await persistIdeas(
       db,
       siteId,
@@ -436,6 +319,7 @@ async function handleScan(body: Record<string, unknown>) {
         inserted,
         updated,
         warnings: result.warnings,
+        published: result.published,
       },
     });
 
@@ -660,6 +544,16 @@ async function listCandidateSites(db: Db): Promise<SiteRow[]> {
     if (row.last_seen_at > previous) lastSeenBySite.set(row.website_profile_id, row.last_seen_at);
   }
 
+  const { data: scanRows, error: scanError } = await db
+    .from("seo_radar_scans")
+    .select("website_profile_id, created_at")
+    .gte("created_at", since);
+  throwDb(scanError, "讀取掃描摘要失敗");
+  for (const row of (scanRows ?? []) as { website_profile_id: string; created_at: string }[]) {
+    const previous = lastSeenBySite.get(row.website_profile_id) ?? "";
+    if (row.created_at > previous) lastSeenBySite.set(row.website_profile_id, row.created_at);
+  }
+
   // 有 gsc_sites 對映、有 webandsystem_list.gsc_site_url、或 30 天內抓過的站點，
   // 都要排進 cron 候選（只認 gsc_sites 會漏掉直接寫 gsc_site_url 的站點）。
   const candidates = ((siteRows ?? []) as SiteRow[]).filter(
@@ -712,7 +606,7 @@ async function runSiteBatch(
     }
 
     try {
-      const result = await scanSite(db, site, null, RADAR_MAX_IDEAS);
+      const result = await scanSite(db, site, null, RADAR_MAX_IDEAS, runId);
       const { inserted, updated } = await persistIdeas(
         db,
         site.id,
@@ -800,6 +694,23 @@ async function handleScanAll() {
 // 每日自動抓取：狀態與開關（經 RPC，cron schema 不對外）
 // ============================================================
 
+async function handleProbePages(body: Record<string, unknown>) {
+  const db = serviceClient();
+  return probeCurrentPages(db, requireSiteId(body));
+}
+
+async function handleReviewPage(body: Record<string, unknown>) {
+  const db = serviceClient();
+  const pageKey = typeof body.page_key === "string" ? body.page_key : "";
+  return reviewCurrentPage(db, requireSiteId(body), pageKey);
+}
+
+async function handleSetResource(body: Record<string, unknown>) {
+  const db = serviceClient();
+  const siteUrl = typeof body.gsc_site_url === "string" ? body.gsc_site_url : "";
+  return setPrimaryResource(db, requireSiteId(body), siteUrl);
+}
+
 async function handleCronStatus() {
   const db = serviceClient();
   const { data, error } = await db.rpc("seo_radar_daily_status");
@@ -829,6 +740,9 @@ type ActionHandler = (body: Record<string, unknown>) => Promise<unknown>;
 const ACTION_HANDLERS: Record<string, ActionHandler> = {
   scan: handleScan,
   scan_all: handleScanAll,
+  probe_pages: handleProbePages,
+  review_page: handleReviewPage,
+  set_resource: handleSetResource,
   adopt: handleAdopt,
   delete: handleDelete,
   ignore: handleIgnore,
@@ -877,6 +791,9 @@ Deno.serve(async (req: Request) => {
   } catch (error) {
     if (error instanceof RadarHttpError) {
       return failJson(error.status, error.code, error.message, error.details);
+    }
+    if (error instanceof RadarFlowError) {
+      return failJson(error.status, error.code, error.message);
     }
     console.error("[seo-radar] unhandled error:", error);
     return failJson(500, "internal_error", "處理請求時發生未預期的錯誤");

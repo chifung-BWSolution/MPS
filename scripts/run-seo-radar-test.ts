@@ -36,6 +36,20 @@ import {
   type RadarIdeaDraft,
 } from '../src/lib/seoRadar.ts';
 import {
+  buildRadarPageRows,
+  chooseRadarResource,
+  formatRadarCtr,
+  judgeRadarCoverage,
+  metricsFromTotals,
+  radarPeriodsFromEnd,
+  nextProbeKeywords,
+  selectProbeKeywords,
+  shouldShowAfterReview,
+  siteTrendFromTotals,
+  summarizePageHits,
+  type RadarKeywordEvidence,
+} from '../src/lib/seoRadarScope.ts';
+import {
   MARKET_OPTIONS,
   detectMarket,
   isRadarMarketCode,
@@ -673,10 +687,10 @@ check('全站抓取開工後可關浮層，每日開關仍要等做完才能關'
   const scanAllDialog = dialogs.find((dialog) => dialog.includes('scanAllOpen'));
   const dailyDialog = dialogs.find((dialog) => dialog.includes('dailyOpen'));
   assert.ok(scanAllDialog, '找不到全站抓取確認框');
-  assert.match(scanAllDialog, /dismissWhileBusy/);
-  assert.match(scanAllDialog, /抓取會繼續/);
+  assert.match(scanAllDialog!, /dismissWhileBusy/);
+  assert.match(scanAllDialog!, /抓取會繼續/);
   assert.ok(dailyDialog, '找不到每日自動抓取確認框');
-  assert.doesNotMatch(dailyDialog, /dismissWhileBusy/);
+  assert.doesNotMatch(dailyDialog!, /dismissWhileBusy/);
   assert.match(toolSource, /if \(!scanAllMountedRef\.current\) return/);
   assert.match(hookSrc, /refreshRef\.current\(\)/);
 });
@@ -1001,10 +1015,359 @@ check('外地城市建議詞不掛上，hold 主詞才可在沒有落地頁時�
   assert.equal(children.some((idea) => /delhi/i.test(idea.keyword)), false);
   assert.equal(children[0]?.is_primary, false);
   assert.equal(children[0]?.score, 0);
-  assert.equal(canEnqueueRadarIdea({ ...parents[0], landing_checked: true, target_url: null }), true);
-  assert.equal(canEnqueueRadarIdea({ ...parents[0], landing_checked: true, target_url: 'https://example.com' }), false);
+  assert.equal(canEnqueueRadarIdea({ ...parents[0], landing_checked: true, target_url: null, page_query_status: 'empty' }), false);
+  assert.equal(canEnqueueRadarIdea({ ...parents[0], landing_checked: true, target_url: 'https://example.com', page_kind: 'page', page_query_status: 'ok' }), false);
+  assert.equal(canEnqueueRadarIdea({ action: 'hold', is_primary: true, landing_checked: true, page_kind: 'review', target_url: 'https://example.com/a' }), false);
   assert.equal(canEnqueueRadarIdea({ action: 'recover', is_primary: true, landing_checked: true }), false);
-  assert.equal(canEnqueueRadarIdea({ action: 'hold', is_primary: true, landing_checked: false }), false);
+  assert.equal(canEnqueueRadarIdea({ action: 'hold', is_primary: true, landing_checked: false, page_query_status: 'unchecked' }), false);
+  assert.equal(canEnqueueRadarIdea({ action: 'hold', is_primary: true, landing_checked: true, page_query_status: 'failed' }), false);
+});
+
+console.log('\n頁面比較（v2）');
+
+function evidence(patch: Partial<RadarKeywordEvidence> & Pick<RadarKeywordEvidence, 'keyword' | 'action'>): RadarKeywordEvidence {
+  const early = patch.early ?? metricsFromTotals(240, 20, 12.1);
+  const late = patch.late ?? metricsFromTotals(260, 8, 21);
+  return {
+    keyword: patch.keyword,
+    action: 'recover',
+    normalized: patch.keyword,
+    isPrimary: true,
+    early,
+    late,
+    earlyObserved: true,
+    lateObserved: true,
+    reason: '平均排名由 12.1 降至 21.0；曝光由 240 增至 260',
+    queryStatus: 'ok',
+    earlyPages: [{ url: 'https://example.com/a', impressions: 200 }],
+    latePages: [{ url: 'https://example.com/a', impressions: 180 }],
+    earlyTied: false,
+    lateTied: false,
+    ...patch,
+  };
+}
+
+const readyCoverage = {
+  siteUrl: 'sc-domain:example.com',
+  report: 'query' as const,
+  requestedStart: '2026-11-02',
+  requestedEnd: '2026-11-29',
+  observedStart: '2026-11-02',
+  observedEnd: '2026-11-29',
+  dataState: 'final' as const,
+  writeState: 'complete' as const,
+  truncated: false,
+};
+
+check('資料延遲時，截止日用最後定稿日，窗口仍是完整 28 日', () => {
+  const verdict = judgeRadarCoverage({
+    choice: { status: 'ready', siteUrl: 'sc-domain:example.com', options: [] },
+    query: readyCoverage,
+  });
+  assert.equal(verdict.comparable, true);
+  assert.equal(verdict.dataThrough, '2026-11-29');
+  assert.deepEqual(verdict.window, radarPeriodsFromEnd('2026-11-29'));
+  assert.equal(verdict.window?.start, '2026-11-02');
+  assert.equal(verdict.window?.earlyEnd, '2026-11-15');
+  assert.equal(verdict.window?.lateStart, '2026-11-16');
+  assert.notEqual(verdict.window?.end, '2026-12-02');
+});
+
+check('低流量某日沒有詞列，只要同步範圍已完成，仍可比較', () => {
+  const verdict = judgeRadarCoverage({
+    choice: { status: 'ready', siteUrl: 'sc-domain:example.com', options: [] },
+    query: readyCoverage,
+    detailTruncated: false,
+  });
+  assert.equal(verdict.comparable, true);
+  assert.equal(verdict.code, 'ok');
+});
+
+check('暫定資料、部分寫入、截斷、缺期都不能比較', () => {
+  const choice = { status: 'ready' as const, siteUrl: 'sc-domain:example.com', options: [] };
+  assert.equal(judgeRadarCoverage({
+    choice,
+    query: { ...readyCoverage, dataState: 'all' },
+  }).code, 'provisional');
+  assert.equal(judgeRadarCoverage({
+    choice,
+    query: { ...readyCoverage, writeState: 'partial' },
+  }).code, 'partial_write');
+  assert.equal(judgeRadarCoverage({
+    choice,
+    query: { ...readyCoverage, truncated: true },
+  }).code, 'truncated');
+  assert.equal(judgeRadarCoverage({
+    choice,
+    query: readyCoverage,
+    detailTruncated: true,
+  }).code, 'truncated');
+  assert.equal(judgeRadarCoverage({
+    choice,
+    query: { ...readyCoverage, requestedStart: '2026-11-10' },
+  }).code, 'missing_period');
+  assert.equal(judgeRadarCoverage({
+    choice: { status: 'unbound', siteUrl: null, options: [] },
+    query: null,
+  }).code, 'no_resource');
+});
+
+check('多個資源未指定主資源時不合併；指定後只用那一個', () => {
+  const many = chooseRadarResource({
+    explicitUrl: null,
+    mappedUrls: ['https://b.example/', 'https://a.example/'],
+  });
+  assert.equal(many.status, 'choose');
+  assert.equal(many.siteUrl, null);
+  const chosen = chooseRadarResource({
+    explicitUrl: 'https://a.example/',
+    mappedUrls: ['https://b.example/', 'https://a.example/'],
+  });
+  assert.equal(chosen.status, 'ready');
+  assert.equal(chosen.siteUrl, 'https://a.example/');
+  assert.equal(chooseRadarResource({ mappedUrls: ['https://only.example/'] }).siteUrl, 'https://only.example/');
+});
+
+check('沒有整站證據時不把查詢列的下跌當成站點下跌', () => {
+  assert.equal(siteTrendFromTotals(false, { early: 1000, late: 100 }, isSiteImpressionDrop), 'unverified');
+  const { ideas, siteDrop } = classifyRadarRows([
+    periodRow('辦公室裝修', '2026-11-05', 11.4, 1000),
+    periodRow('辦公室裝修', '2026-11-20', 33, 100),
+  ], { splitDate: '2026-11-16', siteDrop: false });
+  assert.equal(siteDrop, false);
+  assert.equal(ideas[0]?.action, 'recover');
+});
+
+check('排名下跌且曝光上升時，理由引用這兩個數字', () => {
+  const { ideas } = classifyRadarRows([
+    { query: '生日蛋糕', metric_date: '2026-11-05', position: 12.1, impressions: 240, clicks: 10 },
+    { query: '生日蛋糕', metric_date: '2026-11-20', position: 21, impressions: 260, clicks: 8 },
+  ], { splitDate: '2026-11-16', siteDrop: false });
+  assert.equal(ideas[0]?.action, 'recover');
+  assert.match(ideas[0]?.score_reason ?? '', /平均排名由 12\.1 降至 21\.0/);
+  assert.match(ideas[0]?.score_reason ?? '', /曝光由 240 增至 260/);
+  assert.doesNotMatch(ideas[0]?.score_reason ?? '', /曝光下降/);
+  assert.equal(formatRadarCtr(10, 240), '4.2%');
+  assert.equal(formatRadarCtr(8, 260), '3.1%');
+  assert.equal(formatRadarCtr(0, 0), '—');
+});
+
+check('兩期都在前十的理由直接寫明', () => {
+  const { ideas } = classifyRadarRows([
+    periodRow('生日祝福語', '2026-11-05', 6, 10000),
+    periodRow('生日祝福語', '2026-11-20', 6.2, 10000),
+  ], { splitDate: '2026-11-16' });
+  assert.match(ideas[0]?.score_reason ?? '', /兩期平均排名均在前十（前期 6\.0、本期 6\.2）/);
+});
+
+check('同頁、更替、並列、單期、無列會分成不同列', () => {
+  const same = evidence({ keyword: '詞甲', normalized: '詞甲' });
+  const sameAgain = evidence({
+    keyword: '詞乙',
+    normalized: '詞乙',
+    action: 'hold',
+    early: metricsFromTotals(80, 4, 12),
+    late: metricsFromTotals(90, 5, 14),
+    reason: 'hold',
+  });
+  const third = evidence({
+    keyword: '詞丙',
+    normalized: '詞丙',
+    action: 'hold',
+    early: metricsFromTotals(30, 1, 9),
+    late: metricsFromTotals(40, 1, 11),
+    reason: 'hold',
+  });
+  const replaced = evidence({
+    keyword: '詞丁',
+    normalized: '詞丁',
+    latePages: [{ url: 'https://example.com/b', impressions: 90 }],
+  });
+  const tied = summarizePageHits([
+    { url: 'https://example.com/a', impressions: 50 },
+    { url: 'https://example.com/b', impressions: 50 },
+  ]);
+  assert.equal(tied.tied, true);
+  const tieKeyword = evidence({
+    keyword: '詞戊',
+    normalized: '詞戊',
+    earlyPages: tied.pages,
+    earlyTied: true,
+  });
+  const onePeriod = evidence({
+    keyword: '詞己',
+    normalized: '詞己',
+    latePages: [],
+  });
+  const empty = evidence({
+    keyword: '詞庚',
+    normalized: '詞庚',
+    queryStatus: 'empty',
+    earlyPages: [],
+    latePages: [],
+  });
+  const rows = buildRadarPageRows({
+    keywords: [same, sameAgain, third, replaced, tieKeyword, onePeriod, empty],
+    suggestions: [{ keyword: '延伸甲', parentKeyword: '詞甲' }],
+    periodStart: '2026-11-02',
+    periodEnd: '2026-11-29',
+  });
+  const page = rows.find((row) => row.pageKey === 'page:https://example.com/a');
+  assert.equal(page?.evidence.keywords.length, 3);
+  assert.equal(page?.evidence.suggestions.length, 1);
+  assert.equal(page?.evidence.suggestions[0]?.keyword, '延伸甲');
+  assert.equal(rows.filter((row) => row.kind === 'page').length, 1);
+  assert.equal(rows.find((row) => row.representativeKeyword === '詞丁')?.reviewReason, 'replaced');
+  assert.deepEqual(rows.find((row) => row.representativeKeyword === '詞丁')?.urls, [
+    'https://example.com/a',
+    'https://example.com/b',
+  ]);
+  assert.equal(rows.find((row) => row.representativeKeyword === '詞戊')?.reviewReason, 'tie');
+  assert.equal(rows.find((row) => row.representativeKeyword === '詞己')?.reviewReason, 'one_period');
+  assert.equal(rows.find((row) => row.representativeKeyword === '詞庚')?.reviewReason, 'empty');
+  assert.equal(rows[0]?.bucket, 'recover_clicks');
+  assert.deepEqual(buildRadarPageRows({
+    keywords: [third, same, sameAgain],
+    periodStart: '2026-11-02',
+    periodEnd: '2026-11-29',
+  }).map((row) => row.pageKey), buildRadarPageRows({
+    keywords: [sameAgain, third, same],
+    periodStart: '2026-11-02',
+    periodEnd: '2026-11-29',
+  }).map((row) => row.pageKey));
+});
+
+check('首批只查 12 個主詞，超出的留待下一批', () => {
+  const ideas = Array.from({ length: 13 }, (_, index) => evidence({
+    keyword: `詞${index}`,
+    normalized: `詞${String(index).padStart(2, '0')}`,
+    action: index % 2 === 0 ? 'hold' : 'recover',
+  }));
+  assert.equal(selectProbeKeywords(ideas).length, 12);
+  assert.equal(selectProbeKeywords(ideas)[0]?.keyword, '詞0');
+  assert.equal(selectProbeKeywords(ideas).some((idea) => idea.keyword === '詞12'), false);
+});
+
+check('相同指紋不再提醒；排名再跌且點擊減少才重新出現', () => {
+  const keyword = evidence({ keyword: '詞甲', normalized: '詞甲' });
+  const [row] = buildRadarPageRows({
+    keywords: [keyword],
+    periodStart: '2026-11-02',
+    periodEnd: '2026-11-29',
+  });
+  const review = {
+    fingerprint: row.fingerprint,
+    keywords: [{ normalized: '詞甲', latePosition: 21, lateClicks: 8 }],
+  };
+  assert.equal(shouldShowAfterReview(row, review), false);
+  const changed = evidence({
+    keyword: '詞甲',
+    normalized: '詞甲',
+    late: metricsFromTotals(300, 8, 21),
+    reason: '曝光變了',
+  });
+  const [impressionOnly] = buildRadarPageRows({
+    keywords: [changed],
+    periodStart: '2026-11-02',
+    periodEnd: '2026-11-29',
+  });
+  assert.notEqual(impressionOnly.fingerprint, row.fingerprint);
+  assert.equal(shouldShowAfterReview(impressionOnly, review), false);
+  const worse = evidence({
+    keyword: '詞甲',
+    normalized: '詞甲',
+    late: metricsFromTotals(260, 3, 28),
+    reason: '再跌',
+  });
+  const [resurfaced] = buildRadarPageRows({
+    keywords: [worse],
+    periodStart: '2026-11-02',
+    periodEnd: '2026-11-29',
+  });
+  assert.equal(shouldShowAfterReview(resurfaced, review), true);
+});
+
+check('待檢視頁面路由可解析，預設仍是候選詞', () => {
+  assert.equal(parseSeoRadarRoute('#tools-center/seo-radar').tab, 'candidates');
+  assert.deepEqual(parseSeoRadarRoute('#tools-center/seo-radar?tab=pages&site=ws2'), {
+    tab: 'pages',
+    site: 'ws2',
+  });
+});
+
+check('定稿同步沒有詞列時，用請求截止日比較；範圍不夠則缺期', () => {
+  const empty = judgeRadarCoverage({
+    choice: { status: 'ready', siteUrl: 'sc-domain:example.com', options: [] },
+    query: { ...readyCoverage, observedStart: null, observedEnd: null },
+  });
+  assert.equal(empty.comparable, true);
+  assert.equal(empty.dataThrough, '2026-11-29');
+  const short = judgeRadarCoverage({
+    choice: { status: 'ready', siteUrl: 'sc-domain:example.com', options: [] },
+    query: {
+      ...readyCoverage,
+      observedStart: null,
+      observedEnd: null,
+      requestedStart: '2026-11-20',
+      requestedEnd: '2026-11-29',
+    },
+  });
+  assert.equal(short.comparable, false);
+  assert.equal(short.code, 'missing_period');
+});
+
+check('查頁先處理點擊減少的下滑詞', () => {
+  const hold = evidence({
+    keyword: '維持詞',
+    normalized: '維持詞',
+    action: 'hold',
+    early: metricsFromTotals(5000, 100, 12),
+    late: metricsFromTotals(8000, 120, 11),
+    queryStatus: 'unchecked',
+  });
+  const recover = evidence({
+    keyword: '下滑詞',
+    normalized: '下滑詞',
+    action: 'recover',
+    early: metricsFromTotals(200, 30, 12),
+    late: metricsFromTotals(180, 10, 22),
+    queryStatus: 'unchecked',
+  });
+  assert.equal(nextProbeKeywords([hold, recover], 1)[0]?.keyword, '下滑詞');
+  const afterFirst = [
+    { ...recover, queryStatus: 'ok' as const },
+    hold,
+  ];
+  assert.equal(nextProbeKeywords(afterFirst, 1)[0]?.keyword, '維持詞');
+  assert.equal(nextProbeKeywords(afterFirst, 1, ['failed']).length, 0);
+});
+
+check('介面與後端都不把空結果或待核對送進自動寫稿，且掃描不呼叫模型', () => {
+  const adoptDialog = readFileSync(
+    join(root, 'src/components/tools-center/seo-radar/AdoptDialog.tsx'),
+    'utf8',
+  );
+  const publishSource = readFileSync(
+    join(root, 'supabase/functions/seo-radar/publish.ts'),
+    'utf8',
+  );
+  assert.doesNotMatch(adoptDialog, /pipeline_status/);
+  assert.doesNotMatch(adoptDialog, /加入自動生成佇列/);
+  assert.match(functionSource, /canEnqueueRadarIdea\(idea\)/);
+  assert.doesNotMatch(functionSource, /contentLlm|grok|gemini/i);
+  assert.doesNotMatch(publishSource, /contentLlm|grok|gemini/i);
+  assert.doesNotMatch(hookSrc, /from\('seo_radar_runs'\)/);
+  assert.match(publishSource, /seo_radar_publish_scan/);
+  assert.match(publishSource, /queryCoverage\?\.observedEnd/);
+  assert.match(publishSource, /nextProbeKeywords\(bundle\.keywords/);
+  const syncSource = readFileSync(join(root, 'supabase/functions/sync-gsc/index.ts'), 'utf8');
+  assert.match(syncSource, /gsc_sync_coverage/);
+  const migration = readFileSync(
+    join(root, 'supabase/migrations/20261202140000_seo_radar_pages.sql'),
+    'utf8',
+  );
+  assert.match(migration, /REVOKE ALL ON FUNCTION public\.seo_radar_publish_scan\(uuid\) FROM PUBLIC, anon, authenticated/i);
+  assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.seo_radar_publish_scan\(uuid\) TO service_role/i);
 });
 
 console.log(`\nSEO 雷達自測：${passed} 項全部通過\n`);

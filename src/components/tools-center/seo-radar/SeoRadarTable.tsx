@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Checkbox } from '@/components/ui/checkbox';
+import { RADAR_UNOBSERVED_LABEL } from '@/lib/seoRadarScope';
 import type { SeoRadarIdeaRow } from '@/types/seoRadar';
 
 type SortKey =
@@ -93,6 +94,8 @@ export interface SeoRadarTableProps {
   onToggleMany: (ids: string[], next: boolean) => void;
   canWrite: boolean;
   emptyMessage?: string;
+  /** 目前完整掃描的 run。不在這次結果裡的舊詞顯示「本期未觀測到」。 */
+  currentRunId?: string | null;
 }
 
 export function SeoRadarTable({
@@ -102,6 +105,7 @@ export function SeoRadarTable({
   onToggleMany,
   canWrite,
   emptyMessage = '尚無搜尋詞。請先按「更新搜尋詞」。',
+  currentRunId = null,
 }: SeoRadarTableProps) {
   const [sortKey, setSortKey] = useState<SortKey>('score');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
@@ -234,6 +238,9 @@ export function SeoRadarTable({
                   </td>
                   <td className="px-3 py-2">
                     <div className="text-[13px] font-medium text-foreground">{idea.keyword}</div>
+                    {currentRunId && idea.run_id !== currentRunId && (
+                      <div className="text-[11px] text-amber-700">{RADAR_UNOBSERVED_LABEL}</div>
+                    )}
                     {idea.score_reason && (
                       <div className="text-[11px] text-muted-foreground">{idea.score_reason}</div>
                     )}

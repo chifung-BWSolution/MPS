@@ -8,16 +8,19 @@ import { cn } from '@/lib/utils';
 import type { SeoRadarTab } from '@/lib/seoRadarRoute';
 
 const TAB_LABEL: Record<SeoRadarTab, string> = {
+  pages: '待檢視頁面',
   candidates: '候選詞',
   library: '關鍵字庫',
 };
 
-const TAB_ORDER: SeoRadarTab[] = ['candidates', 'library'];
+const TAB_ORDER: SeoRadarTab[] = ['pages', 'candidates', 'library'];
 
 export interface SeoRadarTabsProps {
   active: SeoRadarTab;
   onChange: (tab: SeoRadarTab) => void;
   candidateCount: number;
+  /** 尚未載入時給 null，不顯示數字 */
+  pageCount: number | null;
   /** 尚未載入時給 null，不顯示數字（分頁只在切過去時才查資料） */
   libraryCount: number | null;
 }
@@ -26,6 +29,7 @@ export function SeoRadarTabs({
   active,
   onChange,
   candidateCount,
+  pageCount,
   libraryCount,
 }: SeoRadarTabsProps) {
   return (
@@ -36,7 +40,7 @@ export function SeoRadarTabs({
     >
       {TAB_ORDER.map((tab) => {
         const isActive = tab === active;
-        const count = tab === 'candidates' ? candidateCount : libraryCount;
+        const count = tab === 'candidates' ? candidateCount : tab === 'pages' ? pageCount : libraryCount;
         return (
           <button
             key={tab}

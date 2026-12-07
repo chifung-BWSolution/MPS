@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
+  GSC_ANALYTICS_ROW_CAP,
   corsHeaders,
   fetchDailyPageMetrics,
   fetchDailyQueryMetrics,
@@ -28,6 +29,36 @@ const EMPTY_RETRY_LOOKBACK_DAYS = 90;
 const MIN_IMPRESSIONS_FOR_KEYWORD = 1;
 /** Leave headroom under the ~150s Edge Function limit. */
 const DEADLINE_MS = 120_000;
+
+function observedDateRange(dates: readonly string[]): { start: string | null; end: string | null } {
+  const clean = dates.filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)).sort();
+  if (clean.length === 0) return { start: null, end: null };
+  return { start: clean[0], end: clean[clean.length - 1] };
+}
+
+async function recordCoverage(
+  supabase: ReturnType<typeof createClient>,
+  row: {
+    run_id: string;
+    site_url: string;
+    report: "query" | "site" | "page";
+    requested_start: string;
+    requested_end: string;
+    observed_start: string | null;
+    observed_end: string | null;
+    data_state: "final" | "all";
+    write_state: "complete" | "partial";
+    truncated: boolean;
+    row_count: number;
+  },
+): Promise<void> {
+  try {
+    const { error } = await supabase.from("gsc_sync_coverage").insert(row);
+    if (error) console.error("[sync-gsc] coverage", error.message);
+  } catch (err) {
+    console.error("[sync-gsc] coverage", err);
+  }
+}
 
 type LastRun = {
   started_at?: string;
@@ -184,6 +215,11 @@ Deno.serve(async (req) => {
             nowIso,
             reportDataState,
           );
+          // 放寬後仍然沒有列：比較依據回到原本的定稿 28 日，不把空結果記成未定稿。
+          if (metrics.length === 0) {
+            reportStartStr = startStr;
+            reportDataState = "final";
+          }
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -197,9 +233,11 @@ Deno.serve(async (req) => {
         continue;
       }
 
+      let queryWrite: "complete" | "partial" = "complete";
       for (let i = 0; i < metrics.length; i += 500) {
         if (Date.now() >= deadlineAt) {
           timedOut = true;
+          queryWrite = "partial";
           break;
         }
         const chunk = metrics.slice(i, i + 500);
@@ -208,14 +246,30 @@ Deno.serve(async (req) => {
           .upsert(chunk, { onConflict: "site_url,query,metric_date" });
         if (error) {
           siteErrors.push(`${site.siteUrl}: metrics upsert ${error.message}`);
+          queryWrite = "partial";
           break;
         }
         rowsUpserted += chunk.length;
       }
+      const queryObserved = observedDateRange(metrics.map((row) => row.metric_date));
+      await recordCoverage(supabase, {
+        run_id: runId,
+        site_url: site.siteUrl,
+        report: "query",
+        requested_start: reportStartStr,
+        requested_end: endStr,
+        observed_start: queryObserved.start,
+        observed_end: queryObserved.end,
+        data_state: reportDataState,
+        write_state: queryWrite,
+        truncated: metrics.length >= GSC_ANALYTICS_ROW_CAP,
+        row_count: metrics.length,
+      });
       if (timedOut) {
         siteErrors.push(`尚餘站點未跑完，再按「開始同步」會從下一站繼續（停在 ${site.siteUrl}）`);
         break;
       }
+      if (queryWrite === "partial") continue;
 
       if (Date.now() < deadlineAt - 15_000) {
         try {
@@ -227,6 +281,7 @@ Deno.serve(async (req) => {
             nowIso,
             reportDataState,
           );
+          let siteWrite: "complete" | "partial" = "complete";
           for (let i = 0; i < siteDaily.length; i += 500) {
             const chunk = siteDaily.slice(i, i + 500);
             const { error } = await supabase
@@ -234,10 +289,25 @@ Deno.serve(async (req) => {
               .upsert(chunk, { onConflict: "site_url,metric_date" });
             if (error) {
               siteErrors.push(`${site.siteUrl}: site daily upsert ${error.message}`);
+              siteWrite = "partial";
               break;
             }
             rowsUpserted += chunk.length;
           }
+          const siteObserved = observedDateRange(siteDaily.map((row) => row.metric_date));
+          await recordCoverage(supabase, {
+            run_id: runId,
+            site_url: site.siteUrl,
+            report: "site",
+            requested_start: reportStartStr,
+            requested_end: endStr,
+            observed_start: siteObserved.start,
+            observed_end: siteObserved.end,
+            data_state: reportDataState,
+            write_state: siteWrite,
+            truncated: siteDaily.length >= GSC_ANALYTICS_ROW_CAP,
+            row_count: siteDaily.length,
+          });
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           if (!isGscPermissionError(message)) {
@@ -254,9 +324,11 @@ Deno.serve(async (req) => {
             nowIso,
             reportDataState,
           );
+          let pageWrite: "complete" | "partial" = "complete";
           for (let i = 0; i < pageDaily.length; i += 500) {
             if (Date.now() >= deadlineAt) {
               timedOut = true;
+              pageWrite = "partial";
               break;
             }
             const chunk = pageDaily.slice(i, i + 500);
@@ -265,10 +337,25 @@ Deno.serve(async (req) => {
               .upsert(chunk, { onConflict: "site_url,page,metric_date" });
             if (error) {
               siteErrors.push(`${site.siteUrl}: page daily upsert ${error.message}`);
+              pageWrite = "partial";
               break;
             }
             rowsUpserted += chunk.length;
           }
+          const pageObserved = observedDateRange(pageDaily.map((row) => row.metric_date));
+          await recordCoverage(supabase, {
+            run_id: runId,
+            site_url: site.siteUrl,
+            report: "page",
+            requested_start: reportStartStr,
+            requested_end: endStr,
+            observed_start: pageObserved.start,
+            observed_end: pageObserved.end,
+            data_state: reportDataState,
+            write_state: pageWrite,
+            truncated: pageDaily.length >= GSC_ANALYTICS_ROW_CAP,
+            row_count: pageDaily.length,
+          });
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           if (!isGscPermissionError(message)) {

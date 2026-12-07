@@ -24,7 +24,10 @@ import type {
   RadarScanAllResponse,
   RadarScanResponse,
   SeoRadarIdeaRow,
+  SeoRadarPage,
+  SeoRadarReview,
   SeoRadarRunRow,
+  SeoRadarScan,
   SeoRadarSite,
 } from '@/types/seoRadar';
 
@@ -33,6 +36,13 @@ const IDEA_COLUMNS =
   'id,website_profile_id,keyword,normalized_keyword,source,market_code,language_code,impressions,clicks,ctr,avg_position,seed_keyword,score,action,parent_keyword,is_primary,score_reason,target_url,landing_checked,status,adopted_keyword_id,run_id,first_seen_at,last_seen_at';
 const RUN_COLUMNS =
   'id,trigger,status,sites_scanned,ideas_upserted,gsc_terms,suggest_terms,error_message,meta,started_at,finished_at';
+if (RUN_COLUMNS.split(',').length < 10) {
+  throw new Error('seo_radar_runs 欄位清單不完整');
+}
+const SCAN_COLUMNS =
+  'id,website_profile_id,run_id,gsc_site_url,rule_version,status,is_current,period_start,early_end,late_start,period_end,data_through,site_trend,block_code,block_reason,page_count,review_count,published_at,created_at';
+const PAGE_COLUMNS =
+  'id,scan_id,page_key,kind,url,alternate_url,urls,review_reason,representative_keyword,reason,bucket,sort_value,sort_index,early_impressions,early_clicks,early_position,late_impressions,late_clicks,late_position,early_observed,late_observed,fingerprint,evidence';
 
 /** 一次最多讀 500 個候選詞（每次抓取上限 100，留足夠歷史） */
 const IDEA_LIMIT = 500;
@@ -86,23 +96,155 @@ function mapIdea(row: Record<string, unknown>): SeoRadarIdeaRow {
   };
 }
 
-function mapRun(row: Record<string, unknown> | null): SeoRadarRunRow | null {
-  if (!row) return null;
+function asDate(value: unknown): string | null {
+  if (value == null || value === '') return null;
+  const text = String(value).slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null;
+}
+
+function mapScan(row: Record<string, unknown>): SeoRadarScan {
+  const status =
+    row.status === 'complete' || row.status === 'insufficient' || row.status === 'building'
+      ? row.status
+      : 'building';
+  const siteTrend = row.site_trend === 'ok' || row.site_trend === 'drop' ? row.site_trend : 'unverified';
   return {
     id: String(row.id),
-    trigger: row.trigger === 'cron' ? 'cron' : 'manual',
-    status:
-      row.status === 'success' || row.status === 'error'
-        ? (row.status as SeoRadarRunRow['status'])
-        : 'running',
-    sites_scanned: toNumber(row.sites_scanned),
-    ideas_upserted: toNumber(row.ideas_upserted),
-    gsc_terms: toNumber(row.gsc_terms),
-    suggest_terms: toNumber(row.suggest_terms),
-    error_message: row.error_message == null ? null : String(row.error_message),
-    meta: (row.meta as Record<string, unknown> | null) ?? null,
-    started_at: String(row.started_at ?? ''),
-    finished_at: row.finished_at == null ? null : String(row.finished_at),
+    websiteProfileId: String(row.website_profile_id),
+    runId: row.run_id == null ? null : String(row.run_id),
+    gscSiteUrl: row.gsc_site_url == null ? null : String(row.gsc_site_url),
+    ruleVersion: String(row.rule_version ?? ''),
+    status,
+    isCurrent: row.is_current === true,
+    periodStart: asDate(row.period_start),
+    earlyEnd: asDate(row.early_end),
+    lateStart: asDate(row.late_start),
+    periodEnd: asDate(row.period_end),
+    dataThrough: asDate(row.data_through),
+    siteTrend,
+    blockCode: row.block_code == null ? null : String(row.block_code),
+    blockReason: row.block_reason == null ? null : String(row.block_reason),
+    pageCount: toNumber(row.page_count),
+    reviewCount: toNumber(row.review_count),
+    publishedAt: row.published_at == null ? null : String(row.published_at),
+    createdAt: String(row.created_at ?? ''),
+  };
+}
+
+function parseEvidence(value: unknown): SeoRadarPage['evidence'] {
+  if (!value || typeof value !== 'object') return null;
+  const row = value as NonNullable<SeoRadarPage['evidence']>;
+  if (!Array.isArray(row.keywords)) return null;
+  return {
+    keywords: row.keywords,
+    children: Array.isArray(row.children) ? row.children : [],
+    suggestions: Array.isArray(row.suggestions) ? row.suggestions : [],
+  };
+}
+
+function mapPage(row: Record<string, unknown>): SeoRadarPage {
+  const urls = Array.isArray(row.urls)
+    ? row.urls.map((item) => String(item ?? '').trim()).filter(Boolean)
+    : [];
+  return {
+    id: String(row.id),
+    scanId: String(row.scan_id),
+    pageKey: String(row.page_key ?? ''),
+    kind: row.kind === 'review' ? 'review' : 'page',
+    url: row.url == null ? null : String(row.url),
+    alternateUrl: row.alternate_url == null ? null : String(row.alternate_url),
+    urls,
+    reviewReason: row.review_reason == null ? null : String(row.review_reason),
+    representativeKeyword: String(row.representative_keyword ?? ''),
+    reason: String(row.reason ?? ''),
+    bucket:
+      row.bucket === 'recover_clicks' || row.bucket === 'review' ? row.bucket : 'hold_impressions',
+    sortValue: toNumber(row.sort_value),
+    sortIndex: toNumber(row.sort_index),
+    earlyImpressions: toNumber(row.early_impressions),
+    earlyClicks: toNumber(row.early_clicks),
+    earlyPosition: toNullableNumber(row.early_position),
+    lateImpressions: toNumber(row.late_impressions),
+    lateClicks: toNumber(row.late_clicks),
+    latePosition: toNullableNumber(row.late_position),
+    earlyObserved: row.early_observed === true,
+    lateObserved: row.late_observed === true,
+    fingerprint: String(row.fingerprint ?? ''),
+    evidence: parseEvidence(row.evidence),
+  };
+}
+
+function mapReview(row: Record<string, unknown>): SeoRadarReview {
+  const snapshot = (row.snapshot && typeof row.snapshot === 'object' ? row.snapshot : {}) as {
+    keywords?: { normalized?: unknown; latePosition?: unknown; lateClicks?: unknown }[];
+  };
+  const keywords = Array.isArray(snapshot.keywords)
+    ? snapshot.keywords
+        .map((keyword) => ({
+          normalized: String(keyword.normalized ?? ''),
+          latePosition: toNullableNumber(keyword.latePosition),
+          lateClicks: toNumber(keyword.lateClicks),
+        }))
+        .filter((keyword) => keyword.normalized)
+    : [];
+  return {
+    pageKey: String(row.page_key ?? ''),
+    fingerprint: String(row.fingerprint ?? ''),
+    reviewedAt: String(row.reviewed_at ?? ''),
+    keywords,
+  };
+}
+
+function activityRun(
+  current: SeoRadarScan | null,
+  latest: SeoRadarScan | null,
+  ideas: readonly SeoRadarIdeaRow[],
+): SeoRadarRunRow | null {
+  if (current) {
+    const at = current.publishedAt ?? current.createdAt;
+    return {
+      id: current.id,
+      trigger: 'manual',
+      status: 'success',
+      sites_scanned: 1,
+      ideas_upserted: current.pageCount,
+      gsc_terms: 0,
+      suggest_terms: 0,
+      error_message: null,
+      meta: null,
+      started_at: at,
+      finished_at: current.publishedAt,
+    };
+  }
+  if (latest && latest.status === 'insufficient') {
+    return {
+      id: latest.id,
+      trigger: 'manual',
+      status: 'error',
+      sites_scanned: 0,
+      ideas_upserted: 0,
+      gsc_terms: 0,
+      suggest_terms: 0,
+      error_message: latest.blockReason,
+      meta: null,
+      started_at: latest.createdAt,
+      finished_at: latest.createdAt,
+    };
+  }
+  const seen = ideas.reduce((max, idea) => (idea.last_seen_at > max ? idea.last_seen_at : max), '');
+  if (!seen) return null;
+  return {
+    id: 'ideas',
+    trigger: 'manual',
+    status: 'success',
+    sites_scanned: 1,
+    ideas_upserted: ideas.length,
+    gsc_terms: 0,
+    suggest_terms: 0,
+    error_message: null,
+    meta: null,
+    started_at: seen,
+    finished_at: seen,
   };
 }
 
@@ -146,6 +288,9 @@ export function useRadarSites() {
             brand: row.brand == null ? null : String(row.brand),
             status: String(row.status ?? ''),
             gscConnected: gscLinked.has(id) || Boolean(row.gsc_site_url),
+            gscSiteUrl: row.gsc_site_url == null || String(row.gsc_site_url).trim() === ''
+              ? null
+              : String(row.gsc_site_url),
           };
         });
 
@@ -172,6 +317,12 @@ export function useRadarSites() {
 export function useSeoRadar(siteId: string | null) {
   const [ideas, setIdeas] = useState<SeoRadarIdeaRow[]>([]);
   const [lastRun, setLastRun] = useState<SeoRadarRunRow | null>(null);
+  const [currentScan, setCurrentScan] = useState<SeoRadarScan | null>(null);
+  const [latestAttempt, setLatestAttempt] = useState<SeoRadarScan | null>(null);
+  const [pages, setPages] = useState<SeoRadarPage[]>([]);
+  const [reviews, setReviews] = useState<SeoRadarReview[]>([]);
+  const [resources, setResources] = useState<string[]>([]);
+  const [pagesUnavailable, setPagesUnavailable] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [missingSchema, setMissingSchema] = useState(false);
@@ -188,6 +339,7 @@ export function useSeoRadar(siteId: string | null) {
   const refreshSeq = useRef(0);
   useEffect(() => {
     siteIdRef.current = siteId;
+    setWarnings([]);
   }, [siteId]);
 
   /** 每日自動抓取的狀態（全域，與站點無關；讀不到就當未知，不影響主流程） */
@@ -214,6 +366,11 @@ export function useSeoRadar(siteId: string | null) {
     if (!requestedSite) {
       setIdeas([]);
       setLastRun(null);
+      setCurrentScan(null);
+      setLatestAttempt(null);
+      setPages([]);
+      setReviews([]);
+      setResources([]);
       setError(null);
       setLoading(false);
       return;
@@ -221,28 +378,99 @@ export function useSeoRadar(siteId: string | null) {
 
     setLoading(true);
     try {
-      const [ideaResult, runResult] = await Promise.all([
-        supabase
-          .from('seo_keyword_ideas')
-          .select(IDEA_COLUMNS)
-          .eq('website_profile_id', requestedSite)
-          .order('score', { ascending: false })
-          .limit(IDEA_LIMIT),
-        supabase
-          .from('seo_radar_runs')
-          .select(RUN_COLUMNS)
-          .order('started_at', { ascending: false })
-          .limit(1)
-          .maybeSingle(),
-      ]);
+      const ideaResult = await supabase
+        .from('seo_keyword_ideas')
+        .select(IDEA_COLUMNS)
+        .eq('website_profile_id', requestedSite)
+        .order('score', { ascending: false })
+        .limit(IDEA_LIMIT);
 
       // 已經有更新的請求，或使用者已切站 → 丟棄這次結果
       if (seq !== refreshSeq.current || siteIdRef.current !== requestedSite) return;
 
       if (ideaResult.error) throw ideaResult.error;
+      const nextIdeas = ((ideaResult.data ?? []) as Record<string, unknown>[]).map(mapIdea);
 
-      setIdeas(((ideaResult.data ?? []) as Record<string, unknown>[]).map(mapIdea));
-      setLastRun(mapRun((runResult.data as Record<string, unknown> | null) ?? null));
+      let nextCurrent: SeoRadarScan | null = null;
+      let nextLatest: SeoRadarScan | null = null;
+      let nextPages: SeoRadarPage[] = [];
+      let nextReviews: SeoRadarReview[] = [];
+      let nextResources: string[] = [];
+      let unavailable = false;
+
+      const [currentResult, latestResult, reviewResult, resourceResult] = await Promise.all([
+        supabase
+          .from('seo_radar_scans')
+          .select(SCAN_COLUMNS)
+          .eq('website_profile_id', requestedSite)
+          .eq('is_current', true)
+          .maybeSingle(),
+        supabase
+          .from('seo_radar_scans')
+          .select(SCAN_COLUMNS)
+          .eq('website_profile_id', requestedSite)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from('seo_radar_page_reviews')
+          .select('page_key, fingerprint, snapshot, reviewed_at')
+          .eq('website_profile_id', requestedSite),
+        supabase.from('gsc_sites').select('site_url').eq('website_profile_id', requestedSite),
+      ]);
+
+      if (seq !== refreshSeq.current || siteIdRef.current !== requestedSite) return;
+
+      if (currentResult.error || latestResult.error) {
+        const scanError = currentResult.error ?? latestResult.error;
+        if (isContentSchemaMissing(scanError)) unavailable = true;
+        else throw scanError;
+      } else {
+        nextCurrent = currentResult.data
+          ? mapScan(currentResult.data as Record<string, unknown>)
+          : null;
+        nextLatest = latestResult.data
+          ? mapScan(latestResult.data as Record<string, unknown>)
+          : null;
+        if (nextCurrent) {
+          const pageResult = await supabase
+            .from('seo_radar_pages')
+            .select(PAGE_COLUMNS)
+            .eq('scan_id', nextCurrent.id)
+            .order('sort_index', { ascending: true });
+          if (seq !== refreshSeq.current || siteIdRef.current !== requestedSite) return;
+          if (pageResult.error) {
+            if (isContentSchemaMissing(pageResult.error)) unavailable = true;
+            else throw pageResult.error;
+          } else {
+            nextPages = ((pageResult.data ?? []) as Record<string, unknown>[]).map(mapPage);
+          }
+        }
+      }
+
+      if (!reviewResult.error) {
+        nextReviews = ((reviewResult.data ?? []) as Record<string, unknown>[]).map(mapReview);
+      } else if (!isContentSchemaMissing(reviewResult.error)) {
+        throw reviewResult.error;
+      }
+
+      if (resourceResult.error) {
+        if (!isContentSchemaMissing(resourceResult.error)) throw resourceResult.error;
+      } else {
+        nextResources = ((resourceResult.data ?? []) as { site_url: string | null }[])
+          .map((row) => (row.site_url ?? '').trim())
+          .filter(Boolean)
+          .sort((a, b) => a.localeCompare(b));
+      }
+
+      setIdeas(nextIdeas);
+      setCurrentScan(nextCurrent);
+      setLatestAttempt(nextLatest);
+      setPages(nextPages);
+      setReviews(nextReviews);
+      setResources(nextResources);
+      setPagesUnavailable(unavailable);
+      setLastRun(activityRun(nextCurrent, nextLatest, nextIdeas));
       setMissingSchema(false);
       setError(null);
     } catch (err) {
@@ -251,6 +479,10 @@ export function useSeoRadar(siteId: string | null) {
         setMissingSchema(true);
         setIdeas([]);
         setLastRun(null);
+        setCurrentScan(null);
+        setLatestAttempt(null);
+        setPages([]);
+        setReviews([]);
       } else {
         setError(contentErrorMessage(err));
       }
@@ -341,6 +573,65 @@ export function useSeoRadar(siteId: string | null) {
     [siteId, refresh],
   );
 
+  const probePages = useCallback(async (): Promise<number | null> => {
+    if (!siteId) return null;
+    setWorking(true);
+    setError(null);
+    try {
+      const result = await invokeContentFunction<{ probed: number }>('seo-radar', {
+        action: 'probe_pages',
+        website_profile_id: siteId,
+      });
+      await refresh();
+      return result.probed;
+    } catch (err) {
+      setError(contentErrorMessage(err));
+      return null;
+    } finally {
+      setWorking(false);
+    }
+  }, [siteId, refresh]);
+
+  const reviewPage = useCallback(async (pageKey: string): Promise<boolean> => {
+    if (!siteId || !pageKey) return false;
+    setWorking(true);
+    setError(null);
+    try {
+      await invokeContentFunction('seo-radar', {
+        action: 'review_page',
+        website_profile_id: siteId,
+        page_key: pageKey,
+      });
+      await refresh();
+      return true;
+    } catch (err) {
+      setError(contentErrorMessage(err));
+      return false;
+    } finally {
+      setWorking(false);
+    }
+  }, [siteId, refresh]);
+
+  const setResource = useCallback(async (siteUrl: string): Promise<boolean> => {
+    if (!siteId || !siteUrl) return false;
+    setWorking(true);
+    setError(null);
+    try {
+      await invokeContentFunction('seo-radar', {
+        action: 'set_resource',
+        website_profile_id: siteId,
+        gsc_site_url: siteUrl,
+      });
+      await refresh();
+      return true;
+    } catch (err) {
+      setError(contentErrorMessage(err));
+      return false;
+    } finally {
+      setWorking(false);
+    }
+  }, [siteId, refresh]);
+
   // 全站抓取可能跨過換站。完成時用當下的 refresh，重查人正在看的站，而不是開工時那一站。
   const refreshRef = useRef(refresh);
   const refreshDailyStatusRef = useRef(refreshDailyStatus);
@@ -393,6 +684,12 @@ export function useSeoRadar(siteId: string | null) {
   return {
     ideas,
     lastRun,
+    currentScan,
+    latestAttempt,
+    pages,
+    reviews,
+    resources,
+    pagesUnavailable,
     loading,
     error,
     missingSchema,
@@ -404,6 +701,9 @@ export function useSeoRadar(siteId: string | null) {
     scanAll,
     adopt,
     remove,
+    probePages,
+    reviewPage,
+    setResource,
     dailyStatus,
     dailyBusy,
     scanningAll,

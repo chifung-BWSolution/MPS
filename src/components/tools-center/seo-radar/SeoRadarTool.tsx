@@ -1,7 +1,7 @@
 /**
  * SEO 雷達 · 頁面（PRD §8）
  *
- * 資料來源：近 28 日 Google 搜尋數據。區分優先優化、表現下滑與表現穩定的搜尋詞。
+ * 資料來源：最近一次定稿同步的完整 28 日。區分優先優化、表現下滑與表現穩定的搜尋詞。
  * 抓取結果落在 seo_keyword_ideas（候選池），人工勾選後才寫入 seo_keywords。
  *
  * 安全規則：
@@ -34,6 +34,7 @@ import { can } from '@/lib/contentPermissions';
 import { cn } from '@/lib/utils';
 import { MARKET_OPTIONS, detectMarket } from '@/lib/seoRadarMarket';
 import { buildSeoRadarHash, parseSeoRadarRoute, type SeoRadarTab } from '@/lib/seoRadarRoute';
+import { shouldShowAfterReview, type RadarKeywordEvidence } from '@/lib/seoRadarScope';
 import { useRadarSites, useSeoRadar } from '@/hooks/useSeoRadar';
 import { useSeoKeywordLibrary } from '@/hooks/useSeoKeywordLibrary';
 import type { RadarMarketCode, SeoRadarIdeaRow, SeoRadarRunRow } from '@/types/seoRadar';
@@ -41,6 +42,7 @@ import { AdoptDialog } from './AdoptDialog';
 import { ConfirmActionDialog } from './ConfirmActionDialog';
 import { DeleteDialog } from './DeleteDialog';
 import { KeywordLibraryPanel } from './KeywordLibraryPanel';
+import { SeoRadarPages } from './SeoRadarPages';
 import { SeoRadarTabs } from './SeoRadarTabs';
 import { SeoRadarTable } from './SeoRadarTable';
 
@@ -50,12 +52,20 @@ type FilterKey = 'hold' | 'recover' | 'page1' | 'all' | 'adopted';
 
 const WARNING_LABEL: Record<string, string> = {
   gsc_not_linked: '此站點尚未連接 Google 搜尋數據，本次無法取得搜尋詞。',
-  gsc_no_recent_data: '此站點近 28 日沒有新的搜尋數據，請改選已有近期數據的站點。',
-  gsc_no_terms: '近 28 日有搜尋數據，但沒有符合本次條件的搜尋詞。',
-  suggest_unavailable: '部分相關搜尋詞未能取得，結果可能不完整。',
-  ideas_empty: '本次未產生可處理的搜尋詞。',
-  site_impression_drop: '此站點近月曝光明顯下降，本次不將個別搜尋詞標為「表現下滑」。',
-  landing_page_unavailable: '未能核對搜尋詞對應頁面。未核對的搜尋詞不會排入自動生成。',
+  no_resource: '此站點尚未綁定 Google Search Console 資源。',
+  choose_resource: '此站點有多個 Search Console 資源，請先選擇主資源。',
+  no_final_sync: '還沒有這個資源的最終同步資料，暫時不能比較前後兩期。',
+  missing_period: '已同步的日期沒有蓋過完整的 28 日，暫時不能比較前後兩期。',
+  provisional: '最近的同步含有尚未定稿的資料，暫時不能比較前後兩期。',
+  partial_write: '同步只寫入了部分明細，暫時不能比較前後兩期。',
+  truncated: '搜尋詞明細超過讀取上限，暫時不能比較前後兩期。',
+  gsc_no_recent_data: '這個比較窗口沒有搜尋詞明細。',
+  gsc_no_terms: '窗口內有搜尋數據，但沒有達到檢視條件的搜尋詞。',
+  suggest_unavailable: '部分延伸詞未能取得，不影響頁面成效數字。',
+  ideas_empty: '本期沒有達到檢視條件的頁面。',
+  site_impression_drop: '此站點曝光明顯下降，本次不將個別搜尋詞標為「表現下滑」。',
+  site_trend_unverified: '缺少整站逐日證據，站點趨勢待核對。',
+  landing_page_unavailable: '部分落地頁查詢失敗。失敗與查無頁面都不會排入自動寫稿。',
 };
 
 const FILTER_LABEL: Record<FilterKey, string> = {
@@ -176,11 +186,20 @@ export function SeoRadarTool() {
     scanning,
     working,
     warnings,
+    currentScan,
+    latestAttempt,
+    pages,
+    reviews,
+    resources,
+    pagesUnavailable,
     refresh,
     scan,
     scanAll,
     adopt,
     remove,
+    probePages,
+    reviewPage,
+    setResource,
     dailyStatus,
     dailyBusy,
     scanningAll,
@@ -256,6 +275,21 @@ export function SeoRadarTool() {
     [ideas, filter],
   );
 
+  const visiblePageCount = useMemo(() => {
+    const byKey = new Map(reviews.map((review) => [review.pageKey, review]));
+    return pages.filter((page) =>
+      shouldShowAfterReview(
+        {
+          fingerprint: page.fingerprint,
+          evidence: page.evidence
+            ? { keywords: page.evidence.keywords as RadarKeywordEvidence[] }
+            : null,
+        },
+        byKey.get(page.pageKey) ?? null,
+      ),
+    ).length;
+  }, [pages, reviews]);
+
   const selectedIdeas = useMemo(
     () => ideas.filter((idea) => selected.has(idea.id)),
     [ideas, selected],
@@ -298,18 +332,14 @@ export function SeoRadarTool() {
     }
   }, [scan, marketOverride]);
 
-  const handleAdoptConfirm = useCallback(
-    async (enqueue: boolean) => {
-      const ids = selectedIdeas.map((idea) => idea.id);
-      const result = await adopt(ids, enqueue);
-      setAdoptOpen(false);
-      if (!result) return;
-      setSelected(new Set());
-      const enqueuedNote = result.enqueued > 0 ? `，${result.enqueued} 個已加入自動生成佇列` : '';
-      toast.success(`已採納 ${result.adopted} 個詞${enqueuedNote}`);
-    },
-    [adopt, selectedIdeas],
-  );
+  const handleAdoptConfirm = useCallback(async () => {
+    const ids = selectedIdeas.map((idea) => idea.id);
+    const result = await adopt(ids, false);
+    setAdoptOpen(false);
+    if (!result) return;
+    setSelected(new Set());
+    toast.success(`已採納 ${result.adopted} 個詞`);
+  }, [adopt, selectedIdeas]);
 
   const handleDeleteConfirm = useCallback(async () => {
     const ids = selectedIdeas.map((idea) => idea.id);
@@ -396,13 +426,14 @@ export function SeoRadarTool() {
         <div>
           <h1 className="text-[32px] font-bold tracking-tight">SEO 雷達</h1>
           <p className="mt-1 text-[14px] text-muted-foreground">
-            依據近 28 日搜尋數據，區分優先優化與表現下滑的搜尋詞。兩類均建議先檢視現有頁面。
+            每週從搜尋數據找出值得回頭看的現有頁面。同一個網址只列一次，並附上前後兩期的排名、曝光與點擊，方便決定本週先改哪一頁。
           </p>
         </div>
         <SeoRadarTabs
           active={route.tab}
           onChange={switchTab}
           candidateCount={ideas.length}
+          pageCount={pagesUnavailable ? null : visiblePageCount}
           libraryCount={
             route.tab === 'library' && !library.loading && !library.error
               ? library.keywords.length
@@ -439,11 +470,12 @@ export function SeoRadarTool() {
   return (
     <div className="space-y-5">
       {/* 頁首 */}
+      <div className="sticky top-[48px] z-30 -mx-6 space-y-3 border-b border-[rgba(13,26,45,0.06)] bg-[#f5f8fc]/95 px-6 pb-3 pt-1 backdrop-blur-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-[32px] font-bold tracking-tight">SEO 雷達</h1>
           <p className="mt-1 text-[14px] text-muted-foreground">
-            依據近 28 日搜尋數據區分三類：優先優化與表現下滑者建議先檢視現有頁面；表現穩定者暫不建議新增內容。
+            每週從搜尋數據找出值得回頭看的現有頁面。同一個網址只列一次，並附上前後兩期的排名、曝光與點擊，方便決定本週先改哪一頁。
           </p>
         </div>
         <div className="flex flex-col items-end gap-1.5">
@@ -510,15 +542,49 @@ export function SeoRadarTool() {
         active={route.tab}
         onChange={switchTab}
         candidateCount={ideas.length}
+        pageCount={pagesUnavailable ? null : visiblePageCount}
         libraryCount={
           route.tab === 'library' && !library.loading && !library.error
             ? library.keywords.length
             : null
         }
       />
+      </div>
 
       {route.tab === 'library' ? (
         libraryPanel
+      ) : route.tab === 'pages' ? (
+        <SeoRadarPages
+          siteId={siteId}
+          sites={sites}
+          sitesLoading={sitesLoading}
+          onChangeSite={changeSite}
+          explicitResource={selectedSite?.gscSiteUrl ?? null}
+          resources={resources}
+          marketLabel={
+            marketOverride === 'auto'
+              ? autoMarket.label
+              : (MARKET_OPTIONS.find((market) => market.code === marketOverride)?.label ?? autoMarket.label)
+          }
+          currentScan={currentScan}
+          latestAttempt={latestAttempt}
+          pages={pages}
+          reviews={reviews}
+          canWrite={canWrite}
+          busy={working}
+          scanning={scanning}
+          pagesUnavailable={pagesUnavailable}
+          notes={scanNotes}
+          error={ideasError}
+          onScan={() => void handleScan()}
+          onProbe={() => void probePages()}
+          onReview={(pageKey) => void reviewPage(pageKey)}
+          onSetResource={(siteUrl) => {
+            void setResource(siteUrl).then((ok) => {
+              if (ok) void refreshSites();
+            });
+          }}
+        />
       ) : (
         <div
           role="tabpanel"
@@ -562,7 +628,7 @@ export function SeoRadarTool() {
 
           <div>
             <label className="mb-1.5 block text-[12px] font-medium text-muted-foreground">
-              市場（預設跟隨站點域名）
+              搜尋建議地區（不影響 Search Console，數據為全地區）
             </label>
             <Select
               value={marketOverride}
@@ -608,7 +674,7 @@ export function SeoRadarTool() {
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-          <span>預設顯示「優先優化」。曝光為近 28 日實際曝光次數，並非預估增量。</span>
+          <span>預設顯示「優先優化」。曝光是最近一次完整同步裡 28 日的實際次數，不是預估增量。</span>
           <span>「表現下滑」建議先檢視現有頁面；「表現穩定」暫不建議新增內容。</span>
           {selectedSite && !selectedSite.gscConnected && (
             <span className="text-amber-700">此站點尚未連接 Google 搜尋數據。</span>
@@ -728,6 +794,7 @@ export function SeoRadarTool() {
           onToggle={toggleIdea}
           onToggleMany={toggleMany}
           canWrite={canWrite}
+          currentRunId={currentScan?.runId ?? null}
           emptyMessage={
             ideas.length === 0
               ? '尚無搜尋詞。請選擇站點後按「更新搜尋詞」。'
@@ -743,7 +810,7 @@ export function SeoRadarTool() {
         count={selectedIdeas.length}
         busy={working}
         onClose={() => setAdoptOpen(false)}
-        onConfirm={(enqueue) => void handleAdoptConfirm(enqueue)}
+        onConfirm={() => void handleAdoptConfirm()}
       />
 
       <DeleteDialog
@@ -757,7 +824,7 @@ export function SeoRadarTool() {
       <ConfirmActionDialog
         open={scanAllOpen}
         title="現在更新所有站點？"
-        description="系統將依各站點近 28 日搜尋數據，更新可處理的搜尋詞清單。"
+        description="系統會用各站點最近一次定稿同步的完整 28 日，更新可處理的搜尋詞與待檢視頁面。"
         confirmLabel="開始更新"
         busy={scanningAll}
         dismissWhileBusy

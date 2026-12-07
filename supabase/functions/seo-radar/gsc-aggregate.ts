@@ -18,18 +18,21 @@ export async function loadGscMetrics(
   db: SupabaseClient,
   siteUrls: readonly string[],
   sinceDate: string,
-): Promise<GscMetricRow[]> {
-  if (siteUrls.length === 0) return [];
+  untilDate?: string,
+): Promise<{ rows: GscMetricRow[]; truncated: boolean }> {
+  if (siteUrls.length === 0) return { rows: [], truncated: false };
 
   const rows: GscMetricRow[] = [];
   let offset = 0;
 
   for (let page = 0; page < MAX_PAGES; page += 1) {
-    const { data, error } = await db
+    let query = db
       .from("gsc_query_daily_metrics")
       .select("query, impressions, clicks, position, metric_date")
       .in("site_url", siteUrls as string[])
-      .gte("metric_date", sinceDate)
+      .gte("metric_date", sinceDate);
+    if (untilDate) query = query.lte("metric_date", untilDate);
+    const { data, error } = await query
       .order("site_url", { ascending: true })
       .order("query", { ascending: true })
       .order("metric_date", { ascending: true })
@@ -43,8 +46,9 @@ export async function loadGscMetrics(
     rows.push(...batch);
     offset += batch.length;
 
-    if (batch.length < PAGE_SIZE) break;
+    if (batch.length < PAGE_SIZE) return { rows, truncated: false };
   }
 
-  return rows;
+  // 滿 40,000 列時無法確定後面還有沒有，視為截斷，不能拿來比較。
+  return { rows, truncated: true };
 }

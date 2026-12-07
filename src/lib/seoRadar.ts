@@ -13,6 +13,7 @@
 
 import type { RadarMarketCode } from '../types/seoRadar.ts';
 import { canonicalizeDomainUrl } from './canonicalDomainUrl.ts';
+import { describeKeywordReason, metricsFromTotals } from './seoRadarScope.ts';
 
 // ============================================================
 // 常數（要調整抓取規模只改這裡）
@@ -139,6 +140,17 @@ export interface RadarIdeaDraft {
   target_url?: string | null;
   /** 已向 GSC 查過 query×page。沒查過時不能把「沒有 URL」當成新頁。 */
   landing_checked?: boolean;
+  /** 前期／本期的原始合計。分類門檻用未四捨五入的排名，理由用顯示精度。 */
+  early_impressions?: number;
+  early_clicks?: number;
+  early_position?: number | null;
+  late_impressions?: number;
+  late_clicks?: number;
+  late_position?: number | null;
+  early_observed?: boolean;
+  late_observed?: boolean;
+  page_query_status?: 'unchecked' | 'failed' | 'empty' | 'ok';
+  page_kind?: 'page' | 'review';
 }
 
 interface AggregateAccumulator {
@@ -700,9 +712,9 @@ function relatedTopThree(query: ClassifiedQuery, peers: readonly ClassifiedQuery
  */
 export function classifyRadarRows(
   rows: readonly GscMetricRow[],
-  options?: { now?: Date; siteDrop?: boolean },
+  options?: { now?: Date; siteDrop?: boolean; splitDate?: string },
 ): { ideas: RadarIdeaDraft[]; siteDrop: boolean; splitDate: string } {
-  const splitDate = radarSplitDate(options?.now ?? new Date());
+  const splitDate = options?.splitDate ?? radarSplitDate(options?.now ?? new Date());
   const totals = periodImpressionTotals(rows, splitDate);
   const siteDrop = options?.siteDrop ?? isSiteImpressionDrop(totals.early, totals.late);
   const buckets = new Map<
@@ -761,11 +773,23 @@ export function classifyRadarRows(
     const impressions = query.earlyImpressions + query.lateImpressions;
     const clicks = query.earlyClicks + query.lateClicks;
     const position = query.latePosition ?? query.earlyPosition;
+    const earlyObserved = query.earlyImpressions > 0;
+    const lateObserved = query.lateImpressions > 0;
+    const earlyMetrics = metricsFromTotals(
+      query.earlyImpressions,
+      query.earlyClicks,
+      query.earlyPosition,
+    );
+    const lateMetrics = metricsFromTotals(
+      query.lateImpressions,
+      query.lateClicks,
+      query.latePosition,
+    );
     const related = relatedTopThree(query, queries);
     const reason = [
-      action === 'hold' ? '近兩週均有曝光，建議優先優化現有頁面' : '',
-      action === 'recover' ? '前兩週有曝光，近兩週明顯下降。建議先檢視現有頁面，暫不新增內容' : '',
-      action === 'page1' ? '近月搜尋表現穩定，暫不建議新增內容' : '',
+      action === 'hold' || action === 'recover' || action === 'page1'
+        ? describeKeywordReason(action, earlyMetrics, lateMetrics, earlyObserved, lateObserved)
+        : '',
       related ? `同站已有排名更前的相近內容：${related}` : '',
     ].filter(Boolean).join('。');
     drafts.push({
@@ -784,6 +808,14 @@ export function classifyRadarRows(
       score_reason: reason,
       target_url: null,
       landing_checked: false,
+      early_impressions: query.earlyImpressions,
+      early_clicks: query.earlyClicks,
+      early_position: query.earlyPosition,
+      late_impressions: query.lateImpressions,
+      late_clicks: query.lateClicks,
+      late_position: query.latePosition,
+      early_observed: earlyObserved,
+      late_observed: lateObserved,
     });
   }
 
@@ -877,17 +909,32 @@ export function attachSuggestChildren(
   return children;
 }
 
-/** 只有查過落地頁、確認沒有 URL 的 hold 主詞可以排進自動 blog */
+/**
+ * 雷達不再把候選排進自動寫稿。
+ * 查完沒有頁面、查詢失敗、尚未查詢、待核對，都不能憑空結果入隊；
+ * 已確認的既有頁只供檢視，同樣不排新稿。
+ */
 export function canEnqueueRadarIdea(idea: {
   action?: RadarAction | null;
   is_primary?: boolean | null;
   target_url?: string | null;
   landing_checked?: boolean | null;
   source?: RadarIdeaSource | null;
+  page_query_status?: 'unchecked' | 'failed' | 'empty' | 'ok' | null;
+  page_kind?: 'page' | 'review' | null;
 }): boolean {
   if (idea.source === 'suggest') return false;
   if (idea.is_primary === false) return false;
   if (idea.action !== 'hold') return false;
+  if (idea.page_kind === 'review') return false;
+  if (
+    idea.page_query_status === 'empty' ||
+    idea.page_query_status === 'failed' ||
+    idea.page_query_status === 'unchecked'
+  ) {
+    return false;
+  }
   if (!idea.landing_checked) return false;
-  return !idea.target_url;
+  if (!idea.target_url) return false;
+  return false;
 }
