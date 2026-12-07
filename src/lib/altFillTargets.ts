@@ -55,6 +55,31 @@ function safeHttpUrl(raw: unknown): string {
 }
 
 /**
+ * 決定這個 run 的實際平台：
+ *   1. 已人工確認的 site target 優先。
+ *   2. 公開 HTML 抽到的 platform_meta 比 alt_runs.platform 可靠；若兩者都有值，
+ *      用 run.platform 做 tie-breaker（避免 Framer 站內嵌 Shopify 被誤判）。
+ *   3. 都沒有才用分析時的 platform。
+ */
+export function inferAltFillPlatform(input: {
+  siteTarget?: AltSiteTargetRow | null;
+  runMeta?: AltPlatformMeta | null;
+  runPlatform?: AltPlatform | null;
+}): AltPlatform {
+  const target = input.siteTarget;
+  if (target?.platform && target.platform !== 'unknown') return target.platform;
+
+  const hasShopify = Boolean(input.runMeta?.shopify_shop_domain);
+  const hasFramer = Boolean(input.runMeta?.framer_project_id);
+  if (hasShopify && hasFramer) {
+    return input.runPlatform === 'shopify' ? 'shopify' : 'framer';
+  }
+  if (hasShopify) return 'shopify';
+  if (hasFramer) return 'framer';
+  return input.runPlatform && input.runPlatform !== 'unknown' ? input.runPlatform : 'unknown';
+}
+
+/**
  * 站點 target 是非同步載入的；切站／切 run 的瞬間可能還是上一個站點的 target。
  * 導航前一定要確認它屬於目前 run，否則會把 ALT 開到別的站後台。
  */

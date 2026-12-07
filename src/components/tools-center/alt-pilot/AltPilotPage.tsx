@@ -38,6 +38,7 @@ import {
 import type { AltModelUsagePoint } from '@/lib/altModels.ts';
 import {
   buildAltCopyText,
+  inferAltFillPlatform,
   resolveAltFillTarget,
   siteTargetForRun,
   type AltFillHandoffItem,
@@ -52,7 +53,6 @@ import type {
   AltImageCandidate,
   AltKeywordOption,
   AltPageContext,
-  AltPlatform,
   AltRegenerateResponse,
   AltRow,
   AltRunRow,
@@ -658,20 +658,13 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const exportableCount = liveSuggestions.filter(isExportableSuggestion).length;
   const failedCount = suggestions.filter((suggestion) => suggestion.status === 'failed').length;
 
-  // 批准後導航用：站點 target 的已確認平台優先，其次用分析時偵測到的平台；
-  // 舊 run 的 platform 可能是 unknown，但 platform_meta 仍可推回平台。
+  // 批准後導航用：已確認 target > 公開 HTML 抽到的 platform_meta > 分析時 platform。
   const effectiveSiteTarget = siteTargetForRun(siteTarget, run);
-  const metaPlatform: AltPlatform | '' = run?.platform_meta?.shopify_shop_domain
-    ? 'shopify'
-    : run?.platform_meta?.framer_project_id
-      ? 'framer'
-      : '';
-  const fillPlatform: AltPlatform =
-    effectiveSiteTarget?.platform && effectiveSiteTarget.platform !== 'unknown'
-      ? effectiveSiteTarget.platform
-      : run?.platform && run.platform !== 'unknown'
-        ? run.platform
-        : metaPlatform || 'unknown';
+  const fillPlatform = inferAltFillPlatform({
+    siteTarget: effectiveSiteTarget,
+    runMeta: run?.platform_meta ?? null,
+    runPlatform: run?.platform ?? null,
+  });
   const previewFillTarget = resolveAltFillTarget({
     platform: fillPlatform,
     pageUrl: run?.page_url || '',

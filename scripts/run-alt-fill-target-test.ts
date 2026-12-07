@@ -9,6 +9,7 @@ import {
 import {
   buildAltCopyText,
   buildAltHandoffTsv,
+  inferAltFillPlatform,
   resolveAltFillTarget,
   siteTargetForRun,
   type AltFillHandoffItem,
@@ -289,6 +290,61 @@ function framerTarget(patch: Partial<AltSiteTargetRow> = {}): AltSiteTargetRow {
   const url = new URL(result.url);
   assert.equal(url.searchParams.get('foo'), 'bar');
   assert.equal(url.searchParams.get('node'), 'node-1');
+}
+
+// ---------------------------------------------------------------------------
+// 平台推斷
+// ---------------------------------------------------------------------------
+
+{
+  assert.equal(
+    inferAltFillPlatform({ siteTarget: framerTarget(), runMeta: null, runPlatform: 'shopify' }),
+    'framer',
+  );
+  assert.equal(
+    inferAltFillPlatform({
+      siteTarget: null,
+      runMeta: { ...emptyAltPlatformMeta(), shopify_shop_domain: 'bwteam.myshopify.com' },
+      runPlatform: 'framer',
+    }),
+    'shopify',
+  );
+  assert.equal(
+    inferAltFillPlatform({
+      siteTarget: null,
+      runMeta: { ...emptyAltPlatformMeta(), framer_project_id: '5CQGO9JikGSjOCRugZFa5m' },
+      runPlatform: 'shopify',
+    }),
+    'framer',
+  );
+  assert.equal(
+    inferAltFillPlatform({
+      siteTarget: null,
+      runMeta: {
+        ...emptyAltPlatformMeta(),
+        shopify_shop_domain: 'bwteam.myshopify.com',
+        framer_project_id: '5CQGO9JikGSjOCRugZFa5m',
+      },
+      runPlatform: 'framer',
+    }),
+    'framer',
+  );
+  assert.equal(
+    inferAltFillPlatform({
+      siteTarget: null,
+      runMeta: {
+        ...emptyAltPlatformMeta(),
+        shopify_shop_domain: 'bwteam.myshopify.com',
+        framer_project_id: '5CQGO9JikGSjOCRugZFa5m',
+      },
+      runPlatform: 'shopify',
+    }),
+    'shopify',
+  );
+  assert.equal(
+    inferAltFillPlatform({ siteTarget: null, runMeta: null, runPlatform: 'unknown' }),
+    'unknown',
+  );
 }
 
 // ---------------------------------------------------------------------------
