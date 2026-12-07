@@ -9,6 +9,7 @@ import {
 import {
   buildAltCopyText,
   buildAltHandoffTsv,
+  framerEditorNodeUrl,
   inferAltFillPlatform,
   resolveAltFillTarget,
   siteTargetForRun,
@@ -359,6 +360,21 @@ function framerTarget(patch: Partial<AltSiteTargetRow> = {}): AltSiteTargetRow {
   assert.equal(siteTargetForRun(target, otherSite), null);
   assert.equal(siteTargetForRun(null, sameSite), null);
 }
+
+// ---------------------------------------------------------------------------
+// Framer node deep link
+// ---------------------------------------------------------------------------
+
+assert.equal(
+  framerEditorNodeUrl('https://framer.com/projects/LuB8HFpDxNe4kJyi6wPh', 'node-1'),
+  'https://framer.com/projects/LuB8HFpDxNe4kJyi6wPh?node=node-1',
+);
+assert.equal(
+  framerEditorNodeUrl('LuB8HFpDxNe4kJyi6wPh', 'node-1'),
+  'https://framer.com/projects/LuB8HFpDxNe4kJyi6wPh?node=node-1',
+);
+assert.equal(framerEditorNodeUrl('https://evil.example/projects/x', 'node-1'), '');
+assert.equal(framerEditorNodeUrl('https://framer.com/projects/LuB8HFpDxNe4kJyi6wPh', ''), '');
 
 // ---------------------------------------------------------------------------
 // 剪貼簿文字

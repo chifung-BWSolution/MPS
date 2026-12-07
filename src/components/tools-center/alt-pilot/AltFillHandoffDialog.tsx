@@ -1,4 +1,4 @@
-import { CheckCircle2, Copy, ExternalLink } from 'lucide-react';
+import { CheckCircle2, Copy, ExternalLink, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -16,6 +16,8 @@ export interface AltFillHandoffDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   items: AltFillHandoffItem[];
+  canFillFramer?: boolean;
+  onFillFramer?: (suggestionIds: string[]) => void;
 }
 
 function platformLabel(item: AltFillHandoffItem): string {
@@ -32,6 +34,8 @@ export function AltFillHandoffDialog({
   open,
   onOpenChange,
   items,
+  canFillFramer = false,
+  onFillFramer,
 }: AltFillHandoffDialogProps) {
   const openable = items.filter((item) => Boolean(item.target.url));
 
@@ -117,7 +121,21 @@ export function AltFillHandoffDialog({
           <p className="text-[10px] text-muted-foreground">
             共 {items.length} 張；可開啟 {openable.length} 張。
           </p>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {canFillFramer && onFillFramer ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5 border-teal-200 bg-[#f0fdfa] text-[11px] text-teal-800 hover:bg-teal-50"
+                onClick={() => onFillFramer(items.map((item) => item.id))}
+                disabled={items.length === 0}
+                title="寫入 Framer 專案，但不 Publish；完成後請在 Framer 手動發佈"
+              >
+                <ShieldCheck size={12} />
+                填入 Framer（不發佈）
+              </Button>
+            ) : null}
             <Button
               type="button"
               variant="outline"

@@ -67,6 +67,7 @@ import { AltDetailDrawer } from './AltDetailDrawer';
 import { AltDiagnosticsPanel } from './AltDiagnosticsPanel';
 import { AltEmptyState } from './AltEmptyState';
 import { AltFillHandoffDialog } from './AltFillHandoffDialog';
+import { AltFramerFillDialog } from './AltFramerFillDialog';
 import { AltPilotDemoPage } from './AltPilotDemoPage';
 import { AltExportBar } from './AltExportBar';
 import { AltImageTable } from './AltImageTable';
@@ -364,6 +365,8 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const [syncPanelOpen, setSyncPanelOpen] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [handoffItems, setHandoffItems] = useState<AltFillHandoffItem[]>([]);
+  const [framerFillOpen, setFramerFillOpen] = useState(false);
+  const [framerFillIds, setFramerFillIds] = useState<string[]>([]);
   const canManage = canManageAltPilot(user.role);
 
   const runIdRef = useRef<string | null>(null);
@@ -488,6 +491,8 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       setSyncPanelOpen(false);
       setHandoffOpen(false);
       setHandoffItems([]);
+      setFramerFillOpen(false);
+      setFramerFillIds([]);
       replaceRunHash(bundle.run.id);
     } catch (loadError) {
       if (isAltSchemaMissing(loadError)) setSchemaMissing(true);
@@ -552,6 +557,8 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     setSyncPanelOpen(false);
     setHandoffOpen(false);
     setHandoffItems([]);
+    setFramerFillOpen(false);
+    setFramerFillIds([]);
     replaceRunHash(null);
   }, []);
 
@@ -701,6 +708,25 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     };
   };
 
+  const approvedSuggestionIds = liveSuggestions
+    .filter(
+      (suggestion) =>
+        suggestion.status === 'approved' &&
+        (suggestion.decorative || displayAlt(suggestion).length > 0),
+    )
+    .map((suggestion) => suggestion.id);
+  const canFillFramer =
+    fillPlatform === 'framer' &&
+    Boolean(effectiveSiteTarget?.framer_project_id || effectiveSiteTarget?.framer_project_url) &&
+    Boolean(effectiveSiteTarget?.sync_enabled) &&
+    canManage;
+  const openFramerFill = (ids: string[]) => {
+    if (ids.length === 0) return;
+    setHandoffOpen(false);
+    setFramerFillIds(ids);
+    setFramerFillOpen(true);
+  };
+
   const openInventoryRun = useCallback(
     async (runId: string) => {
       latestRequestRef.current += 1;
@@ -778,6 +804,8 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         setDrafts({});
         setHandoffOpen(false);
         setHandoffItems([]);
+        setFramerFillOpen(false);
+        setFramerFillIds([]);
         setKeyword(data.run.keyword || keyword);
         setUsage(data.usage);
         const total = data.image_total ?? data.run.image_count ?? data.images.length;
@@ -1627,10 +1655,13 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
                 <div id="alt-sync-panel">
                   <AltSyncPanel
                     run={run}
-                    siteTarget={siteTarget}
+                    siteTarget={effectiveSiteTarget}
                     schemaReady={siteTargetsSchemaReady}
                     approvedCount={approvedCount}
                     canManage={canManage}
+                    approvedSuggestionIds={approvedSuggestionIds}
+                    canFillFramer={canFillFramer}
+                    onFillFramer={openFramerFill}
                     onSynced={() => {
                       if (run) void refreshRun(run.id);
                     }}
@@ -1675,6 +1706,20 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
           open={handoffOpen}
           onOpenChange={setHandoffOpen}
           items={handoffItems}
+          canFillFramer={canFillFramer}
+          onFillFramer={openFramerFill}
+        />
+
+        <AltFramerFillDialog
+          open={framerFillOpen}
+          onOpenChange={setFramerFillOpen}
+          run={run}
+          siteTarget={effectiveSiteTarget}
+          suggestionIds={framerFillIds}
+          canManage={canManage}
+          onFilled={() => {
+            if (run) void refreshRun(run.id);
+          }}
         />
       </div>
     </TooltipProvider>

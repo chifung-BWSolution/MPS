@@ -169,6 +169,35 @@ function framerProjectBase(
   return id ? `https://framer.com/projects/${id}` : '';
 }
 
+/**
+ * Framer editor deep link for a specific node.
+ * `?node=` is the URL shape Framer uses when a layer is selected; if Framer
+ * changes it, callers should still fall back to the project URL.
+ */
+export function framerEditorNodeUrl(
+  projectUrlOrId: string,
+  nodeId: string,
+): string {
+  const node = String(nodeId || '').trim();
+  if (!node) return '';
+  let base = String(projectUrlOrId || '').trim();
+  if (!base) return '';
+  if (!/^https?:\/\//i.test(base)) {
+    const id = normalizeFramerProjectId(base);
+    if (!id) return '';
+    base = `https://framer.com/projects/${id}`;
+  }
+  const safe = safeFramerProjectUrl(base);
+  if (!safe) return '';
+  try {
+    const url = new URL(safe);
+    url.searchParams.set('node', node);
+    return url.href;
+  } catch {
+    return '';
+  }
+}
+
 function framerNodeId(
   suggestion: AltSuggestionRow | null | undefined,
   syncItem: AltSyncItemRow | null | undefined,

@@ -48,6 +48,10 @@ export interface AltSyncPanelProps {
   schemaReady: boolean;
   approvedCount: number;
   canManage: boolean;
+  /** 已批准、可送入 Framer 填入的 suggestion ids。 */
+  approvedSuggestionIds?: string[];
+  canFillFramer?: boolean;
+  onFillFramer?: (suggestionIds: string[]) => void;
   /** 同步或驗證後重新載入 suggestions，讓 Drawer 的 sync_status 保持最新。 */
   onSynced?: () => void;
 }
@@ -82,6 +86,9 @@ export function AltSyncPanel({
   schemaReady,
   approvedCount,
   canManage,
+  approvedSuggestionIds = [],
+  canFillFramer = false,
+  onFillFramer,
   onSynced,
 }: AltSyncPanelProps) {
   const [preflight, setPreflight] = useState<AltPreflightResult | null>(null);
@@ -275,6 +282,28 @@ export function AltSyncPanel({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          {canFillFramer && onFillFramer ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 border-teal-200 bg-[#f0fdfa] text-[12px] text-teal-800 hover:bg-teal-50"
+              onClick={() => onFillFramer(approvedSuggestionIds)}
+              disabled={!canManage || approvedSuggestionIds.length === 0 || !targetReady || Boolean(busy)}
+              title={
+                !canManage
+                  ? '只有管理人員可以寫入 Framer'
+                  : !targetReady
+                    ? readiness.reasons[0] || '站點尚未開啟填入'
+                    : approvedSuggestionIds.length === 0
+                      ? '先批准至少一張 ALT'
+                      : '寫入 Framer 專案但不 Publish；完成後請在 Framer 手動發佈'
+              }
+            >
+              <ShieldCheck size={13} />
+              填入 Framer（不發佈）
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"
