@@ -173,7 +173,10 @@ export async function createSocialGroup(input: {
       description: (input.description ?? '').trim() || null,
       target_site_id: (input.targetSiteId ?? '').trim() || null,
       promotion_url: promotionUrl,
-      daily_generation_limit: normalizeDailyGenerationLimit(input.dailyGenerationLimit),
+      // 未指定就讓 DB 預設值（2 篇／日）生效，不要硬寫 0＝不限
+      ...(input.dailyGenerationLimit !== undefined
+        ? { daily_generation_limit: normalizeDailyGenerationLimit(input.dailyGenerationLimit) }
+        : {}),
     })
     .select(GROUP_COLUMNS)
     .single();

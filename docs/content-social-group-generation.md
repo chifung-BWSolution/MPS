@@ -18,7 +18,7 @@
 | `promotion_plan` | 落地頁分析結果（anchor／angle／key_points／placement／avoid） |
 | `promotion_analyzed_at` | 最近一次成功分析時間 |
 | `promotion_analysis_error` | 最近一次分析失敗原因（成功後清空） |
-| `daily_generation_limit` | 每日最多生成幾篇；`0` = 不限，上限 100 |
+| `daily_generation_limit` | 每日最多生成幾篇；預設 2，`0` = 不限，上限 100 |
 
 組管理卡片會顯示：目標主站、推廣連結分析狀態、每日上限、今日已產篇數。
 
@@ -121,9 +121,12 @@ Framer／Shopify 沒有可靠的文章預填網址，所以是「複製內容＋
 
 ## 6. 部署
 
-1. 套 migration：
+1. 套 migration（依序）：
+   - `20261204100000_social_framer_and_asset_ttl.sql`（前置：`content_social_accounts.site_id`）
    - `20261207150000_content_social_group_promotion.sql`
    - `20261207160000_content_social_per_group_posts.sql`
+   - `20261207170000_content_site_manual_publish_url.sql`
+   - `20261207180000_content_social_group_daily_default.sql`（預設每日 2 篇／組）
 2. 部署 Edge Functions（`--use-api`）：
    - `content-social`（analyze_promotion、per-group generation、review 串接）
    - `content-publish`（preflight、reschedule、manual_publish）
