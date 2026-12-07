@@ -130,10 +130,10 @@ export function AltFillHandoffDialog({
                 className="h-8 gap-1.5 border-teal-200 bg-[#f0fdfa] text-[11px] text-teal-800 hover:bg-teal-50"
                 onClick={() => onFillFramer(items.map((item) => item.id))}
                 disabled={items.length === 0}
-                title="寫入 Framer 專案，但不 Publish；完成後請在 Framer 手動發佈"
+                title="寫入 Framer 專案；完成後請在 Framer 檢查"
               >
                 <ShieldCheck size={12} />
-                填入 Framer（不發佈）
+                填入 Framer
               </Button>
             ) : null}
             <Button

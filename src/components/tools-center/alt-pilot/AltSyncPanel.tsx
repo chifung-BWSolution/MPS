@@ -297,11 +297,11 @@ export function AltSyncPanel({
                     ? readiness.reasons[0] || '站點尚未開啟填入'
                     : approvedSuggestionIds.length === 0
                       ? '先批准至少一張 ALT'
-                      : '寫入 Framer 專案但不 Publish；完成後請在 Framer 手動發佈'
+                      : '寫入 Framer 專案；完成後請在 Framer 檢查'
               }
             >
               <ShieldCheck size={13} />
-              填入 Framer（不發佈）
+              填入 Framer
             </Button>
           ) : null}
           <Button

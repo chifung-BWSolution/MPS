@@ -128,9 +128,9 @@ export function AltFramerFillDialog({
       });
       setResult(data);
       onFilled?.();
-      if (data.status === 'succeeded') toast.success('已填入 Framer；未 Publish，請在 Framer 檢查後自行發佈。');
-      else if (data.status === 'partial') toast.warning('部分填入；未 Publish，請檢查失敗項目。');
-      else toast.error('填入失敗；未 Publish。');
+      if (data.status === 'succeeded') toast.success('已填入 Framer；請在 Framer 檢查後發佈。');
+      else if (data.status === 'partial') toast.warning('部分填入；請檢查失敗項目。');
+      else toast.error('填入失敗。');
     } catch (fillError) {
       setError(altErrorMessage(fillError));
       toast.error(altErrorMessage(fillError));
@@ -152,11 +152,10 @@ export function AltFramerFillDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-[16px]">
             <ShieldCheck size={17} className="text-[#0D9488]" />
-            填入 Framer（不發佈）
+            填入 Framer
           </DialogTitle>
           <DialogDescription className="text-[12px] leading-relaxed">
-            這會把 ALT 寫入 Framer 專案，但<strong>不會 Publish</strong>。完成後請在 Framer 檢查，
-            再由你手動按 Publish。Shopify 不在這個流程內。
+            這會把 ALT 寫入 Framer 專案；完成後請在 Framer 檢查並發佈。
           </DialogDescription>
         </DialogHeader>
 
@@ -274,7 +273,7 @@ export function AltFramerFillDialog({
                 />
                 <span>
                   我已核對 mapping、目前 ALT 與新 ALT，確認寫入 {preflight.summary.ready} 張；
-                  這次不會 Publish，完成後由我在 Framer 手動發佈。
+                  完成後由我在 Framer 檢查並發佈。
                   {!canManage ? '（只有管理人員可以寫入）' : ''}
                 </span>
               </label>
@@ -298,7 +297,7 @@ export function AltFramerFillDialog({
                   disabled={confirmDisabled}
                 >
                   {busy === 'fill' ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle2 size={12} />}
-                  確認填入（不發佈）
+                  確認填入
                 </Button>
               </div>
             </>
@@ -317,11 +316,11 @@ export function AltFramerFillDialog({
                 )}
               >
                 {result.status === 'succeeded'
-                  ? `已填入 ${result.summary.succeeded} 張；未 Publish。`
+                  ? `已填入 ${result.summary.succeeded} 張。`
                   : result.status === 'partial'
-                    ? `部分填入 ${result.summary.succeeded}/${result.summary.total}；未 Publish。`
-                    : '填入失敗；未 Publish。'}
-                {' '}請在 Framer 檢查 ALT 後自行按 Publish。
+                    ? `部分填入 ${result.summary.succeeded}/${result.summary.total}。`
+                    : '填入失敗。'}
+                {' '}請在 Framer 檢查 ALT 後發佈。
               </div>
 
               <div className="space-y-1.5">
