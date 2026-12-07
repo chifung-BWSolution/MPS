@@ -2,6 +2,7 @@ import { ReactNode } from 'react';
 import { useApp } from '@/context/AppContext';
 import { Sidebar } from './Sidebar';
 import { TopNav } from './TopNav';
+import { WorkflowRatingNotice } from './WorkflowRatingNotice';
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -12,6 +13,7 @@ export function AppLayout({ children }: AppLayoutProps) {
 
   return (
     <div className="min-h-screen bg-[#f5f8fc]">
+      <WorkflowRatingNotice />
       <TopNav />
       <Sidebar />
       <main

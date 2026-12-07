@@ -15,7 +15,7 @@ type Row = {
   page_label: string | null; submitter_email: string | null; created_at: string; rating: number | null;
 };
 
-export function SystemFeedbackButton({ pageLabel }: { pageLabel: string }) {
+export function SystemFeedbackButton({ pageLabel, tone = 'light' }: { pageLabel: string; tone?: 'light' | 'dark' }) {
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState('');
   const [urgency, setUrgency] = useState<Urgency>(1);
@@ -46,9 +46,17 @@ export function SystemFeedbackButton({ pageLabel }: { pageLabel: string }) {
   }
 
   return <>
-    <button type="button" className="inline-flex items-center gap-1.5 rounded-md px-2 py-2 text-sm hover:bg-muted" aria-label="提供意見" title="提供意見" onClick={() => changeOpen(true)}>
-      <MessageSquarePlus size={18} className="text-muted-foreground" />
-      <span className="hidden lg:inline">提供意見</span>
+    <button
+      type="button"
+      className={tone === 'dark'
+        ? 'inline-flex items-center gap-1.5 rounded-md px-1.5 py-1.5 text-[12px] text-white/70 transition-colors duration-200 hover:bg-white/10 hover:text-white'
+        : 'inline-flex items-center gap-1.5 rounded-md px-2 py-2 text-sm hover:bg-muted'}
+      aria-label="提供意見"
+      title="提供意見"
+      onClick={() => changeOpen(true)}
+    >
+      <MessageSquarePlus size={tone === 'dark' ? 16 : 18} className={tone === 'dark' ? undefined : 'text-muted-foreground'} />
+      <span className={tone === 'dark' ? 'hidden md:inline' : 'hidden lg:inline'}>提供意見</span>
     </button>
     <Dialog open={open} onOpenChange={(next) => { if (!next && !pending) changeOpen(false); }}>
       <DialogContent
