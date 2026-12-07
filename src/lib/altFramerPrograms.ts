@@ -28,7 +28,7 @@ export interface AltFramerInventoryImage {
   source: string;
   canCloneWithAttributes: boolean;
   canSetAttributes: boolean;
-  /** MCP agent API 用 api.tree.patch(nodeId,{altText}) 寫入；舊 plugin API 用 cloneWithAttributes。 */
+  /** MCP agent API 用 tree.patch(nodeId,{altText}) 寫入；舊 plugin API 用 cloneWithAttributes。 */
   writeMode: 'backgroundImage' | 'altText';
   canPatchAttributes: boolean;
 }
@@ -67,6 +67,7 @@ export function buildFramerAltInventoryProgram(options: {
     ? options.pagePaths.map((path) => normalizePath(path)).filter(Boolean).slice(0, 20)
     : [];
   return `const limits = { maxNodes: ${maxNodes}, pageFilter: ${JSON.stringify(pageFilter)} };
+const { tree } = api;
 function normUrl(raw) {
   const value = String(raw || "").trim();
   if (!value) return "";
@@ -118,7 +119,7 @@ function assetOf(node) {
         source: entry.source,
         writeMode: "altText",
         canCloneWithAttributes: false,
-        canPatchAttributes: typeof api.tree.patch === "function",
+        canPatchAttributes: typeof tree.patch === "function",
         keys: [],
       };
     }
@@ -134,7 +135,7 @@ function assetOf(node) {
       source: entry.source,
       writeMode: "backgroundImage",
       canCloneWithAttributes: typeof value.cloneWithAttributes === "function",
-      canPatchAttributes: typeof api.tree.patch === "function",
+      canPatchAttributes: typeof tree.patch === "function",
       keys: Object.keys(value).slice(0, 24),
     };
   }
@@ -333,7 +334,7 @@ export function matchFramerInventoryImage(
           external_object_id: image.nodeId,
           external_object_type: image.nodeType || 'FramerNode',
           current_alt: image.altText,
-          note: '這個節點沒有 api.tree.patch，無法寫入 altText。',
+          note: '這個節點沒有 tree.patch，無法寫入 altText。',
           image,
         };
       }
@@ -458,6 +459,9 @@ export interface AltFramerWriteItem {
 export function buildFramerAltWriteProgram(items: readonly AltFramerWriteItem[]): string {
   const spec = { items: items.slice(0, 100) };
   return `const spec = ${JSON.stringify(spec)};
+const { tree } = api;
+const branch = tree.createBranch({});
+await tree.switchBranch(branch.id);
 function normUrl(raw) {
   const value = String(raw || "").trim();
   if (!value) return "";
@@ -475,7 +479,7 @@ const results = [];
 for (const item of spec.items) {
   const base = { nodeId: item.nodeId, ok: false, error: "", currentAlt: "", readbackAlt: null };
   try {
-    const node = api.tree.get(item.nodeId);
+    const node = tree.get(item.nodeId);
     if (!node) { results.push({ ...base, error: "node_not_found" }); continue; }
     const currentAlt = typeof node.altText === "string" ? node.altText : "";
     const asset = node.backgroundImage;
@@ -503,7 +507,7 @@ for (const item of spec.items) {
       await node.setAttributes({ backgroundImage: next });
       let readbackAlt = null;
       try {
-        const after = api.tree.get(item.nodeId);
+        const after = tree.get(item.nodeId);
         if (after && after.backgroundImage && typeof after.backgroundImage.altText === "string") {
           readbackAlt = after.backgroundImage.altText;
         }
@@ -523,14 +527,14 @@ for (const item of spec.items) {
         results.push({ ...base, error: "baseline_alt_mismatch", currentAlt });
         continue;
       }
-      if (typeof api.tree.patch !== "function") {
+      if (typeof tree.patch !== "function") {
         results.push({ ...base, error: "unsupported_api", currentAlt });
         continue;
       }
-      api.tree.patch(item.nodeId, { altText: item.alt });
+      tree.patch(item.nodeId, { altText: item.alt });
       let readbackAlt = null;
       try {
-        const after = api.tree.get(item.nodeId);
+        const after = tree.get(item.nodeId);
         if (after && typeof after.altText === "string") readbackAlt = after.altText;
       } catch (error) {}
       results.push({
@@ -548,7 +552,36 @@ for (const item of spec.items) {
     results.push({ ...base, error: String((error && error.message) || error) });
   }
 }
-return { ok: true, results };`;
+const baseBranchId = branch.baseId || "main";
+const hasSuccess = results.some((result) => result.ok);
+if (!hasSuccess) {
+  try { await tree.switchBranch(baseBranchId); tree.deleteBranch(branch.id); } catch (error) {}
+  return { ok: true, results };
+}
+let merged = null;
+try {
+  merged = await tree.mergeBranch(branch.id);
+} catch (error) {
+  return { ok: false, error: "branch_merge_failed: " + String((error && error.message) || error), results };
+}
+for (const result of results) {
+  if (!result.ok) continue;
+  const item = spec.items.find((entry) => entry.nodeId === result.nodeId);
+  if (!item) continue;
+  try {
+    const after = tree.get(result.nodeId);
+    const readback = after && typeof after.altText === "string" ? after.altText : null;
+    result.readbackAlt = readback;
+    result.ok = readback === null ? true : normAlt(readback) === normAlt(item.alt);
+    result.error = readback === null || result.ok ? "" : "readback_mismatch";
+  } catch (error) {}
+}
+return {
+  ok: true,
+  results,
+  branch: { id: branch.id, title: branch.title },
+  merged: merged ? { id: merged.id, title: merged.title } : null,
+};`;
 }
 
 export interface AltFramerWriteResult {
@@ -585,10 +618,11 @@ export function parseFramerAltWriteResult(
 export function buildFramerAltReadbackProgram(nodeIds: readonly string[]): string {
   const ids = nodeIds.slice(0, 100);
   return `const ids = ${JSON.stringify(ids)};
+const { tree } = api;
 const results = [];
 for (const nodeId of ids) {
   try {
-    const node = api.tree.get(nodeId);
+    const node = tree.get(nodeId);
     if (!node) { results.push({ nodeId, found: false }); continue; }
     const asset = node.backgroundImage || null;
     const fill = node.fill;

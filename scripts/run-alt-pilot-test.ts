@@ -1244,7 +1244,7 @@ const mappedVariant = matchFramerInventoryImage(variantInventory, {
 assert.equal(mappedVariant.mapping_status, 'mapped');
 assert.equal(mappedVariant.external_object_id, 'U6Zni9HGh');
 
-assert.equal(writeProgram.includes('api.tree.patch'), true);
+assert.equal(writeProgram.includes('tree.patch'), true);
 
 assert.equal(framerPagePathOf('https://www.bwteam.com/office-design/'), '/office-design');
 assert.equal(framerPagePathOf('https://www.bwteam.com/'), '/');
