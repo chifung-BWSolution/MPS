@@ -331,6 +331,7 @@ async function mappingForSuggestion(input: {
     }
     const mapped: AltFramerMappingResult = matchFramerInventoryImage(input.framerInventory, {
       imageUrl: asString(suggestion.image_url),
+      currentAlt: asString(suggestion.current_alt),
       occurrenceIndex: Number(suggestion.occurrence_index) || 0,
       pagePath: framerPagePathOf(run.page_url),
       sameUrlCount: input.sameUrlCount,

@@ -1171,6 +1171,81 @@ const notFound = matchFramerInventoryImage(inventory, {
 });
 assert.equal(notFound.mapping_status, 'not_found');
 
+// MCP agent API：圖片 fill 是 asset reference，用目前 ALT 精準對應，再用 api.tree.patch 寫 altText。
+const mcpInventory = parseFramerAltInventory({
+  ok: true,
+  pages: [{ path: '/office-design', nodeId: 'p1' }],
+  images: [
+    {
+      nodeId: 'm1',
+      pagePath: '/office-design',
+      nodeType: 'FrameNode',
+      url: 'data:framer/asset-reference,abc.png?originalFilename=a.png',
+      altText: '目前 ALT',
+      source: 'fill',
+      canCloneWithAttributes: false,
+      canSetAttributes: true,
+      writeMode: 'altText',
+      canPatchAttributes: true,
+    },
+  ],
+  capabilities: { canPublish: true },
+  warnings: [],
+  probe: { imagesFound: 1 },
+});
+const mappedByAlt = matchFramerInventoryImage(mcpInventory, {
+  imageUrl: 'https://framerusercontent.com/images/a.jpg',
+  currentAlt: '目前 ALT',
+  occurrenceIndex: 0,
+  pagePath: '/office-design',
+});
+assert.equal(mappedByAlt.mapping_status, 'mapped');
+assert.equal(mappedByAlt.mapping_method, 'framer_image_asset');
+assert.equal(mappedByAlt.external_object_id, 'm1');
+
+// 同 ALT 的變體節點：選最短 node id 作 base，避免逐個寫入造成 baseline mismatch。
+const variantInventory = parseFramerAltInventory({
+  ok: true,
+  pages: [{ path: '/office-design', nodeId: 'p1' }],
+  images: [
+    {
+      nodeId: 'BF4e7wnsJU6Zni9HGh',
+      pagePath: '/office-design',
+      nodeType: 'FrameNode',
+      url: 'data:framer/asset-reference,a.png',
+      altText: '同一個 ALT',
+      source: 'fill',
+      canSetAttributes: true,
+      writeMode: 'altText',
+      canPatchAttributes: true,
+    },
+    {
+      nodeId: 'U6Zni9HGh',
+      pagePath: '/office-design',
+      nodeType: 'FrameNode',
+      url: 'data:framer/asset-reference,a.png',
+      altText: '同一個 ALT',
+      source: 'fill',
+      canSetAttributes: true,
+      writeMode: 'altText',
+      canPatchAttributes: true,
+    },
+  ],
+  capabilities: { canPublish: true },
+  warnings: [],
+  probe: { imagesFound: 2 },
+});
+const mappedVariant = matchFramerInventoryImage(variantInventory, {
+  imageUrl: 'https://framerusercontent.com/images/a.jpg',
+  currentAlt: '同一個 ALT',
+  occurrenceIndex: 0,
+  pagePath: '/office-design',
+});
+assert.equal(mappedVariant.mapping_status, 'mapped');
+assert.equal(mappedVariant.external_object_id, 'U6Zni9HGh');
+
+assert.equal(writeProgram.includes('api.tree.patch'), true);
+
 assert.equal(framerPagePathOf('https://www.bwteam.com/office-design/'), '/office-design');
 assert.equal(framerPagePathOf('https://www.bwteam.com/'), '/');
 

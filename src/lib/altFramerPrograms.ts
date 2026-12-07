@@ -11,6 +11,7 @@
  */
 
 import { normalizeAssetUrl } from './altUrl.ts';
+import { normalizeForCompare } from './altText.ts';
 import type { AltPlatformMappingStatus, AltSyncMappingMethod } from './altTypes.ts';
 
 const MAX_INVENTORY_NODES = 4000;
@@ -27,6 +28,9 @@ export interface AltFramerInventoryImage {
   source: string;
   canCloneWithAttributes: boolean;
   canSetAttributes: boolean;
+  /** MCP agent API 用 api.tree.patch(nodeId,{altText}) 寫入；舊 plugin API 用 cloneWithAttributes。 */
+  writeMode: 'backgroundImage' | 'altText';
+  canPatchAttributes: boolean;
 }
 
 export interface AltFramerInventory {
@@ -81,6 +85,7 @@ function normPath(raw) {
 }
 function assetOf(node) {
   const candidates = [];
+  const nodeAlt = typeof node.altText === "string" ? node.altText : "";
   const push = (value, source) => {
     if (value === undefined || value === null) return;
     candidates.push({ value, source });
@@ -103,17 +108,33 @@ function assetOf(node) {
   }
   for (const entry of candidates) {
     const value = entry.value;
+    if (typeof value === "string") {
+      const url = value.trim();
+      // MCP agent API exposes image fills as data:framer/asset-reference,... strings.
+      if (!url || !/^(https?:\\/\\/|data:framer\\/asset-reference)/i.test(url)) continue;
+      return {
+        url,
+        altText: nodeAlt,
+        source: entry.source,
+        writeMode: "altText",
+        canCloneWithAttributes: false,
+        canPatchAttributes: typeof api.tree.patch === "function",
+        keys: [],
+      };
+    }
     if (!value || typeof value !== "object") continue;
     const url = String(value.url || value.src || value.assetUrl || value.srcset || "").trim();
     if (!url || !/^https?:\\/\\//i.test(url)) continue;
     const alt = typeof value.altText === "string"
       ? value.altText
-      : (typeof value.alt === "string" ? value.alt : "");
+      : (typeof value.alt === "string" ? value.alt : nodeAlt);
     return {
       url,
       altText: alt,
       source: entry.source,
+      writeMode: "backgroundImage",
       canCloneWithAttributes: typeof value.cloneWithAttributes === "function",
+      canPatchAttributes: typeof api.tree.patch === "function",
       keys: Object.keys(value).slice(0, 24),
     };
   }
@@ -166,7 +187,12 @@ function visit(nodeId, pagePath, depth) {
       altText: asset.altText,
       source: asset.source,
       canCloneWithAttributes: asset.canCloneWithAttributes,
-      canSetAttributes: typeof node.setAttributes === "function" || typeof node.setAttribute === "function",
+      canSetAttributes:
+        asset.canPatchAttributes ||
+        typeof node.setAttributes === "function" ||
+        typeof node.setAttribute === "function",
+      writeMode: asset.writeMode,
+      canPatchAttributes: asset.canPatchAttributes,
       assetKeys: asset.keys,
     });
   }
@@ -239,6 +265,8 @@ export function parseFramerAltInventory(payload: Record<string, unknown> | null 
         source: asString(row.source, 'unknown'),
         canCloneWithAttributes: asBool(row.canCloneWithAttributes),
         canSetAttributes: asBool(row.canSetAttributes),
+        writeMode: row.writeMode === 'altText' ? 'altText' : 'backgroundImage',
+        canPatchAttributes: asBool(row.canPatchAttributes),
       };
     })
     .filter((item): item is AltFramerInventoryImage => item !== null);
@@ -258,6 +286,8 @@ export function parseFramerAltInventory(payload: Record<string, unknown> | null 
 
 export interface AltFramerMatchInput {
   imageUrl: string;
+  /** 頁面上目前的 ALT；MCP agent API 的圖片節點可直接用 altText 精準對應。 */
+  currentAlt?: string;
   /** 第幾個同 URL 實例（0 起）。 */
   occurrenceIndex: number;
   pagePath: string;
@@ -283,6 +313,100 @@ export function matchFramerInventoryImage(
   const targetPath = normalizePath(input.pagePath);
   const targetAsset = normalizeAssetUrl(input.imageUrl);
 
+  const mapImage = (image: AltFramerInventoryImage, note: string): AltFramerMappingResult => {
+    if (image.pagePath && normalizePath(image.pagePath) !== targetPath) {
+      return {
+        mapping_status: 'ambiguous',
+        mapping_method: 'none',
+        external_object_id: image.nodeId,
+        external_object_type: image.nodeType || 'FramerNode',
+        current_alt: image.altText,
+        note: `節點在頁面 ${image.pagePath}，與分析頁面 ${targetPath} 不同。`,
+        image,
+      };
+    }
+    if (image.writeMode === 'altText') {
+      if (!image.canPatchAttributes) {
+        return {
+          mapping_status: 'unsupported',
+          mapping_method: 'none',
+          external_object_id: image.nodeId,
+          external_object_type: image.nodeType || 'FramerNode',
+          current_alt: image.altText,
+          note: '這個節點沒有 api.tree.patch，無法寫入 altText。',
+          image,
+        };
+      }
+      return {
+        mapping_status: 'mapped',
+        mapping_method: 'framer_image_asset',
+        external_object_id: image.nodeId,
+        external_object_type: image.nodeType || 'FramerNode',
+        current_alt: image.altText,
+        note,
+        image,
+      };
+    }
+    if (!image.canSetAttributes) {
+      return {
+        mapping_status: 'unsupported',
+        mapping_method: 'none',
+        external_object_id: image.nodeId,
+        external_object_type: image.nodeType || 'FramerNode',
+        current_alt: image.altText,
+        note: '這個節點沒有 setAttributes API，無法寫入 altText。',
+        image,
+      };
+    }
+    if (!image.canCloneWithAttributes) {
+      return {
+        mapping_status: 'ambiguous',
+        mapping_method: 'none',
+        external_object_id: image.nodeId,
+        external_object_type: image.nodeType || 'FramerNode',
+        current_alt: image.altText,
+        note: `圖片來源屬性（${image.source}）沒有 cloneWithAttributes，無法安全複製後只改 altText；保留手動指引。`,
+        image,
+      };
+    }
+    return {
+      mapping_status: 'mapped',
+      mapping_method: 'framer_node_background_image',
+      external_object_id: image.nodeId,
+      external_object_type: image.nodeType || 'FramerNode',
+      current_alt: image.altText,
+      note,
+      image,
+    };
+  };
+
+  // MCP agent API 的圖片 fill 是 asset reference，不是公開圖片 URL；先用目前 ALT 精準對應。
+  const currentAltKey = normalizeForCompare(input.currentAlt || '');
+  if (currentAltKey) {
+    const altMatches = inventory.images.filter(
+      (image) =>
+        normalizePath(image.pagePath) === targetPath &&
+        normalizeForCompare(image.altText) === currentAltKey,
+    );
+    if (altMatches.length === 1) {
+      return mapImage(
+        altMatches[0],
+        `Framer 節點 ${altMatches[0].nodeId}（${altMatches[0].source}；用目前 ALT 精準對應）`,
+      );
+    }
+    if (altMatches.length > 1) {
+      // 同一個 ALT 可能同時出現在 desktop／tablet／phone 等變體節點；
+      // 寫入 base node（最短 id）後，Framer 會把變體同步。
+      const base = [...altMatches].sort(
+        (a, b) => a.nodeId.length - b.nodeId.length || a.nodeId.localeCompare(b.nodeId),
+      )[0];
+      return mapImage(
+        base,
+        `Framer 節點 ${base.nodeId}（同 ALT 有 ${altMatches.length} 個變體；寫入 base node，Framer 會同步變體）`,
+      );
+    }
+  }
+
   const sameAsset = inventory.images.filter(
     (image) => normalizeAssetUrl(image.url) === targetAsset,
   );
@@ -296,9 +420,9 @@ export function matchFramerInventoryImage(
       external_object_id: '',
       external_object_type: 'FramerNode',
       current_alt: '',
-      note: sameAsset.length > 0
-        ? `圖片存在於 Framer，但不在頁面 ${targetPath}（可能在 CMS 或其他頁面），不自動寫入。`
-        : 'Framer 專案內找不到這個圖片 URL（可能由 CMS、code component 或外部 iframe 提供）。',
+      note: currentAltKey
+        ? 'Framer 專案內找不到目前 ALT 相同的節點；可能由 CMS、code component 或外部 iframe 提供。'
+        : '這張圖在頁面上沒有目前 ALT，Framer MCP 無法用 altText 精準對應；不自動寫入。',
       image: null,
     };
   }
@@ -317,50 +441,7 @@ export function matchFramerInventoryImage(
     };
   }
 
-  const image = ordered[index];
-  if (!image.canSetAttributes) {
-    return {
-      mapping_status: 'unsupported',
-      mapping_method: 'none',
-      external_object_id: image.nodeId,
-      external_object_type: image.nodeType || 'FramerNode',
-      current_alt: image.altText,
-      note: '這個節點沒有 setAttributes API，無法寫入 altText。',
-      image,
-    };
-  }
-  if (!image.canCloneWithAttributes) {
-    return {
-      mapping_status: 'ambiguous',
-      mapping_method: 'none',
-      external_object_id: image.nodeId,
-      external_object_type: image.nodeType || 'FramerNode',
-      current_alt: image.altText,
-      note: `圖片來源屬性（${image.source}）沒有 cloneWithAttributes，無法安全複製後只改 altText；保留手動指引。`,
-      image,
-    };
-  }
-  if (image.pagePath && normalizePath(image.pagePath) !== targetPath) {
-    return {
-      mapping_status: 'ambiguous',
-      mapping_method: 'none',
-      external_object_id: image.nodeId,
-      external_object_type: image.nodeType || 'FramerNode',
-      current_alt: image.altText,
-      note: `節點在頁面 ${image.pagePath}，與分析頁面 ${targetPath} 不同。`,
-      image,
-    };
-  }
-
-  return {
-    mapping_status: 'mapped',
-    mapping_method: 'framer_node_background_image',
-    external_object_id: image.nodeId,
-    external_object_type: image.nodeType || 'FramerNode',
-    current_alt: image.altText,
-    note: `Framer 節點 ${image.nodeId}（${image.source}）`,
-    image,
-  };
+  return mapImage(ordered[index], `Framer 節點 ${ordered[index].nodeId}（${ordered[index].source}）`);
 }
 
 export interface AltFramerWriteItem {
@@ -394,43 +475,75 @@ const results = [];
 for (const item of spec.items) {
   const base = { nodeId: item.nodeId, ok: false, error: "", currentAlt: "", readbackAlt: null };
   try {
-    const node = tree.get(item.nodeId);
+    const node = api.tree.get(item.nodeId);
     if (!node) { results.push({ ...base, error: "node_not_found" }); continue; }
+    const currentAlt = typeof node.altText === "string" ? node.altText : "";
     const asset = node.backgroundImage;
-    if (!asset || typeof asset !== "object") {
-      results.push({ ...base, error: "background_image_missing" });
-      continue;
-    }
-    const currentUrl = String(asset.url || asset.src || "");
-    if (normUrl(currentUrl) !== normUrl(item.expectedUrl)) {
-      results.push({ ...base, error: "baseline_url_mismatch", currentUrl });
-      continue;
-    }
-    const currentAlt = typeof asset.altText === "string" ? asset.altText : "";
-    if (normAlt(currentAlt) !== normAlt(item.expectedAlt)) {
-      results.push({ ...base, error: "baseline_alt_mismatch", currentAlt });
-      continue;
-    }
-    if (typeof asset.cloneWithAttributes !== "function" || typeof node.setAttributes !== "function") {
-      results.push({ ...base, error: "unsupported_api", currentAlt });
-      continue;
-    }
-    const next = asset.cloneWithAttributes({ altText: item.alt });
-    await node.setAttributes({ backgroundImage: next });
-    let readbackAlt = null;
-    try {
-      const after = tree.get(item.nodeId);
-      if (after && after.backgroundImage && typeof after.backgroundImage.altText === "string") {
-        readbackAlt = after.backgroundImage.altText;
+    const fill = node.fill;
+    const hasObjectBackground = asset && typeof asset === "object";
+    const hasImageFill =
+      (typeof fill === "string" && /^(data:framer\\/asset-reference|https?:\\/\\/)/i.test(fill)) ||
+      (typeof node.altText === "string");
+
+    if (hasObjectBackground) {
+      const currentUrl = String(asset.url || asset.src || "");
+      if (normUrl(currentUrl) !== normUrl(item.expectedUrl)) {
+        results.push({ ...base, error: "baseline_url_mismatch", currentUrl });
+        continue;
       }
-    } catch (error) {}
-    results.push({
-      nodeId: item.nodeId,
-      ok: readbackAlt === null ? true : normAlt(readbackAlt) === normAlt(item.alt),
-      error: readbackAlt === null ? "" : (normAlt(readbackAlt) === normAlt(item.alt) ? "" : "readback_mismatch"),
-      currentAlt,
-      readbackAlt,
-    });
+      if (normAlt(currentAlt) !== normAlt(item.expectedAlt)) {
+        results.push({ ...base, error: "baseline_alt_mismatch", currentAlt });
+        continue;
+      }
+      if (typeof asset.cloneWithAttributes !== "function" || typeof node.setAttributes !== "function") {
+        results.push({ ...base, error: "unsupported_api", currentAlt });
+        continue;
+      }
+      const next = asset.cloneWithAttributes({ altText: item.alt });
+      await node.setAttributes({ backgroundImage: next });
+      let readbackAlt = null;
+      try {
+        const after = api.tree.get(item.nodeId);
+        if (after && after.backgroundImage && typeof after.backgroundImage.altText === "string") {
+          readbackAlt = after.backgroundImage.altText;
+        }
+      } catch (error) {}
+      results.push({
+        nodeId: item.nodeId,
+        ok: readbackAlt === null ? true : normAlt(readbackAlt) === normAlt(item.alt),
+        error: readbackAlt === null ? "" : (normAlt(readbackAlt) === normAlt(item.alt) ? "" : "readback_mismatch"),
+        currentAlt,
+        readbackAlt,
+      });
+      continue;
+    }
+
+    if (hasImageFill) {
+      if (normAlt(currentAlt) !== normAlt(item.expectedAlt)) {
+        results.push({ ...base, error: "baseline_alt_mismatch", currentAlt });
+        continue;
+      }
+      if (typeof api.tree.patch !== "function") {
+        results.push({ ...base, error: "unsupported_api", currentAlt });
+        continue;
+      }
+      api.tree.patch(item.nodeId, { altText: item.alt });
+      let readbackAlt = null;
+      try {
+        const after = api.tree.get(item.nodeId);
+        if (after && typeof after.altText === "string") readbackAlt = after.altText;
+      } catch (error) {}
+      results.push({
+        nodeId: item.nodeId,
+        ok: readbackAlt === null ? true : normAlt(readbackAlt) === normAlt(item.alt),
+        error: readbackAlt === null ? "" : (normAlt(readbackAlt) === normAlt(item.alt) ? "" : "readback_mismatch"),
+        currentAlt,
+        readbackAlt,
+      });
+      continue;
+    }
+
+    results.push({ ...base, error: "background_image_missing" });
   } catch (error) {
     results.push({ ...base, error: String((error && error.message) || error) });
   }
@@ -468,21 +581,28 @@ export function parseFramerAltWriteResult(
     .filter((item): item is AltFramerWriteResult => item !== null);
 }
 
-/** 讀回程式：只讀指定節點目前的 backgroundImage url 與 altText。 */
+/** 讀回程式：只讀指定節點目前的背景圖 URL 與 altText（MCP agent API 的 altText 在節點上）。 */
 export function buildFramerAltReadbackProgram(nodeIds: readonly string[]): string {
   const ids = nodeIds.slice(0, 100);
   return `const ids = ${JSON.stringify(ids)};
 const results = [];
 for (const nodeId of ids) {
   try {
-    const node = tree.get(nodeId);
+    const node = api.tree.get(nodeId);
     if (!node) { results.push({ nodeId, found: false }); continue; }
     const asset = node.backgroundImage || null;
+    const fill = node.fill;
+    const url = asset && typeof asset === "object"
+      ? String(asset.url || asset.src || "")
+      : (typeof fill === "string" ? fill : "");
+    const altText = typeof node.altText === "string"
+      ? node.altText
+      : (asset && typeof asset === "object" && typeof asset.altText === "string" ? asset.altText : null);
     results.push({
       nodeId,
       found: true,
-      url: asset && typeof asset === "object" ? String(asset.url || asset.src || "") : "",
-      altText: asset && typeof asset === "object" && typeof asset.altText === "string" ? asset.altText : null,
+      url,
+      altText,
     });
   } catch (error) {
     results.push({ nodeId, found: false, error: String((error && error.message) || error) });
