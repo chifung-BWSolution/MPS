@@ -3,6 +3,7 @@ import { Search, Bell, Plus, Home } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
 import { AppLink } from '@/components/AppLink';
+import { SystemFeedbackButton } from '@/components/settings/SystemFeedbackSettings';
 
 export function Header() {
   const { user, sidebarCollapsed, currentModule, currentSubModule } = useApp();
@@ -64,6 +65,7 @@ export function Header() {
           />
         </div>
 
+        <SystemFeedbackButton pageLabel={[currentMenu?.label, currentSub?.label].filter(Boolean).join(' / ') || '首頁'} />
         {/* Notifications */}
         <button className="relative p-2 rounded-md hover:bg-muted transition-colors duration-200">
           <Bell size={18} className="text-muted-foreground" />
