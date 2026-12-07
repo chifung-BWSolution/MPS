@@ -23,7 +23,6 @@ import {
   preflightAltSync,
   rejectAltSuggestions,
   resetAltSuggestion,
-  runAltSync,
   updateAltSuggestion,
   updateAltRunKeyword,
 } from '@/lib/altApi.ts';
@@ -686,7 +685,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     previewFillTarget.kind === 'shopify_admin'
       ? '批准並開啟 Shopify'
       : previewFillTarget.kind === 'framer_editor'
-        ? '批准並開啟 Framer'
+        ? '填入 Framer'
         : '批准並複製 ALT';
 
   const buildHandoffItem = (
@@ -732,11 +731,11 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   };
 
   /** 批准後自動填入單張 Framer ALT；只寫入專案，不 Publish。 */
-  const fillFramerForApproved = async (
+  const previewFramerForApproved = async (
     suggestion: AltSuggestionRow,
   ): Promise<{ ok: boolean; message: string; url: string }> => {
     if (!run || !effectiveSiteTarget || !canFillFramer) {
-      return { ok: false, message: '站點尚未開啟 Framer 填入', url: '' };
+      return { ok: false, message: '站點尚未開啟 Framer 定位', url: '' };
     }
     try {
       const preflight = await preflightAltSync({
@@ -747,34 +746,20 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       if (!canSyncPreflight(preflight)) {
         return {
           ok: false,
-          message: preflight.blockers[0] || '找不到可寫入的 Framer 圖層',
+          message: preflight.blockers[0] || '找不到對應的 Framer 圖層',
           url: '',
         };
       }
       const item = preflight.items.find((row) => row.suggestion_id === suggestion.id);
-      const result = await runAltSync({
-        job_id: preflight.job_id,
-        confirm: true,
-        publish: false,
-      });
-      const nodeId = item?.external_object_id || '';
       const nodeUrl = framerEditorNodeUrl(
         effectiveSiteTarget.framer_project_url || effectiveSiteTarget.framer_project_id,
-        nodeId,
+        item?.external_object_id || '',
       );
-      if (result.status === 'succeeded' || result.status === 'partial') {
-        return {
-          ok: result.summary.succeeded > 0,
-          message:
-            result.status === 'partial'
-              ? `部分填入 ${result.summary.succeeded}/${result.summary.total}`
-              : `已填入 ${result.summary.succeeded} 張`,
-          url: nodeUrl || effectiveSiteTarget.framer_project_url || '',
-        };
-      }
-      return { ok: false, message: '填入失敗', url: '' };
-    } catch (fillError) {
-      return { ok: false, message: altErrorMessage(fillError), url: '' };
+      return nodeUrl
+        ? { ok: true, message: '已定位 Framer 圖層', url: nodeUrl }
+        : { ok: false, message: '找不到對應的 Framer 圖層', url: '' };
+    } catch (previewError) {
+      return { ok: false, message: altErrorMessage(previewError), url: '' };
     }
   };
 
@@ -1111,20 +1096,20 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       }
 
       // 批准後自動填入單張 Framer ALT；失敗不影響批准，仍開專案／交接視窗。
-      let fillResult: { ok: boolean; message: string; url: string } | null = null;
+      let previewResult: { ok: boolean; message: string; url: string } | null = null;
       if (canFillFramer) {
-        toast.info('已批准；正在填入 Framer…');
-        fillResult = await fillFramerForApproved(approved);
+        toast.info('已批准；正在定位 Framer 圖層…');
+        previewResult = await previewFramerForApproved(approved);
         await refreshRun(suggestion.run_id);
       }
       const targetUrl =
-        fillResult?.ok && fillResult.url ? fillResult.url : finalItem.target.url;
-      const targetLabel = fillResult?.ok ? 'Framer 圖層' : finalItem.target.label;
+        previewResult?.ok && previewResult.url ? previewResult.url : finalItem.target.url;
+      const targetLabel = previewResult?.ok ? 'Framer 圖層' : finalItem.target.label;
       const displayItem: AltFillHandoffItem =
-        fillResult?.ok && fillResult.url
+        previewResult?.ok && previewResult.url
           ? {
               ...finalItem,
-              target: { ...finalItem.target, url: fillResult.url, label: targetLabel },
+              target: { ...finalItem.target, url: previewResult.url, label: targetLabel },
             }
           : finalItem;
 
@@ -1138,14 +1123,14 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         }
         if (navigated) {
           const copied = await copyPromise.catch(() => false);
-          if (fillResult?.ok) {
+          if (previewResult?.ok) {
             toast.success(
               copied
-                ? `已批准並${fillResult.message}；已開啟${targetLabel}`
-                : `已批准並${fillResult.message}；剪貼簿被拒，請手動複製`,
+                ? '已批准並複製 ALT；已開啟 Framer 圖層，請貼上'
+                : '已批准並開啟 Framer 圖層；剪貼簿被拒，請手動複製 ALT',
             );
-          } else if (fillResult) {
-            toast.warning(`已批准並複製 ALT；${fillResult.message}。已開啟${targetLabel}`);
+          } else if (previewResult) {
+            toast.warning(`已批准並複製 ALT；${previewResult.message}。已開啟 Framer 專案`);
           } else {
             toast.success(
               copied
@@ -1161,14 +1146,14 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       setHandoffItems([displayItem]);
       setHandoffOpen(true);
       const copied = await copyPromise.catch(() => false);
-      if (fillResult?.ok) {
+      if (previewResult?.ok) {
         toast.success(
           copied
-            ? `已批准並${fillResult.message}；請在交接視窗開啟 Framer`
-            : `已批准並${fillResult.message}；剪貼簿被拒，請手動複製`,
+            ? '已批准並複製 ALT；請在交接視窗開啟 Framer 圖層'
+            : '已批准；剪貼簿被拒，請在交接視窗手動複製 ALT',
         );
-      } else if (fillResult) {
-        toast.warning(`已批准並複製 ALT；${fillResult.message}`);
+      } else if (previewResult) {
+        toast.warning(`已批准並複製 ALT；${previewResult.message}`);
       } else {
         toast.success(
           copied
@@ -1805,10 +1790,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
           run={run}
           siteTarget={effectiveSiteTarget}
           suggestionIds={framerFillIds}
-          canManage={canManage}
-          onFilled={() => {
-            if (run) void refreshRun(run.id);
-          }}
         />
       </div>
     </TooltipProvider>

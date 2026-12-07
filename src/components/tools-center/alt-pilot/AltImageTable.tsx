@@ -98,7 +98,7 @@ export function AltImageTable({
             title="批准後會複製 ALT 並開啟平台填寫頁；批次批准只開一個交接視窗"
           >
             {bulkBusy ? <Loader2 size={13} className="animate-spin" /> : null}
-            批准選取（{generatableSelected.length}）
+            填入選取（{generatableSelected.length}）
           </Button>
           <Button
             type="button"

@@ -58,7 +58,7 @@ export function AltDetailDrawer({
   onGenerateOne,
   onSaveAlt,
   busy,
-  approveLabel = '批准並開啟平台',
+  approveLabel = '填入',
 }: AltDetailDrawerProps) {
   const [imageFailed, setImageFailed] = useState(false);
   const suggestion = row?.suggestion || null;

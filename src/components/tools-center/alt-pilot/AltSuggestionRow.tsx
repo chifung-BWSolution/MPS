@@ -279,7 +279,7 @@ export function AltSuggestionRow({
                   : hasHardIssue(suggestion)
                     ? '有硬性品質問題，修正後才可批准'
                     : generated && (Boolean(draft.trim()) || Boolean(savedAlt) || Boolean(suggestion?.decorative))
-                      ? '批准（複製 ALT；有平台設定時開新分頁。Shift+click 只批准）'
+                      ? '填入（批准並開啟；ALT 會複製到剪貼簿。Shift+click 只批准）'
                       : '尚未生成，不能批准'
               }
               onClick={(event) => onApprove(draft.trim() || savedAlt, { openFill: !event.shiftKey })}
