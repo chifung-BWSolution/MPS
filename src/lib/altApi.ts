@@ -136,7 +136,10 @@ export type AltFunctionAction =
   | 'sync_approved'
   | 'retry_sync_item'
   | 'verify_sync'
-  | 'sync_job';
+  | 'sync_job'
+  | 'plugin_create_pairing'
+  | 'plugin_presence'
+  | 'plugin_create_task';
 
 /** 呼叫 Edge Function `alt-pilot`；契約：`{ ok:true, data }` 或 `{ ok:false, code, error }`。 */
 export async function invokeAltFunction<TResponse>(
@@ -716,6 +719,50 @@ export async function preflightAltSync(input: {
   suggestion_ids?: string[];
 }): Promise<AltPreflightResult> {
   return invokeAltFunction<AltPreflightResult>('preflight_sync', input);
+}
+
+export interface AltPluginPairing {
+  session_id: string;
+  code: string;
+  expires_at: string;
+  project_id: string;
+}
+
+export interface AltPluginPresence {
+  online: boolean;
+  project_id: string;
+  last_seen_at: string;
+}
+
+export interface AltPluginTaskCreated {
+  task_id: string;
+  created_at: string;
+  items_count: number;
+  page_url: string;
+}
+
+export async function createAltPluginPairing(
+  siteTargetId: string,
+): Promise<AltPluginPairing> {
+  return invokeAltFunction<AltPluginPairing>('plugin_create_pairing', {
+    site_target_id: siteTargetId,
+  });
+}
+
+export async function fetchAltPluginPresence(
+  siteTargetId: string,
+): Promise<AltPluginPresence> {
+  return invokeAltFunction<AltPluginPresence>('plugin_presence', {
+    site_target_id: siteTargetId,
+  });
+}
+
+export async function createAltPluginTask(input: {
+  run_id: string;
+  site_target_id: string;
+  suggestion_ids: string[];
+}): Promise<AltPluginTaskCreated> {
+  return invokeAltFunction<AltPluginTaskCreated>('plugin_create_task', input);
 }
 
 export async function runAltSync(input: {

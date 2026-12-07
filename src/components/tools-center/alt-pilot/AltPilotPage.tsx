@@ -9,6 +9,8 @@ import {
   approveAltSuggestions,
   altErrorMessage,
   deleteAltRun,
+  createAltPluginTask,
+  fetchAltPluginPresence,
   fetchAltModelUsage,
   fetchAltRunBundle,
   fetchAltSettings,
@@ -20,11 +22,11 @@ import {
   listAltRuns,
   markAltRunExported,
   normalizeAltRun,
-  preflightAltSync,
   rejectAltSuggestions,
   resetAltSuggestion,
   updateAltSuggestion,
   updateAltRunKeyword,
+  type AltPluginPresence,
 } from '@/lib/altApi.ts';
 import {
   buildAltExportRows,
@@ -39,14 +41,12 @@ import {
 import type { AltModelUsagePoint } from '@/lib/altModels.ts';
 import {
   buildAltCopyText,
-  framerEditorNodeUrl,
   inferAltFillPlatform,
   resolveAltFillTarget,
   siteTargetForRun,
   type AltFillHandoffItem,
 } from '@/lib/altFillTargets.ts';
 import { canManageAltPilot } from '@/lib/altPermissions.ts';
-import { canSyncPreflight } from '@/lib/altSync.ts';
 import { evaluateAlt } from '@/lib/altQuality.ts';
 import { truncateText } from '@/lib/altText.ts';
 import { hostMatches, hostOf, normalizePageUrl, sameHost } from '@/lib/altUrl.ts';
@@ -70,7 +70,7 @@ import { AltDetailDrawer } from './AltDetailDrawer';
 import { AltDiagnosticsPanel } from './AltDiagnosticsPanel';
 import { AltEmptyState } from './AltEmptyState';
 import { AltFillHandoffDialog } from './AltFillHandoffDialog';
-import { AltFramerFillDialog } from './AltFramerFillDialog';
+import { AltFramerPluginDialog } from './AltFramerPluginDialog';
 import { AltPilotDemoPage } from './AltPilotDemoPage';
 import { AltExportBar } from './AltExportBar';
 import { AltImageTable } from './AltImageTable';
@@ -368,8 +368,8 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const [syncPanelOpen, setSyncPanelOpen] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [handoffItems, setHandoffItems] = useState<AltFillHandoffItem[]>([]);
-  const [framerFillOpen, setFramerFillOpen] = useState(false);
-  const [framerFillIds, setFramerFillIds] = useState<string[]>([]);
+  const [pluginPresence, setPluginPresence] = useState<AltPluginPresence | null>(null);
+  const [pluginDialogOpen, setPluginDialogOpen] = useState(false);
   const canManage = canManageAltPilot(user.role);
 
   const runIdRef = useRef<string | null>(null);
@@ -494,8 +494,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       setSyncPanelOpen(false);
       setHandoffOpen(false);
       setHandoffItems([]);
-      setFramerFillOpen(false);
-      setFramerFillIds([]);
       replaceRunHash(bundle.run.id);
     } catch (loadError) {
       if (isAltSchemaMissing(loadError)) setSchemaMissing(true);
@@ -560,8 +558,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     setSyncPanelOpen(false);
     setHandoffOpen(false);
     setHandoffItems([]);
-    setFramerFillOpen(false);
-    setFramerFillIds([]);
     replaceRunHash(null);
   }, []);
 
@@ -723,43 +719,54 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     Boolean(effectiveSiteTarget?.framer_project_id || effectiveSiteTarget?.framer_project_url) &&
     Boolean(effectiveSiteTarget?.sync_enabled) &&
     canManage;
-  const openFramerFill = (ids: string[]) => {
-    if (ids.length === 0) return;
-    setHandoffOpen(false);
-    setFramerFillIds(ids);
-    setFramerFillOpen(true);
-  };
 
-  /** 批准後自動填入單張 Framer ALT；只寫入專案，不 Publish。 */
-  const previewFramerForApproved = async (
-    suggestion: AltSuggestionRow,
-  ): Promise<{ ok: boolean; message: string; url: string }> => {
-    if (!run || !effectiveSiteTarget || !canFillFramer) {
-      return { ok: false, message: '站點尚未開啟 Framer 定位', url: '' };
+  useEffect(() => {
+    const siteTargetId = effectiveSiteTarget?.id || '';
+    if (!canFillFramer || !siteTargetId) {
+      setPluginPresence(null);
+      return;
+    }
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const presence = await fetchAltPluginPresence(siteTargetId);
+        if (!cancelled) setPluginPresence(presence);
+      } catch {
+        if (!cancelled) {
+          setPluginPresence({ online: false, project_id: '', last_seen_at: '' });
+        }
+      }
+    };
+    void load();
+    const timer = window.setInterval(() => void load(), 15000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [canFillFramer, effectiveSiteTarget?.id]);
+  const openFramerFill = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    if (!pluginPresence?.online) {
+      setHandoffOpen(false);
+      setPluginDialogOpen(true);
+      return;
+    }
+    if (!run || !effectiveSiteTarget) {
+      toast.error('找不到 Framer 站點設定。');
+      return;
     }
     try {
-      const preflight = await preflightAltSync({
+      const task = await createAltPluginTask({
         run_id: run.id,
         site_target_id: effectiveSiteTarget.id,
-        suggestion_ids: [suggestion.id],
+        suggestion_ids: ids,
       });
-      if (!canSyncPreflight(preflight)) {
-        return {
-          ok: false,
-          message: preflight.blockers[0] || '找不到對應的 Framer 圖層',
-          url: '',
-        };
-      }
-      const item = preflight.items.find((row) => row.suggestion_id === suggestion.id);
-      const nodeUrl = framerEditorNodeUrl(
-        effectiveSiteTarget.framer_project_url || effectiveSiteTarget.framer_project_id,
-        item?.external_object_id || '',
+      setHandoffOpen(false);
+      toast.success(
+        `已送到 Framer 插件（${task.items_count} 張）；請在 Framer 面板確認後才寫入。`,
       );
-      return nodeUrl
-        ? { ok: true, message: '已定位 Framer 圖層', url: nodeUrl }
-        : { ok: false, message: '找不到對應的 Framer 圖層', url: '' };
-    } catch (previewError) {
-      return { ok: false, message: altErrorMessage(previewError), url: '' };
+    } catch (taskError) {
+      toast.error(altErrorMessage(taskError));
     }
   };
 
@@ -840,8 +847,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         setDrafts({});
         setHandoffOpen(false);
         setHandoffItems([]);
-        setFramerFillOpen(false);
-        setFramerFillIds([]);
         setKeyword(data.run.keyword || keyword);
         setUsage(data.usage);
         const total = data.image_total ?? data.run.image_count ?? data.images.length;
@@ -1069,11 +1074,17 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     if (!suggestion) return;
     const shouldOpen = options?.openFill !== false;
 
+    const usePlugin = shouldOpen && canFillFramer;
+    if (usePlugin && !pluginPresence?.online) {
+      setPluginDialogOpen(true);
+      return;
+    }
+
     // 先同步解析目標、複製 ALT、開空白分頁；這些都要在使用者點擊的
     // user activation 內完成，否則 popup／clipboard 會被瀏覽器攔截。
     const handoffItem = buildHandoffItem(suggestion, alt);
     const copyPromise = copyTextToClipboard(handoffItem.alt);
-    const tab = shouldOpen && handoffItem.target.url ? openAltFillTab() : null;
+    const tab = shouldOpen && !usePlugin && handoffItem.target.url ? openAltFillTab() : null;
 
     setBusyKey(id);
     try {
@@ -1095,72 +1106,54 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         return;
       }
 
-      // 批准後自動填入單張 Framer ALT；失敗不影響批准，仍開專案／交接視窗。
-      let previewResult: { ok: boolean; message: string; url: string } | null = null;
-      if (canFillFramer) {
-        toast.info('已批准；正在定位 Framer 圖層…');
-        previewResult = await previewFramerForApproved(approved);
-        await refreshRun(suggestion.run_id);
+      if (usePlugin) {
+        if (!effectiveSiteTarget) {
+          toast.error('找不到 Framer 站點設定。');
+          return;
+        }
+        try {
+          const task = await createAltPluginTask({
+            run_id: suggestion.run_id,
+            site_target_id: effectiveSiteTarget.id,
+            suggestion_ids: [id],
+          });
+          toast.success(
+            `已送到 Framer 插件（${task.items_count} 張）；請在 Framer 面板確認後才寫入。`,
+          );
+        } catch (taskError) {
+          toast.error(altErrorMessage(taskError));
+        }
+        return;
       }
-      const targetUrl =
-        previewResult?.ok && previewResult.url ? previewResult.url : finalItem.target.url;
-      const targetLabel = previewResult?.ok ? 'Framer 圖層' : finalItem.target.label;
-      const displayItem: AltFillHandoffItem =
-        previewResult?.ok && previewResult.url
-          ? {
-              ...finalItem,
-              target: { ...finalItem.target, url: previewResult.url, label: targetLabel },
-            }
-          : finalItem;
 
-      if (tab && !tab.closed && targetUrl) {
+      if (tab && !tab.closed && finalItem.target.url) {
         let navigated = false;
         try {
-          tab.location.replace(targetUrl);
+          tab.location.replace(finalItem.target.url);
           navigated = true;
         } catch {
           // fall through to the handoff dialog
         }
         if (navigated) {
           const copied = await copyPromise.catch(() => false);
-          if (previewResult?.ok) {
-            toast.success(
-              copied
-                ? '已批准並複製 ALT；已開啟 Framer 圖層，請貼上'
-                : '已批准並開啟 Framer 圖層；剪貼簿被拒，請手動複製 ALT',
-            );
-          } else if (previewResult) {
-            toast.warning(`已批准並複製 ALT；${previewResult.message}。已開啟 Framer 專案`);
-          } else {
-            toast.success(
-              copied
-                ? `已批准並複製 ALT；已開啟${targetLabel}`
-                : `已批准並開啟${targetLabel}；剪貼簿被拒，請手動複製`,
-            );
-          }
+          toast.success(
+            copied
+              ? `已批准並複製 ALT；已開啟${finalItem.target.label}`
+              : `已批准並開啟${finalItem.target.label}；剪貼簿被拒，請手動複製`,
+          );
           return;
         }
       }
 
       tab?.close();
-      setHandoffItems([displayItem]);
+      setHandoffItems([finalItem]);
       setHandoffOpen(true);
       const copied = await copyPromise.catch(() => false);
-      if (previewResult?.ok) {
-        toast.success(
-          copied
-            ? '已批准並複製 ALT；請在交接視窗開啟 Framer 圖層'
-            : '已批准；剪貼簿被拒，請在交接視窗手動複製 ALT',
-        );
-      } else if (previewResult) {
-        toast.warning(`已批准並複製 ALT；${previewResult.message}`);
-      } else {
-        toast.success(
-          copied
-            ? '已批准並複製 ALT；請在交接視窗選擇要開啟的平台'
-            : '已批准；剪貼簿被拒，請在交接視窗手動複製',
-        );
-      }
+      toast.success(
+        copied
+          ? '已批准並複製 ALT；請在交接視窗選擇要開啟的平台'
+          : '已批准；剪貼簿被拒，請在交接視窗手動複製',
+      );
     } catch (approveError) {
       tab?.close();
       toast.error(altErrorMessage(approveError));
@@ -1784,12 +1777,18 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
           onFillFramer={openFramerFill}
         />
 
-        <AltFramerFillDialog
-          open={framerFillOpen}
-          onOpenChange={setFramerFillOpen}
-          run={run}
+        <AltFramerPluginDialog
+          open={pluginDialogOpen}
+          onOpenChange={setPluginDialogOpen}
           siteTarget={effectiveSiteTarget}
-          suggestionIds={framerFillIds}
+          presence={pluginPresence}
+          onRefresh={() => {
+            const siteTargetId = effectiveSiteTarget?.id;
+            if (!siteTargetId) return;
+            void fetchAltPluginPresence(siteTargetId)
+              .then(setPluginPresence)
+              .catch(() => setPluginPresence({ online: false, project_id: '', last_seen_at: '' }));
+          }}
         />
       </div>
     </TooltipProvider>

@@ -1,0 +1,6 @@
+{
+  "id": "alt-pilot-filler",
+  "name": "ALT Pilot",
+  "modes": ["canvas"],
+  "icon": "/icon.svg"
+}

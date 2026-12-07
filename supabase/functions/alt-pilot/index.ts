@@ -2141,6 +2141,155 @@ async function handleSyncJob(admin: DbClient, body: Record<string, unknown>) {
   return { job: bundle.job, items: bundle.items };
 }
 
+async function handlePluginCreatePairing(
+  admin: DbClient,
+  body: Record<string, unknown>,
+  appUserId: string | null,
+  roleTag: string | null,
+): Promise<Record<string, unknown>> {
+  if (!canManageAltPilot(roleTag)) {
+    throw new AltRequestError("forbidden", "只有管理人員可以建立 Framer 插件配對碼。", 403);
+  }
+  if (!appUserId) throw new AltRequestError("unauthorized", "缺少使用者身份。", 401);
+  const targetId = asString(body.site_target_id).trim();
+  const target = await loadSiteTargetById(admin, targetId);
+  if (!target) throw new AltRequestError("target_not_found", "找不到站點設定。", 404);
+  if (target.platform !== "framer") {
+    throw new AltRequestError("not_framer", "這個站點不是 Framer。", 400);
+  }
+  const projectId = asString(target.framer_project_id).trim();
+  if (!projectId) {
+    throw new AltRequestError("project_missing", "站點尚未設定 Framer project id。", 400);
+  }
+
+  const now = Date.now();
+  let code = "";
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    code = String(Math.floor(100000 + Math.random() * 900000));
+    const { data: existing } = await admin
+      .from("alt_plugin_sessions")
+      .select("id")
+      .eq("pairing_code", code)
+      .maybeSingle();
+    if (!existing) break;
+    code = "";
+  }
+  if (!code) throw new AltRequestError("code_failed", "無法產生配對碼，請重試。", 500);
+
+  const expiresAt = new Date(now + 5 * 60 * 1000).toISOString();
+  const { data: created, error: insertError } = await admin
+    .from("alt_plugin_sessions")
+    .insert({
+      pairing_code: code,
+      user_id: appUserId,
+      site_target_id: target.id,
+      project_id: projectId,
+      status: "pending",
+      expires_at: expiresAt,
+    })
+    .select("id, pairing_code, expires_at")
+    .single();
+  if (insertError) throw insertError;
+  return {
+    session_id: created.id,
+    code: created.pairing_code,
+    expires_at: created.expires_at,
+    project_id: projectId,
+  };
+}
+
+async function handlePluginPresence(
+  admin: DbClient,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const targetId = asString(body.site_target_id).trim();
+  if (!targetId) throw new AltRequestError("missing_target", "缺少 site target。", 400);
+  const cutoff = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+  const { data, error } = await admin
+    .from("alt_plugin_sessions")
+    .select("project_id, last_seen_at, status")
+    .eq("site_target_id", targetId)
+    .eq("status", "paired")
+    .gte("last_seen_at", cutoff)
+    .order("last_seen_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return {
+    online: Boolean(data),
+    project_id: data?.project_id || "",
+    last_seen_at: data?.last_seen_at || "",
+  };
+}
+
+async function handlePluginCreateTask(
+  admin: DbClient,
+  body: Record<string, unknown>,
+  appUserId: string | null,
+  roleTag: string | null,
+): Promise<Record<string, unknown>> {
+  if (!canManageAltPilot(roleTag)) {
+    throw new AltRequestError("forbidden", "只有管理人員可以送到 Framer 插件。", 403);
+  }
+  const runId = asString(body.run_id).trim();
+  const siteTargetId = asString(body.site_target_id).trim();
+  const suggestionIds = Array.isArray(body.suggestion_ids)
+    ? body.suggestion_ids.map((id) => asString(id)).filter(Boolean)
+    : [];
+  if (!runId) throw new AltRequestError("missing_run", "缺少 run id。", 400);
+  if (!siteTargetId) throw new AltRequestError("missing_target", "缺少 site target。", 400);
+  if (suggestionIds.length === 0) {
+    throw new AltRequestError("missing_suggestions", "沒有可送出的 ALT。", 400);
+  }
+
+  const preflight = await buildPreflight(admin, {
+    runId,
+    siteTargetId,
+    suggestionIds,
+    appUserId,
+  });
+  const ready = preflight.items.filter(
+    (item) => item.status === "ready" && item.external_object_id,
+  );
+  if (ready.length === 0) {
+    throw new AltRequestError(
+      "nothing_ready",
+      preflight.blockers[0] || "沒有可寫入的 Framer 圖層。",
+      400,
+    );
+  }
+  const payload = ready.map((item) => ({
+    suggestion_id: item.suggestion_id,
+    image_key: item.image_key,
+    image_url: item.image_url,
+    before_alt: item.before_alt,
+    after_alt: item.after_alt,
+    external_object_id: item.external_object_id,
+    external_object_type: "FramerNode",
+    page_url: preflight.page_url,
+    mapping_note: item.mapping_note,
+  }));
+  const { data: task, error: insertError } = await admin
+    .from("alt_plugin_tasks")
+    .insert({
+      site_target_id: siteTargetId,
+      run_id: runId,
+      suggestion_ids: suggestionIds,
+      payload,
+      status: "pending",
+      created_by: appUserId,
+    })
+    .select("id, created_at")
+    .single();
+  if (insertError) throw insertError;
+  return {
+    task_id: task.id,
+    created_at: task.created_at,
+    items_count: payload.length,
+    page_url: preflight.page_url,
+  };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders, status: 200 });
@@ -2214,6 +2363,21 @@ Deno.serve(async (req: Request) => {
     }
     if (action === "sync_job") {
       return jsonResponse({ ok: true, data: await handleSyncJob(admin, body) });
+    }
+    if (action === "plugin_create_pairing") {
+      return jsonResponse({
+        ok: true,
+        data: await handlePluginCreatePairing(admin, body, auth.appUserId, auth.appRoleTag),
+      });
+    }
+    if (action === "plugin_presence") {
+      return jsonResponse({ ok: true, data: await handlePluginPresence(admin, body) });
+    }
+    if (action === "plugin_create_task") {
+      return jsonResponse({
+        ok: true,
+        data: await handlePluginCreateTask(admin, body, auth.appUserId, auth.appRoleTag),
+      });
     }
 
     return errorResponse("invalid_action", `未知的 action：${action || "（空白）"}`, 400);
