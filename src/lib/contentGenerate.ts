@@ -20,6 +20,7 @@ import type {
   ContentSiteSection,
 } from './contentTypes.ts';
 import type { SiteStyleProfile } from './contentDomains.ts';
+import { promotionPromptLines } from './contentSocialPromotion.ts';
 import {
   countWords,
   domainFromUrl,
@@ -181,6 +182,10 @@ export function buildGenerationPrompt(brief: ContentBrief): string {
   if (brief.factBoundaries) lines.push(`- 事實邊界（不可踰越）：${brief.factBoundaries}`);
 
   if (brief.style) lines.push(...stylePromptLines(brief.style));
+
+  if (brief.promotion?.url) {
+    lines.push('', ...promotionPromptLines(brief.promotion));
+  }
 
   lines.push(
     '',

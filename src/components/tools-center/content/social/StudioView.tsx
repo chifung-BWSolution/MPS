@@ -191,6 +191,7 @@ interface StudioBodyProps {
 function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
   const { systemUser } = useAuth();
   const canWrite = can({ role: systemUser?.role ?? null }, 'write');
+  const canApprove = can({ role: systemUser?.role ?? null }, 'approve');
   const { acting, mediaActing, refresh, updatePost, updateTarget, review, buildPackage, markPublished, generateMedia, regenerateContent } = workspace;
   const meta = socialPostStatusMeta(post.status);
   const groups = useMemo(() => groupTargetsByPlatform(post.targets), [post.targets]);
@@ -531,7 +532,9 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
                 variant="outline"
                 size="sm"
                 className="h-7 px-2 text-[11.5px]"
+                disabled={!canApprove}
                 onClick={() => setEditing((current) => !current)}
+                title={canApprove ? '編輯社媒長文' : '只有總編輯／管理層可以修改社媒長文'}
               >
                 <Pencil size={12} /> {editing ? '取消編輯' : '編輯長文'}
               </Button>
@@ -693,7 +696,7 @@ function StudioBody({ post, workspace, navigate }: StudioBodyProps) {
               : '這批已完成，可回去看其他批次。'}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {approvable && (
+          {approvable && canApprove && (
             <>
               <Button variant="outline" size="sm" onClick={() => setRejectOpen(true)} disabled={!!acting}>
                 <XCircle size={13} /> 退回修改

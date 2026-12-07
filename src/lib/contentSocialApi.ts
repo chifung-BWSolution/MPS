@@ -12,6 +12,11 @@
 
 import { supabase } from '@/lib/supabase';
 import {
+  HONG_KONG_TIME_ZONE,
+  todayInZone,
+  zonedWallTimeToUtc,
+} from '@/lib/contentFormat.ts';
+import {
   ContentApiError,
   invokeContentFunction,
   isContentApiError,
@@ -27,15 +32,22 @@ import {
   type SocialDirectory,
   type SocialLoginStatus,
 } from './contentSocialGroups.ts';
+import {
+  normalizeDailyGenerationLimit,
+  normalizePromotionUrl,
+  type SocialPromotionPlan,
+} from './contentSocialPromotion.ts';
 
 import type {
   SocialOAuthProvider,
   SocialOAuthProviderStatus,
 } from './contentSocialOAuth.ts';
 
-const GROUP_COLUMNS = 'id, name, description, archived, created_at, updated_at';
+const GROUP_COLUMNS =
+  'id, name, description, archived, target_site_id, promotion_url, promotion_plan, ' +
+  'promotion_analyzed_at, promotion_analysis_error, daily_generation_limit, created_at, updated_at';
 const ACCOUNT_COLUMNS =
-  'id, brand_id, platform, handle, display_name, login_status, last_checked_at, archived, notes, created_at, updated_at, ' +
+  'id, brand_id, platform, handle, display_name, login_status, last_checked_at, archived, notes, site_id, created_at, updated_at, ' +
   'credential_status, credential_kind, credential_expires_at, credential_fingerprint, credential_updated_at';
 const MEMBER_COLUMNS = 'group_id, account_id, created_at';
 
@@ -85,7 +97,9 @@ function ensureNoError(error: PostgrestLikeError | null): void {
 
 export async function fetchSocialDirectory(): Promise<SocialDirectory> {
   try {
-    const [groupsRes, accountsRes, membersRes] = await Promise.all([
+    const today = todayInZone(HONG_KONG_TIME_ZONE);
+    const dayStart = zonedWallTimeToUtc(today, '00:00', HONG_KONG_TIME_ZONE).toISOString();
+    const [groupsRes, accountsRes, membersRes, postsRes] = await Promise.all([
       supabase.from('content_social_groups').select(GROUP_COLUMNS).order('name', { ascending: true }),
       supabase
         .from('content_social_accounts')
@@ -93,13 +107,33 @@ export async function fetchSocialDirectory(): Promise<SocialDirectory> {
         .order('platform', { ascending: true })
         .order('handle', { ascending: true }),
       supabase.from('content_social_group_members').select(MEMBER_COLUMNS),
+      // 今日各組已產幾篇（只讀；失敗時當 0，不讓目錄整頁失敗）
+      supabase
+        .from('content_social_posts')
+        .select('group_id')
+        .gte('created_at', dayStart)
+        .not('group_id', 'is', null)
+        .limit(5000),
     ]);
     ensureNoError(groupsRes.error);
     ensureNoError(accountsRes.error);
     ensureNoError(membersRes.error);
 
+    const todayCountByGroup = new Map<string, number>();
+    if (!postsRes.error) {
+      for (const row of (postsRes.data ?? []) as { group_id: string | null }[]) {
+        if (!row.group_id) continue;
+        todayCountByGroup.set(row.group_id, (todayCountByGroup.get(row.group_id) ?? 0) + 1);
+      }
+    }
+
+    const groups = ((groupsRes.data ?? []) as unknown as SocialGroupRow[]).map((group) => ({
+      ...group,
+      today_post_count: todayCountByGroup.get(group.id) ?? 0,
+    }));
+
     return buildSocialDirectory({
-      groups: (groupsRes.data ?? []) as unknown as SocialGroupRow[],
+      groups,
       accounts: (accountsRes.data ?? []) as unknown as SocialAccountRow[],
       members: (membersRes.data ?? []) as unknown as SocialGroupMemberRow[],
     });
@@ -112,16 +146,34 @@ export async function fetchSocialDirectory(): Promise<SocialDirectory> {
 // 組
 // ============================================================
 
+export interface SocialGroupEditorPatch {
+  name?: string;
+  description?: string | null;
+  targetSiteId?: string | null;
+  promotionUrl?: string | null;
+  dailyGenerationLimit?: number;
+}
+
 export async function createSocialGroup(input: {
   name: string;
   description?: string | null;
+  targetSiteId?: string | null;
+  promotionUrl?: string | null;
+  dailyGenerationLimit?: number;
 }): Promise<SocialGroupRow> {
   const name = normalizeSocialGroupName(input.name);
+  const promotionUrl = normalizePromotionUrl(input.promotionUrl);
+  if (input.promotionUrl != null && String(input.promotionUrl).trim() && !promotionUrl) {
+    throw new ContentApiError('invalid_promotion_url', '推廣連結必須是有效的 http(s) 網址');
+  }
   const { data, error } = await supabase
     .from('content_social_groups')
     .insert({
       name,
       description: (input.description ?? '').trim() || null,
+      target_site_id: (input.targetSiteId ?? '').trim() || null,
+      promotion_url: promotionUrl,
+      daily_generation_limit: normalizeDailyGenerationLimit(input.dailyGenerationLimit),
     })
     .select(GROUP_COLUMNS)
     .single();
@@ -131,11 +183,29 @@ export async function createSocialGroup(input: {
 
 export async function updateSocialGroup(
   groupId: string,
-  patch: { name?: string; description?: string | null },
+  patch: SocialGroupEditorPatch,
 ): Promise<SocialGroupRow> {
   const payload: Record<string, unknown> = {};
   if (patch.name !== undefined) payload.name = normalizeSocialGroupName(patch.name);
   if (patch.description !== undefined) payload.description = (patch.description ?? '').trim() || null;
+  if (patch.targetSiteId !== undefined) {
+    payload.target_site_id = (patch.targetSiteId ?? '').trim() || null;
+  }
+  if (patch.dailyGenerationLimit !== undefined) {
+    payload.daily_generation_limit = normalizeDailyGenerationLimit(patch.dailyGenerationLimit);
+  }
+  if (patch.promotionUrl !== undefined) {
+    const raw = (patch.promotionUrl ?? '').trim();
+    const promotionUrl = normalizePromotionUrl(raw);
+    if (raw && !promotionUrl) {
+      throw new ContentApiError('invalid_promotion_url', '推廣連結必須是有效的 http(s) 網址');
+    }
+    payload.promotion_url = promotionUrl;
+    // 連結一改（或清空）就作廢舊分析，避免用錯的 anchor／角度生成內容
+    payload.promotion_plan = null;
+    payload.promotion_analyzed_at = null;
+    payload.promotion_analysis_error = null;
+  }
   if (Object.keys(payload).length === 0) {
     throw new ContentApiError('invalid_patch', '沒有要更新的欄位');
   }
@@ -158,6 +228,34 @@ export async function setSocialGroupArchived(groupId: string, archived: boolean)
     .single();
   ensureNoError(error);
   return data as unknown as SocialGroupRow;
+}
+
+export interface SocialPromotionAnalysisResult {
+  group: SocialGroupRow;
+  plan: SocialPromotionPlan | null;
+  source: {
+    title: string;
+    description: string;
+    final_url: string;
+    text_chars: number;
+  };
+  cached?: boolean;
+}
+
+/**
+ * 分析組的推廣連結落地頁，產生 promotion_plan。
+ * 只由 Edge Function 抓取與呼叫模型；前端只傳 group_id（避免任意 URL SSRF）。
+ */
+export async function analyzeSocialGroupPromotion(
+  groupId: string,
+  options?: { force?: boolean },
+): Promise<SocialPromotionAnalysisResult> {
+  if (!groupId) throw new ContentApiError('invalid_group_id', '缺少組 ID');
+  return invokeContentFunction<SocialPromotionAnalysisResult>('content-social', {
+    action: 'analyze_promotion',
+    group_id: groupId,
+    force: options?.force === true,
+  });
 }
 
 // ============================================================
@@ -195,6 +293,8 @@ export interface CreateSocialAccountInput {
   displayName?: string | null;
   /** 未給時預設 unknown（待人工核對） */
   loginStatus?: SocialLoginStatus;
+  /** Framer 主站，指向 content_sites.website_profile_id */
+  siteId?: string | null;
 }
 
 export interface CreateSocialAccountsResult {
@@ -231,6 +331,7 @@ export async function createSocialAccounts(
         handle,
         display_name: (row.displayName ?? '').trim() || null,
         login_status: loginStatus,
+        site_id: row.siteId?.trim() || null,
       })
       .select(ACCOUNT_COLUMNS)
       .single();

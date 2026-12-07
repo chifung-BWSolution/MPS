@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { contentErrorMessage } from '@/lib/contentApi.ts';
 import {
   addSocialGroupMembers,
+  analyzeSocialGroupPromotion,
   clearSocialAccountCredential,
   completeSocialOAuth,
   createSocialAccounts,
@@ -36,7 +37,9 @@ import {
   type SocialCredentialDiagnoseResult,
   type SocialCredentialKind,
   type SocialCredentialMeta,
+  type SocialGroupEditorPatch,
   type SocialOAuthStartResult,
+  type SocialPromotionAnalysisResult,
 } from '@/lib/contentSocialApi.ts';
 import type { SocialOAuthProviderStatus } from '@/lib/contentSocialOAuth.ts';
 import type {
@@ -53,11 +56,19 @@ export interface UseSocialDirectoryResult {
   /** 正在執行的 mutation key（按鈕 loading 用）；null = 閒置 */
   acting: string | null;
   refresh: () => Promise<void>;
-  createGroup: (input: { name: string; description?: string | null }) => Promise<SocialGroupRow>;
-  updateGroup: (
+  createGroup: (input: {
+    name: string;
+    description?: string | null;
+    targetSiteId?: string | null;
+    promotionUrl?: string | null;
+    dailyGenerationLimit?: number;
+  }) => Promise<SocialGroupRow>;
+  updateGroup: (groupId: string, patch: SocialGroupEditorPatch) => Promise<SocialGroupRow>;
+  /** 分析組的推廣連結落地頁；成功後 promotion_plan 寫回組 */
+  analyzePromotion: (
     groupId: string,
-    patch: { name?: string; description?: string | null },
-  ) => Promise<SocialGroupRow>;
+    options?: { force?: boolean },
+  ) => Promise<SocialPromotionAnalysisResult>;
   setGroupArchived: (groupId: string, archived: boolean) => Promise<void>;
   addMembers: (groupId: string, accountIds: readonly string[]) => Promise<void>;
   removeMember: (groupId: string, accountId: string) => Promise<void>;
@@ -178,14 +189,27 @@ export function useSocialDirectory(): UseSocialDirectoryResult {
   );
 
   const createGroup = useCallback(
-    (input: { name: string; description?: string | null }) =>
-      runMutation('create_group', () => createSocialGroup(input)),
+    (input: {
+      name: string;
+      description?: string | null;
+      targetSiteId?: string | null;
+      promotionUrl?: string | null;
+      dailyGenerationLimit?: number;
+    }) => runMutation('create_group', () => createSocialGroup(input)),
     [runMutation],
   );
 
   const updateGroup = useCallback(
-    (groupId: string, patch: { name?: string; description?: string | null }) =>
+    (groupId: string, patch: SocialGroupEditorPatch) =>
       runMutation(`update_group:${groupId}`, () => updateSocialGroup(groupId, patch)),
+    [runMutation],
+  );
+
+  const analyzePromotion = useCallback(
+    (groupId: string, options?: { force?: boolean }) =>
+      runMutation(`analyze_promotion:${groupId}`, () =>
+        analyzeSocialGroupPromotion(groupId, options),
+      ),
     [runMutation],
   );
 
@@ -283,6 +307,7 @@ export function useSocialDirectory(): UseSocialDirectoryResult {
     refresh,
     createGroup,
     updateGroup,
+    analyzePromotion,
     setGroupArchived,
     addMembers,
     removeMember,

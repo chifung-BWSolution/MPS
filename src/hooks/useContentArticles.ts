@@ -144,6 +144,12 @@ export interface UseContentArticleResult {
   approve: (expectedVersion: number, scheduledPublishAt?: string | null) => Promise<void>;
   requestChanges: (expectedVersion: number, reason: string) => Promise<void>;
   confirm: (input: { expectedVersion: number; scheduledPublishAt: string }) => Promise<void>;
+  /** 唯讀預檢：channel／封面／QA／blockers／planned URL */
+  preflight: () => Promise<Record<string, unknown>>;
+  /** 已批准／已排程文章改期 */
+  reschedule: (input: { expectedVersion: number; scheduledPublishAt: string }) => Promise<void>;
+  /** 管理員手動上線：回填平台 URL，轉 manual_done 並取消自動排程 */
+  manualPublish: (liveUrl: string) => Promise<void>;
   /** 遠端刪除已發佈文章（approve；實際刪除由 worker 呼叫站點 adapter） */
   deletePublished: (reason: string) => Promise<void>;
   generateCover: () => Promise<void>;
@@ -770,6 +776,49 @@ export function useContentArticle(
     [refresh, requireDetail],
   );
 
+  const preflight = useCallback(async () => {
+    const current = requireDetail();
+    return invokePublish<Record<string, unknown>>({
+      action: 'preflight',
+      article_id: current.article.id,
+    });
+  }, [requireDetail]);
+
+  const reschedule = useCallback(
+    async (input: { expectedVersion: number; scheduledPublishAt: string }) => {
+      const scheduled = (input.scheduledPublishAt ?? '').trim();
+      if (!scheduled) {
+        throw new ContentApiError('publish_at_required', '請設定發佈時間。');
+      }
+      const current = requireDetail();
+      await invokePublish<ContentArticle>({
+        action: 'reschedule',
+        article_id: current.article.id,
+        expected_version: input.expectedVersion,
+        scheduled_publish_at: scheduled,
+      });
+      await refresh();
+    },
+    [refresh, requireDetail],
+  );
+
+  const manualPublish = useCallback(
+    async (liveUrl: string) => {
+      const url = (liveUrl ?? '').trim();
+      if (!/^https?:\/\//i.test(url)) {
+        throw new ContentApiError('invalid_live_url', '請貼上已發佈的 http(s) 網址。');
+      }
+      const current = requireDetail();
+      await invokePublish<ContentArticle>({
+        action: 'manual_publish',
+        article_id: current.article.id,
+        live_url: url,
+      });
+      await refresh();
+    },
+    [refresh, requireDetail],
+  );
+
   /** 遠端刪除：只排 job；實際刪除由 content-worker 呼叫 adapter（不是刪 MPS 記錄） */
   const deletePublished = useCallback(
     async (reason: string) => {
@@ -873,6 +922,9 @@ export function useContentArticle(
     approve,
     requestChanges,
     confirm,
+    preflight,
+    reschedule,
+    manualPublish,
     deletePublished,
     generateCover,
     setCover,

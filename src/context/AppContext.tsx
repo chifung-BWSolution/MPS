@@ -239,7 +239,7 @@ export const mainMenuItems: MainMenuItem[] = [
     subMenus: [
       { id: 'readdy-framer', label: 'Readdy → Framer 轉換', section: '網站營運' },
       { id: 'alt-pilot', label: 'ALT Pilot', section: '網站營運' },
-      { id: 'social-automation', label: '社媒自動化營運', section: '市場營銷', adminOnly: true },
+      { id: 'social-automation', label: '社媒自動化營運', section: '市場營銷' },
       { id: 'hotspot-radar', label: '熱點雷達', section: '市場營銷' },
       { id: 'crosspost', label: 'AI跨平台一稿多發', section: '市場營銷' },
       { id: 'tone-rewrite', label: 'AI文案工坊', section: '市場營銷' },
@@ -287,7 +287,6 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'email-connection', label: '電郵連接' },
       { id: 'system-notifications', label: '系統通知' },
       { id: 'login-logs', label: '登入紀錄' },
-      { id: 'system-feedback', label: '意見反饋' },
       { id: 'ai-usage', label: 'AI 用量統計', adminOnly: true },
       { id: 'prd', label: 'PRD功能描述', adminOnly: true },
       { id: 'daily-command-logs', label: '每日指令記錄', adminOnly: true },

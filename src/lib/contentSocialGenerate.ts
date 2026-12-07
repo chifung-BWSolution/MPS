@@ -15,6 +15,7 @@ export type SocialPlatformKey =
   | 'facebook'
   | 'xiaohongshu'
   | 'youtube'
+  | 'framer'
   | 'other';
 
 export const SOCIAL_PLATFORM_LABEL: Record<string, string> = {
@@ -23,6 +24,7 @@ export const SOCIAL_PLATFORM_LABEL: Record<string, string> = {
   facebook: 'Facebook',
   xiaohongshu: '小紅書',
   youtube: 'YouTube',
+  framer: 'Framer',
   other: '其他',
 };
 
@@ -32,6 +34,7 @@ export const SOCIAL_PLATFORM_ORDER: SocialPlatformKey[] = [
   'facebook',
   'xiaohongshu',
   'youtube',
+  'framer',
   'other',
 ];
 
@@ -91,6 +94,78 @@ export function sameHeadline(a: string, b: string): boolean {
   const shorter = left.length <= right.length ? left : right;
   const longer = left.length <= right.length ? right : left;
   return longer.includes(shorter) && longer.length - shorter.length <= 4;
+}
+
+const HTTP_URL_PATTERN = /https?:\/\/[^\s<>"'）】]+/gi;
+
+/** 拿掉文案裡的 http(s) 網址。站外稿在主站上線前不應留下新聞來源連結。 */
+export function stripHttpUrls(text: string): string {
+  return (text || '')
+    .replace(HTTP_URL_PATTERN, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * 站外文案只保留傳入的主站網址與指定保留的推廣連結。
+ * 先清掉原文裡所有 http(s) 連結，再把主站網址與推廣連結各寫一次。
+ *
+ * @param keepUrls 不能被清掉的連結（品牌組推廣連結）；已有就保留，沒有就補上。
+ */
+export function applyMainSiteLinks(
+  copy: string,
+  urls: readonly string[],
+  keepUrls: readonly string[] = [],
+): string {
+  const keep: string[] = [];
+  const keepSeen = new Set<string>();
+  for (const raw of keepUrls) {
+    const url = (raw || '').trim();
+    if (!/^https?:\/\//i.test(url)) continue;
+    const key = url.replace(/\/+$/, '');
+    if (keepSeen.has(key)) continue;
+    keepSeen.add(key);
+    keep.push(url);
+  }
+
+  let protectedCopy = copy || '';
+  const placeholders = new Map<string, string>();
+  keep.forEach((url, index) => {
+    const placeholder = `__MPS_KEEP_URL_${index}__`;
+    if (protectedCopy.includes(url)) {
+      protectedCopy = protectedCopy.split(url).join(placeholder);
+      placeholders.set(placeholder, url);
+    }
+  });
+
+  let base = stripHttpUrls(protectedCopy);
+  for (const [placeholder, url] of placeholders) {
+    base = base.split(placeholder).join(url);
+  }
+
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  const append = (raw: string) => {
+    const url = (raw || '').trim();
+    if (!/^https?:\/\//i.test(url)) return;
+    const key = url.replace(/\/+$/, '');
+    if (seen.has(key)) return;
+    seen.add(key);
+    unique.push(url);
+  };
+
+  for (const url of urls) append(url);
+  // 推廣連結沒有在原文出現 → 補在最後，保證每篇文案都帶到
+  for (const url of keep) {
+    if (base.toLowerCase().includes(url.toLowerCase())) continue;
+    append(url);
+  }
+
+  if (unique.length === 0) return base;
+  if (!base) return unique.join('\n');
+  return `${base}\n\n${unique.join('\n')}`;
 }
 
 /**

@@ -88,6 +88,12 @@ export interface SocialDeskSiteArticle {
   title: string;
   excerpt: string;
   status: string;
+  scheduled_publish_at: string | null;
+  adapter: string | null;
+  publish_mode: string | null;
+  channel_mode: 'auto' | 'draft' | 'manual';
+  channel_label: string;
+  planned_url: string | null;
 }
 
 export interface SocialDeskPost {
@@ -238,6 +244,7 @@ function normalizeTarget(raw: unknown): SocialDeskTarget {
 
 function normalizeSiteArticle(raw: unknown): SocialDeskSiteArticle {
   const row = asRecord(raw);
+  const mode = asString(row.channel_mode, 'manual');
   return {
     site_id: asString(row.site_id),
     site_name: asString(row.site_name, '站點'),
@@ -245,6 +252,12 @@ function normalizeSiteArticle(raw: unknown): SocialDeskSiteArticle {
     title: asString(row.title),
     excerpt: asString(row.excerpt),
     status: asString(row.status, 'draft'),
+    scheduled_publish_at: asNullableString(row.scheduled_publish_at),
+    adapter: asNullableString(row.adapter),
+    publish_mode: asNullableString(row.publish_mode),
+    channel_mode: mode === 'auto' || mode === 'draft' ? mode : 'manual',
+    channel_label: asString(row.channel_label, '手動發佈'),
+    planned_url: asNullableString(row.planned_url),
   };
 }
 

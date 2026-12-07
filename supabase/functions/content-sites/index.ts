@@ -445,6 +445,7 @@ function toContentSite(row: ContentSiteRow): ContentSite {
     tier,
     adapter,
     publish_mode: publishMode,
+    manual_publish_url: asTrimmedString(row.manual_publish_url),
     locale: asTrimmedString(row.locale) ?? "zh-HK",
     timezone: asTrimmedString(row.timezone) ?? "Asia/Hong_Kong",
     cadence: normalizeCadence(row.cadence as Partial<ContentCadence> | null | undefined),
@@ -720,6 +721,15 @@ function buildSettingsPatch(
   if (patch.adapter !== undefined) update.adapter = pickEnum(patch.adapter, ADAPTERS, "adapter");
   if (patch.publish_mode !== undefined) {
     update.publish_mode = pickEnum(patch.publish_mode, PUBLISH_MODES, "publish_mode");
+  }
+  if (patch.manual_publish_url !== undefined) {
+    const raw = asTrimmedString(patch.manual_publish_url);
+    if (raw && !/^https?:\/\//i.test(raw)) {
+      fail(400, "invalid_patch", "manual_publish_url 必須是 http(s) 網址或留空", {
+        field: "manual_publish_url",
+      });
+    }
+    update.manual_publish_url = raw ?? null;
   }
   if (patch.status !== undefined) update.status = pickEnum(patch.status, SITE_STATUSES, "status");
   if (patch.locale !== undefined) {

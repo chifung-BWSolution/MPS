@@ -7,8 +7,16 @@
 
 import type { ContentAction, ContentPermissionUser } from './contentTypes.ts';
 
-/** 管理層等價角色（AuthContext 已把 admin 家族映射成 management，這裡保留 system_dev） */
-const MANAGEMENT_ROLES = new Set(['management', 'system_dev', 'super_admin', 'administrator']);
+/** 管理層等價角色（AuthContext 已把 admin 家族映射成 management，這裡保留原始字串別名） */
+const MANAGEMENT_ROLES = new Set([
+  'management',
+  'system_dev',
+  'super_admin',
+  'superadmin',
+  'administrator',
+  'admin',
+  'company_admin',
+]);
 
 /** 可生成／編輯／送審 */
 const WRITER_ROLES = new Set([
@@ -141,6 +149,10 @@ export function describeRole(role: string | null | undefined): string {
     case 'chief_editor':
       return '總編輯';
     case 'management':
+      return '管理層';
+    case 'admin':
+    case 'company_admin':
+    case 'superadmin':
       return '管理層';
     case 'copywriter':
       return '文案';

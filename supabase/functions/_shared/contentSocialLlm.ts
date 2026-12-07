@@ -2,6 +2,13 @@ import { fetchWithAiUsage } from "./ai-usage.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { sameHeadline, type ComposedLongform } from "../../../src/lib/contentSocialGenerate.ts";
 import {
+  extractJsonObject,
+  parseSocialPromotionPlan,
+  promotionPromptLines,
+  type PromotionContext,
+  type SocialPromotionPlan,
+} from "../../../src/lib/contentSocialPromotion.ts";
+import {
   articleLengthShortfall,
   buildGenerationPrompt,
   isValidGeneratedArticle,
@@ -52,6 +59,116 @@ export function grokConfigured(): boolean {
 
 export function grokModel(): string {
   return DEFAULT_MODEL;
+}
+
+// ============================================================
+// 推廣連結落地頁分析
+// ============================================================
+
+export interface PromotionLandingInput {
+  url: string;
+  title: string;
+  description: string;
+  /** 已抽取的正文純文字（呼叫端負責截斷） */
+  text: string;
+}
+
+export interface PromotionLandingAnalysis {
+  plan: SocialPromotionPlan;
+  usage: { model: string; tokens_in: number; tokens_out: number };
+}
+
+const PROMOTION_SYSTEM_RULES = [
+  "你是香港美妝時尚媒體的內容策略師，負責把一個推廣連結自然地放進文章與社媒文案。",
+  "只根據提供的落地頁資料判斷，不要虛構療效、價格、優惠、名人或醫學聲稱。",
+  "全文使用香港書面語；不要用簡體字、台灣用語或內地網感用語。",
+  "不要寫「按此」、「點擊這裡」、「立即購買」這類空泛錨文字；錨文字要具體、4–12 字。",
+  "只回傳 JSON，不要 markdown 圍欄，不要解釋。",
+].join("\n");
+
+function buildPromotionPrompt(input: PromotionLandingInput): string {
+  const pageText = (input.text || "").replace(/\s+/g, " ").trim().slice(0, 6_000);
+  return [
+    PROMOTION_SYSTEM_RULES,
+    "",
+    "## 推廣連結",
+    input.url,
+    "",
+    "## 落地頁資料",
+    input.title ? `頁面標題：${input.title}` : "頁面標題：（沒有）",
+    input.description ? `頁面描述：${input.description}` : "頁面描述：（沒有）",
+    "頁面正文：",
+    pageText || "（沒有可讀正文，只能按標題與描述判斷）",
+    "",
+    "## 回傳格式",
+    JSON.stringify(
+      {
+        summary: "一兩句說明這個落地頁是甚麼",
+        offer: "主角產品／服務／優惠（沒有就寫空字串）",
+        audience: "適合的讀者",
+        anchor_text: "建議錨文字，4–12 字",
+        angle: "如何自然接進一篇美容／時尚文章，避免硬銷",
+        key_points: ["3–5 個只存在於落地頁的重點"],
+        suggested_placement: "lead | body | cta | related",
+        avoid: ["不應該寫進文章的內容，例如療效保證、競品比較"],
+      },
+      null,
+      2,
+    ),
+  ].join("\n");
+}
+
+/**
+ * 分析推廣連結落地頁，產生可重用的插入計畫。
+ * 失敗一律丟 SocialLlmError，由 content-social 統一轉成 API 錯誤。
+ */
+export async function analyzePromotionLandingPage(
+  input: PromotionLandingInput,
+  timeoutMs = 35_000,
+): Promise<PromotionLandingAnalysis> {
+  if (!grokConfigured()) {
+    throw new SocialLlmError("llm_not_configured", "缺少 GEMINI_API_KEY，無法分析推廣連結");
+  }
+  const model = grokModel();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const result = await postGemini({
+      model,
+      prompt: buildPromotionPrompt(input),
+      temperature: 0.2,
+      maxOutputTokens: 1_200,
+      signal: controller.signal,
+      operation: "analyze_promotion",
+      thinking: false,
+    });
+    if (!result.ok) {
+      throw new SocialLlmError(
+        "promotion_llm_failed",
+        `推廣連結分析失敗（HTTP ${result.status}）`,
+      );
+    }
+    const parsed = extractJsonObject(result.text);
+    const plan = parseSocialPromotionPlan(parsed);
+    if (!plan) {
+      throw new SocialLlmError("promotion_plan_invalid", "模型回傳的推廣計畫格式不正確");
+    }
+    return {
+      plan,
+      usage: { model, tokens_in: result.tokensIn, tokens_out: result.tokensOut },
+    };
+  } catch (error) {
+    if (error instanceof SocialLlmError) throw error;
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new SocialLlmError("promotion_timeout", `推廣連結分析逾時（${timeoutMs}ms）`);
+    }
+    throw new SocialLlmError(
+      "promotion_analysis_failed",
+      error instanceof Error ? error.message : String(error),
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function apiKey(): string {
@@ -149,6 +266,8 @@ export interface SocialLlmInput {
   regenerate?: boolean;
   /** 這次重新生成的編輯方向（可選，最多 200 字） */
   direction?: string;
+  /** 品牌組推廣連結與落地頁分析計畫 */
+  promotion?: PromotionContext | null;
 }
 
 export interface SocialLlmResult {
@@ -357,6 +476,13 @@ function buildPrompt(input: SocialLlmInput): string {
     copySpec,
     "每個平台 80–180 字，必須自然、可直接貼上；同平台多個帳號會共用同一份，所以不要提到具體帳號名。",
     "",
+    ...(input.promotion?.url
+      ? [
+          ...promotionPromptLines(input.promotion),
+          "推廣連結優先於上面的平台規則（包括 Facebook 的『不要放網址』）：每個平台文案都要自然帶一次這個連結。",
+          "",
+        ]
+      : []),
     "## 輸出 JSON（嚴格照這個 schema，不要 markdown 圍欄）",
     JSON.stringify(
       {

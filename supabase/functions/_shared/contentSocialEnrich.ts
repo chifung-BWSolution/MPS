@@ -33,6 +33,12 @@ import {
   type RecentArticleSnippet,
 } from "../../../src/lib/contentDomains.ts";
 import type { ContentBrief, ContentSite } from "../../../src/lib/contentTypes.ts";
+import {
+  ensurePromotionLinkInMarkdown,
+  normalizePromotionUrl,
+  type PromotionContext,
+  type SocialPromotionPlan,
+} from "../../../src/lib/contentSocialPromotion.ts";
 
 type Db = ReturnType<typeof serviceClient>;
 
@@ -120,7 +126,7 @@ function text(value: unknown): string {
 async function loadPost(db: Db, postId: string) {
   const { data, error } = await db
     .from("content_social_posts")
-    .select("id, title, body_md, domains, enrich_note, event_id")
+    .select("id, title, body_md, domains, enrich_note, event_id, group_id")
     .eq("id", postId)
     .maybeSingle();
   if (error) throw new Error(error.message);
@@ -131,7 +137,31 @@ async function loadPost(db: Db, postId: string) {
     domains: unknown;
     enrich_note: string | null;
     event_id: string | null;
+    group_id: string | null;
   } | null;
+}
+
+interface EnrichGroupRow {
+  id: string;
+  name: string;
+  target_site_id: string | null;
+  promotion_url: string | null;
+  promotion_plan: unknown;
+}
+
+/** 讀品牌組的目標主站、推廣連結與落地頁計畫；查詢失敗只 warning，不擋文章。 */
+async function loadEnrichGroup(db: Db, groupId: string | null): Promise<EnrichGroupRow | null> {
+  if (!groupId) return null;
+  const { data, error } = await db
+    .from("content_social_groups")
+    .select("id, name, target_site_id, promotion_url, promotion_plan")
+    .eq("id", groupId)
+    .maybeSingle();
+  if (error) {
+    console.warn(`[content-social-enrich] 讀取品牌組失敗（${groupId}）：${error.message}`);
+    return null;
+  }
+  return (data as EnrichGroupRow | null) ?? null;
 }
 
 async function classifyDomains(sample: string): Promise<ContentDomainId[]> {
@@ -312,6 +342,16 @@ export async function enrichSocialPost(
   const post = await loadPost(db, postId);
   if (!post) return { ok: true, sites: 0, created: 0, note: "找不到社媒稿" };
 
+  const group = await loadEnrichGroup(db, post.group_id);
+  const promotionUrl = normalizePromotionUrl(group?.promotion_url);
+  const promotionPlan =
+    group?.promotion_plan && typeof group.promotion_plan === "object"
+      ? (group.promotion_plan as SocialPromotionPlan)
+      : null;
+  const promotion: PromotionContext | null = promotionUrl
+    ? { url: promotionUrl, plan: promotionPlan }
+    : null;
+
   let domains = normalizeContentDomains(post.domains);
   if (domains.length === 0) {
     domains = await classifyDomains(`${post.title ?? ""}\n${(post.body_md ?? "").slice(0, 1200)}`);
@@ -319,7 +359,8 @@ export async function enrichSocialPost(
       await db.from("content_social_posts").update({ domains }).eq("id", post.id);
     }
   }
-  if (domains.length === 0) {
+  // 有指定主站的組不需要靠 domain 命中；沒有指定才要求至少一個領域。
+  if (domains.length === 0 && !group?.target_site_id) {
     const note = "這篇內容對不上美妝或時尚，沒有站點文章";
     await db.from("content_social_posts").update({ enrich_note: note }).eq("id", post.id);
     await kickAutomaticImages(post.id);
@@ -332,18 +373,38 @@ export async function enrichSocialPost(
     .eq("status", "active");
   if (siteError) throw new Error(siteError.message);
 
+  // 組指定的主站即使不在 active 清單也要處理（會另外檢查健康與狀態）
+  const activeSiteRows = [...((siteRows ?? []) as Record<string, unknown>[])];
+  if (group?.target_site_id && !activeSiteRows.some((row) => text(row.website_profile_id) === group.target_site_id)) {
+    const { data: targetRow, error: targetError } = await db
+      .from("content_sites")
+      .select("website_profile_id, adapter, status, health, domains, editorial_profile, locale, timezone, seo_defaults, brand_voice, cadence")
+      .eq("website_profile_id", group.target_site_id)
+      .maybeSingle();
+    if (targetError) {
+      console.warn(`[content-social-enrich] 讀取指定主站失敗：${targetError.message}`);
+    } else if (targetRow) {
+      activeSiteRows.unshift(targetRow as Record<string, unknown>);
+    }
+  }
+
   const notes: string[] = [];
   let created = 0;
   let considered = 0;
   const quota = await dailyArticleCount(db);
   let usedToday = quota.count;
 
-  for (const raw of (siteRows ?? []) as Record<string, unknown>[]) {
+  for (const raw of activeSiteRows) {
     if (Date.now() - startedAt > 70_000) {
       throw new Error("時間不足，未完成的站點留到下一輪");
     }
     const siteId = text(raw.website_profile_id);
     if (!siteId) continue;
+    const isTargetSite = Boolean(group?.target_site_id) && group?.target_site_id === siteId;
+    if (text(raw.status) !== "active") {
+      if (isTargetSite) notes.push(`${siteId}：指定主站不是 active，略過`);
+      continue;
+    }
     if (text(raw.health) === "down") {
       notes.push(`${siteId}：站點健康異常，略過`);
       continue;
@@ -355,7 +416,8 @@ export async function enrichSocialPost(
       siteDomains = refreshed.domains;
     }
     const matched = intersectDomains(domains, siteDomains);
-    if (matched.length === 0) continue;
+    // 組指定主站不需要 domain 命中；否則沿用舊的領域交集。
+    if (matched.length === 0 && !isTargetSite) continue;
     considered += 1;
 
     const { data: linked } = await db
@@ -430,7 +492,7 @@ export async function enrichSocialPost(
       timezone: text(raw.timezone) || HONG_KONG_TIME_ZONE,
       keyword: text(post.title) || "今日熱點",
       keywordIntent: null,
-      cluster: matched.join(","),
+      cluster: (matched.length > 0 ? matched : domains).join(","),
       audience: voice.audience,
       tone: voice.tone,
       cta: voice.cta,
@@ -448,15 +510,18 @@ export async function enrichSocialPost(
       writingDirection: direction || null,
       sourceMaterial: `熱點原題：${eventTitle || post.title || ""}\n社媒標題：${post.title ?? ""}\n摘要：${(post.body_md ?? "").replace(/\s+/g, " ").slice(0, 400)}`,
       style: profile.style,
+      promotion: promotion ? { url: promotion.url, plan: promotion.plan ?? null } : null,
     };
 
     try {
       const generated = await generateSocialSiteArticle(brief, 70_000);
+      // 模型可能沒帶到推廣連結；這裡保證文章一定有，位置依落地頁分析計畫。
+      const bodyMd = ensurePromotionLinkInMarkdown(generated.generated.body_md, promotion);
       const nextBody = {
         title: generated.generated.title,
         excerpt: generated.generated.excerpt,
-        body_md: generated.generated.body_md,
-        body_html: renderMarkdownToHtml(generated.generated.body_md),
+        body_md: bodyMd,
+        body_html: renderMarkdownToHtml(bodyMd),
         meta_title: generated.generated.meta_title,
         meta_description: generated.generated.meta_description,
         language: brief.language,
@@ -487,7 +552,7 @@ export async function enrichSocialPost(
           slug,
           canonical,
           status: "pending_review",
-          checks: { source: "social_enrich", post_id: post.id, domains: matched },
+          checks: { source: "social_enrich", post_id: post.id, domains: matched.length > 0 ? matched : domains },
         })
         .select("id")
         .single();

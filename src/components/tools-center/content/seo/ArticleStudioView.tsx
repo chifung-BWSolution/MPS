@@ -18,6 +18,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   CalendarClock,
+  Copy,
   DatabaseZap,
   ExternalLink,
   Image as ImageIcon,
@@ -44,6 +45,11 @@ import { buildQaInput, evaluateSeoQa } from '@/lib/contentSeoQa.ts';
 import { ARTICLE_STATUS_LABEL, publishStage } from '@/lib/contentState.ts';
 import { can } from '@/lib/contentPermissions.ts';
 import { contentErrorMessage, invokeContentFunction } from '@/lib/contentApi.ts';
+import {
+  plannedArticleUrl,
+  resolveManualPublishUrl,
+  resolvePublishChannel,
+} from '@/lib/contentPublishChannel.ts';
 import { parseMediaManifest } from '@/lib/contentDomains.ts';
 import { imagePromptContext, imagePromptCopiesSource, imagePromptCopyGuard } from '@/lib/contentImagePlacement';
 import { ImagePromptRewriteFields, requestImagePromptRewrite } from '../ImagePromptRewrite';
@@ -51,6 +57,7 @@ import { supabase } from '@/lib/supabase';
 import { isVersionConflictError, useContentArticle } from '@/hooks/useContentArticles';
 import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
   Dialog,
@@ -93,8 +100,15 @@ const SAVEABLE_STATUSES = new Set<string>([
 ]);
 
 const SUBMITABLE_STATUSES = new Set<string>(['draft', 'changes_requested', 'held']);
-/** confirm 的合法來源：pending_review（approve+confirm）與 approved（confirm）；scheduled 由後端冪等處理但不改期 */
-const CONFIRMABLE_STATUSES = new Set<string>(['pending_review', 'approved']);
+/** confirm 的合法來源：管理員可從草稿／需修改／已保留／待審／已批准／已排程一次完成 */
+const CONFIRMABLE_STATUSES = new Set<string>([
+  'draft',
+  'pending_review',
+  'changes_requested',
+  'held',
+  'approved',
+  'scheduled',
+]);
 
 function statusHint(status: string, canApprove: boolean): string {
   switch (status) {
@@ -270,6 +284,9 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
     approve,
     requestChanges,
     confirm,
+    preflight,
+    reschedule,
+    manualPublish,
     deletePublished,
     generateCover,
     setCover,
@@ -286,6 +303,9 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteReason, setDeleteReason] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualUrl, setManualUrl] = useState('');
+  const [manualError, setManualError] = useState<string | null>(null);
   const [rightTab, setRightTab] = useState<'qa' | 'images'>('qa');
   const [regenSlot, setRegenSlot] = useState<string | null>(null);
   const [contentRegenOpen, setContentRegenOpen] = useState(false);
@@ -556,19 +576,25 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
 
   const handleConfirm = async (input: { expectedVersion: number; scheduledPublishAt: string }) => {
     try {
-      // 後端狀態機：pending_review → approved → scheduled。
-      // 「批准並排定」因此拆成 approve + confirm 兩個合法轉換；
-      // approve 會把 version +1，confirm 以新版本號送樂觀鎖。
-      if (article?.status === 'pending_review') {
-        await approve(input.expectedVersion, input.scheduledPublishAt);
-        await confirm({
-          expectedVersion: input.expectedVersion + 1,
-          scheduledPublishAt: input.scheduledPublishAt,
-        });
-      } else {
-        await confirm(input);
+      // 管理員可以從草稿／需修改／已保留直接批准：依狀態機先送審，再 approve，再 confirm。
+      let version = input.expectedVersion;
+      let currentStatus = article?.status ?? 'draft';
+      if (['draft', 'changes_requested', 'held'].includes(currentStatus)) {
+        await submitForReview(version);
+        version += 1;
+        currentStatus = 'pending_review';
       }
-      toast.success('已批准並排定發佈時間。');
+      if (currentStatus === 'pending_review') {
+        await approve(version, input.scheduledPublishAt);
+        version += 1;
+        currentStatus = 'approved';
+      }
+      if (currentStatus === 'scheduled') {
+        await reschedule({ expectedVersion: version, scheduledPublishAt: input.scheduledPublishAt });
+      } else {
+        await confirm({ expectedVersion: version, scheduledPublishAt: input.scheduledPublishAt });
+      }
+      toast.success(currentStatus === 'scheduled' ? '已重新排定發佈時間。' : '已批准並排定發佈時間。');
       setConfirmOpen(false);
       navigate('seo', 'articles');
     } catch (confirmError) {
@@ -578,6 +604,32 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
         return;
       }
       throw confirmError;
+    }
+  };
+
+  const openManualPublish = () => {
+    setManualError(null);
+    setManualUrl(plannedLiveUrl ?? '');
+    setManualOpen(true);
+  };
+
+  const copyManualValue = async (value: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(`已複製${label}`);
+    } catch {
+      toast.error('瀏覽器阻擋了剪貼簿，請手動選取複製');
+    }
+  };
+
+  const submitManualPublish = async () => {
+    setManualError(null);
+    try {
+      await manualPublish(manualUrl);
+      toast.success('已標記手動上線；自動排程已取消。');
+      setManualOpen(false);
+    } catch (thrown) {
+      setManualError(contentErrorMessage(thrown));
     }
   };
 
@@ -658,10 +710,14 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
   const submittable = SUBMITABLE_STATUSES.has(article.status);
   const confirmable = CONFIRMABLE_STATUSES.has(article.status);
   const busy = busyAction !== null;
+  const manualPublishable = !['publishing', 'published', 'manual_done', 'draft_published', 'cancelled'].includes(article.status);
+  const approveActionable = ['draft', 'pending_review', 'changes_requested', 'held', 'approved', 'scheduled'].includes(article.status);
+  const primaryLabel = article.status === 'scheduled' ? '重新排定 →' : '批准並排定 →';
   const saveDisabled = !canWrite || !dirty || !saveable || busy;
   const submitDisabled = !canWrite || !submittable || dirty || busy;
   const rejectDisabled = !canApprove || article.status !== 'pending_review' || busy;
-  const confirmDisabled = !canApprove || !confirmable || dirty || busy;
+  const confirmDisabled = !canApprove || !confirmable || !approveActionable || dirty || busy;
+  const manualDisabled = !canApprove || !manualPublishable || dirty || busy;
 
   const coverUrl = detail.coverAsset ? assetUrls[detail.coverAsset.id] ?? null : null;
   const siteName = detail.site?.profile?.website_name ?? null;
@@ -673,6 +729,25 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
   const suggestedTags = [detail.keyword?.keyword, detail.keyword?.cluster, detail.section?.name].filter(
     (tag): tag is string => Boolean(tag && tag.trim()),
   );
+
+  const channel = resolvePublishChannel({
+    adapter: detail.site?.adapter,
+    publish_mode: detail.site?.publish_mode,
+    platform: detail.site?.profile?.platform,
+  });
+  const manualAdminUrl = resolveManualPublishUrl({
+    adapter: detail.site?.adapter,
+    platform: detail.site?.profile?.platform,
+    domain: detail.site?.profile?.domain_url,
+    manual_publish_url: detail.site?.manual_publish_url ?? null,
+  });
+  const plannedLiveUrl = plannedArticleUrl({
+    adapter: detail.site?.adapter,
+    publish_mode: detail.site?.publish_mode,
+    domain: detail.site?.profile?.domain_url,
+    article,
+    section: detail.section,
+  });
 
   const rewritePrompt = async (slotId: string, direction: string) => {
     if (!draftValues) return;
@@ -868,6 +943,18 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
             發佈狀態
           </span>
           <ContentStatusPill label={stage.label} tone={stage.tone} />
+          <span
+            className={cn(
+              'inline-flex rounded border px-2 py-[1px] text-[10.5px] font-semibold',
+              channel.mode === 'auto'
+                ? 'border-teal-200 bg-teal-50 text-teal-700'
+                : channel.mode === 'draft'
+                  ? 'border-blue-200 bg-blue-50 text-blue-700'
+                  : 'border-slate-200 bg-slate-50 text-slate-600',
+            )}
+          >
+            {channel.label}
+          </span>
           {detail?.site?.adapter === 'beauty100' && (
             <span className="text-[11.5px] text-slate-600">
               Beauty100 · {detail.section?.external_id || 'trending-topics'}
@@ -1060,45 +1147,91 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
             存草稿
           </Button>
 
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={submitDisabled}
-            onClick={() => void handleSubmitForReview()}
-            title={dirty ? '請先存草稿再送審' : '送交總編輯審核'}
-          >
-            {busyAction === 'submit' ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
-            送審
-          </Button>
+          {!canApprove && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={submitDisabled}
+              onClick={() => void handleSubmitForReview()}
+              title={
+                !canWrite
+                  ? '你的角色沒有送審權限'
+                  : dirty
+                    ? '請先存草稿再送審'
+                    : !submittable
+                      ? `目前狀態（${article.status}）不可送審`
+                      : '送交總編輯審核'
+              }
+            >
+              {busyAction === 'submit' ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
+              送審
+            </Button>
+          )}
 
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={rejectDisabled}
-            onClick={() => {
-              setRejectError(null);
-              setRejectOpen(true);
-            }}
-            title="駁回並請撰稿人修改"
-            className={cn(rejectDisabled || 'text-rose-600 hover:text-rose-700')}
-          >
-            <ThumbsDown size={13} />
-            駁回…
-          </Button>
+          {canApprove && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={rejectDisabled}
+              onClick={() => {
+                setRejectError(null);
+                setRejectOpen(true);
+              }}
+              title="駁回並請撰稿人修改"
+              className={cn(rejectDisabled || 'text-rose-600 hover:text-rose-700')}
+            >
+              <ThumbsDown size={13} />
+              駁回…
+            </Button>
+          )}
 
-          <Button
-            type="button"
-            size="sm"
-            disabled={confirmDisabled}
-            onClick={() => setConfirmOpen(true)}
-            title={dirty ? '請先存草稿再 Confirm' : '批准並排定發布時間'}
-            className="gap-1.5 bg-teal-600 hover:bg-teal-700"
-          >
-            <ShieldCheck size={13} />
-            {article.status === 'approved' || article.status === 'scheduled' ? '確認排定 →' : '批准並排定 →'}
-          </Button>
+          {canApprove && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={manualDisabled}
+              onClick={openManualPublish}
+              title={
+                dirty
+                  ? '請先存草稿再手動發佈'
+                  : !manualPublishable
+                    ? `目前狀態（${article.status}）不可手動發佈`
+                    : '開啟平台後台並複製內容；不會直接發佈，完成後回填 URL'
+              }
+            >
+              <ExternalLink size={13} />
+              手動發佈
+            </Button>
+          )}
+
+          {canApprove && (
+            <Button
+              type="button"
+              size="sm"
+              disabled={confirmDisabled}
+              onClick={() => setConfirmOpen(true)}
+              title={
+                dirty
+                  ? '請先存草稿再排定'
+                  : !approveActionable
+                    ? `目前狀態（${article.status}）不可批准／排定`
+                    : article.status === 'scheduled'
+                      ? '重新排定發佈時間'
+                      : '批准並排定發布時間'
+              }
+              className="gap-1.5 bg-teal-600 hover:bg-teal-700"
+            >
+              <ShieldCheck size={13} />
+              {primaryLabel}
+            </Button>
+          )}
+
+          {!canApprove && article.status === 'pending_review' && (
+            <span className="text-[11px] font-semibold text-amber-700">已送審，等待管理層批准</span>
+          )}
 
           {article.deleted_at && (
             <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-500">
@@ -1124,6 +1257,87 @@ export function ArticleStudioView({ route, navigate }: ContentViewProps) {
           )}
         </div>
       </div>
+
+      {/* 手動發佈（不直接發佈） */}
+      <Dialog open={manualOpen} onOpenChange={(next) => { if (!next) setManualOpen(false); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>手動發佈（不會直接發佈）</DialogTitle>
+            <DialogDescription className="text-[12px] leading-relaxed">
+              這個站是「{channel.label}」。開啟平台後台、複製內容貼上並發佈，然後回來貼上實際網址；MPS 會標記已手動上線並取消自動排程。
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap gap-1.5">
+              <Button type="button" size="sm" variant="outline" onClick={() => void copyManualValue(article.title, '標題')}>
+                <Copy size={12} /> 複製標題
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => void copyManualValue(article.body_md, 'Markdown 正文')}>
+                <Copy size={12} /> 複製正文
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => void copyManualValue(article.body_html, 'HTML 正文')}>
+                <Copy size={12} /> 複製 HTML
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => void copyManualValue(article.excerpt, '摘要')}>
+                <Copy size={12} /> 複製摘要
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {manualAdminUrl ? (
+                <Button type="button" size="sm" asChild>
+                  <a href={manualAdminUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink size={13} /> 開啟平台後台
+                  </a>
+                </Button>
+              ) : (
+                <span className="text-[11px] text-amber-700">
+                  尚未設定站點後台網址；請到站點詳情填寫「手動發佈後台網址」。
+                </span>
+              )}
+              {coverUrl && (
+                <Button type="button" size="sm" variant="outline" asChild>
+                  <a href={coverUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink size={13} /> 開啟封面
+                  </a>
+                </Button>
+              )}
+            </div>
+
+            {qa && !qa.hardPassed && (
+              <p className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11.5px] leading-relaxed text-amber-800">
+                SEO 硬檢查未過（{qa.hard.filter((item) => !item.passed).map((item) => item.label).join('、')}）。手動上線不會經自動閘門，管理員可自行決定。
+              </p>
+            )}
+
+            <label className="block">
+              <span className="text-[11px] font-semibold text-slate-600">已發佈網址（必填）</span>
+              <Input
+                value={manualUrl}
+                onChange={(event) => setManualUrl(event.target.value)}
+                placeholder="https://..."
+                className="mt-1 h-9 text-[12.5px]"
+              />
+            </label>
+
+            {manualError && (
+              <p className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11.5px] leading-relaxed text-rose-700">
+                {manualError}
+              </p>
+            )}
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setManualOpen(false)}>
+              只開啟，不改狀態
+            </Button>
+            <Button type="button" size="sm" onClick={() => void submitManualPublish()} disabled={!manualUrl.trim()}>
+              回填並標記已手動上線
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Confirm（M3-07） */}
       <ConfirmDialog

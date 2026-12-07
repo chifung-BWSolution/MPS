@@ -277,6 +277,7 @@ export function normalizeContentSite(value: unknown): ContentSiteWithProfile | n
     editorial_profile: parseEditorialProfile(raw.editorial_profile ?? emptyEditorialProfile()),
     adapter: pickEnum(raw.adapter, ADAPTER_OPTIONS, 'manual'),
     publish_mode: pickEnum(raw.publish_mode, PUBLISH_MODE_OPTIONS, 'manual'),
+    manual_publish_url: asTrimmedString(raw.manual_publish_url),
     locale: asTrimmedString(raw.locale) ?? 'zh-HK',
     timezone: asTrimmedString(raw.timezone) ?? HONG_KONG_TIME_ZONE,
     cadence: normalizeContentCadence(raw.cadence),
@@ -999,6 +1000,7 @@ export interface ContentSiteSettingsPatch {
   tier?: ContentTier;
   adapter?: ContentAdapterName;
   publish_mode?: ContentPublishMode;
+  manual_publish_url?: string | null;
   locale?: string;
   timezone?: string;
   status?: ContentSiteStatus;

@@ -12,8 +12,10 @@ import {
   requireActor,
   requireServiceRole,
   serviceClient,
+  SUPABASE_ANON_KEY,
   SUPABASE_SERVICE_ROLE_KEY,
   SUPABASE_URL,
+  bearerToken,
   type ContentActor,
 } from "../_shared/contentAuth.ts";
 import { renderMarkdownToHtml } from "../../../src/lib/contentGenerate.ts";
@@ -74,6 +76,15 @@ import {
 } from "../../../src/lib/contentSocialGenerate.ts";
 import { syncSocialCopiesForPost } from "../_shared/contentSocialLinks.ts";
 import {
+  appendPromotionLinkToCopy,
+  ensurePromotionLinkInMarkdown,
+  normalizePromotionUrl,
+  SOCIAL_PROMOTION_ANALYSIS_TTL_MS,
+  type PromotionContext,
+  type SocialPromotionPlan,
+} from "../../../src/lib/contentSocialPromotion.ts";
+import { resolvePublishChannel, plannedArticleUrl } from "../../../src/lib/contentPublishChannel.ts";
+import {
   detachAssetFromManifest,
   detachAssetFromMarkdown,
   isPublishedSiteArticleStatus,
@@ -81,6 +92,7 @@ import {
   SOCIAL_ASSET_TTL_MS,
 } from "../../../src/lib/contentSocialAssets.ts";
 import {
+  analyzePromotionLandingPage,
   composeSocialImagePrompt,
   composeWithGrok,
   SocialLlmError,
@@ -149,12 +161,14 @@ function stripHttpUrls(text: string): string {
  *   schedule_post approve  日曆排期／取消排期（approved ⇄ scheduled）— M4-08
  *   social_package approve 手動發佈包 zip + 1 小時下載連結 — M4-09
  *
- * 業務規則（對應 PRD §10、migration 20261126120000；2026-11-26 去重改動）：
- *   - **一個熱點只有一篇稿**（DB 唯一索引 event_id）；品牌組只是「誰會收到」的名單
+ * 業務規則（對應 PRD §10、migration 20261126120000；2026-12-07 每組獨立生成）：
+ *   - **一個熱點 × 一個品牌組一篇稿**（DB 唯一索引 event_id + group_id）
+ *   - 每組可有自己的主站、推廣連結與每日生成上限；不同組內容互不共用
  *   - 產稿前先跟最近 14 天的熱點比對，是同一件事就併進既有事件，不再產第二篇
- *   - 同一帳號同時在多組 → 只收一條導流（targets 以 (post_id, account_id) 唯一）
+ *   - 同一帳號同時在多組 → 同一篇稿內只收一條導流（targets 以 (post_id, account_id) 唯一）
  *   - 同平台多帳號共用同一份導流文案（不重複生成）
  *   - 熱點至少產出一篇 → status 轉 used（不再被自動掃描重複處理）
+ *   - 舊資料 group_id = null 的稿仍視為「服務所有組」的 legacy 稿
  *
  * 身分與權限：
  *   - 入口 guardMethod → requireActor；每個 action 再 requireAction 重算角色（PRD §11）
@@ -181,8 +195,14 @@ function clampLimit(value: unknown, fallback: number, max: number): number {
 }
 const AUTO_SCAN_LIMIT = 20;
 const AUTO_TICK_EVENT_LIMIT = 3;
-/** 每日自動產稿上限（以 HKT 日界計；手動產稿也計入，避免同日超過 5 篇） */
-const DAILY_AUTO_POST_LIMIT = 5;
+/**
+ * 全域每日自動產稿安全上限（以 HKT 日界計；手動產稿也計入）。
+ * 2026-12-07 起每組可設自己的 daily_generation_limit，這個全域值只防止失控爆量，
+ * 不再當作每組的主要控制；實際產量以各組上限為準。
+ */
+const DAILY_AUTO_POST_LIMIT = 30;
+/** 手動「貼上熱點／立即生成」最多用多少時間產稿；剩餘組別留待下一輪。 */
+const MANUAL_GENERATION_BUDGET_MS = 100_000;
 /** 一次最多送多少個話題給 LLM 評分 */
 const TOPIC_SCORE_LIMIT = 20;
 /**
@@ -451,6 +471,12 @@ interface SocialGroupRow {
   id: string;
   name: string;
   archived: boolean | null;
+  target_site_id?: string | null;
+  promotion_url?: string | null;
+  promotion_plan?: SocialPromotionPlan | null;
+  promotion_analyzed_at?: string | null;
+  promotion_analysis_error?: string | null;
+  daily_generation_limit?: number | null;
 }
 
 interface SocialAccountRow {
@@ -567,6 +593,12 @@ interface SocialSiteArticleView {
   title: string;
   excerpt: string;
   status: string;
+  scheduled_publish_at: string | null;
+  adapter: string | null;
+  publish_mode: string | null;
+  channel_mode: "auto" | "draft" | "manual";
+  channel_label: string;
+  planned_url: string | null;
 }
 
 interface SocialGroupView {
@@ -709,7 +741,9 @@ function toPostView(
 const HOT_EVENT_COLUMNS = "id, title, summary, url, heat, score, source, status, created_at";
 const POST_COLUMNS =
   "id, event_id, group_id, title, body_md, status, scheduled_at, approved_at, created_at, updated_at, generator, cover_asset_id, domains, media_manifest, enrich_note";
-const GROUP_COLUMNS = "id, name, archived";
+const GROUP_COLUMNS =
+  "id, name, archived, target_site_id, promotion_url, promotion_plan, " +
+  "promotion_analyzed_at, promotion_analysis_error, daily_generation_limit";
 const ACCOUNT_COLUMNS =
   "id, platform, handle, display_name, login_status, archived, " +
   "credential_status, credential_kind, credential_expires_at, credential_fingerprint, credential_updated_at";
@@ -856,20 +890,34 @@ async function attachSiteArticles(db: Db, views: SocialPostView[]): Promise<Soci
 
   const articleIds = [...new Set(links.map((link) => link.article_id))];
   const siteIds = [...new Set(links.map((link) => link.site_id))];
-  const articles = new Map<string, { title: string; excerpt: string; status: string }>();
+  const articles = new Map<string, {
+    title: string;
+    excerpt: string;
+    status: string;
+    site_id: string;
+    scheduled_publish_at: string | null;
+    slug: string | null;
+    canonical: string | null;
+    section_id: string | null;
+  }>();
   const names = new Map<string, string>();
 
   const articleRows: {
     id: string;
+    site_id: string;
     title: string | null;
     excerpt: string | null;
     body_md: string | null;
     status: string | null;
+    scheduled_publish_at: string | null;
+    slug: string | null;
+    canonical: string | null;
+    section_id: string | null;
   }[] = [];
   for (const batch of chunk(articleIds, CHUNK_SIZE)) {
     const { data, error: articleError } = await db
       .from("content_articles")
-      .select("id, title, excerpt, body_md, status")
+      .select("id, site_id, title, excerpt, body_md, status, scheduled_publish_at, slug, canonical, section_id")
       .in("id", batch);
     if (articleError) return views;
     articleRows.push(...((data ?? []) as typeof articleRows));
@@ -880,17 +928,48 @@ async function attachSiteArticles(db: Db, views: SocialPostView[]): Promise<Soci
       title: row.title || "",
       excerpt,
       status: row.status || "draft",
+      site_id: row.site_id,
+      scheduled_publish_at: row.scheduled_publish_at ?? null,
+      slug: row.slug ?? null,
+      canonical: row.canonical ?? null,
+      section_id: row.section_id ?? null,
     });
   }
 
+  const siteSettings = new Map<string, { adapter: string; publish_mode: string; domain: string | null; platform: string | null }>();
+  const sectionSettings = new Map<string, { id: string; external_id: string | null }>();
   for (const batch of chunk(siteIds, CHUNK_SIZE)) {
-    const { data: siteRows, error: siteError } = await db
-      .from("webandsystem_list")
-      .select("id, website_name")
-      .in("id", batch);
-    if (siteError) break;
-    for (const row of (siteRows ?? []) as { id: string; website_name: string | null }[]) {
+    const [siteResult, profileResult] = await Promise.all([
+      db.from("content_sites").select("website_profile_id, adapter, publish_mode").in("website_profile_id", batch),
+      db.from("webandsystem_list").select("id, website_name, domain_url, platform").in("id", batch),
+    ]);
+    const profileRows = (profileResult.data ?? []) as { id: string; website_name: string | null; domain_url?: string | null; platform?: string | null }[];
+    const profileById = new Map(profileRows.map((row) => [row.id, row]));
+    for (const row of profileRows) {
       if (row.website_name) names.set(row.id, row.website_name);
+    }
+    for (const row of (siteResult.data ?? []) as { website_profile_id: string; adapter: string; publish_mode: string }[]) {
+      const profile = profileById.get(row.website_profile_id);
+      siteSettings.set(row.website_profile_id, {
+        adapter: row.adapter,
+        publish_mode: row.publish_mode,
+        domain: profile?.domain_url ?? null,
+        platform: profile?.platform ?? null,
+      });
+    }
+  }
+  const sectionIds = [...new Set(
+    [...articles.values()].map((article) => article.section_id).filter((id): id is string => Boolean(id)),
+  )];
+  if (sectionIds.length > 0) {
+    for (const batch of chunk(sectionIds, CHUNK_SIZE)) {
+      const { data: sectionRows } = await db
+        .from("content_site_sections")
+        .select("id, external_id")
+        .in("id", batch);
+      for (const row of (sectionRows ?? []) as { id: string; external_id?: string | null }[]) {
+        sectionSettings.set(row.id, { id: row.id, external_id: row.external_id ?? null });
+      }
     }
   }
 
@@ -898,6 +977,19 @@ async function attachSiteArticles(db: Db, views: SocialPostView[]): Promise<Soci
   for (const link of links) {
     const article = articles.get(link.article_id);
     if (!article) continue;
+    const site = siteSettings.get(link.site_id);
+    const channel = resolvePublishChannel({
+      adapter: site?.adapter,
+      publish_mode: site?.publish_mode,
+      platform: site?.platform,
+    });
+    const planned = plannedArticleUrl({
+      adapter: site?.adapter,
+      publish_mode: site?.publish_mode,
+      domain: site?.domain,
+      article,
+      section: article.section_id ? sectionSettings.get(article.section_id) ?? null : null,
+    });
     const list = byPost.get(link.post_id) ?? [];
     list.push({
       site_id: link.site_id,
@@ -906,6 +998,12 @@ async function attachSiteArticles(db: Db, views: SocialPostView[]): Promise<Soci
       title: article.title,
       excerpt: article.excerpt,
       status: article.status,
+      scheduled_publish_at: article.scheduled_publish_at,
+      adapter: site?.adapter ?? null,
+      publish_mode: site?.publish_mode ?? null,
+      channel_mode: channel.mode,
+      channel_label: channel.label,
+      planned_url: planned,
     });
     byPost.set(link.post_id, list);
   }
@@ -1037,14 +1135,14 @@ async function loadRoster(db: Db): Promise<GroupWithAccounts[]> {
 // ============================================================
 
 /**
- * 為單一熱點產出**一篇**長文，並為所有可用帳號各建一條導流。
+ * 為單一熱點生成稿件：**每個品牌組各一篇**長文＋該組每個帳號一條導流。
  *
- * 2026-11-26 去重改動（對應 docs/content-dedupe.md）：
- *   以前是「每組一篇」：兩個品牌組 = 兩篇幾乎一樣的稿，同一帳號（同時在多組）
- *   甚至會收到兩份。現在**一個事件只有一篇稿**，品牌組只是「誰會收到」的名單：
- *     - 事件已有稿 → 只補缺的導流（之後新加的帳號也會補到），不會再產第二篇
- *     - 事件還沒有稿 → 只呼叫一次模型（成本同時由 N 次降到 1 次）
- *     - 歷史遺留的同事件多稿 → 搬走導流後刪掉多餘的稿
+ * 2026-12-07 每組獨立生成：
+ *   - 同一事件 × 同一組只會有一篇稿（DB 唯一索引 event_id + group_id）
+ *   - 不同組可有不同主站、推廣連結與每日生成上限，內容互不共用
+ *   - 舊資料 group_id = null → 視為「服務所有組」的 legacy 稿，只補導流
+ *   - 同組已有稿 → 只補新帳號導流，不再產第二篇
+ *   - 每組生成前檢查 daily_generation_limit；達到上限就跳過
  *
  * 回傳「本次新建」的稿件；既有稿件不回傳（維持原本 API 語義）。
  */
@@ -1078,25 +1176,31 @@ async function generateForEvent(
   db: Db,
   event: HotEventRow,
   roster?: GroupWithAccounts[],
+  options?: { maxNewPosts?: number; deadlineAt?: number },
 ): Promise<SocialPostView[]> {
   const groupsWithAccounts = roster ?? (await loadRoster(db));
   const eligible = groupsWithAccounts.filter((entry) => entry.accounts.length > 0);
   // 沒有可用的組／帳號就不產（呼叫端負責回 400 no_accounts）
   if (eligible.length === 0) return [];
 
-  const groupNames = eligible.map((entry) => entry.group.name);
-
-  // 1) 已有稿件：只補導流，不再產稿（這是「同事件永不重複」的主閘門）
   const existing = await loadEventPostsWithTargetCount(db, event.id);
-  if (existing.length > 0) {
-    const canonical = pickCanonicalPost(existing);
+
+  // 舊資料（group_id = null）代表「一篇稿服務所有組」；保留舊語義，只補導流。
+  const legacyPosts = existing.filter((post) => !post.group_id);
+  if (legacyPosts.length > 0) {
+    const canonical = pickCanonicalPost(legacyPosts);
     if (!canonical) return [];
-    for (const post of existing) {
+    for (const post of legacyPosts) {
       if (post.id === canonical.id) continue;
       await absorbDuplicatePost(db, canonical.id, post.id);
     }
-    await ensureTargetsForEvent(db, canonical, eligible, event, groupNames);
-    // 至少有一篇稿 → 熱點標 used（與原本語義一致）
+    await ensureTargetsForEvent(
+      db,
+      canonical,
+      eligible,
+      event,
+      eligible.map((entry) => entry.group.name),
+    );
     await markEventUsed(db, event);
     return [];
   }
@@ -1104,68 +1208,179 @@ async function generateForEvent(
   // 建立新卡片前先確保有話題評分；沒有分數就不產稿。
   await ensureEventScored(db, event);
 
-  // 2) 第一次產稿：整件事只呼叫一次模型、只寫一篇稿
-  const accounts = uniqueRosterAccounts(eligible);
-  if (accounts.length === 0) return [];
+  const existingByGroup = new Map<string, SocialPostRow>();
+  for (const post of existing) {
+    if (post.group_id) existingByGroup.set(post.group_id, post);
+  }
+
+  const created: SocialPostView[] = [];
+  let remaining = options?.maxNewPosts ?? Number.POSITIVE_INFINITY;
+
+  for (const entry of eligible) {
+    if (remaining <= 0) break;
+    if (options?.deadlineAt && Date.now() > options.deadlineAt) {
+      console.warn(`[content-social] 產稿時間預算用盡，剩餘組別留待下一輪（event ${event.id}）`);
+      break;
+    }
+
+    const existingPost = existingByGroup.get(entry.group.id);
+    if (existingPost) {
+      // 同組已有這則熱點的稿：只補新帳號的導流，不再產第二篇
+      await ensureTargetsForGroup(db, existingPost, entry, event);
+      continue;
+    }
+
+    if (!(await groupCanGenerateToday(db, entry.group))) {
+      console.info(
+        `[content-social] 組「${entry.group.name}」已達每日生成上限，略過（event ${event.id}）`,
+      );
+      continue;
+    }
+
+    const timeoutMs = options?.deadlineAt
+      ? Math.max(10_000, Math.min(60_000, options.deadlineAt - Date.now()))
+      : 60_000;
+    const post = await generateForGroup(db, event, entry, groupsWithAccounts, { timeoutMs });
+    if (!post) continue;
+    created.push(post);
+    remaining -= 1;
+  }
+
+  if (existing.length > 0 || created.length > 0) {
+    await markEventUsed(db, event);
+  }
+  return created;
+}
+
+/** 今日這個組已建立幾篇；daily_generation_limit = 0 代表不限。 */
+async function countTodayPostsForGroup(db: Db, groupId: string): Promise<number> {
+  const { count, error } = await db
+    .from("content_social_posts")
+    .select("id", { count: "exact", head: true })
+    .eq("group_id", groupId)
+    .gte("created_at", hktDayStartIso());
+  if (error) {
+    console.warn(`[content-social] 統計組今日稿件失敗（${groupId}）：${dbError(error)}`);
+    return 0;
+  }
+  return count ?? 0;
+}
+
+async function groupCanGenerateToday(db: Db, group: SocialGroupRow): Promise<boolean> {
+  const limit = Math.max(0, Math.trunc(Number(group.daily_generation_limit ?? 0)));
+  if (limit === 0) return true;
+  return (await countTodayPostsForGroup(db, group.id)) < limit;
+}
+
+/** 把品牌組的推廣連結與落地頁分析變成 LLM／注入層用的 context。 */
+function promotionContextForGroup(group: SocialGroupRow): PromotionContext | null {
+  const url = normalizePromotionUrl(group.promotion_url);
+  if (!url) return null;
+  return { url, plan: group.promotion_plan ?? null };
+}
+
+/**
+ * 為單一品牌組產出「1 篇長文 + 該組每帳號一條導流」。
+ * 這是 2026-12-07 後的生成單位：同一個熱點每個組各一篇，互不共用文案。
+ */
+async function generateForGroup(
+  db: Db,
+  event: HotEventRow,
+  entry: GroupWithAccounts,
+  groupsWithAccounts: GroupWithAccounts[],
+  options?: { timeoutMs?: number },
+): Promise<SocialPostView | null> {
+  const accounts = entry.accounts;
+  if (accounts.length === 0) return null;
+
   const thirdPartyPlatforms = [...new Set(accounts.map((account) => account.platform || "other"))]
     .filter((platform) => platform !== "framer");
   const promptPlatforms = thirdPartyPlatforms.length > 0 ? thirdPartyPlatforms : ["other"];
-  const llm = await tryComposeWithLlm(event, groupNames.join("、"), promptPlatforms);
-  const longform =
+  const promotion = promotionContextForGroup(entry.group);
+
+  const llm = await tryComposeWithLlm(
+    event,
+    entry.group.name,
+    promptPlatforms,
+    promotion,
+    options?.timeoutMs,
+  );
+  const baseLongform =
     llm?.longform ??
     composeLongform({
       eventTitle: event.title,
       eventSummary: event.summary,
-      groupName: groupNames.join("、"),
+      groupName: entry.group.name,
     });
-  const copiesByPlatform = llm ? new Map(Object.entries(llm.copies)) : undefined;
+  const longform: ComposedLongform = {
+    ...baseLongform,
+    // 模型沒帶到時，這裡保證文章一定有推廣連結
+    body_md: ensurePromotionLinkInMarkdown(baseLongform.body_md, promotion),
+  };
+  const copiesByPlatform = llm
+    ? new Map(
+        Object.entries(llm.copies).map(([platform, copy]) => [
+          platform,
+          appendPromotionLinkToCopy(copy, promotion),
+        ]),
+      )
+    : undefined;
 
-  const { data: postData, error: postError } = await db
+  const insertPayload: Record<string, unknown> = {
+    event_id: event.id,
+    group_id: entry.group.id,
+    title: longform.title,
+    body_md: longform.body_md,
+    body_html: renderMarkdownToHtml(longform.body_md),
+    status: "pending_review",
+    generator: llm ? "gemini" : "template",
+    domains: [],
+    media_manifest: emptyMediaManifest(),
+    enrich_note: null,
+    content_fingerprint: contentFingerprint(longform.title, longform.body_md),
+  };
+
+  let postData: SocialPostRow | null = null;
+  let postError: DbErrorShape | null = null;
+
+  const first = await db
     .from("content_social_posts")
-    .insert({
-      event_id: event.id,
-      // 一篇稿服務所有品牌組，不再掛在單一組底下（UI 顯示「全品牌組」）
-      group_id: null,
-      title: longform.title,
-      body_md: longform.body_md,
-      // HTML 由共用渲染器產生，前端不用再解析 Markdown
-      body_html: renderMarkdownToHtml(longform.body_md),
-      // 一律先進待審：自動化只負責產稿，批准仍由真人決定
-      status: "pending_review",
-      // template｜gemini：UI 會標示來源，模板 fallback 不會被誤認成 AI
-      generator: llm ? "gemini" : "template",
-      domains: [],
-      media_manifest: emptyMediaManifest(),
-      enrich_note: null,
-      // 輸出層指紋：日後稽核「同一內容有沒有被生成兩次」用
-      content_fingerprint: contentFingerprint(longform.title, longform.body_md),
-    })
+    .insert(insertPayload)
     .select("*")
     .single();
+  postData = (first.data as SocialPostRow | null) ?? null;
+  postError = first.error as DbErrorShape | null;
+
+  // 舊 schema 沒有 content_fingerprint：拿掉欄位重試一次，不讓整條產稿停擺
+  if (postError && SCHEMA_MISSING_CODES.has(String(postError.code ?? ""))) {
+    delete insertPayload.content_fingerprint;
+    const retry = await db
+      .from("content_social_posts")
+      .insert(insertPayload)
+      .select("*")
+      .single();
+    postData = (retry.data as SocialPostRow | null) ?? null;
+    postError = retry.error as DbErrorShape | null;
+  }
 
   if (postError) {
     if (isUniqueViolation(postError)) {
-      // 併發（tick 與手動同時跑）時撞唯一索引：視為已存在，補導流即可
-      console.warn(`[content-social] 熱點 ${event.id} 已有稿件，改為補導流`);
+      // 併發（tick 與手動同時跑）撞唯一索引：補該組導流即可
       const concurrent = await loadEventPostsWithTargetCount(db, event.id);
-      const canonical = pickCanonicalPost(concurrent);
-      if (canonical) await ensureTargetsForEvent(db, canonical, eligible, event, groupNames);
-      return [];
-    }
-    // content_fingerprint 的 migration 未推時，退回不帶指紋的插入，不讓整條產稿停擺
-    if (SCHEMA_MISSING_CODES.has(String((postError as { code?: string }).code ?? ""))) {
-      return insertPostWithoutFingerprint(db, event, longform, llm, eligible, groupNames);
+      const existing = concurrent.find((post) => post.group_id === entry.group.id);
+      if (existing) await ensureTargetsForGroup(db, existing, entry, event);
+      return null;
     }
     throwDb(postError, "新增社媒稿失敗");
   }
-  if (!postData) return [];
+  if (!postData) return null;
 
-  const post = postData as SocialPostRow;
+  const post = postData;
   const targetRows = await insertTargetsForAccounts(
     db,
     post.id,
     accounts,
-    groupNames.join("、"),
+    entry.group.name,
     longform,
     copiesByPlatform,
   );
@@ -1177,11 +1392,12 @@ async function generateForEvent(
   // 只貼標題的熱點：用生成出的摘要回填，讓看板卡片有「標題 + 註釋」
   if (!event.summary) await fillEventSummary(db, event, longform.excerpt);
 
-  await markEventUsed(db, event);
   await enqueueEnrichPost(db, post.id);
 
   const groupsById = new Map(
-    groupsWithAccounts.map((entry): [string, SocialGroupRow] => [entry.group.id, entry.group]),
+    groupsWithAccounts
+      .filter((item) => item.group.id === entry.group.id)
+      .map((item): [string, SocialGroupRow] => [item.group.id, item.group]),
   );
   const accountsById = new Map(
     accounts.map((account): [string, SocialAccountRow] => [account.id, account]),
@@ -1191,61 +1407,61 @@ async function generateForEvent(
   ];
 }
 
-/**
- * 舊 schema（沒有 content_fingerprint）的退路：其餘流程完全相同，
- * 只是少寫一個指紋欄位。遷移上線後就不會再走到這裡。
- */
-async function insertPostWithoutFingerprint(
+/** 同組已有稿時，為該組新加入的帳號補導流；不再呼叫模型。 */
+async function ensureTargetsForGroup(
   db: Db,
+  post: SocialPostRow,
+  entry: GroupWithAccounts,
   event: HotEventRow,
-  longform: ComposedLongform,
-  llm: SocialLlmResult | null,
-  eligible: GroupWithAccounts[],
-  groupNames: string[],
-): Promise<SocialPostView[]> {
-  const accounts = uniqueRosterAccounts(eligible);
-  const { data, error } = await db
-    .from("content_social_posts")
-    .insert({
-      event_id: event.id,
-      group_id: null,
+): Promise<void> {
+  const accounts = entry.accounts;
+  if (accounts.length === 0) return;
+
+  const { data: existingRows, error } = await db
+    .from("content_social_targets")
+    .select("account_id")
+    .eq("post_id", post.id);
+  throwDb(error, "讀取既有導流失敗");
+  const present = new Set(
+    ((existingRows ?? []) as { account_id: string }[]).map((row) => row.account_id),
+  );
+  const missing = accounts.filter((account) => !present.has(account.id));
+  if (missing.length === 0) return;
+
+  const excerpt =
+    (post.body_md ? normalizeBody(post.body_md).slice(0, 120) : "") ||
+    event.summary ||
+    "";
+  const longform: ComposedLongform = {
+    title: post.title ?? event.title,
+    excerpt,
+    body_md: post.body_md ?? "",
+    hashtags: [],
+  };
+  const promotion = promotionContextForGroup(entry.group);
+  const copiesByPlatform = new Map<string, string>();
+  for (const account of missing) {
+    const platform = account.platform || "other";
+    if (platform === "framer" || copiesByPlatform.has(platform)) continue;
+    const caption = composeSocial({
+      platform,
       title: longform.title,
-      body_md: longform.body_md,
-      body_html: renderMarkdownToHtml(longform.body_md),
-      status: "pending_review",
-      generator: llm ? "gemini" : "template",
-      domains: [],
-      media_manifest: emptyMediaManifest(),
-      enrich_note: null,
-    })
-    .select("*")
-    .single();
-  if (error) {
-    if (isUniqueViolation(error)) return [];
-    throwDb(error, "新增社媒稿失敗");
+      excerpt: longform.excerpt,
+      hashtags: longform.hashtags,
+      groupName: entry.group.name,
+    }).caption;
+    copiesByPlatform.set(platform, appendPromotionLinkToCopy(caption, promotion));
   }
-  if (!data) return [];
-  const post = data as SocialPostRow;
-  const targets = await insertTargetsForAccounts(
+
+  await insertTargetsForAccounts(
     db,
     post.id,
-    accounts,
-    groupNames.join("、"),
+    missing,
+    entry.group.name,
     longform,
-    llm ? new Map(Object.entries(llm.copies)) : undefined,
+    copiesByPlatform,
   );
   await syncSocialCopiesForPost(db, post.id);
-  if (llm) await recordSocialUsage(db, post.id, llm.usage);
-  if (!event.summary) await fillEventSummary(db, event, longform.excerpt);
-  await markEventUsed(db, event);
-  await enqueueEnrichPost(db, post.id);
-  const groupsById = new Map(
-    eligible.map((entry): [string, SocialGroupRow] => [entry.group.id, entry.group]),
-  );
-  const accountsById = new Map(
-    accounts.map((account): [string, SocialAccountRow] => [account.id, account]),
-  );
-  return [toPostView(post, groupsById, new Map([[event.id, event]]), accountsById, targets)];
 }
 
 /** 產稿成功後交給 content-worker 打領域並寫命中站文章。排隊失敗不推翻已寫好的社媒稿。 */
@@ -1280,6 +1496,8 @@ async function tryComposeWithLlm(
   event: HotEventRow,
   groupName: string,
   platforms: string[],
+  promotion?: PromotionContext | null,
+  timeoutMs = 60_000,
 ): Promise<SocialLlmResult | null> {
   if (!grokConfigured()) return null;
   try {
@@ -1289,8 +1507,9 @@ async function tryComposeWithLlm(
       eventUrl: event.url,
       groupName,
       platforms,
+      promotion,
       // Gemini 逾時就退回模板
-      timeoutMs: 60_000,
+      timeoutMs,
       maxTokens: 2_000,
     });
   } catch (error) {
@@ -1538,7 +1757,7 @@ function manualHeat(title: string, summary: string | null): number {
 //   2. 產稿前：這裡再對「最近 14 天的熱點」召回一次（手動貼、CSV 匯入、
 //      來源沒聚好的漏網之魚都在這一層擋掉），確認重複就把新事件併進既有事件，
 //      **不會**再產出第二篇稿
-//   3. 產稿時：一個事件只有一篇稿，品牌組只是收件名單（見 generateForEvent）
+//   3. 產稿時：同一事件同一組只有一篇稿；不同組各自獨立（見 generateForEvent）
 //
 // 門檻用本專案真實資料校準（docs/content-dedupe.md）：
 //   ≥ 0.66 直接視為同一事件；0.32–0.66 交給模型；模型信心 < 0.9 再覆核一次。
@@ -1709,45 +1928,53 @@ async function absorbDuplicateEvent(
   drop: HotEventRow,
   reason: string,
 ): Promise<void> {
-  // 1) 稿件收斂成一篇：把兩個事件的所有稿放在一起挑，不是預設留 keep 的
+  // 1) 稿件收斂：每個品牌組各留一篇（legacy group_id=null 也視為一組）
+  //    2026-12-07 起同一事件允許「每組一篇」，不能把所有稿硬收成一篇。
   const keepPosts = await loadEventPostsWithTargetCount(db, keep.id);
   const dropPosts = await loadEventPostsWithTargetCount(db, drop.id);
   const allPosts = [...keepPosts, ...dropPosts];
-  const keeper = pickCanonicalPost(allPosts);
+  const postsByGroup = new Map<string, typeof allPosts>();
+  for (const post of allPosts) {
+    const key = post.group_id ?? "__legacy__";
+    const list = postsByGroup.get(key) ?? [];
+    list.push(post);
+    postsByGroup.set(key, list);
+  }
 
-  if (keeper) {
-    const keeperFromDrop = keeper.event_id === drop.id;
-    const others = allPosts.filter((post) => post.id !== keeper.id);
-    if (keeperFromDrop) {
-      // 先把 keep 的舊稿併進 keeper（keeper 此時仍在 drop 事件底下，不會撞 event_id 唯一鍵）
+  for (const groupPosts of postsByGroup.values()) {
+    const keeper = pickCanonicalPost(groupPosts);
+    if (!keeper) continue;
+    const others = groupPosts.filter((post) => post.id !== keeper.id);
+
+    if (keeper.event_id === drop.id) {
+      // 先把 keep 同組的舊稿併進 keeper（keeper 仍在 drop 事件底下，不會撞唯一鍵）
       for (const post of others) {
         if (post.event_id === keep.id) await absorbDuplicatePost(db, keeper.id, post.id);
       }
       const { error } = await db
         .from("content_social_posts")
-        .update({ event_id: keep.id, group_id: null })
+        .update({ event_id: keep.id })
         .eq("id", keeper.id);
       if (error) {
-        // 搬不過去就別把 drop 標成 ignored：留給下一次清理重試，避免稿掛在已忽略的事件上
         console.warn(`[content-social] 改掛保留稿失敗，暫不合併事件：${dbError(error)}`);
         return;
       }
-      // 再把 drop 其餘稿併進 keeper
+      // 再把 drop 同組其餘稿併進 keeper
       for (const post of others) {
         if (post.event_id === drop.id) await absorbDuplicatePost(db, keeper.id, post.id);
       }
     } else {
       for (const post of others) await absorbDuplicatePost(db, keeper.id, post.id);
     }
+  }
 
-    // 最後確認 drop 底下真的沒有稿了；搬移失敗就中止，不要留下「已忽略但仍有稿」的狀態
-    const leftovers = await loadEventPostsWithTargetCount(db, drop.id);
-    if (leftovers.length > 0) {
-      console.warn(
-        `[content-social] drop 事件仍有 ${leftovers.length} 篇稿未合併，暫不標記事件`,
-      );
-      return;
-    }
+  // 最後確認 drop 底下真的沒有稿了；搬移失敗就中止，不要留下「已忽略但仍有稿」的狀態
+  const leftovers = await loadEventPostsWithTargetCount(db, drop.id);
+  if (leftovers.length > 0) {
+    console.warn(
+      `[content-social] drop 事件仍有 ${leftovers.length} 篇稿未合併，暫不標記事件`,
+    );
+    return;
   }
 
   // 2) 重複報導掛到保留事件（source 只允許 manual／csv／rss／hotlist）
@@ -1879,26 +2106,30 @@ async function handleDedupeCleanup(
     }
   }
 
-  // 同一事件多篇稿：即使事件層沒有重複，也要收斂成一篇
+  // 同一事件同一組多篇稿：即使事件層沒有重複，也要收斂成每組一篇
   const { data: postRows, error: postError } = await db
     .from("content_social_posts")
-    .select("id, event_id, created_at")
+    .select("id, event_id, group_id, created_at")
     .not("event_id", "is", null)
     .gte("created_at", since)
     .order("created_at", { ascending: true })
     .limit(1_000);
   throwDb(postError, "讀取社媒稿失敗");
-  const byEvent = new Map<string, string[]>();
-  for (const row of (postRows ?? []) as { id: string; event_id: string | null }[]) {
+  const byEventGroup = new Map<string, { eventId: string; postIds: string[] }>();
+  for (const row of (postRows ?? []) as { id: string; event_id: string | null; group_id?: string | null }[]) {
     if (!row.event_id) continue;
-    const list = byEvent.get(row.event_id) ?? [];
-    list.push(row.id);
-    byEvent.set(row.event_id, list);
+    // 2026-12-07 起「同事件每組一篇」是正常狀態，只能收斂同組重複稿
+    const key = `${row.event_id}::${row.group_id ?? "__legacy__"}`;
+    const entry = byEventGroup.get(key) ?? { eventId: row.event_id, postIds: [] };
+    entry.postIds.push(row.id);
+    byEventGroup.set(key, entry);
   }
   report.scannedPosts = (postRows ?? []).length;
-  for (const [eventId, postIds] of byEvent) {
+  for (const { eventId, postIds } of byEventGroup.values()) {
     if (postIds.length < 2) continue;
-    const posts = await loadEventPostsWithTargetCount(db, eventId);
+    const posts = (await loadEventPostsWithTargetCount(db, eventId)).filter((post) =>
+      postIds.includes(post.id),
+    );
     if (posts.length < 2) continue;
     const keeper = pickCanonicalPost(posts);
     if (!keeper) continue;
@@ -2744,7 +2975,9 @@ async function handleCreateEvent(
     const canonical = await fetchHotEventRow(db, duplicate.event.id);
     if (!canonical) fail(404, "event_not_found", "找不到既有的同一事件");
     // 保留事件若還沒有稿（例如當時沒有帳號）→ 順便補產；已有稿就只補導流
-    const posts = await generateForEvent(db, canonical, roster);
+    const posts = await generateForEvent(db, canonical, roster, {
+      deadlineAt: Date.now() + MANUAL_GENERATION_BUDGET_MS,
+    });
     const latest = (await fetchHotEventRow(db, canonical.id)) ?? canonical;
     return {
       event: toEventView(latest, posts.length),
@@ -2777,7 +3010,7 @@ async function handleCreateEvent(
 
   const event = data as HotEventRow;
   // 插入後立即產稿：使用者貼完就馬上看得到待審稿件（今天上線就要看到效果）
-  const posts = await generateForEvent(db, event, roster);
+  const posts = await generateForEvent(db, event, roster, { deadlineAt: Date.now() + MANUAL_GENERATION_BUDGET_MS });
 
   const latest = (await fetchHotEventRow(db, event.id)) ?? event;
   return { event: toEventView(latest, posts.length), posts };
@@ -2800,7 +3033,7 @@ async function handleGenerateNow(
   if (mergedInto) {
     const canonical = await fetchHotEventRow(db, mergedInto);
     if (!canonical) fail(404, "event_not_found", "找不到此熱點合併後的保留事件");
-    const posts = await generateForEvent(db, canonical);
+    const posts = await generateForEvent(db, canonical, undefined, { deadlineAt: Date.now() + MANUAL_GENERATION_BUDGET_MS });
     return { posts, duplicate_of: canonical.id };
   }
 
@@ -2811,7 +3044,7 @@ async function handleGenerateNow(
   }
   const existingPosts = await loadEventPostsWithTargetCount(db, event.id);
   if (existingPosts.length > 0) {
-    const posts = await generateForEvent(db, event);
+    const posts = await generateForEvent(db, event, undefined, { deadlineAt: Date.now() + MANUAL_GENERATION_BUDGET_MS });
     return { posts };
   }
 
@@ -2823,11 +3056,11 @@ async function handleGenerateNow(
     await absorbDuplicateEvent(db, duplicate.event, event, duplicate.reason);
     const canonical = await fetchHotEventRow(db, duplicate.event.id);
     if (!canonical) fail(404, "event_not_found", "找不到此熱點合併後的保留事件");
-    const posts = await generateForEvent(db, canonical);
+    const posts = await generateForEvent(db, canonical, undefined, { deadlineAt: Date.now() + MANUAL_GENERATION_BUDGET_MS });
     return { posts, duplicate_of: canonical.id };
   }
 
-  const posts = await generateForEvent(db, event);
+  const posts = await generateForEvent(db, event, undefined, { deadlineAt: Date.now() + MANUAL_GENERATION_BUDGET_MS });
   return { posts };
 }
 
@@ -2843,14 +3076,321 @@ async function loadEventDuplicateOf(db: Db, eventId: string): Promise<string | n
 }
 
 // ============================================================
-// 動作：review（批准 / 退回）
+// 今日工作 → 網站文章自動發佈（轉發使用者 JWT 呼叫 content-publish）
 // ============================================================
+
+interface LinkedPublishArticle {
+  article_id: string;
+  site_id: string;
+  title: string | null;
+  status: string;
+  version: number;
+  adapter: string | null;
+  publish_mode: string | null;
+  platform: string | null;
+  channel_mode: "auto" | "draft" | "manual";
+  channel_label: string;
+  planned_url: string | null;
+  cover_present: boolean;
+  scheduled_publish_at: string | null;
+}
+
+async function loadLinkedPublishArticles(
+  db: Db,
+  postId: string,
+): Promise<LinkedPublishArticle[]> {
+  const { data: links, error } = await db
+    .from("content_social_site_articles")
+    .select("article_id, site_id")
+    .eq("post_id", postId);
+  throwDb(error, "讀取站點文章關聯失敗");
+  const rows = (links ?? []) as { article_id: string; site_id: string }[];
+  if (rows.length === 0) return [];
+
+  const articleIds = [...new Set(rows.map((row) => row.article_id).filter(Boolean))];
+  const siteIds = [...new Set(rows.map((row) => row.site_id).filter(Boolean))];
+  const { data: articleRows, error: articleError } = await db
+    .from("content_articles")
+    .select("id, site_id, title, status, version, cover_asset_id, scheduled_publish_at, slug, canonical, section_id")
+    .in("id", articleIds);
+  throwDb(articleError, "讀取站點文章失敗");
+
+  const { data: siteRows } = await db
+    .from("content_sites")
+    .select("website_profile_id, adapter, publish_mode")
+    .in("website_profile_id", siteIds);
+  const { data: profileRows } = await db
+    .from("webandsystem_list")
+    .select("id, domain_url, platform")
+    .in("id", siteIds);
+  const sectionIds = [...new Set(
+    ((articleRows ?? []) as { section_id?: string | null }[])
+      .map((row) => row.section_id)
+      .filter((id): id is string => Boolean(id)),
+  )];
+  const { data: sectionRows } = sectionIds.length > 0
+    ? await db.from("content_site_sections").select("id, external_id").in("id", sectionIds)
+    : { data: [] as { id: string; external_id: string | null }[] };
+
+  const siteById = new Map(
+    ((siteRows ?? []) as { website_profile_id: string; adapter: string; publish_mode: string }[])
+      .map((row) => [row.website_profile_id, row]),
+  );
+  const profileById = new Map(
+    ((profileRows ?? []) as { id: string; domain_url?: string | null; platform?: string | null }[])
+      .map((row) => [row.id, row]),
+  );
+  const sectionById = new Map(
+    ((sectionRows ?? []) as { id: string; external_id?: string | null }[])
+      .map((row) => [row.id, row]),
+  );
+
+  const output: LinkedPublishArticle[] = [];
+  for (const article of (articleRows ?? []) as {
+    id: string;
+    site_id: string;
+    title: string | null;
+    status: string;
+    version: number;
+    cover_asset_id: string | null;
+    scheduled_publish_at: string | null;
+    slug: string | null;
+    canonical: string | null;
+    section_id: string | null;
+  }[]) {
+    const site = siteById.get(article.site_id);
+    const profile = profileById.get(article.site_id);
+    const section = article.section_id ? sectionById.get(article.section_id) ?? null : null;
+    const channel = resolvePublishChannel({
+      adapter: site?.adapter,
+      publish_mode: site?.publish_mode,
+      platform: profile?.platform,
+    });
+    output.push({
+      article_id: article.id,
+      site_id: article.site_id,
+      title: article.title,
+      status: article.status,
+      version: article.version,
+      adapter: site?.adapter ?? null,
+      publish_mode: site?.publish_mode ?? null,
+      platform: profile?.platform ?? null,
+      channel_mode: channel.mode,
+      channel_label: channel.label,
+      planned_url: plannedArticleUrl({
+        adapter: site?.adapter,
+        publish_mode: site?.publish_mode,
+        domain: profile?.domain_url,
+        article,
+        section,
+      }),
+      cover_present: Boolean(article.cover_asset_id),
+      scheduled_publish_at: article.scheduled_publish_at,
+    });
+  }
+  return output;
+}
+
+async function callContentPublish(
+  req: Request,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const token = bearerToken(req);
+  if (!token) fail(401, "invalid_session", "缺少授權，無法呼叫 content-publish");
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    fail(500, "config_missing", "缺少 SUPABASE_URL／SUPABASE_ANON_KEY，無法呼叫 content-publish");
+  }
+  let response: Response;
+  try {
+    response = await fetch(`${SUPABASE_URL}/functions/v1/content-publish`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        apikey: SUPABASE_ANON_KEY,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (error) {
+    fail(
+      502,
+      "publish_function_unreachable",
+      `無法呼叫 content-publish：${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  const raw = await response.text();
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+  } catch {
+    payload = { ok: false, error: raw.slice(0, 300) };
+  }
+  if (!response.ok || payload.ok !== true) {
+    throw new SocialHttpError(
+      response.status >= 400 ? response.status : 502,
+      asTrimmedString(payload.code) ?? "publish_function_failed",
+      asTrimmedString(payload.error) ?? `content-publish 回應 HTTP ${response.status}`,
+      payload.details,
+    );
+  }
+  return (payload.data && typeof payload.data === "object"
+    ? payload.data
+    : {}) as Record<string, unknown>;
+}
+
+/**
+ * 今日工作批准前：只對「自動發佈」的網站文章跑 preflight。
+ * 任何一篇被擋 → 整批不批准，並回傳每篇的原因。
+ */
+async function preflightAutoArticles(
+  req: Request,
+  articles: readonly LinkedPublishArticle[],
+): Promise<Map<string, Record<string, unknown>>> {
+  const preflights = new Map<string, Record<string, unknown>>();
+  const blocked: { site_id: string; article_id: string; title: string | null; blockers: string[] }[] = [];
+  for (const article of articles) {
+    if (article.channel_mode !== "auto") continue;
+    if (["published", "manual_done", "draft_published", "cancelled"].includes(article.status)) continue;
+    const preflight = await callContentPublish(req, {
+      action: "preflight",
+      article_id: article.article_id,
+    });
+    preflights.set(article.article_id, preflight);
+    const blockers = Array.isArray(preflight.blockers)
+      ? preflight.blockers.map((item) => String(item)).filter(Boolean)
+      : [];
+    if (blockers.length > 0) {
+      blocked.push({
+        site_id: article.site_id,
+        article_id: article.article_id,
+        title: article.title,
+        blockers,
+      });
+    }
+  }
+  if (blocked.length > 0) {
+    fail(
+      409,
+      "site_article_blocked",
+      `網站文章未通過預檢，不能一起排程：${blocked.map((item) => item.blockers.join("、")).join("；")}`,
+      { articles: blocked },
+    );
+  }
+  return preflights;
+}
+
+/** 批准社媒稿時，把同批的自動發佈網站文章一起批准＋排程。 */
+async function scheduleAutoArticles(
+  req: Request,
+  articles: readonly LinkedPublishArticle[],
+  preflights: Map<string, Record<string, unknown>>,
+  scheduledAt: string,
+): Promise<{
+  publications: Record<string, unknown>[];
+  warnings: string[];
+}> {
+  const publications: Record<string, unknown>[] = [];
+  const warnings: string[] = [];
+
+  for (const article of articles) {
+    if (article.channel_mode !== "auto") {
+      warnings.push(
+        `${article.title || article.article_id}：${article.channel_label}，網站文章仍需人手處理`,
+      );
+      continue;
+    }
+    if (["published", "manual_done", "draft_published", "cancelled"].includes(article.status)) {
+      publications.push({
+        article_id: article.article_id,
+        site_id: article.site_id,
+        status: article.status,
+        action: "skipped",
+        planned_url: article.planned_url,
+      });
+      continue;
+    }
+
+    const preflight = preflights.get(article.article_id) ?? {};
+    const version = Number(preflight.version ?? article.version);
+    let action = "scheduled";
+    try {
+      if (article.status === "pending_review" || article.status === "changes_requested") {
+        await callContentPublish(req, {
+          action: "approve",
+          article_id: article.article_id,
+          expected_version: version,
+          scheduled_publish_at: scheduledAt,
+        });
+        await callContentPublish(req, {
+          action: "confirm",
+          article_id: article.article_id,
+          expected_version: version + 1,
+          scheduled_publish_at: scheduledAt,
+        });
+        action = "approved_and_scheduled";
+      } else if (article.status === "approved") {
+        await callContentPublish(req, {
+          action: "confirm",
+          article_id: article.article_id,
+          expected_version: version,
+          scheduled_publish_at: scheduledAt,
+        });
+        action = "scheduled";
+      } else if (article.status === "scheduled") {
+        await callContentPublish(req, {
+          action: "reschedule",
+          article_id: article.article_id,
+          expected_version: version,
+          scheduled_publish_at: scheduledAt,
+        });
+        action = "rescheduled";
+      } else {
+        warnings.push(
+          `${article.title || article.article_id}：狀態 ${article.status}，未自動排程`,
+        );
+        action = "skipped";
+      }
+    } catch (error) {
+      if (error instanceof SocialHttpError) {
+        throw new SocialHttpError(
+          502,
+          "site_article_partial",
+          `網站文章排程失敗：${error.message}`,
+          {
+            articles: [
+              {
+                article_id: article.article_id,
+                site_id: article.site_id,
+                title: article.title,
+                error: error.message,
+                code: error.code,
+              },
+            ],
+          },
+        );
+      }
+      throw error;
+    }
+
+    publications.push({
+      article_id: article.article_id,
+      site_id: article.site_id,
+      status: "scheduled",
+      action,
+      planned_url: article.planned_url,
+    });
+  }
+
+  return { publications, warnings };
+}
 
 async function handleReview(
   db: Db,
   actor: ContentActor,
   body: Record<string, unknown>,
-): Promise<SocialPostView> {
+  req: Request,
+): Promise<Record<string, unknown>> {
   const postId = requireUuid(body.post_id, "invalid_post_id", "缺少有效的 post_id");
   // 外層 action 已經是 'review'，決策放 decision（approve / reject）
   const decision = asTrimmedString(body.decision);
@@ -2870,12 +3410,22 @@ async function handleReview(
 
   const now = nowIso();
   const patch: Record<string, unknown> = {};
+  let sitePublications: Record<string, unknown>[] = [];
+  let warnings: string[] = [];
 
   if (decision === "approve") {
     // 沒指定就排到下一個 HKT 10:00；指定時間允許在過去（tick 會立刻推進）
     const scheduledAt =
       parseOptionalDateTime(body.scheduled_at, "scheduled_at", "invalid_scheduled_at") ??
       nextPublishAtHkt(new Date(now));
+
+    // 先把同批「自動發佈」網站文章批准＋排程；任何一篇被擋就整批不批准
+    const linkedArticles = await loadLinkedPublishArticles(db, postId);
+    const preflights = await preflightAutoArticles(req, linkedArticles);
+    const scheduled = await scheduleAutoArticles(req, linkedArticles, preflights, scheduledAt);
+    sitePublications = scheduled.publications;
+    warnings = scheduled.warnings;
+
     patch.status = "approved";
     patch.scheduled_at = scheduledAt;
     patch.approved_at = now;
@@ -2897,8 +3447,19 @@ async function handleReview(
   throwDb(error, "更新稿件狀態失敗");
   if (!data) fail(404, "post_not_found", "找不到此社媒稿");
 
+  if (decision === "approve") {
+    // 文章排程後，把預定網址寫進各平台文案（一起發佈）
+    try {
+      await syncSocialCopiesForPost(db, postId);
+    } catch (syncError) {
+      warnings.push(
+        `網站文章已排程，但社媒文案連結同步失敗：${errorMessage(syncError)}`,
+      );
+    }
+  }
+
   const [view] = await hydratePosts(db, [data as SocialPostRow]);
-  return view;
+  return { post: view, site_publications: sitePublications, warnings };
 }
 
 // ============================================================
@@ -3088,6 +3649,15 @@ async function handleAutoTick(
     return { advanced, generated, deduped, events: generatedEventIds };
   }
 
+  // 所有組都達到今日上限 → 不用再掃描熱點（下一個 HKT 日界再恢復）
+  const eligibleRoster = roster.filter((entry) => entry.accounts.length > 0);
+  const canGenerateAny = (
+    await Promise.all(eligibleRoster.map((entry) => groupCanGenerateToday(db, entry.group)))
+  ).some(Boolean);
+  if (!canGenerateAny) {
+    return { advanced, generated: 0, deduped: 0, events: [], daily_limit: true };
+  }
+
   const since = new Date(
     Date.now() - AUTO_EVENT_WINDOW_DAYS * 24 * 60 * 60 * 1000,
   ).toISOString();
@@ -3118,6 +3688,8 @@ async function handleAutoTick(
   if (todayPostCount >= DAILY_AUTO_POST_LIMIT) {
     return { advanced, generated: 0, deduped: 0, events: [], daily_limit: true };
   }
+  // 每組可能各產一篇，這裡用全域每日上限當本輪總預算，避免一輪爆量
+  let remainingPosts = DAILY_AUTO_POST_LIMIT - todayPostCount;
 
   // LLM 模式下每個事件要打 1–2 次模型（每次最多 60 秒），一輪只處理 1 個，
   // 避免 150 秒的 Edge 時限；模板模式沒有這個限制，維持 3 個。
@@ -3134,6 +3706,7 @@ async function handleAutoTick(
   const tickBudgetMs = grokConfigured() ? 95_000 : 70_000;
 
   for (const event of pending) {
+    if (remainingPosts <= 0) break;
     // 時間預算用完就先收工，剩下的下一個 tick 再處理（不讓整個請求被砍）
     if (Date.now() - tickStartedAt > tickBudgetMs) {
       console.warn(`[content-social] tick 時間預算用盡，剩餘熱點留待下一輪`);
@@ -3148,9 +3721,13 @@ async function handleAutoTick(
         deduped += 1;
         continue;
       }
-      const posts = await generateForEvent(db, event, roster);
+      const posts = await generateForEvent(db, event, roster, {
+        maxNewPosts: remainingPosts,
+        deadlineAt: tickStartedAt + tickBudgetMs,
+      });
       if (posts.length > 0) {
         generated += posts.length;
+        remainingPosts -= posts.length;
         generatedEventIds.push(event.id);
       }
     } catch (error) {
@@ -4919,6 +5496,7 @@ type ActionHandler = (
   db: Db,
   actor: ContentActor,
   body: Record<string, unknown>,
+  req: Request,
 ) => Promise<unknown>;
 
 /** 每個 action 對應的權限（PRD §11：寫入前一律重算，不信任前端） */
@@ -4954,6 +5532,8 @@ const ACTION_PERMISSIONS: Record<string, ContentAction> = {
   // 自動營運總開關：讀取 view、切換只有管理層
   autopilot_status: "view",
   set_autopilot: "manage_settings",
+  // 品牌組推廣連結：抓落地頁＋產插入計畫（寫入組設定）
+  analyze_promotion: "write",
 };
 
 const LOCKED_POST_STATUSES = new Set(["published", "publishing", "cancelled"]);
@@ -5851,11 +6431,303 @@ async function handlePurgeSocialAssets(db: Db): Promise<{ scanned: number; delet
   return { scanned: rows.length, deleted, kept };
 }
 
+// ============================================================
+// 推廣連結落地頁分析（品牌組）
+// ============================================================
+
+const PROMOTION_TIMEOUT_MS = 15_000;
+const PROMOTION_MAX_BYTES = 1_500_000;
+const PROMOTION_MAX_REDIRECTS = 3;
+const PROMOTION_PAGE_TEXT_LIMIT = 6_000;
+
+function isPrivatePromotionHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "").trim();
+  if (!host) return true;
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
+  if (host.endsWith(".local") || host.endsWith(".internal")) return true;
+  if (host === "metadata.google.internal") return true;
+  if (host === "::1" || host === "0:0:0:0:0:0:0:1") return true;
+  if (/^f[cd][0-9a-f]{2}:/i.test(host)) return true; // IPv6 ULA
+  if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host)) return true;
+  if (/^169\.254\./.test(host) || /^0\./.test(host) || host === "0.0.0.0") return true;
+  const private172 = /^172\.(\d{1,3})\./.exec(host);
+  if (private172) {
+    const second = Number(private172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+
+async function readLimitedResponseText(response: Response, maxBytes: number): Promise<string> {
+  const contentLength = Number(response.headers.get("content-length") || "0");
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    fail(413, "promotion_page_too_large", `推廣連結頁面太大（${contentLength} bytes）`);
+  }
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try {
+        await reader.cancel();
+      } catch {
+        // 已取消或串流已結束
+      }
+      fail(413, "promotion_page_too_large", `推廣連結頁面超過 ${maxBytes} bytes`);
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(merged);
+}
+
+function decodeHtmlEntities(value: string): string {
+  return value
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&#(\d+);/g, (_, dec: string) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+    });
+}
+
+function stripHtmlTags(value: string): string {
+  return decodeHtmlEntities(
+    value
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|li|h[1-6]|section|article|header|footer)>/gi, "\n")
+      .replace(/<[^>]+>/g, " "),
+  )
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function extractPromotionContent(html: string): {
+  title: string;
+  description: string;
+  text: string;
+} {
+  const cleaned = html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript|svg|iframe|template)[\s\S]*?<\/\1>/gi, " ");
+
+  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(cleaned);
+  const title = titleMatch ? stripHtmlTags(titleMatch[1]).replace(/\s+/g, " ").slice(0, 300) : "";
+
+  const descriptionPatterns = [
+    /<meta[^>]+name=["']description["'][^>]+content=["']([\s\S]*?)["'][^>]*>/i,
+    /<meta[^>]+content=["']([\s\S]*?)["'][^>]+name=["']description["'][^>]*>/i,
+    /<meta[^>]+property=["']og:description["'][^>]+content=["']([\s\S]*?)["'][^>]*>/i,
+  ];
+  let description = "";
+  for (const pattern of descriptionPatterns) {
+    const match = pattern.exec(cleaned);
+    if (match?.[1]) {
+      description = stripHtmlTags(match[1]).replace(/\s+/g, " ").slice(0, 500);
+      break;
+    }
+  }
+
+  const blocks: string[] = [];
+  const blockPattern = /<(h1|h2|h3|p|li)[^>]*>([\s\S]*?)<\/\1>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = blockPattern.exec(cleaned)) !== null) {
+    const text = stripHtmlTags(match[2]).replace(/\s+/g, " ").trim();
+    if (text.length < 2) continue;
+    if (blocks[blocks.length - 1] === text) continue;
+    blocks.push(text);
+    if (blocks.join(" ").length >= PROMOTION_PAGE_TEXT_LIMIT) break;
+  }
+
+  const fallback = stripHtmlTags(cleaned).replace(/\s+/g, " ");
+  const text = (blocks.length > 0 ? blocks.join("\n") : fallback).slice(0, PROMOTION_PAGE_TEXT_LIMIT);
+  return { title, description, text };
+}
+
+async function fetchPromotionPage(rawUrl: string): Promise<{
+  finalUrl: string;
+  status: number;
+  title: string;
+  description: string;
+  text: string;
+}> {
+  let current = normalizePromotionUrl(rawUrl);
+  if (!current) fail(400, "invalid_promotion_url", "推廣連結必須是有效的 http(s) 網址");
+
+  for (let hop = 0; hop <= PROMOTION_MAX_REDIRECTS; hop += 1) {
+    const parsed = new URL(current);
+    if (isPrivatePromotionHost(parsed.hostname)) {
+      fail(400, "promotion_url_blocked", "推廣連結不能指向本機、內網或雲端 metadata 位址");
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PROMOTION_TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetch(current, {
+        method: "GET",
+        redirect: "manual",
+        headers: {
+          "User-Agent": "MPS-PromotionBot/1.0 (+https://bwteam-marketing.com)",
+          Accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
+        },
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        fail(504, "promotion_timeout", `讀取推廣連結逾時（${PROMOTION_TIMEOUT_MS}ms）`);
+      }
+      fail(
+        502,
+        "promotion_fetch_failed",
+        `無法讀取推廣連結：${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get("location");
+      if (!location) fail(502, "promotion_redirect_missing", `推廣連結回應 ${response.status} 但沒有 Location`);
+      const next = normalizePromotionUrl(new URL(location, current).toString());
+      if (!next) fail(400, "invalid_promotion_redirect", "推廣連結重新導向到不合法網址");
+      current = next;
+      continue;
+    }
+
+    if (!response.ok) {
+      fail(502, "promotion_http_error", `推廣連結回應 HTTP ${response.status}`);
+    }
+
+    const contentType = (response.headers.get("content-type") || "").toLowerCase();
+    if (contentType && !/text\/html|application\/xhtml\+xml|text\/plain/.test(contentType)) {
+      fail(415, "promotion_content_type", `推廣連結不是 HTML／文字頁面（${contentType}）`);
+    }
+
+    const html = await readLimitedResponseText(response, PROMOTION_MAX_BYTES);
+    const content = extractPromotionContent(html);
+    if (!content.text.trim() && !content.title.trim()) {
+      fail(422, "promotion_page_empty", "推廣連結頁面沒有可讀文字，無法分析");
+    }
+    return {
+      finalUrl: current,
+      status: response.status,
+      ...content,
+    };
+  }
+
+  fail(502, "promotion_too_many_redirects", "推廣連結重新導向次數過多");
+}
+
+async function handleAnalyzePromotion(
+  db: Db,
+  body: Record<string, unknown>,
+): Promise<{
+  group: SocialGroupRow;
+  plan: SocialPromotionPlan;
+  source: { title: string; description: string; final_url: string; text_chars: number };
+  cached?: boolean;
+}> {
+  const groupId = requireUuid(body.group_id, "invalid_group_id", "缺少有效的 group_id");
+  const force = body.force === true;
+
+  const { data: groupRow, error } = await db
+    .from("content_social_groups")
+    .select(GROUP_COLUMNS)
+    .eq("id", groupId)
+    .maybeSingle();
+  throwDb(error, "讀取品牌組失敗");
+  if (!groupRow) fail(404, "group_not_found", "找不到這個品牌組");
+  const group = groupRow as SocialGroupRow;
+
+  const promotionUrl = normalizePromotionUrl(group.promotion_url);
+  if (!promotionUrl) {
+    fail(400, "promotion_url_missing", "這個組還沒有有效的推廣連結，請先在「編輯組」填入");
+  }
+
+  const recent =
+    group.promotion_analyzed_at != null &&
+    Date.now() - new Date(group.promotion_analyzed_at).getTime() < SOCIAL_PROMOTION_ANALYSIS_TTL_MS;
+  if (!force && recent && group.promotion_plan) {
+    return {
+      group,
+      plan: group.promotion_plan,
+      source: {
+        title: "",
+        description: "",
+        final_url: promotionUrl,
+        text_chars: 0,
+      },
+      cached: true,
+    };
+  }
+
+  try {
+    const page = await fetchPromotionPage(promotionUrl);
+    const analysis = await analyzePromotionLandingPage({
+      url: page.finalUrl,
+      title: page.title,
+      description: page.description,
+      text: page.text,
+    });
+
+    const { data: updated, error: updateError } = await db
+      .from("content_social_groups")
+      .update({
+        promotion_plan: analysis.plan,
+        promotion_analyzed_at: nowIso(),
+        promotion_analysis_error: null,
+      })
+      .eq("id", groupId)
+      .select(GROUP_COLUMNS)
+      .single();
+    throwDb(updateError, "寫入推廣連結分析結果失敗");
+
+    return {
+      group: updated as SocialGroupRow,
+      plan: analysis.plan,
+      source: {
+        title: page.title,
+        description: page.description,
+        final_url: page.finalUrl,
+        text_chars: page.text.length,
+      },
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await db
+      .from("content_social_groups")
+      .update({ promotion_analysis_error: message.slice(0, 500) })
+      .eq("id", groupId);
+    if (error instanceof SocialHttpError) throw error;
+    fail(502, "promotion_analysis_failed", message);
+  }
+}
+
 const ACTION_HANDLERS: Record<string, ActionHandler> = {
   list: (db, _actor, body) => handleList(db, body),
   create_event: (db, _actor, body) => handleCreateEvent(db, body),
   generate_now: (db, _actor, body) => handleGenerateNow(db, body),
-  review: (db, actor, body) => handleReview(db, actor, body),
+  review: (db, actor, body, req) => handleReview(db, actor, body, req),
   mark: (db, _actor, body) => handleMark(db, body),
   delivery: (db, _actor, body) => handleDelivery(db, body),
   save_credential: (db, _actor, body) => handleSaveCredential(db, body),
@@ -5878,6 +6750,7 @@ const ACTION_HANDLERS: Record<string, ActionHandler> = {
   purge_social_assets: (db) => handlePurgeSocialAssets(db),
   backfill_scores: (db) => handleBackfillScores(db),
   dedupe_cleanup: (db, _actor, body) => handleDedupeCleanup(db, body),
+  analyze_promotion: (db, _actor, body) => handleAnalyzePromotion(db, body),
   llm_check: (_db, _actor, body) => handleLlmCheck(body),
   rewrite_post: (db, _actor, body) => handleRewritePost(db, body),
 };
@@ -5940,7 +6813,7 @@ Deno.serve(async (req: Request) => {
       if (denied) return denied;
     }
 
-    const data = await handler(db, actor, body);
+    const data = await handler(db, actor, body, req);
     return okJson(data);
   } catch (error) {
     if (error instanceof SocialHttpError) {

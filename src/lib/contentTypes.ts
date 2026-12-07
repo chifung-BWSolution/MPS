@@ -9,6 +9,7 @@
  */
 
 import type { ContentDomainId, EditorialProfile, SiteStyleProfile } from './contentDomains.ts';
+import type { SocialPromotionPlan } from './contentSocialPromotion.ts';
 
 // ============================================================
 // 路由
@@ -133,6 +134,8 @@ export interface ContentSite {
   editorial_profile: EditorialProfile;
   adapter: ContentAdapterName;
   publish_mode: ContentPublishMode;
+  /** 手動發佈時要開啟的平台後台網址（選填） */
+  manual_publish_url?: string | null;
   locale: string;
   timezone: string;
   cadence: ContentCadence;
@@ -811,6 +814,8 @@ export interface ContentBrief {
    * （蒸餾流程會把量測結果寫回站點 seo_defaults）。
    */
   style?: SiteStyleProfile | null;
+  /** 品牌組推廣連結與落地頁分析計畫；有值時文章必須自然帶入一次 */
+  promotion?: { url: string; plan: SocialPromotionPlan | null } | null;
 }
 
 export interface ContentGeneratedArticle {

@@ -37,6 +37,8 @@ const socialGenerate = await import('../src/lib/contentSocialGenerate.ts');
 const socialDedupe = await import('../src/lib/contentSocialDedupe.ts');
 const socialCluster = await import('../src/lib/contentSocialCluster.ts');
 const beauty100 = await import('../src/lib/contentBeauty100.ts');
+const socialPromotion = await import('../src/lib/contentSocialPromotion.ts');
+const publishChannel = await import('../src/lib/contentPublishChannel.ts');
 
 // ============================================================
 // 時區與格式化
@@ -1272,6 +1274,10 @@ test('權限：四級角色矩陣', () => {
   assert.equal(permissions.can({ role: 'system_dev' }, 'manage_sites'), true);
   assert.equal(permissions.can({ role: 'super_admin' }, 'approve'), true);
   assert.equal(permissions.can({ role: 'administrator' }, 'manage_sites'), true);
+  // role 字串直接是 admin 家族時也要視為管理層（避免送審／批准被誤判成沒權限）
+  assert.equal(permissions.can({ role: 'admin' }, 'approve'), true);
+  assert.equal(permissions.can({ role: 'company_admin' }, 'manage_sites'), true);
+  assert.equal(permissions.can({ role: 'superadmin' }, 'write'), true);
 });
 
 test('權限：role_tag 映射（含總編輯優先）', () => {
@@ -1951,6 +1957,182 @@ test('狀態機：自動發佈必須先 publishing 才能 published（避免 sch
   assert.equal(state.canTransition('article', 'scheduled', 'published'), false);
   assert.equal(state.canTransition('article', 'scheduled', 'publishing'), true);
   assert.equal(state.canTransition('article', 'publishing', 'published'), true);
+});
+
+test('狀態機：管理員手動上線可從待審／已批准／已排程直接進 manual_done', () => {
+  for (const from of ['pending_review', 'changes_requested', 'approved', 'scheduled', 'publish_failed', 'verify_failed']) {
+    assert.equal(
+      state.canTransition('article', from, 'manual_done'),
+      true,
+      `${from} → manual_done 應該允許`,
+    );
+  }
+  assert.equal(state.canTransition('article', 'draft', 'manual_done'), false);
+  assert.equal(state.canTransition('article', 'held', 'manual_done'), false);
+});
+
+// ============================================================
+// 品牌組推廣連結與每日生成上限（2026-12-07）
+// ============================================================
+
+test('推廣連結：正規化只接受 http(s)，自動補 https', () => {
+  assert.equal(
+    socialPromotion.normalizePromotionUrl('www.example.com/landing'),
+    'https://www.example.com/landing',
+  );
+  assert.equal(
+    socialPromotion.normalizePromotionUrl('https://example.com/a?b=1'),
+    'https://example.com/a?b=1',
+  );
+  assert.equal(socialPromotion.normalizePromotionUrl('javascript:alert(1)'), null);
+  assert.equal(socialPromotion.normalizePromotionUrl('data:text/html,hi'), null);
+  assert.equal(socialPromotion.normalizePromotionUrl(''), null);
+  assert.equal(socialPromotion.normalizePromotionUrl('   '), null);
+  assert.equal(socialPromotion.isValidPromotionUrl('http://example.com'), true);
+  assert.equal(socialPromotion.isValidPromotionUrl('not a url'), false);
+});
+
+test('每日生成上限：0 = 不限，整數夾在 0–100', () => {
+  assert.equal(socialPromotion.normalizeDailyGenerationLimit(undefined), 0);
+  assert.equal(socialPromotion.normalizeDailyGenerationLimit('3'), 3);
+  assert.equal(socialPromotion.normalizeDailyGenerationLimit(3.9), 3);
+  assert.equal(socialPromotion.normalizeDailyGenerationLimit(-5), 0);
+  assert.equal(socialPromotion.normalizeDailyGenerationLimit(999), 100);
+  assert.equal(socialPromotion.normalizeDailyGenerationLimit('bad'), 0);
+  assert.equal(socialPromotion.dailyGenerationLimitLabel(0), '不限');
+  assert.equal(socialPromotion.dailyGenerationLimitLabel(2), '每日 2 篇');
+});
+
+test('推廣計畫：解析物件／JSON 字串／圍欄，缺欄位用安全預設', () => {
+  const plan = socialPromotion.parseSocialPromotionPlan({
+    summary: '一個關於敏感肌保養的落地頁',
+    offer: '舒緩精華',
+    audience: '敏感肌讀者',
+    anchor_text: '敏感肌舒緩精華',
+    angle: '由季節轉換帶入',
+    key_points: ['無酒精', '含積雪草', '無酒精'],
+    suggested_placement: 'body',
+    avoid: ['保證根治'],
+  });
+  assert.equal(plan.anchor_text, '敏感肌舒緩精華');
+  assert.equal(plan.suggested_placement, 'body');
+  assert.deepEqual(plan.key_points, ['無酒精', '含積雪草']);
+  assert.deepEqual(plan.avoid, ['保證根治']);
+
+  const fromString = socialPromotion.parseSocialPromotionPlan(
+    '```json\n{"summary":"摘要","anchor_text":"了解產品","suggested_placement":"weird"}\n```',
+  );
+  assert.equal(fromString.anchor_text, '了解產品');
+  assert.equal(fromString.suggested_placement, 'cta');
+  assert.equal(fromString.key_points.length, 0);
+
+  assert.equal(socialPromotion.parseSocialPromotionPlan('{}'), null);
+  assert.equal(socialPromotion.parseSocialPromotionPlan(null), null);
+  assert.equal(socialPromotion.extractJsonObject('前言 {"a":1} 後語').a, 1);
+});
+
+test('推廣狀態：未設定／待分析／已分析／失敗', () => {
+  assert.equal(socialPromotion.promotionStatus({}), 'none');
+  assert.equal(
+    socialPromotion.promotionStatus({ promotion_url: 'https://example.com' }),
+    'pending',
+  );
+  assert.equal(
+    socialPromotion.promotionStatus({
+      promotion_url: 'https://example.com',
+      promotion_plan: { summary: 'x' },
+    }),
+    'ready',
+  );
+  assert.equal(
+    socialPromotion.promotionStatus({
+      promotion_url: 'https://example.com',
+      promotion_analysis_error: '讀取失敗',
+    }),
+    'failed',
+  );
+  assert.equal(
+    socialPromotion.promotionPlanSummary({ summary: '這是一個落地頁摘要' }),
+    '這是一個落地頁摘要',
+  );
+  assert.equal(socialPromotion.promotionAnchorText(null), '了解詳情');
+});
+
+test('發佈渠道：direct／draft／manual 與後台網址', () => {
+  assert.equal(
+    publishChannel.resolvePublishChannel({ adapter: 'beauty100', publish_mode: 'direct' }).mode,
+    'auto',
+  );
+  assert.equal(
+    publishChannel.resolvePublishChannel({ adapter: 'shopify', publish_mode: 'draft' }).mode,
+    'draft',
+  );
+  assert.equal(
+    publishChannel.resolvePublishChannel({ adapter: 'next_custom', publish_mode: 'direct' }).mode,
+    'auto',
+  );
+  assert.equal(
+    publishChannel.resolvePublishChannel({ adapter: 'manual', publish_mode: 'manual' }).mode,
+    'manual',
+  );
+  assert.equal(
+    publishChannel.resolvePublishChannel({ adapter: 'manual', publish_mode: 'manual', platform: 'framer' }).label,
+    'Framer 手動發佈',
+  );
+  assert.equal(
+    publishChannel.resolveManualPublishUrl({
+      adapter: 'wordpress',
+      domain: 'https://example.com/',
+    }),
+    'https://example.com/wp-admin',
+  );
+  assert.equal(
+    publishChannel.resolveManualPublishUrl({
+      adapter: 'shopify',
+      domain: 'https://shop.example.com',
+    }),
+    'https://shop.example.com/admin',
+  );
+  assert.equal(
+    publishChannel.resolveManualPublishUrl({
+      adapter: 'beauty100',
+      domain: 'https://www.beauty100-magazine.com',
+      manual_publish_url: 'https://admin.example.com/content',
+    }),
+    'https://admin.example.com/content',
+  );
+  assert.equal(
+    publishChannel.resolveManualPublishUrl({ adapter: 'manual', domain: null }),
+    null,
+  );
+});
+
+test('預估文章網址：Beauty100 用 /topics/{handle}，其他用 canonical／live', () => {
+  assert.equal(
+    publishChannel.plannedArticleUrl({
+      adapter: 'beauty100',
+      publish_mode: 'direct',
+      domain: 'https://www.beauty100-magazine.com',
+      article: { slug: 'hermes-lipstick', canonical: 'https://wrong.example/x' },
+      section: { external_id: 'trending-topics' },
+    }),
+    'https://www.beauty100-magazine.com/topics/hermes-lipstick',
+  );
+  assert.equal(
+    publishChannel.plannedArticleUrl({
+      adapter: 'shopify',
+      domain: 'https://shop.example.com',
+      article: { slug: 'a', canonical: 'https://shop.example.com/blogs/news/a' },
+    }),
+    'https://shop.example.com/blogs/news/a',
+  );
+  assert.equal(
+    publishChannel.plannedArticleUrl({
+      adapter: 'shopify',
+      article: { live_url: 'https://shop.example.com/blogs/news/live' },
+    }),
+    'https://shop.example.com/blogs/news/live',
+  );
 });
 
 report();

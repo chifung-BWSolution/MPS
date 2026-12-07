@@ -30,6 +30,11 @@ import {
 } from "../../../src/lib/contentSeoQa.ts";
 import { buildArticleJsonLd, renderMarkdownToHtml } from "../../../src/lib/contentGenerate.ts";
 import { getContentAdapter } from "../_shared/contentAdapters/index.ts";
+import { syncSocialCopiesForArticle } from "../_shared/contentSocialLinks.ts";
+import {
+  plannedArticleUrl,
+  resolvePublishChannel,
+} from "../../../src/lib/contentPublishChannel.ts";
 import { packageImagePath } from "../../../src/lib/contentMedia.ts";
 import {
   buildPackageMeta,
@@ -83,6 +88,9 @@ const ACTION_PERMISSIONS: Record<string, ContentAction> = {
   approve: "approve",
   reject: "approve",
   confirm: "approve",
+  reschedule: "approve",
+  manual_publish: "approve",
+  preflight: "view",
   build_package: "approve",
   manual_done: "write",
   retry: "approve",
@@ -323,16 +331,17 @@ async function loadExistingSlugs(
     .filter(Boolean);
 }
 
-/**
- * 伺服器端 SEO 硬閘門（PRD §9.3.3）。
- *
- * 工作室 UI 會即時計算並禁用 Confirm，但直接呼叫 API 也要擋下來：
- * approve／confirm 前重跑 evaluateSeoQa，硬檢查未過一律 409 qa_blocked。
- * 站點設定缺失時放行（狀態機與權限已驗），避免設定被歸檔後無法收尾。
- */
-async function assertSeoHardChecksPass(supabase: Db, article: ContentArticle): Promise<void> {
+async function evaluateArticleQa(
+  supabase: Db,
+  article: ContentArticle,
+): Promise<{
+  report: ReturnType<typeof evaluateSeoQa>;
+  site: ContentSite | null;
+  section: ContentSiteSection | null;
+  keyword: ContentKeyword | null;
+} | null> {
   const site = await loadSite(supabase, article.site_id);
-  if (!site) return;
+  if (!site) return null;
 
   const [keyword, section, existingSlugs] = await Promise.all([
     loadKeyword(supabase, article.keyword_id),
@@ -352,12 +361,24 @@ async function assertSeoHardChecksPass(supabase: Db, article: ContentArticle): P
       existingSlugs,
     }),
   );
+  return { report, site, section, keyword };
+}
 
-  if (!report.hardPassed) {
+/**
+ * 伺服器端 SEO 硬閘門（PRD §9.3.3）。
+ *
+ * 工作室 UI 會即時計算並禁用 Confirm，但直接呼叫 API 也要擋下來：
+ * approve／confirm 前重跑 evaluateSeoQa，硬檢查未過一律 409 qa_blocked。
+ * 站點設定缺失時放行（狀態機與權限已驗），避免設定被歸檔後無法收尾。
+ */
+async function assertSeoHardChecksPass(supabase: Db, article: ContentArticle): Promise<void> {
+  const result = await evaluateArticleQa(supabase, article);
+  if (!result) return;
+  if (!result.report.hardPassed) {
     throw new ActionError(
       409,
       "qa_blocked",
-      `SEO 硬檢查未過，不能批准：${blockingReasons(report).join("；")}`,
+      `SEO 硬檢查未過，不能批准：${blockingReasons(result.report).join("；")}`,
     );
   }
 }
@@ -963,6 +984,248 @@ async function confirmArticle(
   return okJson(updated);
 }
 
+/** 讀取／預檢：讓 UI 在批准前知道會不會被擋，也讓 content-social 一鍵排程先驗。 */
+async function preflightArticle(
+  supabase: Db,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const articleId = requireArticleId(body);
+  const article = await loadArticle(supabase, articleId);
+  const profile = await loadProfile(supabase, article.site_id);
+  const qa = await evaluateArticleQa(supabase, article);
+  const site = qa?.site ?? (await loadSite(supabase, article.site_id));
+  const adapter = site ? getContentAdapter(site.adapter) : null;
+  const channel = resolvePublishChannel({
+    adapter: site?.adapter,
+    publish_mode: site?.publish_mode,
+    platform: profile?.platform,
+  });
+  const planned = plannedArticleUrl({
+    adapter: site?.adapter,
+    publish_mode: site?.publish_mode,
+    domain: profile?.domain_url,
+    article,
+    section: qa?.section ?? null,
+  });
+
+  const blockers: string[] = [];
+  if (channel.mode === "auto") {
+    if (!site) {
+      blockers.push("找不到站點設定，不能自動發佈");
+    } else {
+      if (site.status !== "active") blockers.push("站點不是 active");
+      if (!adapter?.supports("direct")) {
+        blockers.push(`adapter「${site.adapter}」不支援 direct 自動發佈`);
+      }
+      if (adapter?.requiresCover && !article.cover_asset_id) {
+        blockers.push("這個站點發佈必須有封面；請先在工作室產生或上傳封面");
+      }
+      if (qa && !qa.report.hardPassed) {
+        blockers.push(...blockingReasons(qa.report));
+      }
+    }
+    if (!["pending_review", "changes_requested", "approved", "scheduled"].includes(article.status)) {
+      blockers.push(`文章狀態為 ${article.status}，不能自動排程`);
+    }
+  }
+
+  return okJson({
+    article_id: article.id,
+    site_id: article.site_id,
+    site_name: profile?.website_name ?? null,
+    status: article.status,
+    version: article.version,
+    adapter: site?.adapter ?? null,
+    publish_mode: site?.publish_mode ?? null,
+    channel,
+    planned_url: planned,
+    cover_required: Boolean(adapter?.requiresCover),
+    cover_present: Boolean(article.cover_asset_id),
+    qa_hard_passed: qa?.report.hardPassed ?? null,
+    scheduled_publish_at: article.scheduled_publish_at,
+    reviewed: isApprovedForPublish(article),
+    blockers,
+  });
+}
+
+/** 改期時先清掉舊的 queued publish job，避免舊時間提前發佈。 */
+async function cancelQueuedPublishJobs(supabase: Db, articleId: string): Promise<void> {
+  const { data, error } = await supabase
+    .from("content_jobs")
+    .select("id, payload")
+    .eq("type", "publish_article")
+    .eq("status", "queued")
+    .limit(500);
+  if (error) {
+    console.warn("content-publish: 讀取 queued publish jobs 失敗", dbError(error));
+    return;
+  }
+  const ids = (data ?? [])
+    .filter((row) => String((row as { payload?: { article_id?: unknown } }).payload?.article_id ?? "") === articleId)
+    .map((row) => String((row as { id: string }).id));
+  if (ids.length === 0) return;
+  const { error: updateError } = await supabase
+    .from("content_jobs")
+    .update({ status: "dead", last_error: "rescheduled_or_manual", finished_at: nowIso() })
+    .in("id", ids);
+  if (updateError) console.warn("content-publish: 取消舊 publish job 失敗", dbError(updateError));
+}
+
+/** 已批准／已排程文章改期；會先取消舊 job，再排新時間。 */
+async function rescheduleArticle(
+  supabase: Db,
+  actor: ContentActor,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const articleId = requireArticleId(body);
+  const expectedVersion = optionalExpectedVersion(body);
+  const article = await loadArticle(supabase, articleId);
+  assertVersion(article, expectedVersion);
+
+  if (article.status !== "approved" && article.status !== "scheduled") {
+    throw new ActionError(
+      409,
+      "invalid_transition",
+      `文章狀態為 ${article.status}，只有 approved／scheduled 可以改期`,
+    );
+  }
+  const scheduledRaw = text(body.scheduled_publish_at) || article.scheduled_publish_at || "";
+  if (!scheduledRaw) {
+    throw new ActionError(400, "missing_schedule", "改期必須有 scheduled_publish_at");
+  }
+  const scheduledDate = new Date(scheduledRaw);
+  if (Number.isNaN(scheduledDate.getTime())) {
+    throw new ActionError(400, "invalid_schedule", `scheduled_publish_at 不是合法時間：${scheduledRaw}`);
+  }
+
+  await assertSeoHardChecksPass(supabase, article);
+  await cancelQueuedPublishJobs(supabase, articleId);
+
+  const updated = await patchArticle(
+    supabase,
+    articleId,
+    {
+      status: "scheduled",
+      scheduled_publish_at: scheduledDate.toISOString(),
+      version: article.version + 1,
+    },
+    article.version,
+  );
+  const slot = await loadSlotForArticle(supabase, updated);
+  await syncSlotStatus(supabase, slot, "scheduled");
+  await writePublishLog(supabase, {
+    siteId: article.site_id,
+    articleId,
+    action: "confirm",
+    request: {
+      reschedule: true,
+      expected_version: expectedVersion,
+      scheduled_publish_at: scheduledDate.toISOString(),
+    },
+    response: { status: "scheduled" },
+    actorId: actorUserId(actor),
+  });
+  await enqueueJob(
+    supabase,
+    "publish_article",
+    {
+      article_id: articleId,
+      dedupe_key: `publish:${articleId}:v${updated.version}`,
+      scheduled_at: scheduledDate.toISOString(),
+    },
+    scheduledDate.toISOString(),
+  );
+  return okJson(updated);
+}
+
+const MANUAL_PUBLISHABLE_STATUSES: readonly ContentArticleStatus[] = [
+  "pending_review",
+  "changes_requested",
+  "approved",
+  "scheduled",
+  "publish_failed",
+  "verify_failed",
+];
+
+/**
+ * 管理員手動上線：人工已在平台發布後回填 URL，直接轉 manual_done。
+ * 會取消自動排程 job；worker 另有 terminal 狀態 guard，不會重複發佈。
+ */
+async function manualPublishArticle(
+  supabase: Db,
+  actor: ContentActor,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const articleId = requireArticleId(body);
+  const liveUrl = text(body.live_url);
+  if (!liveUrl || !isHttpUrl(liveUrl)) {
+    throw new ActionError(400, "invalid_live_url", "live_url 必填且必須是 http(s) 網址");
+  }
+  const article = await loadArticle(supabase, articleId);
+  if (!MANUAL_PUBLISHABLE_STATUSES.includes(article.status)) {
+    throw new ActionError(
+      409,
+      "invalid_transition",
+      `文章狀態為 ${article.status}，不能手動上線`,
+    );
+  }
+
+  const reviewerId = article.reviewer_id ?? actorUserId(actor);
+  if (!reviewerId) {
+    throw new ActionError(403, "actor_required", "手動上線需要具名使用者");
+  }
+  const approvedAt = article.approved_at ?? nowIso();
+  await cancelQueuedPublishJobs(supabase, articleId);
+
+  const publishedAt = nowIso();
+  const updated = await patchArticle(
+    supabase,
+    articleId,
+    {
+      status: "manual_done",
+      live_url: liveUrl,
+      manual_url: liveUrl,
+      published_at: publishedAt,
+      reviewer_id: reviewerId,
+      approved_at: approvedAt,
+      reason: null,
+      version: article.version + 1,
+    },
+    article.version,
+  );
+  const slot = await loadSlotForArticle(supabase, updated);
+  await syncSlotStatus(supabase, slot, "published");
+  try {
+    await syncSocialCopiesForArticle(supabase, articleId);
+  } catch (error) {
+    console.warn("content-publish: 手動上線後同步社媒文案失敗", errorMessage(error));
+  }
+
+  await writePublishLog(supabase, {
+    siteId: article.site_id,
+    articleId,
+    action: "manual_done",
+    request: { manual_publish: true, article_id: articleId, live_url: liveUrl },
+    response: { status: "manual_done", published_at: publishedAt, actor: actor.displayName },
+    url: liveUrl,
+    actorId: actorUserId(actor),
+  });
+  try {
+    await enqueueJob(
+      supabase,
+      "verify_publish",
+      {
+        article_id: articleId,
+        dedupe_key: `verify:${articleId}:v${updated.version}`,
+      },
+      nowIso(),
+    );
+  } catch (error) {
+    console.warn("content-publish: enqueue verify failed", errorMessage(error));
+  }
+  return okJson(updated);
+}
+
 /** build_package：手動產包（UI 按鈕），回 package_path + 1 小時 signed URL */
 async function buildPackageAction(
   supabase: Db,
@@ -1066,6 +1329,11 @@ async function manualDone(
 
   const slot = await loadSlotForArticle(supabase, updated);
   await syncSlotStatus(supabase, slot, "published");
+  try {
+    await syncSocialCopiesForArticle(supabase, articleId);
+  } catch (error) {
+    console.warn("content-publish: 主站連結寫入社媒文案失敗", error instanceof Error ? error.message : error);
+  }
 
   const log = await writePublishLog(supabase, {
     siteId: article.site_id,
@@ -1258,6 +1526,12 @@ async function handleAction(
       return rejectArticle(supabase, actor, body);
     case "confirm":
       return confirmArticle(supabase, actor, body);
+    case "reschedule":
+      return rescheduleArticle(supabase, actor, body);
+    case "manual_publish":
+      return manualPublishArticle(supabase, actor, body);
+    case "preflight":
+      return preflightArticle(supabase, body);
     case "build_package":
       return buildPackageAction(supabase, actor, body);
     case "manual_done":

@@ -2039,6 +2039,15 @@ async function runAutoPublishJob(
   const startedAt = Date.now();
   const previousStatus = article.status;
 
+  // 手動上線／取消後，即使 job 已進來也不可再發一次
+  const latest = await loadArticle(supabase, article.id);
+  if (
+    latest &&
+    ["manual_done", "cancelled", "published", "draft_published"].includes(latest.status)
+  ) {
+    return done({ skipped: `article_${latest.status}` });
+  }
+
   // 審核閘門（PRD §6.3 不變量 1）：只有真的留下 reviewer_id／approved_at 的文章才可以
   // 自動送到站點。不能只靠 UI；即使有人直接改 DB 狀態，也要在這裡擋下。
   if (!isApprovedForPublish(article)) {
@@ -2501,6 +2510,34 @@ async function runPublishArticleJob(ctx: JobContext): Promise<HandlerResult> {
   if (!article) throw new JobFailure("article_not_found", `找不到文章 ${articleId}`, false);
   if (["manual_done", "published", "cancelled", "draft_published"].includes(article.status)) {
     return done({ skipped: `article_${article.status}` });
+  }
+
+  // 改期保護：如果 job 帶的是舊時間，而文章已被改到更晚，這個 job 不能提前發。
+  const payloadScheduledAt = text((payload as Record<string, unknown>).scheduled_at);
+  if (payloadScheduledAt && article.scheduled_publish_at) {
+    const payloadTime = Date.parse(payloadScheduledAt);
+    const currentTime = Date.parse(article.scheduled_publish_at);
+    if (
+      Number.isFinite(payloadTime) &&
+      Number.isFinite(currentTime) &&
+      currentTime > payloadTime + 60_000
+    ) {
+      try {
+        await enqueueJob(
+          supabase,
+          "publish_article",
+          {
+            article_id: article.id,
+            dedupe_key: `publish:${article.id}:v${article.version}:${currentTime}`,
+            scheduled_at: article.scheduled_publish_at,
+          },
+          { runAt: article.scheduled_publish_at },
+        );
+      } catch (error) {
+        console.warn("content-worker: stale publish job 重排失敗", errorMessage(error));
+      }
+      return done({ rescheduled: article.scheduled_publish_at });
+    }
   }
 
   const site = await loadSite(supabase, article.site_id);

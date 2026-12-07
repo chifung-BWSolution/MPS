@@ -39,6 +39,7 @@ import { contentErrorMessage } from '@/lib/contentApi.ts';
 import { formatZoneDateTime } from '@/lib/contentFormat.ts';
 import type { ContentViewProps } from '@/lib/contentNavigation.ts';
 import { useSocialDirectory } from '@/hooks/useSocialDirectory';
+import { useContentSites } from '@/hooks/useContentSites';
 import {
   canArchiveSocialGroup,
   credentialExpiryLabel,
@@ -48,6 +49,11 @@ import {
   type SocialAccountWithGroups,
   type SocialGroupWithAccounts,
 } from '@/lib/contentSocialGroups.ts';
+import {
+  dailyGenerationLimitLabel,
+  promotionPlanSummary,
+  promotionStatus,
+} from '@/lib/contentSocialPromotion.ts';
 import { SOCIAL_OAUTH_MESSAGE, oauthProviderForPlatform } from '@/lib/contentSocialOAuth.ts';
 import { socialPlatformLabel } from '@/lib/contentSocialGenerate.ts';
 import type { CreateSocialAccountInput } from '@/lib/contentSocialApi.ts';
@@ -189,23 +195,34 @@ function AccountLine({
 
 function GroupCard({
   group,
+  siteName,
+  promotionAnalyzing,
   canWrite,
   onEditGroup,
   onRename,
   onArchive,
   onEditAccount,
   onOAuth,
+  onAnalyzePromotion,
 }: {
   group: SocialGroupWithAccounts;
+  siteName?: string | null;
+  promotionAnalyzing?: boolean;
   canWrite: boolean;
   onEditGroup: () => void;
   onRename: () => void;
   onArchive: () => void;
   onEditAccount: (account: SocialAccountWithGroups) => void;
   onOAuth: (account: SocialAccountWithGroups) => void;
+  onAnalyzePromotion?: () => void;
 }) {
   const health = summarizeGroupHealth(group.accounts);
   const description = (group.description || '').trim();
+  const promotion = promotionStatus(group);
+  const planSummary = promotionPlanSummary(group.promotion_plan);
+  const dailyLimit = dailyGenerationLimitLabel(group.daily_generation_limit);
+  const targetSiteLabel = siteName || group.target_site_id || null;
+  const hasPromotionUrl = Boolean((group.promotion_url || '').trim());
 
   return (
     <AccountsCard>
@@ -267,6 +284,76 @@ function GroupCard({
           </>
         }
       />
+
+      <div className="grid gap-2 border-t border-slate-100 bg-[#fbfdff] px-4 py-2.5 sm:grid-cols-3">
+        <div className="min-w-0">
+          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">目標主站</p>
+          <p className="mt-0.5 truncate text-[12px] font-semibold text-[#0d1a2d]" title={targetSiteLabel ?? undefined}>
+            {targetSiteLabel || '未指定（沿用舊邏輯）'}
+          </p>
+        </div>
+        <div className="min-w-0">
+          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">推廣連結</p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+            {!hasPromotionUrl ? (
+              <span className="text-[12px] text-muted-foreground">未設定</span>
+            ) : promotion === 'ready' ? (
+              <span className="rounded border border-teal-200 bg-teal-50 px-1.5 py-[1px] text-[10.5px] font-semibold text-teal-700">
+                已分析
+              </span>
+            ) : promotion === 'failed' ? (
+              <span className="rounded border border-rose-200 bg-rose-50 px-1.5 py-[1px] text-[10.5px] font-semibold text-rose-700">
+                分析失敗
+              </span>
+            ) : (
+              <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-[1px] text-[10.5px] font-semibold text-amber-700">
+                待分析
+              </span>
+            )}
+            {hasPromotionUrl && (
+              <a
+                href={group.promotion_url ?? undefined}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="truncate text-[11px] text-teal-700 underline-offset-2 hover:underline"
+                title={group.promotion_url ?? undefined}
+              >
+                開啟連結
+              </a>
+            )}
+            {hasPromotionUrl && canWrite && onAnalyzePromotion && (
+              <button
+                type="button"
+                disabled={promotionAnalyzing}
+                onClick={onAnalyzePromotion}
+                className="inline-flex items-center gap-1 rounded px-1.5 py-[1px] text-[10.5px] font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-teal-700 disabled:cursor-wait disabled:opacity-50"
+              >
+                {promotionAnalyzing ? <Loader2 size={10} className="animate-spin" /> : null}
+                {promotionAnalyzing ? '分析中' : '重新分析'}
+              </button>
+            )}
+          </div>
+          {planSummary && (
+            <p className="mt-1 line-clamp-2 text-[10.5px] leading-4 text-slate-500" title={planSummary}>
+              {planSummary}
+            </p>
+          )}
+          {promotion === 'failed' && group.promotion_analysis_error && (
+            <p className="mt-1 line-clamp-2 text-[10.5px] leading-4 text-rose-600" title={group.promotion_analysis_error}>
+              {group.promotion_analysis_error}
+            </p>
+          )}
+        </div>
+        <div className="min-w-0">
+          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">每日生成</p>
+          <p className="mt-0.5 text-[12px] font-semibold text-[#0d1a2d]">{dailyLimit}</p>
+          <p className="mt-0.5 text-[10.5px] leading-4 text-muted-foreground">
+            今日已產 {group.today_post_count ?? 0}
+            {group.daily_generation_limit ? ` / ${group.daily_generation_limit}` : ''} 篇
+            {group.daily_generation_limit ? '；到上限後當日不再自動產稿' : ''}
+          </p>
+        </div>
+      </div>
 
       <div className="divide-y divide-slate-100">
         {group.accounts.map((account) => (
@@ -406,7 +493,8 @@ function AccountsTable({
 
 export function SocialAccountsView({ route, navigate }: ContentViewProps) {
   const { systemUser } = useAuth();
-  const canWrite = can({ role: systemUser?.role ?? null }, 'write');
+  // 組／帳號管理屬站點層設定，只有管理層可改；寫手只能看與送審文章
+  const canWrite = can({ role: systemUser?.role ?? null }, 'manage_sites');
   const tab: AccountsTab = route.id === 'accounts' ? 'accounts' : 'groups';
   const setTab = (next: AccountsTab) => {
     navigate('social', 'accounts', next === 'accounts' ? 'accounts' : null);
@@ -421,6 +509,7 @@ export function SocialAccountsView({ route, navigate }: ContentViewProps) {
     refresh,
     createGroup,
     updateGroup,
+    analyzePromotion,
     setGroupArchived,
     addMembers,
     createAccounts,
@@ -456,6 +545,15 @@ export function SocialAccountsView({ route, navigate }: ContentViewProps) {
     () => (editAccountId ? accounts.find((account) => account.id === editAccountId) ?? null : null),
     [editAccountId, accounts],
   );
+
+  const { sites: contentSites } = useContentSites();
+  const siteNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const site of contentSites) {
+      map.set(site.website_profile_id, site.profile?.website_name?.trim() || site.website_profile_id);
+    }
+    return map;
+  }, [contentSites]);
 
   const credentialSummary = useMemo(() => summarizeCredentials(activeAccounts), [activeAccounts]);
 
@@ -548,11 +646,39 @@ export function SocialAccountsView({ route, navigate }: ContentViewProps) {
     let created = 0;
     let errors: { handle: string; message: string }[] = [];
 
-    if (payload.renameTo !== undefined || payload.description !== undefined) {
+    if (
+      payload.renameTo !== undefined ||
+      payload.description !== undefined ||
+      payload.targetSiteId !== undefined ||
+      payload.promotionUrl !== undefined ||
+      payload.dailyGenerationLimit !== undefined
+    ) {
       await updateGroup(groupId, {
         ...(payload.renameTo !== undefined ? { name: payload.renameTo } : {}),
         ...(payload.description !== undefined ? { description: payload.description } : {}),
+        ...(payload.targetSiteId !== undefined ? { targetSiteId: payload.targetSiteId } : {}),
+        ...(payload.promotionUrl !== undefined ? { promotionUrl: payload.promotionUrl } : {}),
+        ...(payload.dailyGenerationLimit !== undefined
+          ? { dailyGenerationLimit: payload.dailyGenerationLimit }
+          : {}),
       });
+    }
+    if (payload.analyzePromotion && payload.promotionUrl) {
+      toast.success('推廣連結已儲存', { description: '正在分析落地頁，完成後會顯示插入計畫。' });
+      void analyzePromotion(groupId)
+        .then((result) => {
+          toast.success('推廣連結分析完成', {
+            description: result.plan?.anchor_text
+              ? `建議錨文字：${result.plan.anchor_text}`
+              : '之後的文章與社媒文案會帶入這個連結。',
+          });
+        })
+        .catch((thrown) => {
+          toast.error('推廣連結分析失敗', { description: contentErrorMessage(thrown) });
+        });
+    }
+    for (const accountId of payload.reactivateAccountIds ?? []) {
+      await updateAccount(accountId, { archived: false });
     }
     if (payload.addAccountIds.length > 0) {
       await addMembers(groupId, payload.addAccountIds);
@@ -771,12 +897,27 @@ export function SocialAccountsView({ route, navigate }: ContentViewProps) {
           <GroupCard
             key={group.id}
             group={group}
+            siteName={group.target_site_id ? siteNameById.get(group.target_site_id) ?? group.target_site_id : null}
+            promotionAnalyzing={acting === `analyze_promotion:${group.id}`}
             canWrite={canWrite}
             onEditGroup={() => setEditorGroupId(group.id)}
             onRename={() => setRenameGroup(group)}
             onArchive={() => setArchiveGroup(group)}
             onEditAccount={(account) => setEditAccountId(account.id)}
             onOAuth={(account) => void handleStartOAuth(account.id)}
+            onAnalyzePromotion={() => {
+              void analyzePromotion(group.id)
+                .then((result) => {
+                  toast.success('推廣連結分析完成', {
+                    description: result.plan?.anchor_text
+                      ? `建議錨文字：${result.plan.anchor_text}`
+                      : '之後的文章與社媒文案會帶入這個連結。',
+                  });
+                })
+                .catch((thrown) => {
+                  toast.error('推廣連結分析失敗', { description: contentErrorMessage(thrown) });
+                });
+            }}
           />
         ))}
 

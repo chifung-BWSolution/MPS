@@ -42,12 +42,15 @@ import {
   hoursBetween,
   zoneTimeString,
 } from '@/lib/contentFormat.ts';
-import { platformOrder, socialPlatformLabel } from '@/lib/contentSocialGenerate.ts';
+import { platformOrder, socialPlatformLabel, nextPublishAtHkt } from '@/lib/contentSocialGenerate.ts';
 import { contentDomainLabel, truncateCopyPreview } from '@/lib/contentDomains.ts';
 import { ARTICLE_STATUS_LABEL } from '@/lib/contentState.ts';
 import type { ContentArticleStatus } from '@/lib/contentTypes.ts';
 import { ContentApiError, contentErrorMessage } from '@/lib/contentApi.ts';
 import type { ContentStatusTone } from '@/lib/contentState.ts';
+import { can } from '@/lib/contentPermissions.ts';
+import { useAuth } from '@/context/AuthContext';
+import { toZoneInputValue, fromZoneInputValue } from '@/lib/contentPlanner.ts';
 import { useSocialDesk } from '@/hooks/useSocialDesk';
 import type {
   SocialDeskEvent,
@@ -354,6 +357,7 @@ interface PostCardProps {
   post: SocialDeskPost;
   acting: string | null;
   copiedKey: string | null;
+  canApprove: boolean;
   onApprove: (post: SocialDeskPost) => void;
   onReject: (post: SocialDeskPost) => void;
   onMarkAll: (post: SocialDeskPost) => void;
@@ -367,6 +371,7 @@ function PostCard({
   post,
   acting,
   copiedKey,
+  canApprove,
   onApprove,
   onReject,
   onMarkAll,
@@ -466,7 +471,21 @@ function PostCard({
                 className="flex min-h-[168px] cursor-pointer flex-col rounded-md border border-teal-200 bg-[#fbfdff] px-2.5 py-2 text-left transition-colors hover:bg-white"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className="block text-[11.5px] font-bold text-[#0d1a2d]">網站發佈</span>
+                  <div className="min-w-0">
+                    <span className="block text-[11.5px] font-bold text-[#0d1a2d]">網站發佈</span>
+                    <span
+                      className={cn(
+                        'mt-0.5 inline-flex rounded border px-1.5 py-[1px] text-[9.5px] font-semibold',
+                        article.channel_mode === 'auto'
+                          ? 'border-teal-200 bg-teal-50 text-teal-700'
+                          : article.channel_mode === 'draft'
+                            ? 'border-blue-200 bg-blue-50 text-blue-700'
+                            : 'border-slate-200 bg-slate-50 text-slate-600',
+                      )}
+                    >
+                      {article.channel_label}
+                    </span>
+                  </div>
                   <button
                     type="button"
                     disabled={!preview.trim()}
@@ -632,29 +651,36 @@ function PostCard({
           交付頁
         </Button>
         {approvable ? (
-          <>
-            <Button
-              type="button"
-              size="sm"
-              disabled={!!acting}
-              onClick={() => onApprove(post)}
-              className="h-7 gap-1 bg-teal-600 px-2 text-[11px] hover:bg-teal-700"
-            >
-              {reviewBusy ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} strokeWidth={2.4} />}
-              通過並排期
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={!!acting}
-              onClick={() => onReject(post)}
-              className="h-7 gap-1 px-2 text-[11px] text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-            >
-              <X size={11} strokeWidth={2.4} />
-              駁回
-            </Button>
-          </>
+          canApprove ? (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                disabled={!!acting}
+                onClick={() => onApprove(post)}
+                className="h-7 gap-1 bg-teal-600 px-2 text-[11px] hover:bg-teal-700"
+              >
+                {reviewBusy ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} strokeWidth={2.4} />}
+                通過並排期
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!!acting}
+                onClick={() => onReject(post)}
+                className="h-7 gap-1 px-2 text-[11px] text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+              >
+                <X size={11} strokeWidth={2.4} />
+                駁回
+              </Button>
+            </>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700">
+              <AlertTriangle size={11} strokeWidth={2.2} />
+              等待管理層批准
+            </span>
+          )
         ) : deployable ? (
           <>
             {post.status === 'failed' ? (
@@ -729,12 +755,19 @@ export function SocialDeskView({ route, navigate }: ContentViewProps) {
     lastUpdatedAt,
   } = useSocialDesk();
 
+  const { systemUser } = useAuth();
+  const canApprove = can({ role: systemUser?.role ?? null }, 'approve');
+
   const [refreshing, setRefreshing] = useState(false);
 
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteTitle, setPasteTitle] = useState('');
   const [pasteUrl, setPasteUrl] = useState('');
   const [pasteSummary, setPasteSummary] = useState('');
+
+  const [approvePost, setApprovePost] = useState<SocialDeskPost | null>(null);
+  const [approveScheduleValue, setApproveScheduleValue] = useState('');
+  const [approveError, setApproveError] = useState<string | null>(null);
 
   const [rejectPost, setRejectPost] = useState<SocialDeskPost | null>(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -863,12 +896,32 @@ export function SocialDeskView({ route, navigate }: ContentViewProps) {
     }
   };
 
-  const handleApprove = async (post: SocialDeskPost) => {
+  const openApprove = (post: SocialDeskPost) => {
+    setApprovePost(post);
+    setApproveError(null);
+    setApproveScheduleValue(
+      toZoneInputValue(post.scheduled_at ?? nextPublishAtHkt(), HONG_KONG_TIME_ZONE),
+    );
+  };
+
+  const handleApprove = async () => {
+    if (!approvePost) return;
+    const iso = fromZoneInputValue(approveScheduleValue, HONG_KONG_TIME_ZONE);
+    if (!iso) {
+      toast.error('請選擇有效的排期時間');
+      return;
+    }
+    setApproveError(null);
     try {
-      await review(post.id, 'approve');
-      toast.success('已通過，排入待發佈');
+      await review(approvePost.id, 'approve', { scheduledAt: iso });
+      toast.success('已排期', {
+        description: 'Beauty100 等自動站會到點發佈；IG／FB／Threads 同一時間轉待手動。',
+      });
+      setApprovePost(null);
     } catch (thrown) {
-      toastError(thrown, '審核失敗');
+      const message = contentErrorMessage(thrown);
+      setApproveError(message || '批准失敗');
+      toast.error('批准失敗', { description: message });
     }
   };
 
@@ -1084,7 +1137,8 @@ export function SocialDeskView({ route, navigate }: ContentViewProps) {
                     post={post}
                     acting={acting}
                     copiedKey={copiedKey}
-                    onApprove={handleApprove}
+                    canApprove={canApprove}
+                    onApprove={openApprove}
                     onReject={(target) => {
                       setRejectPost(target);
                       setRejectReason('');
@@ -1254,6 +1308,108 @@ export function SocialDeskView({ route, navigate }: ContentViewProps) {
             >
               {creating ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} strokeWidth={2.4} />}
               加入並立即生成
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ---- 通過並排期 ---- */}
+      <Dialog
+        open={Boolean(approvePost)}
+        onOpenChange={(next) => {
+          if (acting === `review:${approvePost?.id ?? ''}`) return;
+          if (!next) {
+            setApprovePost(null);
+            setApproveError(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="text-[16px]">通過並排期</DialogTitle>
+            <DialogDescription className="text-[12px] leading-relaxed">
+              {approvePost?.title || '（未命名長文）'}
+              <br />
+              同一批的自動發佈網站文章會一起批准＋排程；SEO 硬檢查或封面未過會整批擋下。社交平台仍要人手貼，但文案會先帶好網站連結。
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2.5">
+            <label className="block">
+              <span className="text-[11px] font-semibold text-slate-600">排期時間（香港時間）</span>
+              <Input
+                type="datetime-local"
+                value={approveScheduleValue}
+                onChange={(event) => setApproveScheduleValue(event.target.value)}
+                className="mt-1 h-9 text-[12.5px]"
+              />
+            </label>
+
+            {approvePost && approvePost.site_articles.length > 0 ? (
+              <div className="rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50/60 px-2.5 py-2">
+                <p className="text-[11px] font-semibold text-slate-600">將一起處理的網站文章</p>
+                <ul className="mt-1 space-y-1">
+                  {approvePost.site_articles.map((article) => (
+                    <li key={article.article_id} className="flex items-start justify-between gap-2 text-[11.5px]">
+                      <span className="min-w-0 flex-1 truncate text-slate-700" title={article.title}>
+                        {article.title || article.article_id}
+                      </span>
+                      <span
+                        className={cn(
+                          'shrink-0 rounded border px-1.5 py-[1px] text-[10px] font-semibold',
+                          article.channel_mode === 'auto'
+                            ? 'border-teal-200 bg-teal-50 text-teal-700'
+                            : 'border-slate-200 bg-white text-slate-500',
+                        )}
+                      >
+                        {article.channel_label}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1 text-[10.5px] leading-4 text-muted-foreground">
+                  手動／草稿站的網站文章不會被自動批准，仍需進文章工作室處理。
+                </p>
+              </div>
+            ) : (
+              <p className="rounded-md border border-dashed border-slate-300 bg-white px-2.5 py-2 text-[11px] text-muted-foreground">
+                這批沒有關聯網站文章；只會排社交文案。
+              </p>
+            )}
+
+            {approveError && (
+              <div className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11.5px] leading-relaxed text-rose-700">
+                {approveError}
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={acting === `review:${approvePost?.id ?? ''}`}
+              onClick={() => {
+                setApprovePost(null);
+                setApproveError(null);
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={acting === `review:${approvePost?.id ?? ''}` || !approveScheduleValue}
+              onClick={() => void handleApprove()}
+              className="gap-1.5 bg-teal-600 hover:bg-teal-700"
+            >
+              {acting === `review:${approvePost?.id ?? ''}` ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <Check size={13} strokeWidth={2.4} />
+              )}
+              確認批准並排期
             </Button>
           </DialogFooter>
         </DialogContent>

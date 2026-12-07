@@ -14,6 +14,7 @@
  */
 
 import { platformOrder, type SocialPlatformKey } from './contentSocialGenerate.ts';
+import type { SocialPromotionPlan } from './contentSocialPromotion.ts';
 
 export type SocialLoginStatus = 'active' | 'expired' | 'unknown';
 
@@ -28,6 +29,18 @@ export interface SocialGroupRow {
   archived: boolean;
   created_at: string;
   updated_at: string;
+  /** 這組產稿要發佈的主站（content_sites.website_profile_id） */
+  target_site_id?: string | null;
+  /** 選填：每篇文章與社媒文案要帶入的推廣連結 */
+  promotion_url?: string | null;
+  /** 落地頁分析結果；null = 尚未分析 */
+  promotion_plan?: SocialPromotionPlan | null;
+  promotion_analyzed_at?: string | null;
+  promotion_analysis_error?: string | null;
+  /** 每日最多生成幾篇；0 = 不限 */
+  daily_generation_limit?: number;
+  /** 今日（HKT）已建立的稿件數；由目錄查詢附上，非 DB 欄位 */
+  today_post_count?: number;
 }
 
 export interface SocialAccountRow {
@@ -51,6 +64,8 @@ export interface SocialAccountRow {
   credential_expires_at?: string | null;
   credential_fingerprint?: string | null;
   credential_updated_at?: string | null;
+  /** Framer 主站：指向 content_sites.website_profile_id */
+  site_id?: string | null;
 }
 
 export interface SocialGroupMemberRow {
@@ -95,6 +110,7 @@ export const SOCIAL_PLATFORM_DOT: Record<string, string> = {
   facebook: 'bg-[#1877f2]',
   xiaohongshu: 'bg-[#ff2442]',
   youtube: 'bg-[#ff0000]',
+  framer: 'bg-[#111111]',
   other: 'bg-[#8a847b]',
 };
 
@@ -282,6 +298,8 @@ export interface BulkAccountRow {
   platform: SocialPlatformKey;
   handle: string;
   displayName: string | null;
+  /** 只在 platform=framer 時帶上已接入站點 */
+  siteId?: string | null;
 }
 
 export interface ParsedBulkAccounts {

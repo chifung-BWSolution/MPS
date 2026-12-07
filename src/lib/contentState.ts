@@ -27,17 +27,17 @@ type TransitionMap<S extends string> = Record<S, readonly S[]>;
 
 export const ARTICLE_TRANSITIONS: TransitionMap<ContentArticleStatus> = {
   draft: ['pending_review', 'cancelled', 'held'],
-  pending_review: ['approved', 'changes_requested', 'cancelled', 'held', 'draft'],
-  changes_requested: ['draft', 'pending_review', 'cancelled', 'held'],
+  pending_review: ['approved', 'changes_requested', 'cancelled', 'held', 'draft', 'manual_done'],
+  changes_requested: ['draft', 'pending_review', 'cancelled', 'held', 'manual_done'],
   held: ['draft', 'pending_review', 'cancelled', 'scheduled'],
-  approved: ['scheduled', 'cancelled', 'held'],
-  scheduled: ['publishing', 'cancelled', 'held', 'approved'],
+  approved: ['scheduled', 'cancelled', 'held', 'manual_done'],
+  scheduled: ['publishing', 'cancelled', 'held', 'approved', 'manual_done'],
   publishing: ['published', 'publish_failed', 'manual_done', 'draft_published'],
   // cancelled 也是「遠端刪除」的終態（worker 實際刪除成功後才會轉入）
   published: ['updating', 'verify_failed', 'cancelled'],
   updating: ['published', 'verify_failed', 'cancelled'],
-  publish_failed: ['scheduled', 'publishing', 'cancelled', 'held'],
-  verify_failed: ['published', 'updating', 'publish_failed', 'cancelled'],
+  publish_failed: ['scheduled', 'publishing', 'cancelled', 'held', 'manual_done'],
+  verify_failed: ['published', 'updating', 'publish_failed', 'cancelled', 'manual_done'],
   manual_done: [],
   draft_published: ['cancelled'],
   cancelled: [],

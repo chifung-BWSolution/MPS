@@ -645,6 +645,7 @@ interface SettingsDraft {
   tier: ContentTier;
   adapter: ContentAdapterName;
   publish_mode: ContentPublishMode;
+  manual_publish_url: string;
   locale: string;
   timezone: string;
   status: ContentSiteStatus;
@@ -657,6 +658,7 @@ function toSettingsDraft(site: ContentSiteWithProfile): SettingsDraft {
     tier: site.tier,
     adapter: site.adapter,
     publish_mode: site.publish_mode,
+    manual_publish_url: site.manual_publish_url ?? '',
     locale: site.locale,
     timezone: site.timezone,
     status: site.status,
@@ -898,6 +900,7 @@ function SettingsTab({
         tier: draft.tier,
         adapter: draft.adapter,
         publish_mode: draft.publish_mode,
+        manual_publish_url: draft.manual_publish_url.trim() || null,
         locale: draft.locale.trim(),
         timezone: draft.timezone,
         status: draft.status,
@@ -1150,6 +1153,19 @@ function SettingsTab({
               </Button>
             )}
             </div>
+          </Field>
+          <Field
+            label="手動發佈後台網址（選填）"
+            hint="「手動發佈」會開啟這個網址；Framer 填專案網址，Beauty100 填站方後台"
+            className="sm:col-span-2 lg:col-span-3"
+          >
+            <Input
+              value={draft.manual_publish_url}
+              onChange={(event) => update('manual_publish_url', event.target.value)}
+              placeholder="https://..."
+              disabled={!canManageSites}
+              className="h-9 bg-white text-[13px]"
+            />
           </Field>
           <Field label="備註（選填）" className="sm:col-span-2 lg:col-span-3">
             <Textarea
