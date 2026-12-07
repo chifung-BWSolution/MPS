@@ -89,9 +89,9 @@ async function handlePair(admin, body: Record<string, unknown>): Promise<Respons
   if (new Date(session.expires_at).getTime() <= Date.now()) {
     return error("code_expired", "配對碼已過期，請在 MPS 重新產生", 410);
   }
-  if (session.project_id && session.project_id !== projectId) {
-    return error("project_mismatch", "這個配對碼不屬於目前的 Framer 專案", 409);
-  }
+  // Framer's plugin API exposes a hashed project id, not the dashboard project id.
+  // The one-time code is already bound to a site target, so accept the plugin's
+  // opaque project id and store it for heartbeat matching.
 
   const token = randomToken();
   const tokenHash = await sha256Hex(token);
