@@ -8,7 +8,7 @@
  * 因此不得引入任何瀏覽器或 Node API。
  */
 
-import type { ContentDomainId, EditorialProfile, SiteStyleProfile } from './contentDomains.ts';
+import type { ContentDomainId, EditorialProfile, MediaManifest, SiteStyleProfile } from './contentDomains.ts';
 import type { SocialPromotionPlan } from './contentSocialPromotion.ts';
 
 // ============================================================
@@ -129,8 +129,19 @@ export interface ContentBrandVoice {
 export interface ContentSite {
   website_profile_id: string;
   tier: ContentTier;
-  /** 美妝 beauty／時尚 fashion；空陣列代表尚未選擇 */
+  /**
+   * @deprecated V2 起改用 primary_tag（主站固定標籤）。
+   * 舊欄位只保留讀取歷史資料，UI 不再以它作選項。
+   */
   domains: ContentDomainId[];
+  /** 主站固定標籤（每站恰好 1 個；所屬分組自動繼承並鎖定） */
+  primary_tag?: string | null;
+  /** 每日從熱點自動生成的主站文章上限（0 = 不限） */
+  daily_article_limit?: number;
+  /** 同主標籤下的受眾適配規則（選填） */
+  site_fit_rules?: string | null;
+  /** 官網主文可帶的站內統一推廣連結（選填） */
+  default_promotion_url?: string | null;
   editorial_profile: EditorialProfile;
   adapter: ContentAdapterName;
   publish_mode: ContentPublishMode;
@@ -388,6 +399,11 @@ export type ContentArticleStatus =
   | 'draft_published'
   | 'verify_failed';
 
+export type ContentArticleOrigin = 'hotspot' | 'seo_keyword' | 'manual';
+
+/** 主文來源（與 DB content_articles.origin 對齊） */
+export type ContentOrigin = ContentArticleOrigin;
+
 export interface ContentArticle {
   id: string;
   site_id: string;
@@ -408,6 +424,16 @@ export interface ContentArticle {
   json_ld: Record<string, unknown> | null;
   language: string;
   status: ContentArticleStatus;
+  /** V2：主文來源（hotspot／seo_keyword／manual） */
+  origin?: ContentOrigin;
+  /** V2：熱點主文對應的 content_hot_events.id */
+  event_id?: string | null;
+  /** V2：產文當下的主站固定標籤快照 */
+  primary_tag_snapshot?: string | null;
+  /** V2：主文封面與內文配圖槽位（單一真相源；分組分流共用） */
+  media_manifest?: MediaManifest | null;
+  /** V2：生成脈絡（模型、耗時、站點適配等） */
+  generation_meta?: Record<string, unknown>;
   version: number;
   author_id: string | null;
   reviewer_id: string | null;
@@ -580,7 +606,8 @@ export type ContentJobType =
   | 'send_digest'
   | 'generate_social'
   | 'delete_article'
-  | 'enrich_social_post';
+  | 'enrich_social_post'
+  | 'derive_social_distributions';
 
 export type ContentJobStatus = 'queued' | 'running' | 'done' | 'failed' | 'dead';
 
@@ -611,6 +638,7 @@ export interface ContentJobPayloads {
   generate_social: { event_id: string; dedupe_key?: string };
   delete_article: { article_id: string; reason?: string; dedupe_key?: string };
   enrich_social_post: { post_id: string; dedupe_key?: string };
+  derive_social_distributions: { article_id: string; group_ids?: string[]; stale_only?: boolean; dedupe_key?: string };
 }
 
 export interface ContentLlmUsage {

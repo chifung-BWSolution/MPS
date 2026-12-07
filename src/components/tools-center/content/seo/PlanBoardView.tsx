@@ -28,6 +28,7 @@ import {
   ExternalLink,
   KeyRound,
   Loader2,
+  MoreHorizontal,
   PauseCircle,
   RefreshCw,
   SkipForward,
@@ -35,7 +36,6 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ContentViewProps } from '@/lib/contentNavigation.ts';
-import { pageMeta } from '@/lib/contentNavigation.ts';
 import type { ContentSlot, ContentSiteWithProfile } from '@/lib/contentTypes.ts';
 import { can } from '@/lib/contentPermissions.ts';
 import {
@@ -75,7 +75,12 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import { ContentPageHeader } from '../shell/ContentPageHeader';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { ContentEmptyState } from '../shell/ContentEmptyState';
 import { ContentStatusPill } from '../shell/ContentStatusPill';
 import { SiteSelect } from '../shared/SiteSelect';
@@ -157,9 +162,9 @@ function buildCellIndex(
 }
 
 export function PlanBoardView({ route, navigate }: ContentViewProps) {
-  const meta = pageMeta(route);
   const { systemUser } = useAuth();
   const canEdit = can({ role: systemUser?.role ?? null }, 'write');
+  const canManage = can({ role: systemUser?.role ?? null }, 'manage_settings');
 
   const [selectedSiteId, setSelectedSiteId] = useState<string | null>(route.id ?? null);
   const [dayRange, setDayRange] = useState<DayRange>(14);
@@ -167,6 +172,7 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
   const [missingSlots, setMissingSlots] = useState<ContentSlot[]>([]);
   const [missingError, setMissingError] = useState<string | null>(null);
   const [openedMissing, setOpenedMissing] = useState<ContentSlot | null>(null);
+  const [missingOnly, setMissingOnly] = useState(route.focus === 'missing');
 
   const {
     sites,
@@ -194,8 +200,13 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
     setSelectedSiteId(route.id ?? null);
   }, [route.id]);
 
+  // 從「今日待辦 · 異常處理」帶著 focus=missing 進來時，直接展開缺關鍵字清單
+  useEffect(() => {
+    setMissingOnly(route.focus === 'missing');
+  }, [route.focus]);
+
   const loadMissing = useCallback(async () => {
-    if (route.focus !== 'missing') {
+    if (!missingOnly) {
       setMissingSlots([]);
       setMissingError(null);
       return;
@@ -216,7 +227,7 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
     }
     setMissingError(null);
     setMissingSlots((data ?? []) as ContentSlot[]);
-  }, [route.focus, selectedSiteId]);
+  }, [missingOnly, selectedSiteId]);
 
   useEffect(() => {
     void loadMissing();
@@ -267,16 +278,6 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
       down: visibleSites.filter((site) => site.health === 'down').length,
     };
   })();
-
-  const cadenceChips = useMemo(() => {
-    if (selectedSite) return [cadenceSummary(selectedSite.cadence)];
-    const unique = new Set<string>();
-    for (const site of activeSites) {
-      unique.add(cadenceSummary(site.cadence));
-      if (unique.size >= 3) break;
-    }
-    return [...unique];
-  }, [activeSites, selectedSite]);
 
   const openedSlots = useMemo(() => {
     if (!openedCell) return [];
@@ -360,7 +361,7 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
         <ContentEmptyState
           icon={CalendarDays}
           title="還沒有啟用中的站點"
-          description="排程表以站點為列。先接入站點、設定 cadence，cron 才會依頻率產生排程格。"
+          description="排程表以站點為列。先接入站點、設定更新頻率，系統才會依頻率安排時段。"
           action={<Button size="sm" onClick={() => navigate('seo', 'sites')}>前往站點清單</Button>}
         />
       );
@@ -370,17 +371,12 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
       return (
         <ContentEmptyState
           icon={CalendarDays}
-          title={selectedSiteId ? '這 30 天沒有這個站點的排程格' : '未來 30 天還沒有排程格'}
-          description={
-            <>
-              排程格由 cron 的 plan_slots job（每日 00:10）依 cadence 產生，或站點設定變更時重算。
-              可先用「預覽重算」在本機試算會新增幾格——這一步不會寫入資料庫。
-            </>
-          }
+          title={selectedSiteId ? '這 30 天沒有這個站點的排程' : '未來 30 天還沒有排程'}
+          description="系統每天清晨會依站點的更新頻率自動補齊時段，站點設定改變時也會重算。"
           action={
-            <Button size="sm" onClick={() => void handlePreview()} disabled={planning}>
-              {planning ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-              預覽重算
+            <Button size="sm" variant="outline" onClick={() => void handleRefresh()}>
+              <RefreshCw size={13} />
+              重新整理
             </Button>
           }
         />
@@ -458,10 +454,11 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
                         />
                       </div>
                       <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                        {site.tier} · {cadenceSummary(site.cadence)}
+                        {cadenceSummary(site.cadence)}
                       </div>
                       <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                        {domain || '未設定網域'} · {timezone}
+                        {domain || '未設定網域'}
+                        {timezone !== HONG_KONG_TIME_ZONE ? ` · ${timezone}` : ''}
                       </div>
                       {down && (
                         <>
@@ -598,188 +595,186 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
     : '';
 
   return (
-    <div className="space-y-4">
-      <ContentPageHeader
-        title={meta.label}
-        subtitle={meta.description}
-        actions={
-          <>
-            <Button size="sm" variant="outline" className="gap-1" onClick={() => navigate('seo', 'sites')}>
-              <ArrowLeft size={13} />
-              返回上頁
-            </Button>
-            <SiteSelect
-              value={selectedSiteId}
-              onChange={setSelectedSiteId}
-              sites={sites}
-              allowAll
-              placeholder="全部啟用站點"
-              className="w-[220px]"
-            />
-            <div className="inline-flex overflow-hidden rounded-md border border-[rgba(13,26,45,0.12)] bg-white">
-              {DAY_RANGE_OPTIONS.map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  onClick={() => setDayRange(option)}
-                  className={cn(
-                    'px-2.5 py-1.5 text-[12px] font-medium transition',
-                    dayRange === option
-                      ? 'bg-teal-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-50',
-                  )}
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 className="text-[17px] font-bold text-[#0d1a2d]">站點排程表</h1>
+          <p className="text-[11.5px] text-muted-foreground">
+            一眼看未來 {dayRange} 天每個站點什麼時候發，以及哪些時段還沒選關鍵字。
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <SiteSelect
+            value={selectedSiteId}
+            onChange={setSelectedSiteId}
+            sites={sites}
+            allowAll
+            placeholder="全部啟用站點"
+            className="w-[200px]"
+          />
+          <div className="inline-flex overflow-hidden rounded-md border border-[rgba(13,26,45,0.12)] bg-white">
+            {DAY_RANGE_OPTIONS.map((option) => (
+              <button
+                key={option}
+                type="button"
+                onClick={() => setDayRange(option)}
+                className={cn(
+                  'px-2.5 py-1.5 text-[11.5px] font-medium transition',
+                  dayRange === option ? 'bg-teal-600 text-white' : 'text-slate-600 hover:bg-slate-50',
+                )}
+              >
+                {option} 天
+              </button>
+            ))}
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            className={cn(
+              'gap-1 text-[11.5px]',
+              missingOnly && 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-50',
+            )}
+            onClick={() => setMissingOnly((current) => !current)}
+            title="只顯示還沒選關鍵字的排程時段"
+          >
+            <AlertTriangle size={12} />
+            只看缺關鍵字（{stats.missingKeyword}）
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void handleRefresh()}
+            title="重新整理排程表"
+          >
+            <RefreshCw size={13} />
+            重新整理
+          </Button>
+          {canManage && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" variant="ghost" className="h-8 w-8 px-0 text-slate-500" aria-label="更多">
+                  <MoreHorizontal size={15} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuItem
+                  className="text-[12px]"
+                  disabled={planning}
+                  onSelect={() => void handlePreview()}
                 >
-                  {option} 天
-                </button>
-              ))}
+                  <Sparkles size={12} className="mr-1.5" />
+                  試算會新增幾格（不寫入）
+                </DropdownMenuItem>
+                <DropdownMenuItem className="text-[12px]" onSelect={() => navigate('seo', 'sites')}>
+                  <ArrowLeft size={12} className="mr-1.5" />
+                  回站點清單
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11.5px] text-muted-foreground">
+        <span
+          className={cn(
+            'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5',
+            stats.missingKeyword > 0
+              ? 'border-amber-200 bg-amber-50 text-amber-700'
+              : 'border-slate-200 bg-white text-slate-500',
+          )}
+        >
+          <AlertTriangle size={12} />
+          缺關鍵字 {stats.missingKeyword}
+        </span>
+        <span
+          className={cn(
+            'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5',
+            stats.overdue > 0
+              ? 'border-rose-200 bg-rose-50 text-rose-700'
+              : 'border-slate-200 bg-white text-slate-500',
+          )}
+        >
+          <Clock size={12} />
+          審核逾期 {stats.overdue}
+        </span>
+        {stats.down > 0 && (
+          <span className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-rose-700">
+            <AlertOctagon size={12} />
+            站點異常 {stats.down}
+          </span>
+        )}
+        <span className="text-slate-400">未來 {dayRange} 天共 {slots.length} 個時段</span>
+        {selectedSite && displayTimezone !== HONG_KONG_TIME_ZONE && (
+          <span className="inline-flex items-center gap-1 text-slate-400">
+            <Clock size={11} /> 這個站點的時區是 {displayTimezone}
+          </span>
+        )}
+      </div>
+
+      {/* 管理員試算結果（只有真的按了才出現；一般運營看不到任何技術說明） */}
+      {planPreview && (
+        <div className="rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[12.5px] font-semibold text-[#0d1a2d]">
+              試算結果（尚未寫入）· 未來 {planPreview.horizonDays} 天
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[11.5px] text-slate-600">
+                會新增 <strong>{planPreview.totalWouldCreate}</strong> 個時段 · 已存在{' '}
+                {planPreview.totalExisting} 個
+              </span>
+              <Button size="sm" variant="ghost" className="h-7 px-2 text-[11.5px]" onClick={clearPlanPreview}>
+                收起
+              </Button>
+            </div>
+          </div>
+          <ul className="mt-1.5 space-y-1 text-[11.5px] text-slate-700">
+            {planPreview.scopes.map((scope) => (
+              <li key={scope.siteId} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-medium">{scope.siteName}</span>
+                <span>
+                  新增 <strong>{scope.wouldCreate}</strong> 個（共 {scope.total}，已存在 {scope.existing}）
+                </span>
+                {scope.skippedBlackout.length > 0 && (
+                  <span className="text-amber-700">略過 {scope.skippedBlackout.length} 天（不可發佈日）</span>
+                )}
+                {scope.warnings.length > 0 && (
+                  <span className="text-amber-700" title={scope.warnings.join('\n')}>
+                    {scope.warnings.length} 項提醒
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1.5 text-[10.5px] leading-relaxed text-slate-500">
+            這裡只是試算，資料庫沒有任何變更；系統會在每天清晨自動補齊未來 30 天，站點設定改變時也會重算。
+          </p>
+        </div>
+      )}
+
+      {missingOnly && (
+        <section className="rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[13.5px] font-bold text-amber-900">還沒選關鍵字的時段</h2>
+              <p className="mt-0.5 text-[11.5px] leading-relaxed text-amber-900/90">
+                點一個時段就能補上關鍵字；補好之後系統才會自動寫稿。
+              </p>
             </div>
             <Button
               size="sm"
               variant="outline"
-              onClick={() => void handleRefresh()}
-              title="重新整理排程表"
+              className="h-7 bg-white text-[11.5px]"
+              onClick={() => setMissingOnly(false)}
             >
-              <RefreshCw size={13} />
-              重新整理
-            </Button>
-            <Button size="sm" onClick={() => void handlePreview()} disabled={planning}>
-              {planning ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-              預覽重算
-            </Button>
-          </>
-        }
-        meta={
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5">
-              <Clock size={13} className="text-slate-400" />
-              時區：
-              <span className="font-medium text-slate-700">
-                {selectedSite ? displayTimezone : `各站時區（欄頭以 ${HONG_KONG_TIME_ZONE} 顯示）`}
-              </span>
-            </span>
-            <span className="inline-flex min-w-0 items-center gap-1.5">
-              <CalendarDays size={13} className="text-slate-400" />
-              cadence：
-              <span className="truncate font-medium text-slate-700">
-                {cadenceChips.length > 0
-                  ? cadenceChips.join(' ／ ')
-                  : '—'}
-                {!selectedSite && activeSites.length > cadenceChips.length
-                  ? ` 等 ${activeSites.length} 站`
-                  : ''}
-              </span>
-            </span>
-            <span
-              className={cn(
-                'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5',
-                stats.missingKeyword > 0
-                  ? 'border-amber-200 bg-amber-50 text-amber-700'
-                  : 'border-slate-200 bg-white text-slate-500',
-              )}
-            >
-              <AlertTriangle size={12} />
-              缺詞 {stats.missingKeyword}
-            </span>
-            <span
-              className={cn(
-                'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5',
-                stats.overdue > 0
-                  ? 'border-rose-200 bg-rose-50 text-rose-700'
-                  : 'border-slate-200 bg-white text-slate-500',
-              )}
-            >
-              <Clock size={12} />
-              審核逾期 {stats.overdue}
-            </span>
-            {stats.down > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-rose-700">
-                <AlertOctagon size={12} />
-                站點異常 {stats.down}
-              </span>
-            )}
-            <span className="text-slate-400">視窗內排程格 {slots.length} 個</span>
-          </div>
-        }
-      />
-
-      {/* 重算說明列：誠實標示「只預覽、不寫入」 */}
-      <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-4 py-3 shadow-card">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <p className="max-w-3xl text-[12px] leading-relaxed text-muted-foreground">
-            <span className="font-semibold text-[#0d1a2d]">關於「預覽重算」：</span>
-            排程格由背景工作產生（cron 每日 00:10 依 cadence upsert 未來 30 天，或站點設定變更時重算）。
-            目前後端沒有提供手動重算的 action，因此這裡的「預覽重算」只在本機用 planner 試算會新增幾格，
-            <span className="font-medium text-amber-700">不會寫入資料庫</span>
-            ；真正寫入由 cron／設定變更負責。
-          </p>
-          <div className="text-[12px] text-muted-foreground">
-            欄頭日期以 {selectedSite ? displayTimezone : HONG_KONG_TIME_ZONE} 顯示；每列依各站時區歸日。
-          </div>
-        </div>
-
-        {planPreview && (
-          <div className="mt-3 rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50/60 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-[13px] font-semibold text-[#0d1a2d]">
-                重算預覽（未寫入）· 未來 {planPreview.horizonDays} 天
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[12px] text-slate-600">
-                  將新增 <strong>{planPreview.totalWouldCreate}</strong> 格 · 已存在{' '}
-                  {planPreview.totalExisting} 格（冪等略過）
-                </span>
-                <Button size="sm" variant="ghost" onClick={clearPlanPreview}>
-                  收起
-                </Button>
-              </div>
-            </div>
-            <ul className="mt-2 space-y-1 text-[12px] text-slate-700">
-              {planPreview.scopes.map((scope) => (
-                <li key={scope.siteId} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="font-medium">{scope.siteName}</span>
-                  <span className="text-muted-foreground">{scope.timezone}</span>
-                  <span>
-                    將新增 <strong>{scope.wouldCreate}</strong> 格（planner 共 {scope.total}，已存在{' '}
-                    {scope.existing}）
-                  </span>
-                  {scope.skippedBlackout.length > 0 && (
-                    <span className="text-amber-700">
-                      黑名單日 {scope.skippedBlackout.length} 天
-                    </span>
-                  )}
-                  {scope.warnings.length > 0 && (
-                    <span className="text-amber-700" title={scope.warnings.join('\n')}>
-                      {scope.warnings.length} 項提醒
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-            <p className="mt-2 text-[11px] leading-relaxed text-amber-800">
-              以上只是本機試算結果，資料庫沒有任何變更。若需要立即重算，請等待 cron
-              下一輪或請管理員在站點設定變更後觸發。
-            </p>
-          </div>
-        )}
-      </div>
-
-      {route.focus === 'missing' && (
-        <section className="rounded-lg border border-amber-200 bg-amber-50/60 p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-[14px] font-bold text-[#0d1a2d]">缺關鍵字</h2>
-              <p className="mt-0.5 text-[12px] leading-relaxed text-amber-900">
-                這些排程格還沒有關鍵字。點一列即可補上，補完後才會進入生成。
-              </p>
-            </div>
-            <Button size="sm" variant="outline" className="h-7 bg-white text-[12px]" onClick={() => navigate('seo', 'plan', selectedSiteId)}>
-              查看完整排程
+              看全部排程
             </Button>
           </div>
           {missingError ? (
-            <p className="mt-2 text-[12px] text-rose-700">{missingError}</p>
+            <p className="mt-2 text-[11.5px] text-rose-700">{missingError}</p>
           ) : missingSlots.length === 0 ? (
-            <p className="mt-2 text-[12px] text-slate-600">目前沒有缺關鍵字的排程格。</p>
+            <p className="mt-2 text-[11.5px] text-slate-600">目前沒有缺關鍵字的時段，排程都準備好了。</p>
           ) : (
             <ul className="mt-2 divide-y divide-amber-100 overflow-hidden rounded-md border border-amber-100 bg-white">
               {missingSlots.map((slot) => {
@@ -792,14 +787,14 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
                       className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-amber-50"
                     >
                       <span className="min-w-0">
-                        <span className="block truncate text-[13px] font-semibold text-[#0d1a2d]">
+                        <span className="block truncate text-[12.5px] font-semibold text-[#0d1a2d]">
                           {site ? siteNameOf(site) : slot.site_id}
                         </span>
-                        <span className="text-[11.5px] text-muted-foreground">
+                        <span className="text-[11px] text-muted-foreground">
                           {formatZoneDateTime(slot.publish_at, siteTimezoneOf(site))} · {statusLabel('slot', slot.status)}
                         </span>
                       </span>
-                      <span className="shrink-0 text-[12px] font-semibold text-teal-700">補關鍵字</span>
+                      <span className="shrink-0 text-[11.5px] font-semibold text-teal-700">補關鍵字 →</span>
                     </button>
                   </li>
                 );
@@ -854,10 +849,17 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
           {openedMissing && (
             <>
               <SheetHeader>
-                <SheetTitle>補關鍵字</SheetTitle>
-                <SheetDescription>
-                  {siteNameOf(siteById.get(openedMissing.site_id))} ·{' '}
-                  {formatZoneDateTime(openedMissing.publish_at, siteTimezoneOf(siteById.get(openedMissing.site_id)))}
+                <SheetTitle>補上這個時段要寫的關鍵字</SheetTitle>
+                <SheetDescription className="space-y-1 text-[12px] leading-relaxed">
+                  <span className="block">
+                    ① 這篇預計 {formatZoneDateTime(
+                      openedMissing.publish_at,
+                      siteTimezoneOf(siteById.get(openedMissing.site_id)),
+                    )}{' '}
+                    發佈（{siteNameOf(siteById.get(openedMissing.site_id))}）
+                  </span>
+                  <span className="block">② 在下面選一個這篇要主打的主題關鍵字</span>
+                  <span className="block">③ 選好後系統就會自動寫稿，稿件會出現在「今日待辦 · 待審核」</span>
                 </SheetDescription>
               </SheetHeader>
               <div className="mt-4">

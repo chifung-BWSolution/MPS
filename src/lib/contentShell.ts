@@ -21,6 +21,7 @@ export type ContentShellPage =
   | 'accounts'
   | 'groups'
   | 'studio'
+  | 'review'
   | 'admin';
 
 export interface ContentShellRoute {
@@ -44,6 +45,7 @@ export const CONTENT_SHELL_PAGES: readonly ContentShellPage[] = [
   'accounts',
   'groups',
   'studio',
+  'review',
   'admin',
 ];
 
@@ -241,6 +243,10 @@ export function shellToLegacy(route: ContentShellRoute): ContentRoute {
     case 'studio':
       if (route.type === 'article') return { zone: 'seo', page: 'studio', id: route.id, focus: null };
       return { zone: 'social', page: 'studio', id: route.id, focus: null };
+    case 'review':
+      // 統一審核工作室由 ContentAutomationCenter 直接以 shell 路由渲染；
+      // 舊頁面若仍讀 legacy route，一律安全回今日待辦，不猜測 article/post id。
+      return { zone: 'social', page: 'overview', id: null, focus: null };
     case 'admin':
       if (route.tab === 'usage') return { zone: 'seo', page: 'usage', id: null, focus: null };
       if (route.tab === 'digest') return { zone: 'seo', page: 'digest', id: null, focus: null };

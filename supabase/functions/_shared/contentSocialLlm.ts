@@ -14,7 +14,7 @@ import {
   isValidGeneratedArticle,
   parseGeneratedArticle,
 } from "../../../src/lib/contentGenerate.ts";
-import type { ContentBrief } from "../../../src/lib/contentTypes.ts";
+import type { ContentBrief, ContentLlmUsageInfo } from "../../../src/lib/contentTypes.ts";
 import {
   buildImagePromptInstruction,
   imagePromptCopiesSource,
@@ -1147,4 +1147,366 @@ function geminiEmptyReason(raw: string): string {
   } catch {
     return "";
   }
+}
+
+// ============================================================
+// V2：主站固定標籤分類、站點受眾適配、Stage 2 分組分流文案
+//
+// 三支都走同一條 Gemini 路徑（postGemini），輸出 JSON，失敗一律安全退回：
+//   - classifyEventPrimaryTags：失敗回 []（呼叫端退回全部 active 站）
+//   - checkSiteAudienceFit：失敗預設放行（寧可多產一篇交人審，也不要漏稿）
+//   - deriveGroupSocialCopies：失敗拋 SocialLlmError（呼叫端 skip 該組，不影響其他組）
+// 契約：docs/content-social-v2-api-contract.md §3
+// ============================================================
+
+export interface PrimaryTagEventInput {
+  title: string;
+  summary: string | null;
+  url?: string | null;
+}
+
+const TAG_CLASSIFY_TIMEOUT_MS = 15_000;
+const SITE_FIT_TIMEOUT_MS = 15_000;
+/** Stage 2 單次 timeout（契約 §3 要求 45 秒） */
+const DERIVE_COPIES_TIMEOUT_MS = 45_000;
+/** Stage 2 給模型的主文正文上限：太長只會稀釋切角、拖慢回應。 */
+const DERIVE_BODY_LIMIT = 6_000;
+
+function asJsonRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/** 從模型輸出取出「只允許池內值」的字串陣列（去重、保留順序）。 */
+function pickAllowedTags(value: unknown, allowed: ReadonlySet<string>): string[] {
+  if (!Array.isArray(value)) return [];
+  const output: string[] = [];
+  for (const item of value) {
+    const text = typeof item === "string" ? item.trim() : "";
+    if (!text || !allowed.has(text) || output.includes(text)) continue;
+    output.push(text);
+  }
+  return output;
+}
+
+/**
+ * 依熱點標題／摘要，從「主站固定標籤池」挑出 1–2 個最相關的標籤。
+ * 沒有 key、標籤池為空或模型失敗都回空陣列，由呼叫端決定退回策略。
+ */
+export async function classifyEventPrimaryTags(
+  event: PrimaryTagEventInput,
+  activePrimaryTags: string[],
+): Promise<string[]> {
+  const pool = [...new Set(activePrimaryTags.map((tag) => (tag || "").trim()).filter(Boolean))];
+  if (!apiKey() || pool.length === 0) return [];
+
+  const prompt = [
+    "你是香港內容媒體的內容總編。請判斷以下熱點應該歸到哪些「主站固定標籤」。",
+    `可選標籤（只能從這裡選，不要發明新標籤）：${pool.join("、")}`,
+    "規則：只選最相關的 1–2 個；不確定就不要選；與這些主題都無關就回空陣列。",
+    "只輸出 JSON：{\"tags\":[\"美妝\"]}，不要 markdown，不要解釋。",
+    "",
+    `標題：${(event.title || "").slice(0, 200)}`,
+    `摘要：${(event.summary || "").slice(0, 400)}`,
+    event.url ? `連結：${event.url.slice(0, 300)}` : "",
+  ].filter(Boolean).join("\n");
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TAG_CLASSIFY_TIMEOUT_MS);
+  try {
+    const response = await postGemini({
+      model: DEFAULT_MODEL,
+      prompt,
+      temperature: 0.1,
+      maxOutputTokens: 512,
+      signal: controller.signal,
+      operation: "social_tag_classify",
+      thinking: false,
+    });
+    if (!response.ok || !response.text) return [];
+    const parsed = extractJson(response.text);
+    const record = asJsonRecord(parsed);
+    const raw = Array.isArray(parsed) ? parsed : record?.tags;
+    return pickAllowedTags(raw, new Set(pool));
+  } catch (error) {
+    console.warn(
+      `[content-social-llm] 主站標籤分類失敗，退回未分類：${error instanceof Error ? error.message : String(error)}`,
+    );
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export interface SiteFitEventInput {
+  title: string;
+  summary: string | null;
+}
+
+export interface SiteFitSiteInput {
+  name: string;
+  primary_tag: string;
+  site_fit_rules: string | null;
+  audience: string;
+  tone: string;
+  summary?: string | null;
+}
+
+export interface SiteFitResult {
+  fit: boolean;
+  reason: string;
+}
+
+/**
+ * 同主標籤多站時的受眾適配判斷（設計書 §3 #8）。
+ * 模型或網路失敗一律預設放行：寧可多產一篇給編輯退，也不要默默漏稿。
+ */
+export async function checkSiteAudienceFit(
+  event: SiteFitEventInput,
+  site: SiteFitSiteInput,
+): Promise<SiteFitResult> {
+  const rules = (site.site_fit_rules || "").trim();
+  if (!apiKey()) return { fit: true, reason: "缺少模型 key，預設放行" };
+
+  const prompt = [
+    "你是香港內容媒體的編輯總監。請判斷以下熱點是否適合發佈到指定主站。",
+    "",
+    "## 熱點",
+    `標題：${(event.title || "").slice(0, 200)}`,
+    `摘要：${(event.summary || "").slice(0, 400)}`,
+    "",
+    "## 主站",
+    `站名：${site.name}`,
+    `主站固定標籤：${site.primary_tag}`,
+    `讀者：${site.audience || "（未設定）"}`,
+    `語氣：${site.tone || "（未設定）"}`,
+    site.summary ? `站點內容方向：${site.summary.slice(0, 300)}` : "",
+    rules ? `受眾適配規則（必須遵守）：${rules.slice(0, 1_000)}` : "（沒有額外適配規則）",
+    "",
+    "判斷標準：只要題材與該站讀者、內容方向、適配規則有明顯衝突（例如學生暗瘡站收到高價熟齡醫美），就回 fit=false；",
+    "只是角度不同但主題仍相關，回 fit=true。",
+    "只輸出 JSON：{\"fit\":true,\"reason\":\"一句話說明\"}，不要 markdown，不要解釋。",
+  ].filter(Boolean).join("\n");
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SITE_FIT_TIMEOUT_MS);
+  try {
+    const response = await postGemini({
+      model: DEFAULT_MODEL,
+      prompt,
+      temperature: 0.1,
+      maxOutputTokens: 512,
+      signal: controller.signal,
+      operation: "social_site_fit",
+      thinking: false,
+    });
+    if (!response.ok || !response.text) {
+      return { fit: true, reason: "適配判斷沒有回應，預設放行" };
+    }
+    const record = asJsonRecord(extractJson(response.text));
+    const rawFit = record?.fit;
+    const fit = rawFit === true || rawFit === "true";
+    const reason = typeof record?.reason === "string" ? record.reason.trim().slice(0, 200) : "";
+    return { fit, reason: reason || (fit ? "主題與站點讀者相符" : "主題與站點讀者不符") };
+  } catch (error) {
+    console.warn(
+      `[content-social-llm] 站點受眾適配判斷失敗，預設放行：${error instanceof Error ? error.message : String(error)}`,
+    );
+    return { fit: true, reason: "適配判斷失敗，預設放行" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Stage 2 分組分流文案的輸入（契約 §3）。 */
+export interface DeriveGroupSocialCopiesInput {
+  article: {
+    title: string;
+    excerpt: string | null;
+    body_md: string;
+    primary_tag: string;
+  };
+  site: { id: string; name: string };
+  group: {
+    id: string;
+    name: string;
+    group_tags: string[];
+    group_angle_note: string | null;
+  };
+  promotion: { url: string; plan: SocialPromotionPlan | null } | null;
+  /** instagram / threads / facebook / xiaohongshu / youtube */
+  platforms: string[];
+  eventTitle?: string | null;
+  timeoutMs?: number;
+}
+
+export interface DeriveGroupSocialCopiesResult {
+  /** platform → 文案（含 hashtags，可多段） */
+  copies: Record<string, string>;
+  usage: ContentLlmUsageInfo | null;
+  model: string;
+}
+
+/** Stage 2 各平台的原生結構要求（沿用既有平台規則，改寫導流語境）。 */
+function derivePlatformRule(platform: string): string {
+  const base = PLATFORM_RULES[platform] || PLATFORM_RULES.other;
+  return `${base} 這是導流文案：結尾要自然引導讀者回主站看完整文章，但不要自行寫出網址。`;
+}
+
+function buildDeriveCopiesPrompt(input: DeriveGroupSocialCopiesInput): string {
+  const platforms = [...new Set(input.platforms.filter(Boolean))];
+  const body = (input.article.body_md || "").replace(/\r\n/g, "\n").slice(0, DERIVE_BODY_LIMIT);
+  const groupTags = input.group.group_tags.length > 0
+    ? input.group.group_tags.join("、")
+    : "（無額外切角標籤）";
+  const copySpec = platforms
+    .map((platform) => `  "${platform}": "${derivePlatformRule(platform)}"`)
+    .join(",\n");
+
+  return [
+    "你是香港美妝時尚媒體的資深社媒編輯。請把以下主站文章，改寫成該分組在各平台的導流文案。",
+    "",
+    "## 主站文章（唯一母本，長文與配圖都在主站）",
+    `標題：${input.article.title}`,
+    input.article.excerpt ? `摘要：${input.article.excerpt}` : "",
+    input.eventTitle ? `來源熱點：${input.eventTitle}` : "",
+    "正文節錄：",
+    body,
+    "",
+    "## 分流設定",
+    `所屬主站：${input.site.name}`,
+    `主站固定標籤（鎖定，不可改寫語義）：${input.article.primary_tag || "（未設定）"}`,
+    `本組名稱：${input.group.name}`,
+    `分組自訂標籤（改用這些切角）：${groupTags}`,
+    input.group.group_angle_note ? `分組受眾人設／口吻：${input.group.group_angle_note}` : "",
+    "",
+    "## 語言",
+    HK_WRITTEN_RULES,
+    "",
+    "## 平台清單與原生結構",
+    copySpec,
+    "",
+    "## 差異化要求（最重要）",
+    "- 每個平台必須有明顯不同的切入點、開場句與段落結構，不得整段照抄主文，也不得各平台共用同一句開場。",
+    "- 以主站固定標籤為底色，套用分組自訂標籤的受眾、語氣與場景改寫；不要偏離主站主題。",
+    "- 每則 80–200 字，可直接貼上；不要提到具體帳號名；不要自行寫出任何網址。",
+    "- 不要虛構價格、優惠、療效、名人或醫學聲稱。",
+    "",
+    ...(input.promotion?.url
+      ? [
+          ...promotionPromptLines(input.promotion),
+          "推廣連結只會由系統在文案後統一附上，你不需要也不可以自己寫出連結。",
+          "",
+        ]
+      : []),
+    "## 輸出 JSON（嚴格照 schema，不要 markdown 圍欄）",
+    JSON.stringify(
+      {
+        copies: Object.fromEntries(
+          platforms.map((platform) => [platform, "該平台的香港書面語導流文案"]),
+        ),
+      },
+      null,
+      2,
+    ),
+  ].filter((line) => line !== "").join("\n");
+}
+
+/**
+ * Stage 2：主文母本 × 主站固定標籤 × 分組自訂標籤 × 推廣連結
+ * → 逐平台差異化導流文案。缺平台時退回摘要（前端仍可渲染），不整體失敗。
+ *
+ * 失敗（超時／沒 key／非法 JSON）一律拋 SocialLlmError，由呼叫端 skip 該組。
+ */
+export async function deriveGroupSocialCopies(
+  input: DeriveGroupSocialCopiesInput,
+): Promise<DeriveGroupSocialCopiesResult> {
+  const platforms = [...new Set(input.platforms.filter(Boolean))];
+  if (platforms.length === 0) {
+    throw new SocialLlmError("no_platform", "這個分組沒有可用的社媒平台");
+  }
+  if (!apiKey()) {
+    throw new SocialLlmError("not_configured", "缺少社媒 Gemini API key，無法改寫分流文案");
+  }
+
+  const prompt = buildDeriveCopiesPrompt(input);
+  const budget = input.timeoutMs ?? DERIVE_COPIES_TIMEOUT_MS;
+  const deadline = Date.now() + budget;
+  let lastError: SocialLlmError | null = null;
+
+  // 同一模型最多試兩次（第一次格式不符時補提示重試），整體共用 45 秒預算。
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const remaining = deadline - Date.now();
+    if (remaining < 5_000) break;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.min(remaining, 40_000));
+    try {
+      const response = await postGemini({
+        model: DEFAULT_MODEL,
+        prompt,
+        temperature: attempt === 0 ? 0.75 : 0.55,
+        maxOutputTokens: 3_072,
+        signal: controller.signal,
+        operation: "social_derive_copies",
+        thinking: false,
+      });
+      if (!response.ok) {
+        const error = new SocialLlmError(
+          `http_${response.status}`,
+          `Gemini 回應 ${response.status}：${response.raw.slice(0, 200)}`,
+        );
+        if (modelIsBusy(response.status) && attempt === 0) {
+          lastError = error;
+          continue;
+        }
+        throw error;
+      }
+      const record = asJsonRecord(extractJson(response.text));
+      const rawCopies = asJsonRecord(record?.copies);
+      const copies: Record<string, string> = {};
+      for (const platform of platforms) {
+        const value = typeof rawCopies?.[platform] === "string"
+          ? String(rawCopies[platform]).trim()
+          : "";
+        // 缺平台 → 摘要退回（契約 §3：不得整體失敗）
+        copies[platform] = value
+          || (input.article.excerpt || input.article.title || "").trim().slice(0, 160);
+      }
+      if (Object.values(copies).every((copy) => !copy)) {
+        throw new SocialLlmError("invalid_copies", "Gemini 沒有回傳任何平台文案");
+      }
+      return {
+        copies,
+        usage: {
+          model: DEFAULT_MODEL,
+          tokens_in: response.tokensIn,
+          tokens_out: response.tokensOut,
+          cost_usd: 0,
+        },
+        model: DEFAULT_MODEL,
+      };
+    } catch (error) {
+      if (error instanceof SocialLlmError) {
+        lastError = error;
+        if ((error.code === "invalid_copies" || error.code === "bad_json") && attempt === 0) {
+          continue;
+        }
+        throw error;
+      }
+      if (error instanceof DOMException && error.name === "AbortError") {
+        lastError = new SocialLlmError("timeout", "Gemini 改寫分流文案逾時");
+        if (attempt === 0) continue;
+        throw lastError;
+      }
+      throw new SocialLlmError(
+        "network",
+        `Gemini 連線失敗：${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  throw lastError ?? new SocialLlmError("derive_failed", "Gemini 沒有回傳分流文案");
 }

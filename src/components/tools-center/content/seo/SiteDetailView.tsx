@@ -1,13 +1,12 @@
 /**
  * 站點詳情（M1-10、PRD §8.2.2、§9.1）
  *
- * 5 個分頁：設定／欄目／關鍵字／文章／健康。
- *   - 設定：tier/adapter/publish_mode/locale/timezone/status/notes、cadence 摘要、
- *           憑證（只顯示 fingerprint）、SEO 預設（內嵌 SeoDefaultsForm）
- *   - 欄目：新增／編輯／刪除（slug 全站唯一由後端把關）
- *   - 關鍵字：數量摘要 + 前 20 筆，可跳轉關鍵字庫
- *   - 文章：最近 20 篇，點擊進審核工作室
- *   - 健康：health／last_verified_at、檢查時間軸、測試連線入口
+ * 3 個分頁：基本與發佈設定／連線健康／網站文章與關鍵字。
+ *   - 基本與發佈設定：上層是日常營運（狀態、上線方式、主站固定標籤、每日主文上限、
+ *     選題適配規則、預設推廣連結、更新頻率、分類欄目、品牌語氣）；
+ *     下層「進階與技術設定」預設折疊，收納網站串接、憑證、SEO 範本與風格分析。
+ *   - 連線健康：大字白話狀態、立即重新測試、最近檢查紀錄。
+ *   - 網站文章與關鍵字：最近文章與前 20 筆關鍵字，可跳轉文章與關鍵字庫。
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -18,6 +17,7 @@ import {
   ArrowLeft,
   CalendarDays,
   CheckCircle2,
+  ChevronRight,
   DatabaseZap,
   ExternalLink,
   FileText,
@@ -38,9 +38,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { contentDomainLabel } from '@/lib/contentDomains.ts';
-import type { ContentDomainId } from '@/lib/contentDomains.ts';
-import { DomainPicker } from './DomainPicker';
+import { PrimaryTagPicker } from './PrimaryTagPicker';
 import { useAuth } from '@/context/AuthContext';
 import { can } from '@/lib/contentPermissions';
 import { Button } from '@/components/ui/button';
@@ -64,6 +62,12 @@ import {
 } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
+import { Switch } from '@/components/ui/switch';
+import {
   Table,
   TableBody,
   TableCell,
@@ -77,7 +81,6 @@ import { ContentStatusPill } from '../shell/ContentStatusPill';
 import {
   ADAPTER_LABEL,
   ADAPTER_OPTION_LABEL,
-  CADENCE_FREQUENCY_LABEL,
   CADENCE_FREQUENCY_OPTION_LABEL,
   PUBLISH_MODE_LABEL,
   PUBLISH_MODE_OPTION_LABEL,
@@ -104,6 +107,7 @@ import {
   truncateText,
 } from '@/lib/contentFormat';
 import { contentErrorMessage } from '@/lib/contentApi';
+import { isValidPromotionUrl } from '@/lib/contentSocialPromotion.ts';
 import {
   CONTENT_NOT_ENABLED_MESSAGE,
   type ContentArticleStatus,
@@ -129,7 +133,6 @@ import {
   LOCALE_OPTIONS,
   PUBLISH_MODE_OPTIONS,
   SECTION_TYPE_OPTIONS,
-  SITE_STATUS_OPTIONS,
   TIMEZONE_OPTIONS,
   TIER_OPTIONS,
   ADAPTER_OPTIONS,
@@ -209,52 +212,53 @@ function countSections(sections: ContentSiteSection[]): SectionCounts {
 
 function describeCheck(check: ContentSiteCheck): string {
   const detail = check.detail ?? {};
-  const error = typeof detail.error === 'string' ? detail.error : null;
   const adapterChecks = Array.isArray(detail.checks)
-    ? (detail.checks as Array<{ label?: unknown; ok?: unknown; detail?: unknown }>)
+    ? (detail.checks as Array<{ label?: unknown; ok?: unknown }>)
     : null;
   if (check.kind === 'adapter') {
-    if (detail.skipped) return '已略過（手動模式或沿用既有憑證檢查）';
-    if (Array.isArray(detail.expected_kinds) && detail.expected_kinds.length > 0) {
-      return `尚未設定 ${detail.expected_kinds.join('／')} 憑證`;
-    }
-    if (typeof detail.publish_mode === 'string' && !adapterChecks) {
-      return `不支援 ${detail.publish_mode} 模式`;
-    }
+    if (detail.skipped) return '已略過（手動複製發佈或沿用既有設定）';
     if (adapterChecks) {
       const failed = adapterChecks.filter((item) => item.ok !== true);
       if (failed.length > 0) {
-        return `失敗：${failed
-          .map((item) => (typeof item.label === 'string' ? item.label : '未知項目'))
-          .join('、')}`;
+        return `有 ${failed.length} 項網站串接檢查沒有通過`;
       }
-      return `${adapterChecks.length} 項連接檢查通過`;
+      return '網站串接檢查全部通過';
     }
+    if (!check.ok) return '網站串接還沒設定完成';
+    return '網站串接正常';
   }
   if (!check.ok) {
     if (Array.isArray(detail.missing) && detail.missing.length > 0) {
-      return `缺少：${detail.missing.join('、')}`;
+      return '還有一些必要設定沒有填完';
     }
     if (typeof detail.status === 'number') {
-      return `HTTP ${detail.status}${error ? `（${error}）` : ''}`;
+      return '網站暫時沒有正常回應';
     }
-    if (error) return `錯誤：${error}`;
-    if (detail.skipped) return '已略過（前一步失敗）';
-    return '檢查未通過';
+    if (detail.skipped) return '已略過（前一項沒有通過）';
+    return '這項檢查沒有通過';
   }
-  if (check.kind === 'domain' && typeof detail.status === 'number') {
-    return `HTTP ${detail.status}`;
-  }
+  if (check.kind === 'domain') return '網站首頁可以正常開啟';
   if (check.kind === 'sitemap' && typeof detail.url_count === 'number') {
-    return `網站地圖可用（${detail.url_count} 個頁面）`;
+    return `網站地圖可用（找到 ${detail.url_count} 個頁面）`;
   }
   if (check.kind === 'credential') {
-    if (detail.configured === false) return '未設定憑證（手動貼上可略）';
+    if (detail.configured === false) return '沒有設定憑證（手動複製發佈可略過）';
     if (Array.isArray(detail.verified) && detail.verified.length > 0) {
       return `已確認 ${detail.verified.length} 筆憑證可用`;
     }
+    return '憑證設定完成';
   }
+  if (check.kind === 'settings') return '必要設定都已填寫';
   return '通過';
+}
+
+/** 把測試結果裡殘留的技術字樣換成白話，避免直接暴露狀態碼或系統名稱。 */
+function plainTestDetail(detail: string | null | undefined): string {
+  if (!detail) return '沒有補充說明';
+  return String(detail)
+    .replace(/HTTP\s*\d{3}/gi, '網站回應異常')
+    .replace(/service_role|Edge Function|AES-256-GCM|JSON/gi, '系統設定')
+    .replace(/blog_articles/gi, '網站文章');
 }
 
 function Field({
@@ -338,17 +342,17 @@ function SeoDefaultsCard({
       <div className="flex flex-wrap items-center gap-2 px-4 py-3">
         <Sparkles size={14} className="text-teal-600" />
         <div className="min-w-0 flex-1">
-          <h3 className="text-[13.5px] font-bold text-[#0d1a2d]">SEO 預設</h3>
+          <h3 className="text-[13.5px] font-bold text-[#0d1a2d]">SEO 範本</h3>
           <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">
-            title／meta／slug／canonical／JSON-LD／字數內鏈／categoryMap；右側即時預覽「這篇將送出的內容」。
+            文章標題、摘要、網址與搜尋結構化資料的預設值；展開後可預覽「這篇將送出的內容」。
           </p>
         </div>
         <div className="flex items-center gap-1.5">
           <span className="hidden rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 sm:inline">
-            {defaults.titleTemplate || '（未設定模板）'}
+            {defaults.titleTemplate || '（未設定範本）'}
           </span>
           <Button size="sm" variant={open ? 'outline' : 'default'} onClick={() => setOpen((prev) => !prev)}>
-            {open ? '收起 SEO 預設' : '展開 SEO 預設'}
+            {open ? '收起 SEO 範本' : '展開 SEO 範本'}
           </Button>
         </div>
       </div>
@@ -459,7 +463,7 @@ function CredentialsCard({
         <div>
           <h3 className="text-[13.5px] font-bold text-[#0d1a2d]">憑證</h3>
           <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">
-            明文只在 Edge Function 內加密（AES-256-GCM），前端永不保存；儲存後只會看到末 4 碼指紋與到期日。
+            憑證只會在後端加密保存，前端不會留存；儲存後只看得到末 4 碼指紋與到期日。
           </p>
         </div>
       </header>
@@ -575,7 +579,7 @@ function CredentialsCard({
                   className="min-h-[150px] bg-white font-mono text-[11.5px] leading-relaxed"
                 />
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  帳號必須是 Beauty100 的 admin／marketing；JWT 只用來寫 `blog_articles` 與上傳封面。
+                  帳號必須是 Beauty100 的 admin／marketing；只用來寫入網站文章與上傳封面圖片。
                   若這個帳號停用或改密碼，請回來重存憑證。
                 </p>
               </>
@@ -648,7 +652,14 @@ interface SettingsDraft {
   timezone: string;
   status: ContentSiteStatus;
   notes: string;
-  domains: ContentDomainId[];
+  /** V2：主站固定標籤（單選、必填） */
+  primary_tag: string;
+  /** V2：每日主文自動上限（0 = 不限） */
+  daily_article_limit: number;
+  /** V2：選題適配規則（選填） */
+  site_fit_rules: string;
+  /** V2：站點預設推廣連結（選填，僅官網主文用） */
+  default_promotion_url: string;
 }
 
 function toSettingsDraft(site: ContentSiteWithProfile): SettingsDraft {
@@ -661,7 +672,10 @@ function toSettingsDraft(site: ContentSiteWithProfile): SettingsDraft {
     timezone: site.timezone,
     status: site.status,
     notes: site.notes ?? '',
-    domains: site.domains ?? [],
+    primary_tag: site.primary_tag ?? '',
+    daily_article_limit: site.daily_article_limit ?? 3,
+    site_fit_rules: site.site_fit_rules ?? '',
+    default_promotion_url: site.default_promotion_url ?? '',
   };
 }
 
@@ -713,7 +727,7 @@ function Beauty100ConnectionCard({
             : site.health === 'ok'
               ? { label: '已連接', tone: 'green' as const }
               : site.health === 'degraded'
-                ? { label: '連接正常（sitemap 警告）', tone: 'amber' as const }
+                ? { label: '連接正常（網站地圖有提醒）', tone: 'amber' as const }
                 : { label: '尚未測試', tone: 'slate' as const };
 
   return (
@@ -734,7 +748,7 @@ function Beauty100ConnectionCard({
         )}
         {!externalId && (
           <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600">
-            未指定欄目，預設 trending-topics
+            未指定欄目，會放到預設分類
           </span>
         )}
       </header>
@@ -749,7 +763,7 @@ function Beauty100ConnectionCard({
             {category === 'trending-topics' ? '（焦點話題）' : ''}
           </p>
           <p className="mt-0.5 text-[11px] text-slate-500">
-            文章會出現在 Beauty100 的 /topics 列表，詳情網址 /topics/文章代稱
+            文章會出現在 Beauty100 的話題列表，連結由系統自動產生。
           </p>
         </div>
 
@@ -806,7 +820,7 @@ function Beauty100ConnectionCard({
             </a>
           ) : (
             <p className="mt-0.5 text-[11.5px] text-amber-700">
-              站點主檔沒有 domain_url，無法組出文章網址。
+              站點主檔沒有填官網網址，無法組出文章連結。
             </p>
           )}
         </div>
@@ -840,7 +854,7 @@ function Beauty100ConnectionCard({
           </a>
         )}
         <span className="text-[11px] text-slate-500">
-          測試會真的登入、讀 `blog_articles`、上傳／刪除一個 probe 檔。
+          測試會實際登入、讀取網站文章，並上傳／刪除一個檢查檔。
         </span>
       </div>
     </section>
@@ -872,6 +886,7 @@ function SettingsTab({
   const [saving, setSaving] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [requestingDistill, setRequestingDistill] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   // 只在站點設定真的變更（updated_at 由 DB trigger 更新）時重置表單，
   // 避免「儲存憑證／測試連線」的 refresh 把使用者尚未儲存的編輯洗掉。
   const siteVersion = `${site.website_profile_id}:${site.updated_at}`;
@@ -892,6 +907,18 @@ function SettingsTab({
       toast.error('沒有儲存站點設定的權限');
       return;
     }
+    const primaryTag = draft.primary_tag.trim();
+    if (!primaryTag) {
+      toast.error('請先選擇主站固定標籤', {
+        description: '每個主站固定配置 1 個主題標籤；未設定時不會參與自動生成與分組分流。',
+      });
+      return;
+    }
+    const promotionUrl = draft.default_promotion_url.trim();
+    if (promotionUrl && !isValidPromotionUrl(promotionUrl)) {
+      toast.error('站點預設推廣連結必須是有效的 http(s) 網址');
+      return;
+    }
     setSaving(true);
     try {
       await saveSite(site.website_profile_id, {
@@ -903,12 +930,19 @@ function SettingsTab({
         timezone: draft.timezone,
         status: draft.status,
         notes: draft.notes.trim() || null,
-        domains: draft.domains,
+        primary_tag: primaryTag,
+        daily_article_limit: Math.min(50, Math.max(0, Math.trunc(draft.daily_article_limit))),
+        site_fit_rules: draft.site_fit_rules.trim().slice(0, 1000) || null,
+        default_promotion_url: promotionUrl || null,
       });
       const analysis = await analyzeSite(site.website_profile_id, {
-        preserveDomains: draft.domains.length > 0,
+        preserveDomains: site.domains.length > 0,
       });
-      toast.success('站點設定已儲存');
+      toast.success('站點設定已儲存', {
+        description: `主站固定標籤：🔒 ${primaryTag}；每日主文上限：${
+          draft.daily_article_limit > 0 ? `${draft.daily_article_limit} 篇` : '不限'
+        }`,
+      });
       if (analysis.warning) {
         toast.message('文章方向分析未完成', { description: analysis.warning });
       }
@@ -920,77 +954,74 @@ function SettingsTab({
     }
   };
 
+  const brandVoice = site.brand_voice;
+  const bannedWords = (brandVoice?.bannedWords ?? []).filter((word) => word.trim().length > 0);
+  const style = site.editorial_profile.style;
+  const styleRequest = site.editorial_profile.styleDistillRequest;
+
+  const saveButtons = (
+    <div className="flex items-center gap-1.5">
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-7 px-2 text-[11.5px]"
+        onClick={() => setDraft(toSettingsDraft(site))}
+        disabled={!dirty || saving}
+      >
+        還原
+      </Button>
+      <Button
+        size="sm"
+        className="h-7 gap-1.5 px-2.5 text-[11.5px]"
+        onClick={() => void handleSave()}
+        disabled={!canManageSites || saving || !dirty}
+      >
+        {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
+        儲存設定
+      </Button>
+    </div>
+  );
+
   return (
     <div className="space-y-3">
       <section className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-4 shadow-card">
         <header className="mb-3 flex flex-wrap items-center gap-2">
           <Settings2 size={14} className="text-teal-600" />
-          <h3 className="text-[13.5px] font-bold text-[#0d1a2d]">站點設定</h3>
+          <h3 className="text-[13.5px] font-bold text-[#0d1a2d]">營運設定</h3>
           {dirty && (
             <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-700">
               有未儲存的變更
             </span>
           )}
-          <div className="ml-auto flex items-center gap-1.5">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-7 px-2 text-[11.5px]"
-              onClick={() => setDraft(toSettingsDraft(site))}
-              disabled={!dirty || saving}
-            >
-              還原
-            </Button>
-            <Button
-              size="sm"
-              className="h-7 gap-1.5 px-2.5 text-[11.5px]"
-              onClick={() => void handleSave()}
-              disabled={!canManageSites || saving || !dirty}
-            >
-              {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
-              儲存設定
-            </Button>
-          </div>
+          <div className="ml-auto">{saveButtons}</div>
         </header>
 
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="站點等級（Tier）" hint="等級越高，系統越優先安排產出">
-            <Select
-              value={draft.tier}
-              onValueChange={(value) => update('tier', value as ContentTier)}
-              disabled={!canManageSites}
-            >
-              <SelectTrigger className="h-9 bg-white text-[13px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {TIER_OPTIONS.map((option) => (
-                  <SelectItem key={option} value={option}>
-                    {TIER_OPTION_LABEL[option] ?? TIER_LABEL[option] ?? option}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <Field label="營運狀態" hint="暫停後就不會排程與自動生成，既有文章會保留">
+            <div className="flex h-9 items-center gap-2 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2.5">
+              <Switch
+                checked={draft.status === 'active'}
+                onCheckedChange={(checked) => update('status', checked ? 'active' : 'paused')}
+                disabled={!canManageSites || draft.status === 'archived'}
+                aria-label="營運狀態"
+              />
+              <span className="text-[12.5px] font-semibold text-slate-700">
+                {SITE_STATUS_LABEL[draft.status]}
+              </span>
+              {draft.status === 'archived' && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="ml-auto h-6 px-2 text-[11px]"
+                  disabled={!canManageSites}
+                  onClick={() => update('status', 'active')}
+                >
+                  恢復營運
+                </Button>
+              )}
+            </div>
           </Field>
-          <Field label="發佈方式（Adapter）" hint="先選「手動內容」；接好網站 API 再改自動">
-            <Select
-              value={draft.adapter}
-              onValueChange={(value) => update('adapter', value as ContentAdapterName)}
-              disabled={!canManageSites}
-            >
-              <SelectTrigger className="h-9 bg-white text-[13px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ADAPTER_OPTIONS.map((option) => (
-                  <SelectItem key={option} value={option}>
-                    {ADAPTER_OPTION_LABEL[option] ?? ADAPTER_LABEL[option] ?? option}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="上線方式">
+          <Field label="上線方式" hint="自動發佈需要網站的串接設定完成">
             <Select
               value={draft.publish_mode}
               onValueChange={(value) => update('publish_mode', value as ContentPublishMode)}
@@ -1008,191 +1039,125 @@ function SettingsTab({
               </SelectContent>
             </Select>
           </Field>
-          <Field label="網站語言">
-            <Select
-              value={draft.locale}
-              onValueChange={(value) => update('locale', value)}
+        </div>
+
+        <div className="mt-3">
+          <Field
+            label="主站固定標籤（必填）"
+            hint="每個主站固定配置 1 個主題標籤，所有綁定此站的社媒分組都會自動鎖定繼承，不可在分組內刪除。"
+          >
+            <PrimaryTagPicker
+              value={draft.primary_tag || null}
               disabled={!canManageSites}
-            >
-              <SelectTrigger className="h-9 bg-white text-[13px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {LOCALE_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="網站時區">
-            <Select
-              value={draft.timezone}
-              onValueChange={(value) => update('timezone', value)}
-              disabled={!canManageSites}
-            >
-              <SelectTrigger className="h-9 bg-white text-[13px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {TIMEZONE_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="營運狀態">
-            <Select
-              value={draft.status}
-              onValueChange={(value) => update('status', value as ContentSiteStatus)}
-              disabled={!canManageSites}
-            >
-              <SelectTrigger className="h-9 bg-white text-[13px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {SITE_STATUS_OPTIONS.map((option) => (
-                  <SelectItem key={option} value={option}>
-                    {SITE_STATUS_LABEL[option]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="內容領域" hint="留空再儲存，會改由模型判斷美妝或時尚" className="sm:col-span-2 lg:col-span-3">
-            <DomainPicker
-              value={draft.domains}
-              disabled={!canManageSites}
-              onChange={(next) => update('domains', next)}
+              onChange={(label) => update('primary_tag', label)}
             />
             <p className="mt-2 text-[11.5px] leading-relaxed text-muted-foreground">
               {site.editorial_profile.articlesAvailable
                 ? `已讀 ${site.editorial_profile.articlesRead} 篇。${site.editorial_profile.summary || site.editorial_profile.preferences || '已記錄文章方向。'}`
                 : site.editorial_profile.note || '尚未分析站內文章。'}
-              {site.domains.length > 0 && (
-                <span>
-                  {' '}
-                  目前領域：{site.domains.map((id) => contentDomainLabel(id)).filter(Boolean).join('、')}
-                  {site.editorial_profile.domainSource === 'llm' ? '（模型判斷）' : '（手動）'}
-                </span>
-              )}
-              {site.editorial_profile.style && (
-                <span className="mt-1 block text-teal-700">
-                  已寫入蒸餾風格（{site.editorial_profile.style.source.articlesAnalyzed || '?'} 篇訓練量測
-                  {site.editorial_profile.style.length.targetMinChars > 0 &&
-                    `，產稿目標 ${site.editorial_profile.style.length.targetMinChars}–${site.editorial_profile.style.length.targetMaxChars} 字`}
-                  ，每篇 {site.editorial_profile.style.images.perArticleMin}–{site.editorial_profile.style.images.perArticleMax} 張圖）。
-                  這列只表示 style 已在資料裡。重新分析只更新淺層摘要，不會覆蓋蒸餾結果，也不能代替 site-style-distill。
-                </span>
-              )}
-              {!site.editorial_profile.style && site.editorial_profile.styleDistillRequest && (
-                <span className="mt-1 block text-amber-800">
-                  深度蒸餾待執行（{site.editorial_profile.styleDistillRequest.requestedAt.slice(0, 16).replace('T', ' ')} 記下）。
-                  重新分析只更新文章方向，不會寫入風格。請用 site-style-distill skill 做 8 篇訓練與 4 篇封存。
-                </span>
-              )}
             </p>
-            <div className="mt-2 flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 px-2 text-[11.5px]"
-              disabled={!canManageSites || analyzing || dirty}
-              title={dirty ? '請先儲存領域變更' : '重新閱讀最近文章並更新文章方向。這不是深度蒸餾。'}
-              onClick={() => {
-                setAnalyzing(true);
-                void analyzeSite(site.website_profile_id, {
-                  preserveDomains: site.domains.length > 0,
-                })
-                  .then(async (analysis) => {
-                    if (analysis.warning) {
-                      toast.message('重新分析完成，但有提醒', { description: analysis.warning });
-                    } else {
-                      toast.success('已更新文章方向');
-                    }
-                    await onRefresh();
-                  })
-                  .catch((thrown) => {
-                    toast.error('重新分析失敗', { description: contentErrorMessage(thrown) });
-                  })
-                  .finally(() => setAnalyzing(false));
-              }}
-            >
-              {analyzing ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
-              重新分析
-            </Button>
-            {!site.editorial_profile.style && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 px-2 text-[11.5px]"
-                disabled={!canManageSites || requestingDistill}
-                title="只記下深度蒸餾待執行，不讀文章、不寫入風格"
-                onClick={() => {
-                  setRequestingDistill(true);
-                  void requestStyleDistill(site.website_profile_id, 'manual')
-                    .then(async (result) => {
-                      toast.message('深度蒸餾尚未執行', { description: result.message });
-                      await onRefresh();
-                    })
-                    .catch((thrown) => {
-                      toast.error('無法記下深度蒸餾要求', { description: contentErrorMessage(thrown) });
-                    })
-                    .finally(() => setRequestingDistill(false));
+          </Field>
+        </div>
+
+        <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+          <Field label="每日主文自動上限" hint="每天從熱點自動生成幾篇主文；0 = 不限（預設 3）">
+            <div className="flex items-center gap-2">
+              <Input
+                type="number"
+                min={0}
+                max={50}
+                step={1}
+                value={draft.daily_article_limit}
+                disabled={!canManageSites}
+                onChange={(event) => {
+                  const parsed = Number(event.target.value);
+                  update(
+                    'daily_article_limit',
+                    Number.isFinite(parsed) ? Math.min(50, Math.max(0, Math.trunc(parsed))) : 0,
+                  );
                 }}
-              >
-                {requestingDistill ? <Loader2 size={12} className="animate-spin" /> : null}
-                要求深度蒸餾
-              </Button>
-            )}
+                className="h-9 w-24 bg-white text-[13px]"
+                aria-label="每日主文自動上限"
+              />
+              <span className="text-[11.5px] text-muted-foreground">
+                {draft.daily_article_limit > 0 ? `每日最多 ${draft.daily_article_limit} 篇` : '不限篇數'}
+              </span>
             </div>
           </Field>
-          <Field
-            label="手動發佈後台網址（選填）"
-            hint="「手動發佈」會開啟這個網址；Framer 填專案網址，Beauty100 填站方後台"
-            className="sm:col-span-2 lg:col-span-3"
-          >
+          <Field label="站點預設推廣連結（選填）" hint="僅注入官網主文；分組推廣連結請在分組設定，不會互相污染">
             <Input
-              value={draft.manual_publish_url}
-              onChange={(event) => update('manual_publish_url', event.target.value)}
-              placeholder="https://..."
+              type="url"
+              value={draft.default_promotion_url}
               disabled={!canManageSites}
+              onChange={(event) => update('default_promotion_url', event.target.value)}
+              placeholder="https://example.com/landing"
               className="h-9 bg-white text-[13px]"
-            />
-          </Field>
-          <Field label="備註（選填）" className="sm:col-span-2 lg:col-span-3">
-            <Textarea
-              value={draft.notes}
-              onChange={(event) => update('notes', event.target.value)}
-              placeholder="給團隊看的站點備註：聯絡人、特殊規則、契約限制…"
-              disabled={!canManageSites}
-              className="min-h-[56px] bg-white text-[13px]"
+              aria-label="站點預設推廣連結"
             />
           </Field>
         </div>
-      </section>
 
-      {looksLikeBeauty100Site(site) && (
-        <Beauty100ConnectionCard
-          site={site}
-          sections={sections}
-          credentials={credentials}
-          testing={testing}
-          onTest={onTest}
-        />
-      )}
+        <div className="mt-3">
+          <Field
+            label="選題適配規則（選填）"
+            hint="同一主標籤下有多個站點時，用這段規則判斷熱點是否適合本站（例如：僅接青少年暗瘡、控油與平價溫和保養，排除熟齡專櫃抗老）。"
+          >
+            <Textarea
+              value={draft.site_fit_rules}
+              disabled={!canManageSites}
+              onChange={(event) => update('site_fit_rules', event.target.value.slice(0, 1000))}
+              rows={3}
+              placeholder="例如：只接學生／暗瘡／平價控油護膚題材；成熟抗老、專櫃高價產品一律跳過。"
+              className="bg-white text-[12.5px]"
+              aria-label="選題適配規則"
+            />
+          </Field>
+        </div>
+
+        <div className="mt-3 rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50/60 px-3 py-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Sparkles size={12} className="text-teal-600" />
+            <p className="text-[12px] font-semibold text-[#0d1a2d]">品牌語氣與禁用詞</p>
+            <span className="text-[10.5px] text-muted-foreground">
+              需要調整時，可在接入精靈重新設定
+            </span>
+          </div>
+          <dl className="mt-1.5 grid gap-1.5 text-[11.5px] sm:grid-cols-2">
+            <div>
+              <dt className="text-muted-foreground">語氣</dt>
+              <dd className="text-slate-700">{brandVoice?.tone?.trim() || '尚未設定'}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">讀者</dt>
+              <dd className="text-slate-700">{brandVoice?.audience?.trim() || '尚未設定'}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-muted-foreground">禁用詞</dt>
+              <dd className="mt-0.5 flex flex-wrap gap-1">
+                {bannedWords.length > 0 ? (
+                  bannedWords.map((word) => (
+                    <span
+                      key={word}
+                      className="rounded bg-white px-1.5 py-0.5 text-[10.5px] font-medium text-slate-600 ring-1 ring-[rgba(13,26,45,0.08)]"
+                    >
+                      {word}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-slate-500">沒有設定</span>
+                )}
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
 
       <section className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-4 shadow-card">
         <header className="mb-2 flex flex-wrap items-center gap-2">
           <CalendarDays size={14} className="text-teal-600" />
-          <h3 className="text-[13.5px] font-bold text-[#0d1a2d]">發佈節奏（cadence）</h3>
+          <h3 className="text-[13.5px] font-bold text-[#0d1a2d]">更新頻率</h3>
           <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600">
-            {CADENCE_FREQUENCY_LABEL[site.cadence.frequency] ?? site.cadence.frequency}
+            {cadenceSummary(site.cadence)}
           </span>
           <Button
             variant="outline"
@@ -1203,84 +1168,313 @@ function SettingsTab({
             到排程表
           </Button>
         </header>
-        <CadenceEditor
+        <CadenceEditor site={site} canManageSites={canManageSites} onSaved={onRefresh} />
+      </section>
+
+      <section className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-4 shadow-card">
+        <header className="mb-2 flex flex-wrap items-center gap-2">
+          <LayoutList size={14} className="text-teal-600" />
+          <h3 className="text-[13.5px] font-bold text-[#0d1a2d]">網站分類欄目</h3>
+          <span className="text-[11px] text-muted-foreground">
+            文章會歸到這些分類，官網選單也看得到
+          </span>
+        </header>
+        <SectionsTab
           site={site}
+          sections={sections}
           canManageSites={canManageSites}
-          onSaved={onRefresh}
+          onRefresh={onRefresh}
         />
       </section>
 
-      <CredentialsCard
-        site={site}
-        credentials={credentials}
-        canManageSites={canManageSites}
-        onRefresh={onRefresh}
-      />
+      <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
+        <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-4 py-3 text-left shadow-card transition-colors hover:bg-slate-50">
+          <ChevronRight
+            size={14}
+            className={cn('shrink-0 text-slate-500 transition-transform', advancedOpen && 'rotate-90')}
+          />
+          <span className="text-[13px] font-semibold text-[#0d1a2d]">
+            進階與技術設定（網站串接／API 憑證／SEO 範本）
+          </span>
+          <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+            {advancedOpen ? '收起' : '展開'}
+          </span>
+        </CollapsibleTrigger>
 
-      <section className="flex flex-wrap items-center gap-2 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-2.5 shadow-card">
-        <Wifi size={13} className="text-teal-600" />
-        <span className="text-[12px] text-slate-600">
-          設定齊全後請測試連線；未通過（health 非 ok）不會排程與自動生成。
-        </span>
-        <Button
-          variant="outline"
-          size="sm"
-          className="ml-auto h-7 gap-1.5 px-2 text-[11.5px]"
-          onClick={onTest}
-          disabled={testing}
-        >
-          {testing ? <Loader2 size={12} className="animate-spin" /> : <Wifi size={12} />}
-          測試連線
-        </Button>
-      </section>
-
-      {sections.length > 0 && (
-        <p className="text-[11px] text-muted-foreground">
-          目前 {sections.length} 個欄目（{TIER_LABEL[site.tier] ?? site.tier}）。
-        </p>
-      )}
-
-      {looksLikeBeauty100Site(site) ? (
-        <section className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-slate-50/70 p-3">
-          <div className="flex flex-wrap items-start gap-2">
-            <ShieldCheck size={14} className="mt-0.5 shrink-0 text-slate-500" />
-            <div className="min-w-0 flex-1">
-              <h3 className="text-[13px] font-bold text-[#0d1a2d]">Beauty100 接入由系統維護</h3>
-              <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-600">
-                這個站點不提供「移除接入」，避免一次連帶刪除 MPS 的文章、排程與憑證。
-                要停止自動發佈，請把「上線方式」改成手動，或把營運狀態改成暫停。
-              </p>
+        <CollapsibleContent className="space-y-3 pt-3">
+          <section className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-4 shadow-card">
+            <header className="mb-3 flex flex-wrap items-center gap-2">
+              <Wifi size={14} className="text-teal-600" />
+              <h3 className="text-[13.5px] font-bold text-[#0d1a2d]">網站串接</h3>
+              <span className="text-[11px] text-muted-foreground">
+                由工程或系統管理員設定；日常營運不用動
+              </span>
+            </header>
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              <Field label="產出優先級（Tier）" hint="等級越高，系統越優先安排產出">
+                <Select
+                  value={draft.tier}
+                  onValueChange={(value) => update('tier', value as ContentTier)}
+                  disabled={!canManageSites}
+                >
+                  <SelectTrigger className="h-9 bg-white text-[13px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TIER_OPTIONS.map((option) => (
+                      <SelectItem key={option} value={option}>
+                        {TIER_OPTION_LABEL[option] ?? TIER_LABEL[option] ?? option}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="發佈系統（Adapter）" hint="先選「手動內容」；接好網站 API 再改自動">
+                <Select
+                  value={draft.adapter}
+                  onValueChange={(value) => update('adapter', value as ContentAdapterName)}
+                  disabled={!canManageSites}
+                >
+                  <SelectTrigger className="h-9 bg-white text-[13px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ADAPTER_OPTIONS.map((option) => (
+                      <SelectItem key={option} value={option}>
+                        {ADAPTER_OPTION_LABEL[option] ?? ADAPTER_LABEL[option] ?? option}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="網站語言">
+                <Select
+                  value={draft.locale}
+                  onValueChange={(value) => update('locale', value)}
+                  disabled={!canManageSites}
+                >
+                  <SelectTrigger className="h-9 bg-white text-[13px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {LOCALE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="網站時區">
+                <Select
+                  value={draft.timezone}
+                  onValueChange={(value) => update('timezone', value)}
+                  disabled={!canManageSites}
+                >
+                  <SelectTrigger className="h-9 bg-white text-[13px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TIMEZONE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field
+                label="手動後台網址（選填）"
+                hint="選擇「手動複製發佈」時會開啟這個網址"
+                className="sm:col-span-2"
+              >
+                <Input
+                  value={draft.manual_publish_url}
+                  onChange={(event) => update('manual_publish_url', event.target.value)}
+                  placeholder="https://..."
+                  disabled={!canManageSites}
+                  className="h-9 bg-white text-[13px]"
+                />
+              </Field>
+              <Field label="備註（選填）" className="sm:col-span-2 lg:col-span-3">
+                <Textarea
+                  value={draft.notes}
+                  onChange={(event) => update('notes', event.target.value)}
+                  placeholder="給團隊看的站點備註：聯絡人、特殊規則、契約限制…"
+                  disabled={!canManageSites}
+                  className="min-h-[56px] bg-white text-[13px]"
+                />
+              </Field>
             </div>
-          </div>
-        </section>
-      ) : (
-        <section className="rounded-lg border border-rose-200 bg-rose-50/50 p-3">
-          <div className="flex flex-wrap items-start gap-2">
-            <Trash2 size={14} className="mt-0.5 shrink-0 text-rose-600" />
-            <div className="min-w-0 flex-1">
-              <h3 className="text-[13px] font-bold text-rose-800">移除接入</h3>
-              <p className="mt-0.5 text-[11.5px] leading-relaxed text-rose-700/90">
-                把這個站點退回「未接入」，之後可以重新走接入精靈。欄目、排程、文章與版本、憑證、檢查紀錄會一併刪除且無法復原；不影響官網清單與 GSC／廣告資料。
-              </p>
+            <div className="mt-3 flex items-center justify-end gap-2 border-t border-slate-100 pt-2.5">
+              {saveButtons}
             </div>
+          </section>
+
+          {looksLikeBeauty100Site(site) && (
+            <Beauty100ConnectionCard
+              site={site}
+              sections={sections}
+              credentials={credentials}
+              testing={testing}
+              onTest={onTest}
+            />
+          )}
+
+          <CredentialsCard
+            site={site}
+            credentials={credentials}
+            canManageSites={canManageSites}
+            onRefresh={onRefresh}
+          />
+
+          <SeoDefaultsCard site={site} canManageSites={canManageSites} onSaved={onRefresh} />
+
+          <section className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-4 shadow-card">
+            <header className="mb-2 flex flex-wrap items-center gap-2">
+              <Sparkles size={14} className="text-teal-600" />
+              <h3 className="text-[13.5px] font-bold text-[#0d1a2d]">網站風格分析</h3>
+              <ContentStatusPill
+                label={style ? '已完成' : styleRequest ? '待處理' : '未分析'}
+                tone={style ? 'green' : styleRequest ? 'amber-outline' : 'muted'}
+              />
+            </header>
+            {style ? (
+              <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+                已分析 {style.source.articlesAnalyzed || '—'} 篇文章，產稿目標{' '}
+                {style.length.targetMinChars}–{style.length.targetMaxChars} 字，每篇{' '}
+                {style.images.perArticleMin}–{style.images.perArticleMax} 張圖。重新分析只會更新文章方向，
+                不會覆蓋這份風格分析。
+              </p>
+            ) : styleRequest ? (
+              <p className="text-[11.5px] leading-relaxed text-amber-800">
+                已記下風格分析需求（
+                {styleRequest.requestedAt.slice(0, 16).replace('T', ' ')}），等系統排程處理。
+                按「重新分析」只會更新文章方向，不會寫入風格。
+              </p>
+            ) : (
+              <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+                還沒有網站風格分析。可以先按「重新分析」更新文章方向，或排入完整的網站風格分析。
+              </p>
+            )}
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 px-2 text-[11.5px]"
+                disabled={!canManageSites || analyzing || dirty}
+                title={dirty ? '請先儲存領域變更' : '重新閱讀最近文章並更新文章方向'}
+                onClick={() => {
+                  setAnalyzing(true);
+                  void analyzeSite(site.website_profile_id, {
+                    preserveDomains: site.domains.length > 0,
+                  })
+                    .then(async (analysis) => {
+                      if (analysis.warning) {
+                        toast.message('重新分析完成，但有提醒', { description: analysis.warning });
+                      } else {
+                        toast.success('已更新文章方向');
+                      }
+                      await onRefresh();
+                    })
+                    .catch((thrown) => {
+                      toast.error('重新分析失敗', { description: contentErrorMessage(thrown) });
+                    })
+                    .finally(() => setAnalyzing(false));
+                }}
+              >
+                {analyzing ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                重新分析
+              </Button>
+              {!style && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-[11.5px]"
+                  disabled={!canManageSites || requestingDistill}
+                  title="只記下風格分析需求，不會立刻讀文章"
+                  onClick={() => {
+                    setRequestingDistill(true);
+                    void requestStyleDistill(site.website_profile_id, 'manual')
+                      .then(async (result) => {
+                        toast.message('風格分析已排入待處理', { description: result.message });
+                        await onRefresh();
+                      })
+                      .catch((thrown) => {
+                        toast.error('無法記下風格分析需求', {
+                          description: contentErrorMessage(thrown),
+                        });
+                      })
+                      .finally(() => setRequestingDistill(false));
+                  }}
+                >
+                  {requestingDistill ? <Loader2 size={12} className="animate-spin" /> : null}
+                  排入網站風格分析
+                </Button>
+              )}
+            </div>
+          </section>
+
+          <section className="flex flex-wrap items-center gap-2 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-2.5 shadow-card">
+            <Wifi size={13} className="text-teal-600" />
+            <span className="text-[12px] text-slate-600">
+              設定齊全後請測試連線；連線沒通過前不會排程與自動生成。
+            </span>
             <Button
-              variant="destructive"
+              variant="outline"
               size="sm"
-              className="h-7 gap-1 px-2 text-[11.5px]"
-              onClick={onRemove}
-              disabled={!canManageSites}
-              title={canManageSites ? '移除接入（可重新接入）' : '只有管理層可以移除接入'}
+              className="ml-auto h-7 gap-1.5 px-2 text-[11.5px]"
+              onClick={onTest}
+              disabled={testing}
             >
-              <Trash2 size={11} />
-              移除接入
+              {testing ? <Loader2 size={12} className="animate-spin" /> : <Wifi size={12} />}
+              測試連線
             </Button>
-          </div>
-        </section>
-      )}
+          </section>
+
+          {looksLikeBeauty100Site(site) ? (
+            <section className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-slate-50/70 p-3">
+              <div className="flex flex-wrap items-start gap-2">
+                <ShieldCheck size={14} className="mt-0.5 shrink-0 text-slate-500" />
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-[13px] font-bold text-[#0d1a2d]">這個站點由系統維護</h3>
+                  <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-600">
+                    不提供「移除接入」。要停止自動發佈，請把上線方式改成手動，或把營運狀態暫停。
+                  </p>
+                </div>
+              </div>
+            </section>
+          ) : (
+            <section className="rounded-lg border border-rose-200 bg-rose-50/50 p-3">
+              <div className="flex flex-wrap items-start gap-2">
+                <Trash2 size={14} className="mt-0.5 shrink-0 text-rose-600" />
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-[13px] font-bold text-rose-800">移除接入</h3>
+                  <p className="mt-0.5 text-[11.5px] leading-relaxed text-rose-700/90">
+                    把這個站點退回「未接入」，之後可以重新走接入精靈。欄目、排程、文章與版本、憑證、檢查紀錄會一併刪除且無法復原；不影響官網清單與 GSC／廣告資料。
+                  </p>
+                </div>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  className="h-7 gap-1 px-2 text-[11.5px]"
+                  onClick={onRemove}
+                  disabled={!canManageSites}
+                  title={canManageSites ? '移除接入（可重新接入）' : '只有管理層可以移除接入'}
+                >
+                  <Trash2 size={11} />
+                  移除接入
+                </Button>
+              </div>
+            </section>
+          )}
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   );
 }
-
 // ============================================================
 // 欄目分頁
 // ============================================================
@@ -1384,7 +1578,7 @@ function SectionEditorDialog({
             {mode === 'create' ? '新增欄目' : '編輯欄目'}
           </DialogTitle>
           <DialogDescription className="text-[12px]">
-            slug 是站內路徑片段，同一站點不可重複；external_id 供外部系統對應，手動站可留空。
+            網址代稱是官網分類頁網址的最後一段，同一個站點不能重複；官網分類編號供外部系統對應，手動站可留空。
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-2.5 sm:grid-cols-2">
@@ -1504,7 +1698,7 @@ function SectionsTab({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-[12.5px] text-muted-foreground">
-          文章生成時會指定欄目；slug 全站唯一（重複會回 409）。
+          文章生成時會指定欄目；每個欄目的網址代稱不能重複。
         </p>
         <Button
           size="sm"
@@ -1539,9 +1733,9 @@ function SectionsTab({
             <TableHeader>
               <TableRow className="bg-slate-50/70">
                 <TableHead className="text-[11.5px]">名稱</TableHead>
-                <TableHead className="text-[11.5px]">slug</TableHead>
-                <TableHead className="text-[11.5px]">external_id</TableHead>
-                <TableHead className="text-[11.5px]">型別</TableHead>
+                <TableHead className="text-[11.5px]">網址代稱</TableHead>
+                <TableHead className="text-[11.5px]">官網分類編號</TableHead>
+                <TableHead className="text-[11.5px]">文章形式</TableHead>
                 <TableHead className="w-[120px] text-right text-[11.5px]">操作</TableHead>
               </TableRow>
             </TableHeader>
@@ -1559,7 +1753,7 @@ function SectionsTab({
                   </TableCell>
                   <TableCell>
                     <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600">
-                      {section.content_type}
+                      {SECTION_TYPE_OPTION_LABEL[section.content_type] ?? section.content_type}
                     </span>
                   </TableCell>
                   <TableCell className="text-right">
@@ -1689,7 +1883,7 @@ function KeywordsTab({
       <ContentEmptyState
         icon={KeyRound}
         title="這個站點還沒有關鍵字"
-        description="到關鍵字庫匯入 CSV 或掃描 GSC 機會詞，planner 才有關鍵字可以排程與生成。"
+        description="到關鍵字庫匯入 CSV 或掃描搜尋機會詞，系統才有關鍵字可以排程與生成。"
         action={
           <Button size="sm" className="gap-1" onClick={() => navigate('seo', 'keywords', siteId)}>
             前往關鍵字庫
@@ -1741,7 +1935,7 @@ function KeywordsTab({
               <TableHead className="text-[11.5px]">關鍵字</TableHead>
               <TableHead className="text-[11.5px]">意圖</TableHead>
               <TableHead className="text-right text-[11.5px]">優先級</TableHead>
-              <TableHead className="text-[11.5px]">pipeline 狀態</TableHead>
+              <TableHead className="text-[11.5px]">處理狀態</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -1843,10 +2037,10 @@ function ArticlesTab({
       <ContentEmptyState
         icon={FileText}
         title="這個站點還沒有文章"
-        description="排程格到達 generate_at 後會自動生成草稿；也可以到排程表手動觸發或先補關鍵字。"
+        description="排程時間到會自動生成草稿；也可以到排程表手動觸發，或先補關鍵字。"
         action={
           <Button size="sm" onClick={() => navigate('seo', 'articles', siteId)}>
-            到文章佇列
+            查看文章
           </Button>
         }
       />
@@ -1864,7 +2058,7 @@ function ArticlesTab({
           onClick={() => navigate('seo', 'articles', siteId)}
         >
           <FileText size={12} />
-          文章佇列
+          查看文章
         </Button>
       </div>
       <div className="overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
@@ -1941,6 +2135,36 @@ function ArticlesTab({
 // 健康分頁
 // ============================================================
 
+const HEALTH_VIEW: Record<
+  string,
+  { emoji: string; title: string; description: string; ring: string }
+> = {
+  ok: {
+    emoji: '🟢',
+    title: '連線正常',
+    description: '網站可以正常連線，排程與自動發佈會照常運作。',
+    ring: 'border-emerald-200 bg-emerald-50/40',
+  },
+  degraded: {
+    emoji: '🟡',
+    title: '連線可用（有提醒）',
+    description: '網站可以連線，但部分非必要檢查（例如網站地圖）沒有通過，不影響發佈。',
+    ring: 'border-amber-200 bg-amber-50/40',
+  },
+  down: {
+    emoji: '🔴',
+    title: '連線異常',
+    description: '網站目前連不上。排程與自動發佈會暫停，請重新測試或檢查網址與憑證。',
+    ring: 'border-rose-200 bg-rose-50/40',
+  },
+  untested: {
+    emoji: '⚪',
+    title: '還沒有測試過',
+    description: '按下面的「立即重新測試」，確認網站能不能連線，才知道能不能自動發佈。',
+    ring: 'border-slate-200 bg-slate-50/60',
+  },
+};
+
 function HealthTab({
   site,
   checks,
@@ -1956,55 +2180,63 @@ function HealthTab({
   testing: boolean;
   onTest: () => void;
 }) {
-  const passedBlocking = checks.filter((check) => check.ok).length;
+  const passed = checks.filter((check) => check.ok).length;
+  const status = HEALTH_VIEW[site.health] ?? HEALTH_VIEW.untested;
+  const recentChecks = checks.slice(0, 8);
 
   return (
     <div className="space-y-3">
-      <section className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card">
-          <p className="text-[10.5px] text-muted-foreground">健康狀態</p>
-          <div className="mt-1 flex items-center gap-2">
-            <ContentStatusPill status={site.health} machine="health" />
-            <span className="text-[11.5px] text-muted-foreground">
-              {SITE_HEALTH_LABEL[site.health] ?? site.health}
+      <section
+        className={cn(
+          'rounded-lg border p-5 shadow-card',
+          status.ring,
+        )}
+      >
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <span className="text-[30px] leading-none" aria-hidden="true">
+              {status.emoji}
             </span>
+            <div className="min-w-0">
+              <h3 className="text-[20px] font-bold leading-tight text-[#0d1a2d]">
+                {status.title}
+              </h3>
+              <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-slate-600">
+                {status.description}
+              </p>
+              <p className="mt-1.5 text-[11.5px] text-muted-foreground">
+                {site.last_verified_at
+                  ? `最近檢查 ${formatZoneDateTime(site.last_verified_at, site.timezone)}`
+                  : '還沒有檢查紀錄'}
+                {checks.length > 0 && ` · 最近 ${checks.length} 次檢查通過 ${passed} 次`}
+              </p>
+            </div>
           </div>
-        </div>
-        <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card">
-          <p className="text-[10.5px] text-muted-foreground">最近驗證</p>
-          <p className="mt-1 text-[12px] font-semibold text-[#0d1a2d]">
-            {site.last_verified_at
-              ? formatZoneDateTime(site.last_verified_at, site.timezone)
-              : '尚未測試'}
-          </p>
-        </div>
-        <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card">
-          <p className="text-[10.5px] text-muted-foreground">檢查紀錄</p>
-          <p className="mt-1 text-[12px] font-semibold text-[#0d1a2d]">
-            {checks.length} 筆 · 通過 {passedBlocking}
-          </p>
-        </div>
-        <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card">
-          <p className="text-[10.5px] text-muted-foreground">站內頁面（內鏈用）</p>
-          <p className="mt-1 text-[12px] font-semibold text-[#0d1a2d]">{pages.length} 筆</p>
+          <Button
+            size="sm"
+            className="h-10 shrink-0 gap-1.5 bg-teal-600 px-4 text-[13px] hover:bg-teal-700"
+            onClick={onTest}
+            disabled={!canManageSites || testing}
+          >
+            {testing ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <RefreshCw size={14} />
+            )}
+            {testing ? '測試中…' : '立即重新測試'}
+          </Button>
         </div>
       </section>
 
       <section className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
         <header className="flex flex-wrap items-center gap-2 border-b border-[rgba(13,26,45,0.08)] px-4 py-2.5">
           <Activity size={14} className="text-teal-600" />
-          <h3 className="text-[13.5px] font-bold text-[#0d1a2d]">檢查時間軸</h3>
-          <span className="text-[11px] text-muted-foreground">最近 20 筆</span>
-          <Button
-            size="sm"
-            variant="outline"
-            className="ml-auto h-7 gap-1.5 px-2 text-[11.5px]"
-            onClick={onTest}
-            disabled={!canManageSites || testing}
-          >
-            {testing ? <Loader2 size={12} className="animate-spin" /> : <Wifi size={12} />}
-            測試連線
-          </Button>
+          <h3 className="text-[13.5px] font-bold text-[#0d1a2d]">最近的檢查紀錄</h3>
+          {recentChecks.length > 0 && (
+            <span className="text-[11px] text-muted-foreground">
+              顯示最近 {recentChecks.length} 筆
+            </span>
+          )}
         </header>
 
         {checks.length === 0 ? (
@@ -2012,35 +2244,40 @@ function HealthTab({
             <ContentEmptyState
               icon={Wifi}
               title="還沒有連線檢查紀錄"
-              description="設定齊全後按「測試連線」：會依序檢查設定完整、網域可達、sitemap 與憑證，並更新健康狀態。"
+              description="按「立即重新測試」，系統會依序檢查基本設定、網站是否可開啟、網站地圖與憑證，並更新這裡的狀態。"
               action={
                 <Button size="sm" onClick={onTest} disabled={!canManageSites || testing}>
                   <Wifi size={13} />
-                  測試連線
+                  立即重新測試
                 </Button>
               }
             />
           </div>
         ) : (
           <ul className="divide-y divide-[rgba(13,26,45,0.08)]">
-            {checks.map((check) => {
+            {recentChecks.map((check) => {
               const Icon = check.ok ? CheckCircle2 : AlertTriangle;
               return (
                 <li key={check.id} className="flex items-start gap-2.5 px-4 py-2.5">
                   <Icon
                     size={14}
-                    className={cn('mt-0.5 shrink-0', check.ok ? 'text-emerald-600' : 'text-rose-600')}
+                    className={cn(
+                      'mt-0.5 shrink-0',
+                      check.ok ? 'text-emerald-600' : 'text-rose-600',
+                    )}
                   />
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2 text-[12.5px] font-semibold text-[#0d1a2d]">
-                      {CHECK_KIND_LABEL[check.kind] ?? check.kind}
+                      {CHECK_KIND_LABEL[check.kind] ?? '網站檢查'}
                       <span
                         className={cn(
                           'rounded px-1 py-0.5 text-[10px] font-bold',
-                          check.ok ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700',
+                          check.ok
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-rose-50 text-rose-700',
                         )}
                       >
-                        {check.ok ? '通過' : '未通過'}
+                        {check.ok ? '通過' : '沒通過'}
                       </span>
                     </p>
                     <p className="mt-0.5 break-words text-[11.5px] leading-relaxed text-muted-foreground">
@@ -2059,7 +2296,10 @@ function HealthTab({
 
       {pages.length > 0 && (
         <section className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card">
-          <p className="text-[12px] font-semibold text-[#0d1a2d]">站內頁面樣本（內鏈候選）</p>
+          <p className="text-[12px] font-semibold text-[#0d1a2d]">可以內鏈的站內頁面</p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            文章需要連到自己網站的其他頁面時，會從這裡挑選。
+          </p>
           <ul className="mt-1.5 space-y-0.5">
             {pages.slice(0, 5).map((page) => (
               <li key={page.id} className="truncate text-[11.5px] text-muted-foreground">
@@ -2075,7 +2315,6 @@ function HealthTab({
     </div>
   );
 }
-
 // ============================================================
 // 發佈節奏編輯（PRD §9.2.1；變更後由 planner 於每日 00:10 重算）
 // ============================================================
@@ -2342,7 +2581,7 @@ export function SiteDetailView({ route, navigate }: ContentViewProps) {
       if (result.health === 'ok') {
         toast.success('連線測試通過', { description: '站點健康，已可排程與自動生成。' });
       } else if (result.health === 'degraded') {
-        toast.message('站點可用但降級', { description: '非阻擋檢查（sitemap）失敗，請看逐項結果。' });
+        toast.message('站點可用但有提醒', { description: '部分非必要檢查（例如網站地圖）未通過，請看逐項結果。' });
       } else {
         toast.error('連線測試未通過', { description: '請看逐項結果並修正設定或憑證。' });
       }
@@ -2416,8 +2655,8 @@ export function SiteDetailView({ route, navigate }: ContentViewProps) {
       title={site ? name : '站點詳情'}
       subtitle={
         site
-          ? `${domain} · ${ADAPTER_LABEL[site.adapter] ?? site.adapter} · ${TIER_LABEL[site.tier] ?? site.tier} · ${site.timezone}`
-          : '設定／欄目／關鍵字／文章／健康'
+          ? `${domain} · ${PUBLISH_MODE_LABEL[site.publish_mode] ?? '手動複製發佈'} · ${cadenceSummary(site.cadence)}`
+          : '營運設定、連線健康與網站文章'
       }
       meta={
         site ? (
@@ -2430,15 +2669,11 @@ export function SiteDetailView({ route, navigate }: ContentViewProps) {
               />
             )}
             <span className="text-[11.5px] text-muted-foreground">
-              {CADENCE_FREQUENCY_LABEL[site.cadence.frequency] ?? site.cadence.frequency} ·{' '}
-              {cadenceSummary(site.cadence)}（{site.timezone}）
-            </span>
-            <span className="text-[11.5px] text-muted-foreground">
-              {sectionCounts.total} 個欄目 · {PUBLISH_MODE_LABEL[site.publish_mode] ?? site.publish_mode}
+              {sectionCounts.total} 個欄目 · 時區 {site.timezone}
             </span>
             {site.last_verified_at && (
               <span className="text-[11.5px] text-slate-400">
-                最近驗證 {formatZoneDateTime(site.last_verified_at, site.timezone)}
+                最近檢查 {formatZoneDateTime(site.last_verified_at, site.timezone)}
               </span>
             )}
           </div>
@@ -2559,7 +2794,7 @@ export function SiteDetailView({ route, navigate }: ContentViewProps) {
         <ContentEmptyState
           icon={AlertTriangle}
           title="這個站點尚未接入內容自動化"
-          description="找不到 content_sites 設定列。可回到站點清單重新接入，或確認資料是否已被移除。"
+          description="找不到這個站點的設定資料。可回到站點清單重新接入，或確認資料是否已被移除。"
           action={
             <Button size="sm" onClick={backToList}>
               返回上頁
@@ -2579,7 +2814,7 @@ export function SiteDetailView({ route, navigate }: ContentViewProps) {
                 站點尚未通過連線測試（{SITE_HEALTH_LABEL[site.health] ?? site.health}）
               </p>
               <p className="mt-0.5 text-[11.5px] leading-relaxed text-amber-700">
-                未通過前不會排程與自動生成。請先到「設定」確認 cadence／SEO 必填項與欄目，再按「測試連線」。
+                連線沒通過前不會排程與自動生成。請先確認更新頻率與分類欄目都已設定，再按「測試連線」。
               </p>
             </div>
             <Button
@@ -2645,22 +2880,6 @@ export function SiteDetailView({ route, navigate }: ContentViewProps) {
               onClose={() => setRemoveOpen(false)}
               onConfirm={() => void handleRemoveSite()}
             />
-            <div className="mt-3">
-              <SectionsTab
-                site={site}
-                sections={sections}
-                canManageSites={canManageSites}
-                onRefresh={refresh}
-              />
-            </div>
-            <details className="mt-3 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
-              <summary className="cursor-pointer px-4 py-3 text-[13px] font-semibold text-[#0d1a2d]">
-                進階技術設定
-              </summary>
-              <div className="border-t border-[rgba(13,26,45,0.06)] px-2 py-3">
-                <SeoDefaultsCard site={site} canManageSites={canManageSites} onSaved={refresh} />
-              </div>
-            </details>
           </TabsContent>
 
           <TabsContent value="content" className="mt-0 space-y-3">
@@ -2693,7 +2912,7 @@ export function SiteDetailView({ route, navigate }: ContentViewProps) {
           <DialogHeader>
             <DialogTitle className="text-[15px]">連線測試結果</DialogTitle>
             <DialogDescription className="text-[12px]">
-              依序檢查設定完整 → 網域可達 → sitemap → 憑證；阻擋性項目未通過時站點不會排程。
+              依序檢查基本設定、網站是否可開啟、網站地圖與憑證；必要項目未通過時站點不會排程。
             </DialogDescription>
           </DialogHeader>
           {testFailure ? (
@@ -2752,7 +2971,7 @@ export function SiteDetailView({ route, navigate }: ContentViewProps) {
                           )}
                         </p>
                         <p className="mt-0.5 break-words text-[11.5px] leading-relaxed text-muted-foreground">
-                          {check.detail || '—'}
+                          {plainTestDetail(check.detail)}
                         </p>
                       </div>
                     </li>

@@ -834,18 +834,36 @@ async function handleHealth(db: Db): Promise<unknown> {
   const flags = (settingsRow?.feature_flags ?? {}) as Record<string, unknown>;
   const paused = flags.social_autopilot === false;
 
-  const [credentialsInvalid, reviewOverdue, deadJobs, failedTargets, failedPosts] =
-    await Promise.all([
-      countOf(db, "content_site_credentials", (query) => query.eq("status", "invalid")),
-      countOf(db, "content_social_posts", (query) =>
-        query.eq("status", "pending_review").lt("created_at", since48h),
-      ),
-      countOf(db, "content_jobs", (query) => query.eq("status", "dead")),
-      countOf(db, "content_social_targets", (query) =>
-        query.eq("status", "failed").gte("updated_at", since24h),
-      ),
-      countOf(db, "content_social_posts", (query) => query.eq("status", "publish_failed")),
-    ]);
+  const [
+    credentialsInvalid,
+    reviewOverdue,
+    reviewOverdueGroupPosts,
+    deadJobs,
+    failedTargets,
+    failedPosts,
+  ] = await Promise.all([
+    countOf(db, "content_site_credentials", (query) => query.eq("status", "invalid")),
+    // V2：逾期未審「主文內容包」（content_articles），不再用社媒稿當單一口徑
+    countOf(db, "content_articles", (query) =>
+      query
+        .in("status", ["pending_review", "changes_requested"])
+        .lt("created_at", since48h)
+        .is("deleted_at", null),
+    ),
+    // V2：逾期未審「分組分流包」（只算已關聯主文的 V2 分流包）
+    countOf(db, "content_social_posts", (query) =>
+      query
+        .in("status", ["pending_review", "changes_requested"])
+        .lt("created_at", since48h)
+        .not("article_id", "is", null),
+    ),
+    countOf(db, "content_jobs", (query) => query.eq("status", "dead")),
+    countOf(db, "content_social_targets", (query) =>
+      query.eq("status", "failed").gte("updated_at", since24h),
+    ),
+    // content_social_posts.status 的 CHECK 只有 failed，沒有 publish_failed
+    countOf(db, "content_social_posts", (query) => query.eq("status", "failed")),
+  ]);
 
   if (credentialsInvalid > 0) {
     alerts.push({
@@ -860,9 +878,18 @@ async function handleHealth(db: Db): Promise<unknown> {
     alerts.push({
       kind: "review_overdue",
       severity: "warning",
-      title: "社媒稿待審超過 48 小時",
-      detail: `${reviewOverdue} 篇稿件仍未審核，請到審核工作室處理。`,
+      title: "主文內容包待審超過 48 小時",
+      detail: `${reviewOverdue} 篇主文內容包仍未審核，請到審核工作室處理。`,
       count: reviewOverdue,
+    });
+  }
+  if (reviewOverdueGroupPosts > 0) {
+    alerts.push({
+      kind: "review_overdue_group_posts",
+      severity: "warning",
+      title: "分組分流待審超過 48 小時",
+      detail: `${reviewOverdueGroupPosts} 篇分組社媒分流包仍未審核，可到審核工作室逐組處理。`,
+      count: reviewOverdueGroupPosts,
     });
   }
   if (deadJobs > 0) {
@@ -880,7 +907,7 @@ async function handleHealth(db: Db): Promise<unknown> {
       kind: "publish_failed_24h",
       severity: "warning",
       title: "近 24 小時有發布失敗",
-      detail: `${failedTargets} 則導流標記失敗、${failedPosts} 篇批次發布失敗，可重試或改人工交付。`,
+      detail: `${failedTargets} 則導流標記失敗、${failedPosts} 篇社媒分流包標記失敗，可重試或改人工交付。`,
       count: failedTotal,
     });
   }

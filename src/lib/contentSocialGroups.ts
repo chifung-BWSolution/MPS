@@ -37,8 +37,16 @@ export interface SocialGroupRow {
   promotion_plan?: SocialPromotionPlan | null;
   promotion_analyzed_at?: string | null;
   promotion_analysis_error?: string | null;
-  /** 每日最多生成幾篇；0 = 不限 */
+  /** 每日最多生成幾篇；0 = 不限（舊欄位，V2 以 daily_distribution_limit 為準） */
   daily_generation_limit?: number;
+  /** V2：分組自訂內容切角標籤（不含主站固定標籤） */
+  group_tags?: string[];
+  /** V2：分組受眾人設與口吻補充 */
+  group_angle_note?: string | null;
+  /** V2：每日最多承接幾篇主文改寫分流；0 = 跟隨主站全部 */
+  daily_distribution_limit?: number;
+  /** V2：相對主文發佈時間的預設錯峰延遲（分鐘） */
+  default_delay_minutes?: number;
   /** 今日（HKT）已建立的稿件數；由目錄查詢附上，非 DB 欄位 */
   today_post_count?: number;
 }

@@ -1,24 +1,22 @@
 /**
- * 文章編輯器（M3-03、M3-04；PRD §9.3.2）
+ * 文章編輯器（左欄：所見即所得閱讀與編輯區）
  *
- * 職責：
- *   - Markdown 編輯 + 即時預覽（react-markdown + remark-gfm，已在依賴中）
- *   - 標題／摘要／meta title／meta description／slug／canonical 欄位
- *   - 即時字數（沿用 contentFormat.countWords，與 QA 硬檢查同一套算法）
- *   - 變更一律以 patch 回傳（`onChange`），由工作室決定何時存草稿
- *   - 供 SeoQaPanel 的「跳到對應欄位」使用：`focusRequest` + 穩定 DOM 節點
+ * 設計書 §四 模組 2：
+ *   - 打開就是乾淨的官網排版，點段落直接改字，完全看不到 `##` 或 `![alt](mps-asset:…)`；
+ *   - 封面大圖（由工作室傳入，含 Hover 的「AI 重畫／換圖／上傳」）；
+ *   - 可點擊直接改的大標題 H1；
+ *   - 「摘要 / 搜尋結果摘要 / 文章網址尾段 / 標準網址」收進預設折疊的
+ *     `▸ 進階：摘要與搜尋設定`；SEO 體檢卡要修時會自動展開並聚焦。
  *
- * 設計說明：
- *   - 樂觀鎖不在此檔處理：版本衝突（409）由 useContentArticle 轉成具名錯誤，
- *     工作室以 Dialog 請使用者重新載入。
- *   - 不引入任何新依賴；預覽用既有 react-markdown／remark-gfm。
+ * 資料契約不變：所有變更以 patch 回傳（`onChange`），由工作室決定何時存草稿；
+ * Markdown ⇄ 所見即即所得轉換由 `@/lib/contentRichText.ts` 負責（mps-asset 零遺失）。
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
-import { parseAssetMarker } from '@/lib/contentImagePlacement';
 import remarkGfm from 'remark-gfm';
-import { Hash, Link2, ListTree, RotateCcw, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronRight, Hash, Link2, RotateCcw, Sparkles, Type } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { ContentArticle, ContentSeoDefaults } from '@/lib/contentTypes.ts';
 import type { ContentArticleDraftPatch } from '@/hooks/useContentArticles';
@@ -29,12 +27,13 @@ import {
   normalizeSlug,
   slugifyTitle,
 } from '@/lib/contentFormat.ts';
+import { parseAssetMarker } from '@/lib/contentImagePlacement';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { ContentEmptyState } from '../shell/ContentEmptyState';
+import { VisualArticleEditor } from '../shared/VisualArticleEditor';
 
 // ============================================================
 // 型別與純函式（供工作室共用）
@@ -92,7 +91,7 @@ export function isDraftDirty(draft: ArticleDraftValues, article: ContentArticle)
 }
 
 // ============================================================
-// Markdown 預覽
+// Markdown 預覽（仍保留給需要唯讀渲染的地方）
 // ============================================================
 
 const markdownComponents: Components = {
@@ -175,17 +174,17 @@ export interface ArticleBodyPreviewProps {
   className?: string;
   /** asset id → 簽名網址，用來顯示正文裡的 mps-asset 圖片 */
   assetUrls?: Record<string, string | null | undefined>;
-  /** 點擊正文裡的配圖。slotId 為 cover / inline-1 / inline-2 */
+  /** 點擊正文裡的配圖。slotId 為 cover / inline-1 … inline-5 */
   onImageClick?: (slotId: string) => void;
 }
 
-/** 文章正文渲染（工作室左側站點版式預覽與編輯器預覽共用） */
+/** 文章正文唯讀渲染（預覽、內容包檢查用） */
 export function ArticleBodyPreview({ markdown, className, assetUrls, onImageClick }: ArticleBodyPreviewProps) {
   const text = (markdown ?? '').trim();
   if (!text) {
     return (
       <div className={cn('rounded-md border border-dashed border-slate-200 px-4 py-10 text-center text-[13px] text-slate-400', className)}>
-        還沒有正文內容；切到「Markdown 編輯」開始撰寫。
+        還沒有正文內容；直接點編輯區開始撰寫。
       </div>
     );
   }
@@ -213,11 +212,7 @@ export function ArticleBodyPreview({ markdown, className, assetUrls, onImageClic
   };
   return (
     <div className={cn('max-w-none', className)}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        urlTransform={keepPreviewUrl}
-        components={components}
-      >
+      <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={keepPreviewUrl} components={components}>
         {text}
       </ReactMarkdown>
     </div>
@@ -228,26 +223,31 @@ export function ArticleBodyPreview({ markdown, className, assetUrls, onImageClic
 // 編輯器
 // ============================================================
 
-interface CounterTone {
-  className: string;
-}
-
-function counterTone(ok: boolean): CounterTone {
-  return { className: ok ? 'text-emerald-600' : 'text-amber-600' };
+function counterTone(ok: boolean): string {
+  return ok ? 'text-emerald-600' : 'text-amber-600';
 }
 
 export interface ArticleEditorProps {
   value: ArticleDraftValues;
   onChange: (patch: Partial<ArticleDraftValues>) => void;
   seoDefaults: ContentSeoDefaults;
-  /** 唯讀（例如已發佈文章） */
+  /** 唯讀（已發佈或沒有寫入權限） */
   disabled?: boolean;
-  /** 來自 QA 面板的跳轉請求 */
+  /** 來自體檢卡／檢查面板的跳轉請求 */
   focusRequest?: ArticleFocusRequest | null;
-  defaultTab?: 'edit' | 'preview';
-  className?: string;
   assetUrls?: Record<string, string | null | undefined>;
+  /** 內文圖「AI 重畫」 */
   onImageClick?: (slotId: string) => void;
+  /** 內文圖「從素材庫換圖」 */
+  onImageReplace?: (slotId: string) => void;
+  /** 正在生成的圖片槽位 */
+  busySlots?: ReadonlySet<string>;
+  /** 封面（由工作室組好，含 Hover 操作） */
+  cover?: ReactNode;
+  /** 「進階：摘要與搜尋設定」是否展開（受控） */
+  advancedOpen?: boolean;
+  onAdvancedOpenChange?: (open: boolean) => void;
+  className?: string;
 }
 
 export function ArticleEditor({
@@ -256,14 +256,25 @@ export function ArticleEditor({
   seoDefaults,
   disabled = false,
   focusRequest = null,
-  defaultTab = 'edit',
-  className,
   assetUrls,
   onImageClick,
+  onImageReplace,
+  busySlots,
+  cover,
+  advancedOpen,
+  onAdvancedOpenChange,
+  className,
 }: ArticleEditorProps) {
-  const [tab, setTab] = useState<'edit' | 'preview'>(defaultTab);
+  const [innerAdvanced, setInnerAdvanced] = useState(false);
+  const isControlled = advancedOpen !== undefined;
+  const advanced = isControlled ? Boolean(advancedOpen) : innerAdvanced;
+  const setAdvanced = (next: boolean) => {
+    if (!isControlled) setInnerAdvanced(next);
+    onAdvancedOpenChange?.(next);
+  };
 
   const fieldRefs = useRef<Partial<Record<ArticleEditableField, HTMLElement | null>>>({});
+  const bodyRef = useRef<HTMLDivElement>(null);
   const registerField = useCallback(
     (field: ArticleEditableField) => (node: HTMLElement | null) => {
       fieldRefs.current[field] = node;
@@ -271,19 +282,28 @@ export function ArticleEditor({
     [],
   );
 
-  // QA 面板點「未過項目」→ 切到編輯 tab、捲動並 focus 對應欄位
+  // 體檢卡／檢查面板點「去修改」→ 展開進階區、捲動並 focus 對應欄位
   useEffect(() => {
     if (!focusRequest) return;
-    if (focusRequest.field === 'body_md') setTab('edit');
+    const field = focusRequest.field;
+    const inAdvanced =
+      field === 'excerpt' ||
+      field === 'meta_title' ||
+      field === 'meta_description' ||
+      field === 'slug' ||
+      field === 'canonical';
+    if (inAdvanced) setAdvanced(true);
     const timer = window.setTimeout(() => {
-      const node = fieldRefs.current[focusRequest.field];
+      const node =
+        field === 'body_md' ? bodyRef.current : fieldRefs.current[field];
       if (!node) return;
       node.scrollIntoView({ behavior: 'smooth', block: 'center' });
       if (typeof (node as HTMLInputElement).focus === 'function') {
         (node as HTMLInputElement).focus({ preventScroll: true });
       }
-    }, 60);
+    }, inAdvanced ? 180 : 60);
     return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRequest]);
 
   const wordCount = countWords(value.body_md);
@@ -293,6 +313,7 @@ export function ArticleEditor({
   const slugNormalized = normalizeSlug(value.slug);
   const slugValid = value.slug.length > 0 && slugNormalized === value.slug;
   const metaTitleLength = value.meta_title.trim().length;
+  const excerptLength = value.excerpt.trim().length;
 
   const applySlugFromTitle = () => {
     const next = slugifyTitle(value.title, 8);
@@ -305,15 +326,17 @@ export function ArticleEditor({
   };
 
   return (
-    <div className={cn('space-y-3', className)}>
-      {/* 主標題 */}
-      <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3.5 shadow-card">
-        <div className="mb-1.5 flex items-center justify-between">
-          <Label htmlFor="article-title" className="text-[12px] font-semibold text-[#0d1a2d]">
-            主標題（H1）
+    <div className={cn('space-y-2.5', className)}>
+      {cover}
+
+      {/* 主標題：直接點擊改字 */}
+      <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-4 py-3 shadow-card">
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <Label htmlFor="article-title" className="flex items-center gap-1 text-[11.5px] font-semibold text-slate-500">
+            <Type size={12} /> 文章標題
           </Label>
-          <span className={cn('text-[11px] tabular-nums', counterTone(titleLength >= 10 && titleLength <= 70).className)}>
-            {titleLength} / 10–70 字元
+          <span className={cn('text-[10.5px] tabular-nums', counterTone(titleLength >= 10 && titleLength <= 70))}>
+            {titleLength} / 10–70 字
           </span>
         </div>
         <Input
@@ -323,189 +346,181 @@ export function ArticleEditor({
           disabled={disabled}
           onChange={(event) => onChange({ title: event.target.value })}
           placeholder="一篇好文章的標題：具體、可搜尋、不誇大"
-          className="h-10 text-[17px] font-bold text-[#0d1a2d]"
+          className="h-auto border-0 border-b border-transparent bg-transparent px-0 py-1 text-[23px] font-bold leading-snug text-[#0d1a2d] shadow-none focus-visible:border-teal-300 focus-visible:ring-0"
         />
+        {value.excerpt && (
+          <p className="mt-1.5 border-l-[3px] border-teal-200 pl-2.5 text-[12.5px] leading-relaxed text-slate-500">
+            {value.excerpt}
+          </p>
+        )}
+      </div>
 
-        <div className="mt-2.5 flex items-center justify-between">
-          <Label htmlFor="article-excerpt" className="text-[12px] font-semibold text-[#0d1a2d]">
-            摘要（預覽與 meta 範本用）
-          </Label>
-          <span className={cn('text-[11px] tabular-nums', counterTone(value.excerpt.trim().length >= 60 && value.excerpt.trim().length <= 200).className)}>
-            {value.excerpt.trim().length} / 60–200 字元
-          </span>
-        </div>
-        <Textarea
-          id="article-excerpt"
-          ref={registerField('excerpt')}
-          value={value.excerpt}
-          disabled={disabled}
-          onChange={(event) => onChange({ excerpt: event.target.value })}
-          placeholder="用 1–2 句說清楚讀者能得到什麼"
-          className="mt-1.5 min-h-[64px] resize-y text-[13px] leading-relaxed"
+      {/* 正文：所見即所得 */}
+      <div ref={bodyRef}>
+        <VisualArticleEditor
+          value={value.body_md}
+          onChange={(next) => onChange({ body_md: next })}
+          readOnly={disabled}
+          assetUrls={assetUrls}
+          onImageRegenerate={onImageClick}
+          onImageReplace={onImageReplace}
+          busySlots={busySlots}
+          wordCountMin={seoDefaults.wordCountMin}
+          wordCountMax={seoDefaults.wordCountMax}
+          minHeightClass="min-h-[460px]"
         />
       </div>
 
-      {/* Markdown 編輯／預覽 */}
-      <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
-        <Tabs value={tab} onValueChange={(next) => setTab(next === 'preview' ? 'preview' : 'edit')}>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(13,26,45,0.06)] px-3.5 py-2">
-            <TabsList className="h-8 bg-slate-100">
-              <TabsTrigger value="edit" className="h-6 px-3 text-[12px]">
-                Markdown 編輯
-              </TabsTrigger>
-              <TabsTrigger value="preview" className="h-6 px-3 text-[12px]">
-                預覽
-              </TabsTrigger>
-            </TabsList>
-            <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
-              <span className="inline-flex items-center gap-1 tabular-nums">
-                <Hash size={12} strokeWidth={1.9} />
-                字數 <strong className="font-semibold text-[#0d1a2d]">{wordCount}</strong>
-                <span className="text-slate-400">（{seoDefaults.wordCountMin}–{seoDefaults.wordCountMax}）</span>
+      {/* 進階：摘要與搜尋設定（預設收合） */}
+      <Collapsible open={advanced} onOpenChange={setAdvanced}>
+        <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
+          <CollapsibleTrigger asChild>
+            <button
+              type="button"
+              className="flex w-full items-center gap-1.5 px-3.5 py-2.5 text-left text-[12px] font-semibold text-slate-600 hover:text-[#0d1a2d]"
+            >
+              {advanced ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+              進階：摘要與搜尋設定
+              <span className="ml-1 font-normal text-slate-400">
+                （Google 搜尋結果長怎樣、網址怎麼取；平常可以不用管）
               </span>
-              <span className="tabular-nums text-slate-400">{charCount} 字元</span>
+              <span className="ml-auto flex items-center gap-2 text-[10.5px] font-normal text-muted-foreground">
+                <Hash size={11} /> {wordCount} 字
+                <span className="tabular-nums text-slate-400">{charCount} 字元</span>
+              </span>
+            </button>
+          </CollapsibleTrigger>
+
+          <CollapsibleContent>
+            <div className="space-y-3 border-t border-[rgba(13,26,45,0.06)] p-3.5">
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <Label htmlFor="article-excerpt" className="text-[11.5px] font-medium text-slate-600">
+                    摘要 <span className="font-normal text-slate-400">（列表與分享卡片用）</span>
+                  </Label>
+                  <span className={cn('text-[10.5px] tabular-nums', counterTone(excerptLength >= 60 && excerptLength <= 200))}>
+                    {excerptLength} / 60–200 字元
+                  </span>
+                </div>
+                <Textarea
+                  id="article-excerpt"
+                  ref={registerField('excerpt')}
+                  value={value.excerpt}
+                  disabled={disabled}
+                  onChange={(event) => onChange({ excerpt: event.target.value })}
+                  placeholder="用 1–2 句說清楚讀者能得到什麼"
+                  className="min-h-[58px] resize-y text-[12.5px] leading-relaxed"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <Label htmlFor="article-meta-title" className="text-[11.5px] font-medium text-slate-600">
+                    搜尋標題 <span className="font-normal text-slate-400">（可留空，系統會用文章標題）</span>
+                  </Label>
+                  <span className={cn('text-[10.5px] tabular-nums', counterTone(metaTitleLength > 0 && metaTitleLength <= 70))}>
+                    {metaTitleLength} / 建議 ≤ 70 字元
+                  </span>
+                </div>
+                <Input
+                  id="article-meta-title"
+                  ref={registerField('meta_title')}
+                  value={value.meta_title}
+                  disabled={disabled}
+                  onChange={(event) => onChange({ meta_title: event.target.value })}
+                  placeholder="留空即可；以站點範本組出"
+                  className="h-8 text-[12.5px]"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <Label htmlFor="article-meta-description" className="text-[11.5px] font-medium text-slate-600">
+                    搜尋結果摘要 <span className="font-normal text-rose-500">（必要，50–160 字元）</span>
+                  </Label>
+                  <span className={cn('text-[10.5px] tabular-nums', counterTone(metaLength >= 50 && metaLength <= 160))}>
+                    {metaLength} / 50–160 字元
+                  </span>
+                </div>
+                <Textarea
+                  id="article-meta-description"
+                  ref={registerField('meta_description')}
+                  value={value.meta_description}
+                  disabled={disabled}
+                  onChange={(event) => onChange({ meta_description: event.target.value })}
+                  placeholder="Google 搜尋結果看到的那段話：說清楚痛點與收穫，不要堆關鍵字"
+                  className="min-h-[58px] resize-y text-[12.5px] leading-relaxed"
+                />
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-2">
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <Label htmlFor="article-slug" className="text-[11.5px] font-medium text-slate-600">
+                      文章網址尾段
+                    </Label>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={applySlugFromTitle}
+                      className="inline-flex items-center gap-1 text-[10.5px] font-medium text-teal-700 hover:text-teal-800 disabled:opacity-50"
+                    >
+                      <Sparkles size={10} />由標題產生
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="text-[12px] text-slate-400">/</span>
+                    <Input
+                      id="article-slug"
+                      ref={registerField('slug')}
+                      value={value.slug}
+                      disabled={disabled}
+                      onChange={(event) => onChange({ slug: event.target.value })}
+                      placeholder="english-kebab-case"
+                      className={cn('h-8 font-mono text-[12px]', !slugValid && value.slug.length > 0 && 'border-amber-300')}
+                    />
+                  </div>
+                  <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
+                    小寫英文與連字號、最多 8 個詞、站內不重複
+                    {value.slug.length > 0 && !slugValid && (
+                      <span className="ml-1 text-amber-600">（含不合法字元，建議 {slugNormalized || '—'}）</span>
+                    )}
+                  </p>
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <Label htmlFor="article-canonical" className="text-[11.5px] font-medium text-slate-600">
+                      標準網址
+                    </Label>
+                    <button
+                      type="button"
+                      disabled={disabled || !value.slug.trim()}
+                      onClick={applyCanonicalFromSlug}
+                      className="inline-flex items-center gap-1 text-[10.5px] font-medium text-teal-700 hover:text-teal-800 disabled:opacity-50"
+                    >
+                      <Link2 size={10} />由網址尾段產生
+                    </button>
+                  </div>
+                  <Input
+                    id="article-canonical"
+                    ref={registerField('canonical')}
+                    value={value.canonical}
+                    disabled={disabled}
+                    onChange={(event) => onChange({ canonical: event.target.value })}
+                    placeholder="https://your-site.com/slug"
+                    className="h-8 font-mono text-[11.5px]"
+                  />
+                  <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
+                    這篇文章的正式網址（必要）。站點網域：
+                    <span className="ml-1 font-mono">{seoDefaults.canonicalBase || '（未設定）'}</span>
+                  </p>
+                </div>
+              </div>
             </div>
-          </div>
-
-          <TabsContent value="edit" className="m-0 p-3">
-            <Textarea
-              ref={registerField('body_md')}
-              id="article-body"
-              value={value.body_md}
-              disabled={disabled}
-              onChange={(event) => onChange({ body_md: event.target.value })}
-              placeholder={'## 小節標題\n\n正文段落…\n\n- 清單項目\n- [內部連結](https://your-site.com/page)'}
-              className="min-h-[440px] resize-y border-slate-200 bg-slate-50/40 font-mono text-[12.5px] leading-[1.75]"
-              spellCheck={false}
-            />
-            <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-              支援 Markdown（H2 分節、清單、圖片、連結）。圖片用 <code className="rounded bg-slate-100 px-1">![alt](url)</code>，alt 會納入軟檢查。
-            </p>
-          </TabsContent>
-
-          <TabsContent value="preview" className="m-0 max-h-[560px] overflow-y-auto p-4">
-            <div className="mx-auto max-w-[760px]">
-              <ArticleBodyPreview markdown={value.body_md} assetUrls={assetUrls} onImageClick={onImageClick} />
-            </div>
-          </TabsContent>
-        </Tabs>
-      </div>
-
-      {/* SEO 欄位 */}
-      <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3.5 shadow-card">
-        <div className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-[#0d1a2d]">
-          <ListTree size={13} strokeWidth={1.9} className="text-teal-600" />
-          SEO 中繼資料
-          <span className="ml-auto text-[11px] font-normal text-muted-foreground">
-            範本：{seoDefaults.titleTemplate || '—'}
-          </span>
+          </CollapsibleContent>
         </div>
-
-        <div className="grid gap-3 md:grid-cols-2">
-          <div className="md:col-span-2">
-            <div className="mb-1 flex items-center justify-between">
-              <Label htmlFor="article-meta-title" className="text-[11.5px] font-medium text-slate-600">
-                Meta title
-              </Label>
-              <span className={cn('text-[11px] tabular-nums', counterTone(metaTitleLength > 0 && metaTitleLength <= 70).className)}>
-                {metaTitleLength} / 建議 ≤ 70 字元
-              </span>
-            </div>
-            <Input
-              id="article-meta-title"
-              ref={registerField('meta_title')}
-              value={value.meta_title}
-              disabled={disabled}
-              onChange={(event) => onChange({ meta_title: event.target.value })}
-              placeholder="可留空；以站點 title 範本組出"
-              className="h-8 text-[12.5px]"
-            />
-          </div>
-
-          <div className="md:col-span-2">
-            <div className="mb-1 flex items-center justify-between">
-              <Label htmlFor="article-meta-description" className="text-[11.5px] font-medium text-slate-600">
-                Meta description <span className="text-rose-500">（硬檢查 50–160 字元）</span>
-              </Label>
-              <span className={cn('text-[11px] tabular-nums', counterTone(metaLength >= 50 && metaLength <= 160).className)}>
-                {metaLength} / 50–160 字元
-              </span>
-            </div>
-            <Textarea
-              id="article-meta-description"
-              ref={registerField('meta_description')}
-              value={value.meta_description}
-              disabled={disabled}
-              onChange={(event) => onChange({ meta_description: event.target.value })}
-              placeholder="搜尋結果摘要：說清楚痛點與收穫，不要關鍵字堆疊"
-              className="min-h-[58px] resize-y text-[12.5px] leading-relaxed"
-            />
-          </div>
-
-          <div>
-            <div className="mb-1 flex items-center justify-between">
-              <Label htmlFor="article-slug" className="text-[11.5px] font-medium text-slate-600">
-                Slug
-              </Label>
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={applySlugFromTitle}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-700 hover:text-teal-800 disabled:opacity-50"
-              >
-                <Sparkles size={11} />由標題產生
-              </button>
-            </div>
-            <div className="flex items-center gap-1">
-              <span className="text-[12px] text-slate-400">/</span>
-              <Input
-                id="article-slug"
-                ref={registerField('slug')}
-                value={value.slug}
-                disabled={disabled}
-                onChange={(event) => onChange({ slug: event.target.value })}
-                placeholder="english-kebab-case"
-                className={cn('h-8 font-mono text-[12.5px]', !slugValid && value.slug.length > 0 && 'border-amber-300')}
-              />
-            </div>
-            <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
-              小寫英文 kebab-case、≤ 8 詞、站內唯一
-              {value.slug.length > 0 && !slugValid && (
-                <span className="ml-1 text-amber-600">（含非法字元，建議 {slugNormalized || '—'}）</span>
-              )}
-            </p>
-          </div>
-
-          <div>
-            <div className="mb-1 flex items-center justify-between">
-              <Label htmlFor="article-canonical" className="text-[11.5px] font-medium text-slate-600">
-                Canonical
-              </Label>
-              <button
-                type="button"
-                disabled={disabled || !value.slug.trim()}
-                onClick={applyCanonicalFromSlug}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-700 hover:text-teal-800 disabled:opacity-50"
-              >
-                <Link2 size={11} />由 slug 產生
-              </button>
-            </div>
-            <Input
-              id="article-canonical"
-              ref={registerField('canonical')}
-              value={value.canonical}
-              disabled={disabled}
-              onChange={(event) => onChange({ canonical: event.target.value })}
-              placeholder="https://your-site.com/slug"
-              className="h-8 font-mono text-[12px]"
-            />
-            <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
-              硬檢查必填；站點 canonical base：
-              <span className="ml-1 font-mono">{seoDefaults.canonicalBase || '（未設定）'}</span>
-            </p>
-          </div>
-        </div>
-      </div>
+      </Collapsible>
     </div>
   );
 }
@@ -516,7 +531,7 @@ export function ArticleEditorEmpty() {
     <ContentEmptyState
       icon={RotateCcw}
       title="尚未選擇文章"
-      description="從文章佇列挑一篇，或請系統先為排程格生成草稿。"
+      description="從「今日待辦」挑一篇，或請系統先為排程時段生成草稿。"
     />
   );
 }

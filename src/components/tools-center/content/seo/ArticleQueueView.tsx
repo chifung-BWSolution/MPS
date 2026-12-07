@@ -444,7 +444,7 @@ export function ArticleQueueView({ route, navigate }: ContentViewProps) {
           icon={DatabaseZap}
           tone="warning"
           title="功能尚未啟用"
-          description="文章佇列需要的資料表還沒建立（content_articles／content_slots）。請先執行 migration 後重新載入，其他模組不受影響。"
+          description="網站文章需要的資料表還沒建立。請先執行 migration 後重新載入，其他模組不受影響。"
         />
       );
     }
@@ -454,7 +454,7 @@ export function ArticleQueueView({ route, navigate }: ContentViewProps) {
         <ContentEmptyState
           icon={AlertTriangle}
           tone="error"
-          title="文章佇列載入失敗"
+          title="網站文章載入失敗"
           description={error}
           action={
             <Button size="sm" variant="outline" onClick={() => void refresh()}>

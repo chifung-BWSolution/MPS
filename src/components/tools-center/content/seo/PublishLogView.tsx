@@ -34,7 +34,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { pageMeta, type ContentViewProps } from '@/lib/contentNavigation.ts';
+import type { ContentViewProps } from '@/lib/contentNavigation.ts';
 import type { ContentPublishAction, ContentPublishLog } from '@/lib/contentTypes.ts';
 import { can } from '@/lib/contentPermissions.ts';
 import { formatZoneDateTime } from '@/lib/contentFormat.ts';
@@ -55,7 +55,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { ContentPageHeader } from '../shell/ContentPageHeader';
 import { ContentEmptyState } from '../shell/ContentEmptyState';
 import { ContentStatusPill } from '../shell/ContentStatusPill';
 import { SiteSelect } from '../shared/SiteSelect';
@@ -169,19 +168,10 @@ function readRetryCount(log: ContentPublishLog, allLogs: readonly ContentPublish
   return null;
 }
 
-function httpToneClass(status: number | null): string {
-  if (status == null) return 'text-slate-400';
-  if (status >= 400) return 'text-rose-600 font-semibold';
-  if (status >= 300) return 'text-amber-700';
-  return 'text-teal-700';
-}
-
 export function PublishLogView({
-  route,
   navigate,
   initialTab = 'pending',
 }: ContentViewProps & { initialTab?: PublishLogTab }) {
-  const meta = pageMeta(route);
   const { systemUser } = useAuth();
   const role = systemUser?.role ?? null;
   const canWrite = can({ role }, 'write');
@@ -203,6 +193,8 @@ export function PublishLogView({
   } = useContentPublishLogs();
 
   const [tab, setTab] = useState<PublishLogTab>(initialTab);
+  /** 只有明確要求「待我發佈」的舊路由才保留二層頁籤（排期頁進來是純紀錄） */
+  const showPendingTab = initialTab === 'pending';
   const [selectedSiteId, setSelectedSiteId] = useState<string | null>(null);
   const [actionFilter, setActionFilter] = useState<'all' | ContentPublishAction>('all');
   const [resultFilter, setResultFilter] = useState<ResultFilter>('all');
@@ -338,36 +330,6 @@ export function PublishLogView({
     [retry],
   );
 
-  const summaryCards = [
-    {
-      label: '待回填',
-      value: pendingItems.length,
-      hint: '內容包已產生，等人工貼上並回填 URL',
-      tone: pendingItems.length > 0 ? 'blue' : 'slate',
-      icon: FileClock,
-    },
-    {
-      label: '失敗待處理',
-      value: failedItems.length,
-      hint: 'publish_failed / verify_failed，可重試',
-      tone: failedItems.length > 0 ? 'rose' : 'slate',
-      icon: XCircle,
-    },
-    {
-      label: '回執總數',
-      value: logs.length,
-      hint: '最多顯示最近 500 筆',
-      tone: 'slate',
-      icon: CheckCircle2,
-    },
-    {
-      label: '近 24 小時成功',
-      value: success24h,
-      hint: '不含失敗與重試中',
-      tone: 'teal',
-      icon: Clock,
-    },
-  ] as const;
 
   const renderPendingTab = () => {
     if (loading) {
@@ -384,10 +346,10 @@ export function PublishLogView({
         <ContentEmptyState
           icon={CheckCircle2}
           title="沒有待回填的文章"
-          description="手動模式（publish_mode = manual）的文章到點、內容包產生後會出現在這裡。貼上官網後回填 live URL，狀態即轉為「已手動上線」；不計入自動發布漏斗。Beauty100 自動發佈不需要回填，狀態請看文章佇列的「發佈」欄。"
+          description="手動複製發佈的網站文章到點、內容包產生後會出現在這裡。貼上官網後回填網址，狀態即轉為「已手動發佈」；自動發佈的站點不需要回填。"
           action={
             <Button size="sm" variant="outline" onClick={() => navigate('seo', 'articles')}>
-              前往文章佇列
+              前往網站文章
             </Button>
           }
         />
@@ -464,14 +426,14 @@ export function PublishLogView({
       return (
         <ContentEmptyState
           icon={FileClock}
-          title="還沒有發佈回執"
-          description="批准、發布、內容包、回填、驗證等動作都會由 Edge Function 寫入 content_publish_logs。回執是 append-only，前端只讀。"
+          title="還沒有發佈紀錄"
+          description="批准、發佈、內容包、回填、驗證等動作發生後，都會自動記在這裡。"
         />
       );
     }
 
     return (
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <SiteSelect
             value={selectedSiteId}
@@ -481,26 +443,10 @@ export function PublishLogView({
             className="w-[200px]"
           />
           <Select
-            value={actionFilter}
-            onValueChange={(value) => setActionFilter(value as 'all' | ContentPublishAction)}
-          >
-            <SelectTrigger className="h-9 w-[160px] bg-white text-[13px]">
-              <SelectValue placeholder="動作" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">全部動作</SelectItem>
-              {ACTION_OPTIONS.map((action) => (
-                <SelectItem key={action} value={action}>
-                  {actionLabel(action)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
             value={resultFilter}
             onValueChange={(value) => setResultFilter(value as ResultFilter)}
           >
-            <SelectTrigger className="h-9 w-[140px] bg-white text-[13px]">
+            <SelectTrigger className="h-8 w-[140px] bg-white text-[12px]">
               <SelectValue placeholder="結果" />
             </SelectTrigger>
             <SelectContent>
@@ -509,133 +455,180 @@ export function PublishLogView({
               <SelectItem value="failure">失敗</SelectItem>
             </SelectContent>
           </Select>
-          <span className="text-[12px] text-muted-foreground">
-            符合 {filteredLogs.length} 筆 · 第 {currentPage}／{totalPages} 頁
+          {canApprove && (
+            <Select
+              value={actionFilter}
+              onValueChange={(value) => setActionFilter(value as 'all' | ContentPublishAction)}
+            >
+              <SelectTrigger className="h-8 w-[150px] bg-white text-[12px]">
+                <SelectValue placeholder="動作" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">全部動作</SelectItem>
+                {ACTION_OPTIONS.map((action) => (
+                  <SelectItem key={action} value={action}>
+                    {actionLabel(action)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <span className="text-[11.5px] text-muted-foreground">
+            共 {filteredLogs.length} 筆 · 第 {currentPage}／{totalPages} 頁
           </span>
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void refresh()}>
-            <RefreshCw size={13} />
+          <Button size="sm" variant="ghost" className="ml-auto h-8 gap-1 text-[11.5px]" onClick={() => void refresh()}>
+            <RefreshCw size={12} />
             重新整理
           </Button>
         </div>
 
         <div className="overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-max border-collapse text-[12px]">
+            <table className="w-full min-w-[860px] border-collapse text-[12px]">
               <thead className="bg-slate-50/80 text-[11px] text-muted-foreground">
                 <tr>
-                  <th className="border-b border-[rgba(13,26,45,0.06)] px-3 py-2 text-left font-medium">
-                    時間
-                  </th>
-                  <th className="border-b border-[rgba(13,26,45,0.06)] px-3 py-2 text-left font-medium">
-                    動作
-                  </th>
-                  <th className="border-b border-[rgba(13,26,45,0.06)] px-3 py-2 text-left font-medium">
-                    站點
-                  </th>
-                  <th className="border-b border-[rgba(13,26,45,0.06)] px-3 py-2 text-left font-medium">
-                    文章
-                  </th>
-                  <th className="border-b border-[rgba(13,26,45,0.06)] px-3 py-2 text-left font-medium">
-                    external_id
-                  </th>
-                  <th className="border-b border-[rgba(13,26,45,0.06)] px-3 py-2 text-left font-medium">
-                    URL
-                  </th>
-                  <th className="border-b border-[rgba(13,26,45,0.06)] px-3 py-2 text-right font-medium">
-                    HTTP
-                  </th>
-                  <th className="border-b border-[rgba(13,26,45,0.06)] px-3 py-2 text-right font-medium">
-                    耗時
-                  </th>
-                  <th className="border-b border-[rgba(13,26,45,0.06)] px-3 py-2 text-right font-medium">
-                    重試
-                  </th>
-                  <th className="border-b border-[rgba(13,26,45,0.06)] px-3 py-2 text-left font-medium">
-                    失敗原因
-                  </th>
+                  <th className="border-b border-[rgba(13,26,45,0.06)] px-3 py-2 text-left font-medium">時間</th>
+                  <th className="border-b border-[rgba(13,26,45,0.06)] px-3 py-2 text-left font-medium">內容標題</th>
+                  <th className="border-b border-[rgba(13,26,45,0.06)] px-3 py-2 text-left font-medium">發佈管道／站點</th>
+                  <th className="border-b border-[rgba(13,26,45,0.06)] px-3 py-2 text-left font-medium">結果</th>
+                  <th className="border-b border-[rgba(13,26,45,0.06)] px-3 py-2 text-right font-medium">操作</th>
                 </tr>
               </thead>
               <tbody>
                 {pageLogs.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="px-3 py-10 text-center text-muted-foreground">
-                      沒有符合條件的回執。
+                    <td colSpan={5} className="px-3 py-10 text-center text-muted-foreground">
+                      沒有符合條件的紀錄。
                     </td>
                   </tr>
                 ) : (
                   pageLogs.map((log) => {
                     const expanded = expandedLogId === log.id;
                     const failureReason = logFailureReason(log);
+                    const succeeded = logSucceeded(log);
                     const retryCount = readRetryCount(log, logs);
+                    const busy = actingArticleId === log.article_id;
                     return (
                       <Fragment key={log.id}>
-                        <tr
-                          className={cn(
-                            'cursor-pointer border-t border-slate-100 align-top transition hover:bg-slate-50/70',
-                            expanded && 'bg-slate-50/70',
-                          )}
-                          onClick={() => setExpandedLogId(expanded ? null : log.id)}
-                        >
+                        <tr className={cn('border-t border-slate-100 align-top', expanded && 'bg-slate-50/70')}>
                           <td className="whitespace-nowrap px-3 py-2 text-slate-600">
-                            <span className="inline-flex items-center gap-1">
-                              {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                              {formatZoneDateTime(log.created_at, log.siteTimezone)}
+                            {formatZoneDateTime(log.created_at, log.siteTimezone)}
+                          </td>
+                          <td className="max-w-[280px] px-3 py-2">
+                            {log.article_id ? (
+                              <button
+                                type="button"
+                                onClick={() => navigate('seo', 'studio', log.article_id as string)}
+                                className="line-clamp-2 text-left font-medium text-teal-800 underline decoration-teal-200 underline-offset-2 hover:text-teal-900"
+                                title="打開這篇文章的審核室"
+                              >
+                                {log.articleTitle || '（未命名文章）'}
+                              </button>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                            <span className="mt-0.5 block text-[10.5px] text-slate-400">
+                              {actionLabel(log.action)}
                             </span>
                           </td>
-                          <td className="whitespace-nowrap px-3 py-2 font-medium text-slate-700">
-                            {actionLabel(log.action)}
-                          </td>
-                          <td className="max-w-[160px] truncate px-3 py-2 text-slate-600">
-                            {log.siteName ?? log.site_id ?? '—'}
-                          </td>
-                          <td className="max-w-[220px] truncate px-3 py-2 text-slate-700">
-                            {log.articleTitle ?? log.article_id ?? '—'}
-                          </td>
-                          <td className="max-w-[160px] truncate px-3 py-2 font-mono text-[11px] text-slate-500">
-                            {log.external_id ?? '—'}
-                          </td>
-                          <td className="max-w-[220px] truncate px-3 py-2">
+                          <td className="max-w-[180px] px-3 py-2">
+                            <span className="block truncate text-slate-700">
+                              {log.siteName ?? log.site_id ?? '—'}
+                            </span>
                             {log.url ? (
                               <a
                                 href={log.url}
                                 target="_blank"
                                 rel="noreferrer noopener"
-                                className="text-teal-700 underline decoration-teal-200 underline-offset-2 hover:text-teal-800"
-                                onClick={(event) => event.stopPropagation()}
+                                className="mt-0.5 inline-flex items-center gap-1 text-[10.5px] text-teal-700 hover:underline"
                                 title={log.url}
                               >
-                                {log.url}
+                                看已發佈的頁面 <ExternalLink size={9} />
                               </a>
-                            ) : (
-                              <span className="text-slate-400">—</span>
-                            )}
+                            ) : null}
                           </td>
-                          <td className={cn('px-3 py-2 text-right tabular-nums', httpToneClass(log.http_status))}>
-                            {log.http_status ?? '—'}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-slate-600">
-                            {log.duration_ms == null ? '—' : `${log.duration_ms} ms`}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-slate-600">
-                            {retryCount == null ? '—' : retryCount}
-                          </td>
-                          <td className="max-w-[260px] px-3 py-2 text-rose-700">
-                            {failureReason ? (
-                              <span className="line-clamp-2" title={failureReason}>
-                                {failureReason}
+                          <td className="max-w-[280px] px-3 py-2">
+                            {succeeded ? (
+                              <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-emerald-700">
+                                <CheckCircle2 size={12} /> 發佈成功
                               </span>
                             ) : (
-                              <span className="text-slate-400">—</span>
+                              <span className="inline-flex items-start gap-1 text-[11.5px] font-semibold text-rose-700">
+                                <XCircle size={12} className="mt-[1px] shrink-0" />
+                                <span className="line-clamp-2" title={failureReason ?? undefined}>
+                                  發佈失敗：{failureReason || '沒有留下原因'}
+                                </span>
+                              </span>
+                            )}
+                            {retryCount != null && retryCount > 0 && (
+                              <span className="mt-0.5 block text-[10.5px] text-slate-400">
+                                已重試 {retryCount} 次
+                              </span>
                             )}
                           </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-right">
+                            <div className="inline-flex items-center justify-end gap-1">
+                              {log.url && (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-6 gap-1 px-1.5 text-[10.5px]"
+                                  asChild
+                                >
+                                  <a href={log.url} target="_blank" rel="noreferrer noopener">
+                                    開啟網頁 <ExternalLink size={10} />
+                                  </a>
+                                </Button>
+                              )}
+                              {!succeeded && log.article_id && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-6 gap-1 px-1.5 text-[10.5px]"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    void (async () => {
+                                      try {
+                                        await retry(log.article_id as string);
+                                        toast.success('已重新排入發佈佇列');
+                                      } catch (thrown) {
+                                        toast.error(
+                                          thrown instanceof Error ? thrown.message : '重試失敗',
+                                        );
+                                      }
+                                    })();
+                                  }}
+                                >
+                                  {busy ? (
+                                    <Loader2 size={10} className="animate-spin" />
+                                  ) : (
+                                    <RotateCcw size={10} />
+                                  )}
+                                  一鍵重試
+                                </Button>
+                              )}
+                              {canApprove && (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-6 gap-0.5 px-1.5 text-[10px] text-slate-400 hover:text-slate-600"
+                                  onClick={() => setExpandedLogId(expanded ? null : log.id)}
+                                  title="技術人員查錯用"
+                                >
+                                  {expanded ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
+                                  技術日誌
+                                </Button>
+                              )}
+                            </div>
+                          </td>
                         </tr>
-                        {expanded && (
+                        {expanded && canApprove && (
                           <tr className="border-t border-slate-100 bg-slate-50/70">
-                            <td colSpan={10} className="px-3 py-3">
+                            <td colSpan={5} className="px-3 py-3">
                               <div className="grid gap-3 lg:grid-cols-2">
                                 <div>
                                   <div className="mb-1 text-[11px] font-semibold text-slate-700">
-                                    request
+                                    送出內容（request）
                                   </div>
                                   <pre className="max-h-52 overflow-auto rounded-md border border-slate-200 bg-white p-2 font-mono text-[11px] leading-relaxed text-slate-700">
                                     {prettyJson(log.request)}
@@ -643,7 +636,7 @@ export function PublishLogView({
                                 </div>
                                 <div>
                                   <div className="mb-1 text-[11px] font-semibold text-slate-700">
-                                    response
+                                    站點回應（response）
                                   </div>
                                   <pre className="max-h-52 overflow-auto rounded-md border border-slate-200 bg-white p-2 font-mono text-[11px] leading-relaxed text-slate-700">
                                     {prettyJson(log.response)}
@@ -651,28 +644,28 @@ export function PublishLogView({
                                 </div>
                                 <div className="grid grid-cols-1 gap-1 text-[11px] text-slate-600 sm:grid-cols-2 lg:col-span-2">
                                   <div className="truncate">
-                                    actor_id：
-                                    <span className="font-mono">{log.actor_id ?? '—'}</span>
+                                    HTTP 狀態：<span className="font-mono">{log.http_status ?? '—'}</span>
                                   </div>
                                   <div className="truncate">
-                                    idempotency_key：
-                                    <span className="font-mono">{log.idempotency_key ?? '—'}</span>
+                                    耗時：<span className="font-mono">{log.duration_ms == null ? '—' : `${log.duration_ms} ms`}</span>
                                   </div>
                                   <div className="truncate">
-                                    log id：<span className="font-mono">{log.id}</span>
+                                    站點文章 id：<span className="font-mono">{log.external_id ?? '—'}</span>
                                   </div>
                                   <div className="truncate">
-                                    article_id：
-                                    <span className="font-mono">{log.article_id ?? '—'}</span>
+                                    操作者：<span className="font-mono">{log.actor_id ?? '—'}</span>
+                                  </div>
+                                  <div className="truncate">
+                                    冪等鍵：<span className="font-mono">{log.idempotency_key ?? '—'}</span>
+                                  </div>
+                                  <div className="truncate">
+                                    紀錄 id：<span className="font-mono">{log.id}</span>
+                                  </div>
+                                  <div className="truncate">
+                                    article_id：<span className="font-mono">{log.article_id ?? '—'}</span>
                                   </div>
                                   <div className="truncate">
                                     site_id：<span className="font-mono">{log.site_id ?? '—'}</span>
-                                  </div>
-                                  <div className="truncate">
-                                    動作：{log.action}（{actionLabel(log.action)}）
-                                  </div>
-                                  <div className="truncate">
-                                    時區：<span className="font-mono">{log.siteTimezone}</span>
                                   </div>
                                 </div>
                               </div>
@@ -687,10 +680,8 @@ export function PublishLogView({
             </table>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-2 text-[12px] text-muted-foreground">
-            <span>
-              回執為 append-only，前端只讀；重試／回填都經 Edge Function（service_role 寫入）。
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-2 text-[11.5px] text-muted-foreground">
+            <span>紀錄只供查閱，不會被修改。</span>
             <div className="flex items-center gap-1">
               <Button
                 size="sm"
@@ -729,7 +720,7 @@ export function PublishLogView({
           icon={DatabaseZap}
           tone="warning"
           title="功能尚未啟用"
-          description="發佈回執需要的資料表還沒建立（content_publish_logs／content_articles）。請先執行 migration 後重新載入。"
+          description="發佈紀錄需要的資料表還沒建立。請先執行 migration 後重新載入。"
         />
       );
     }
@@ -739,7 +730,7 @@ export function PublishLogView({
         <ContentEmptyState
           icon={AlertOctagon}
           tone="error"
-          title="回執資料載入失敗"
+          title="發佈紀錄載入失敗"
           description={error}
           action={
             <Button size="sm" variant="outline" onClick={() => void refresh()}>
@@ -748,6 +739,18 @@ export function PublishLogView({
             </Button>
           }
         />
+      );
+    }
+
+    // 只有明確要求「待我發佈」的舊路由才保留二層頁籤；排期頁進來直接是純紀錄
+    if (!showPendingTab) {
+      return (
+        <div className="space-y-2">
+          <p className="rounded-md border border-[rgba(13,26,45,0.08)] bg-white px-3 py-1.5 text-[11.5px] text-muted-foreground shadow-card">
+            這裡是每一筆發佈的流水帳。要處理「待我發佈」的內容，請到「今日待辦」用發佈助手。
+          </p>
+          {renderLogsTab()}
+        </div>
       );
     }
 
@@ -781,7 +784,7 @@ export function PublishLogView({
             </TabsTrigger>
           </TabsList>
           <p className="text-[11px] text-muted-foreground">
-            稽核：展開任一列可看 request／response、actor_id 與 idempotency_key。
+            展開任一列看詳細；技術日誌只有管理層看得到。
           </p>
         </div>
         <TabsContent value="pending">{renderPendingTab()}</TabsContent>
@@ -791,12 +794,19 @@ export function PublishLogView({
   };
 
   return (
-    <div className="space-y-4">
-      <ContentPageHeader
-        title={meta.label}
-        subtitle={meta.description}
-        actions={
-          <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={loading}>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 className="text-[17px] font-bold text-[#0d1a2d]">發佈紀錄</h1>
+          <p className="text-[11.5px] text-muted-foreground">
+            每一篇文章什麼時候發、發到哪裡、成功還是失敗，都在這裡。
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11.5px] text-muted-foreground">
+            符合 {filteredLogs.length} 筆 · 近 24 小時成功 {success24h}
+          </span>
+          <Button size="sm" variant="outline" className="gap-1" onClick={() => void refresh()} disabled={loading}>
             {loading ? (
               <Loader2 size={13} className="animate-spin" />
             ) : (
@@ -804,38 +814,8 @@ export function PublishLogView({
             )}
             重新整理
           </Button>
-        }
-        meta={
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {summaryCards.map((card) => {
-              const Icon = card.icon;
-              const toneClass =
-                card.tone === 'rose'
-                  ? 'border-rose-200 bg-rose-50/60 text-rose-700'
-                  : card.tone === 'blue'
-                    ? 'border-blue-200 bg-blue-50/60 text-blue-700'
-                    : card.tone === 'teal'
-                      ? 'border-teal-200 bg-teal-50/60 text-teal-700'
-                      : 'border-[rgba(13,26,45,0.08)] bg-white text-slate-600';
-              return (
-                <div
-                  key={card.label}
-                  className={cn('rounded-md border px-3 py-2 shadow-card', toneClass)}
-                  title={card.hint}
-                >
-                  <div className="flex items-center gap-1.5 text-[11px] font-medium">
-                    <Icon size={12} />
-                    {card.label}
-                  </div>
-                  <div className="mt-0.5 text-[20px] font-bold tabular-nums leading-tight">
-                    {card.value}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        }
-      />
+        </div>
+      </div>
 
       {renderBody()}
     </div>

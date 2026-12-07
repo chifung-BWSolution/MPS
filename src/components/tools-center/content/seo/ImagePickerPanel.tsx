@@ -372,7 +372,7 @@ export function ImagePickerPanel({
                   <button
                     type="button"
                     disabled={!canEdit || !onAskRegenerate}
-                    onClick={() => onAskRegenerate?.(index === 0 ? 'inline-1' : 'inline-2')}
+                    onClick={() => onAskRegenerate?.(`inline-${index + 1}`)}
                     className="shrink-0 disabled:cursor-default"
                   >
                     <AssetThumb

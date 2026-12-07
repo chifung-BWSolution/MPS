@@ -5,6 +5,7 @@ import {
   estimateLlmCostUsd,
 } from "../../../src/lib/contentFormat.ts";
 import {
+  articleLengthShortfall,
   buildGenerationPrompt,
   isValidGeneratedArticle,
   parseGeneratedArticle,
@@ -334,6 +335,8 @@ export async function generateArticleWithLlm(
 
   for (const provider of steps) {
     let tried = 0;
+    // 字數明顯不足時，下一次嘗試在 prompt 尾追加擴寫提示（跨 provider 保留）
+    let lengthHint = "";
     while (tried < 2) {
       tried += 1;
       const remaining = budgetMs - (Date.now() - startedAt);
@@ -342,11 +345,12 @@ export async function generateArticleWithLlm(
       const timeoutMs = provider === "gemini"
         ? Math.min(45_000, remaining)
         : Math.min(8_000, remaining);
+      const attemptPrompt = lengthHint ? `${prompt}\n\n${lengthHint}` : prompt;
       try {
         const result = provider === "grok"
-          ? await callGrokJson(prompt, timeoutMs)
+          ? await callGrokJson(attemptPrompt, timeoutMs)
           : await callGeminiJson<Record<string, unknown>>({
-            prompt,
+            prompt: attemptPrompt,
             model: geminiModel,
             timeoutMs,
             temperature: 0.65,
@@ -354,6 +358,16 @@ export async function generateArticleWithLlm(
         const generated = parseGeneratedArticle(result.data, options.parseOptions);
         if (!isValidGeneratedArticle(generated)) {
           throw new ContentLlmError("bad_json", `${provider} 內容不足`, { retryable: true });
+        }
+        // 字數明顯不足（< 下限 75%）：帶擴寫提示重試一次；仍短則收稿，
+        // 由下游 SEO QA 硬檢查把關（會存成 draft 等人工處理）。
+        const shortfall = articleLengthShortfall(generated, options.brief);
+        if (shortfall > 0 && tried < 2) {
+          lengthHint = `上次正文明顯太短，未達 ${options.brief.wordCountMin} 字下限。請按篇幅結構（小節數 × 每節段數 × 每段字數）擴寫到 ${options.brief.wordCountMin}–${options.brief.wordCountMax} 字，每個小節補具體細節與可執行建議，不要重複句子湊字數。`;
+          continue;
+        }
+        if (shortfall > 0) {
+          console.warn(`[content-llm] ${provider} 重試後仍偏短（欠約 ${shortfall} 字），照收交 QA`);
         }
         return {
           generated,

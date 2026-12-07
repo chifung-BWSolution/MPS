@@ -34,9 +34,23 @@ import {
 } from './contentSocialGroups.ts';
 import {
   normalizeDailyGenerationLimit,
+  normalizeDelayMinutes,
+  normalizeDistributionLimit,
   normalizePromotionUrl,
   type SocialPromotionPlan,
 } from './contentSocialPromotion.ts';
+import {
+  normalizeTagLabel,
+  sanitizeGroupTags,
+  type ContentTag,
+  type ContentTagKind,
+} from './contentTags.ts';
+import type {
+  ReschedulePackageInput,
+  ReschedulePackageResult,
+  StudioDetail,
+  UpdateGroupInput,
+} from './contentWorkbench.ts';
 
 import type {
   SocialOAuthProvider,
@@ -45,7 +59,9 @@ import type {
 
 const GROUP_COLUMNS =
   'id, name, description, archived, target_site_id, promotion_url, promotion_plan, ' +
-  'promotion_analyzed_at, promotion_analysis_error, daily_generation_limit, created_at, updated_at';
+  'promotion_analyzed_at, promotion_analysis_error, daily_generation_limit, ' +
+  'group_tags, group_angle_note, daily_distribution_limit, default_delay_minutes, ' +
+  'created_at, updated_at';
 const ACCOUNT_COLUMNS =
   'id, brand_id, platform, handle, display_name, login_status, last_checked_at, archived, notes, site_id, created_at, updated_at, ' +
   'credential_status, credential_kind, credential_expires_at, credential_fingerprint, credential_updated_at';
@@ -152,6 +168,40 @@ export interface SocialGroupEditorPatch {
   targetSiteId?: string | null;
   promotionUrl?: string | null;
   dailyGenerationLimit?: number;
+  /** V2：分組自訂切角標籤（主站固定標籤會自動剔除） */
+  groupTags?: readonly string[];
+  /** V2：分組受眾人設與口吻補充 */
+  groupAngleNote?: string | null;
+  /** V2：每日最多承接幾篇主文分流；0 = 跟隨主站全部 */
+  dailyDistributionLimit?: number;
+  /** V2：相對主文發佈時間的預設錯峰延遲（分鐘） */
+  defaultDelayMinutes?: number;
+  /** V2：儲存後把該組待審分流包標記為建議重寫（走 content-social:update_group） */
+  markStale?: boolean;
+}
+
+/** 讀取站點當下的主站固定標籤；查不到回空字串（分組標籤清洗仍可運作）。 */
+async function fetchSitePrimaryTag(siteId: string): Promise<string> {
+  const id = (siteId || '').trim();
+  if (!id) return '';
+  const { data, error } = await supabase
+    .from('content_sites')
+    .select('primary_tag')
+    .eq('website_profile_id', id)
+    .maybeSingle();
+  ensureNoError(error);
+  return String((data as { primary_tag?: string | null } | null)?.primary_tag ?? '').trim();
+}
+
+/** 分組目前綁定的主站；用於 patch 未帶 targetSiteId 時解析主站標籤。 */
+async function fetchGroupTargetSiteId(groupId: string): Promise<string> {
+  const { data, error } = await supabase
+    .from('content_social_groups')
+    .select('target_site_id')
+    .eq('id', groupId)
+    .maybeSingle();
+  ensureNoError(error);
+  return String((data as { target_site_id?: string | null } | null)?.target_site_id ?? '').trim();
 }
 
 export async function createSocialGroup(input: {
@@ -160,22 +210,38 @@ export async function createSocialGroup(input: {
   targetSiteId?: string | null;
   promotionUrl?: string | null;
   dailyGenerationLimit?: number;
+  groupTags?: readonly string[];
+  groupAngleNote?: string | null;
+  dailyDistributionLimit?: number;
+  defaultDelayMinutes?: number;
 }): Promise<SocialGroupRow> {
   const name = normalizeSocialGroupName(input.name);
   const promotionUrl = normalizePromotionUrl(input.promotionUrl);
   if (input.promotionUrl != null && String(input.promotionUrl).trim() && !promotionUrl) {
     throw new ContentApiError('invalid_promotion_url', '推廣連結必須是有效的 http(s) 網址');
   }
+  const targetSiteId = (input.targetSiteId ?? '').trim() || null;
+  const primaryTag = targetSiteId ? await fetchSitePrimaryTag(targetSiteId) : '';
+  const groupTags = input.groupTags !== undefined ? sanitizeGroupTags(primaryTag, input.groupTags) : undefined;
   const { data, error } = await supabase
     .from('content_social_groups')
     .insert({
       name,
       description: (input.description ?? '').trim() || null,
-      target_site_id: (input.targetSiteId ?? '').trim() || null,
+      target_site_id: targetSiteId,
       promotion_url: promotionUrl,
-      // 未指定就讓 DB 預設值（2 篇／日）生效，不要硬寫 0＝不限
       ...(input.dailyGenerationLimit !== undefined
         ? { daily_generation_limit: normalizeDailyGenerationLimit(input.dailyGenerationLimit) }
+        : {}),
+      ...(groupTags !== undefined ? { group_tags: groupTags } : {}),
+      ...(input.groupAngleNote !== undefined
+        ? { group_angle_note: (input.groupAngleNote ?? '').trim() || null }
+        : {}),
+      ...(input.dailyDistributionLimit !== undefined
+        ? { daily_distribution_limit: normalizeDistributionLimit(input.dailyDistributionLimit) }
+        : {}),
+      ...(input.defaultDelayMinutes !== undefined
+        ? { default_delay_minutes: normalizeDelayMinutes(input.defaultDelayMinutes) }
         : {}),
     })
     .select(GROUP_COLUMNS)
@@ -197,6 +263,24 @@ export async function updateSocialGroup(
   if (patch.dailyGenerationLimit !== undefined) {
     payload.daily_generation_limit = normalizeDailyGenerationLimit(patch.dailyGenerationLimit);
   }
+  if (patch.dailyDistributionLimit !== undefined) {
+    payload.daily_distribution_limit = normalizeDistributionLimit(patch.dailyDistributionLimit);
+  }
+  if (patch.defaultDelayMinutes !== undefined) {
+    payload.default_delay_minutes = normalizeDelayMinutes(patch.defaultDelayMinutes);
+  }
+  if (patch.groupAngleNote !== undefined) {
+    payload.group_angle_note = (patch.groupAngleNote ?? '').trim().slice(0, 500) || null;
+  }
+  if (patch.groupTags !== undefined) {
+    // 主站固定標籤以「切換後的主站」為準；未指定站點時讀目前綁定的主站。
+    const siteId =
+      patch.targetSiteId !== undefined
+        ? (patch.targetSiteId ?? '').trim()
+        : await fetchGroupTargetSiteId(groupId);
+    const primaryTag = siteId ? await fetchSitePrimaryTag(siteId) : '';
+    payload.group_tags = sanitizeGroupTags(primaryTag, patch.groupTags);
+  }
   if (patch.promotionUrl !== undefined) {
     const raw = (patch.promotionUrl ?? '').trim();
     const promotionUrl = normalizePromotionUrl(raw);
@@ -209,14 +293,35 @@ export async function updateSocialGroup(
     payload.promotion_analyzed_at = null;
     payload.promotion_analysis_error = null;
   }
-  if (Object.keys(payload).length === 0) {
+  if (Object.keys(payload).length === 0 && patch.markStale !== true) {
     throw new ContentApiError('invalid_patch', '沒有要更新的欄位');
   }
+
+  let updated: SocialGroupRow | null = null;
+  if (Object.keys(payload).length > 0) {
+    const { data, error } = await supabase
+      .from('content_social_groups')
+      .update(payload)
+      .eq('id', groupId)
+      .select(GROUP_COLUMNS)
+      .single();
+    ensureNoError(error);
+    updated = data as unknown as SocialGroupRow;
+  }
+
+  if (patch.markStale === true) {
+    await invokeContentFunction<UpdateGroupInput>('content-social', {
+      action: 'update_group',
+      group_id: groupId,
+      mark_stale: true,
+    });
+  }
+
+  if (updated) return updated;
   const { data, error } = await supabase
     .from('content_social_groups')
-    .update(payload)
-    .eq('id', groupId)
     .select(GROUP_COLUMNS)
+    .eq('id', groupId)
     .single();
   ensureNoError(error);
   return data as unknown as SocialGroupRow;
@@ -231,6 +336,22 @@ export async function setSocialGroupArchived(groupId: string, archived: boolean)
     .single();
   ensureNoError(error);
   return data as unknown as SocialGroupRow;
+}
+
+/** V2：該組目前待審／需修改的分流包數量（決定是否提示「標記為建議重寫」）。 */
+export async function countSocialGroupPendingReviews(groupId: string): Promise<number> {
+  const { count, error } = await supabase
+    .from('content_social_posts')
+    .select('id', { count: 'exact', head: true })
+    .eq('group_id', groupId)
+    .in('status', ['pending_review', 'changes_requested']);
+  ensureNoError(error);
+  return count ?? 0;
+}
+
+/** V2：把該組待審分流包標記為建議重寫（走 content-social:update_group 的 mark_stale）。 */
+export async function markSocialGroupPendingStale(groupId: string): Promise<void> {
+  await updateSocialGroup(groupId, { markStale: true });
 }
 
 export interface SocialPromotionAnalysisResult {
@@ -598,5 +719,80 @@ export async function completeSocialOAuth(
     action: 'oauth_callback',
     code,
     state,
+  });
+}
+
+// ============================================================
+// V2：主站固定標籤字典（content-sites:list_tags / create_tag）
+// ============================================================
+
+/** 未歸檔的內容標籤（含 site_primary / group_angle）；失敗由呼叫端 fallback。 */
+export async function fetchContentTags(): Promise<ContentTag[]> {
+  const result = await invokeContentFunction<{ tags?: ContentTag[] }>('content-sites', {
+    action: 'list_tags',
+  });
+  const tags = Array.isArray(result?.tags) ? result.tags : [];
+  return tags.filter((tag) => !tag.archived);
+}
+
+/** 新增標籤（label 重複時後端回 409 tag_exists）。 */
+export async function createContentTag(input: {
+  label: string;
+  kind: ContentTagKind;
+  colorToken?: ContentTag['color_token'];
+  promptHint?: string | null;
+}): Promise<ContentTag> {
+  const label = normalizeTagLabel(input.label);
+  if (!label) throw new ContentApiError('invalid_tag_label', '請輸入標籤名稱');
+  const result = await invokeContentFunction<{ tag?: ContentTag }>('content-sites', {
+    action: 'create_tag',
+    label,
+    kind: input.kind,
+    ...(input.colorToken ? { color_token: input.colorToken } : {}),
+    ...(input.promptHint ? { prompt_hint: input.promptHint } : {}),
+  });
+  if (!result?.tag) throw new ContentApiError('tag_missing', '新增標籤失敗，請稍後再試');
+  return result.tag;
+}
+
+// ============================================================
+// V2：統一工作台 / 審核工作室 / 排期同步
+// ============================================================
+
+/** 統一審核工作室完整資料（主文＋全部分組）；articleId / postId 二擇一。 */
+export async function fetchStudioDetail(input: {
+  articleId?: string | null;
+  postId?: string | null;
+}): Promise<StudioDetail> {
+  const articleId = (input.articleId ?? '').trim();
+  const postId = (input.postId ?? '').trim();
+  if (!articleId && !postId) {
+    throw new ContentApiError('missing_target', '缺少 article_id 或 post_id');
+  }
+  return invokeContentFunction<StudioDetail>('content-social', {
+    action: 'studio_detail',
+    ...(articleId ? { article_id: articleId } : {}),
+    ...(postId ? { post_id: postId } : {}),
+  });
+}
+
+/** 主文與分組排期同步平移（日曆拖曳）；回傳 synced_post_ids 供 UI 顯示同步組數。 */
+export async function fetchSocialReschedulePackage(
+  input: ReschedulePackageInput,
+): Promise<ReschedulePackageResult> {
+  const articleId = (input.article_id ?? '').trim();
+  const postId = (input.post_id ?? '').trim();
+  if (!articleId && !postId) {
+    throw new ContentApiError('missing_target', '缺少 article_id 或 post_id');
+  }
+  if (!input.scheduled_at) {
+    throw new ContentApiError('missing_scheduled_at', '缺少新的排期時間');
+  }
+  return invokeContentFunction<ReschedulePackageResult>('content-social', {
+    action: 'reschedule_package',
+    ...(articleId ? { article_id: articleId } : {}),
+    ...(postId ? { post_id: postId } : {}),
+    scheduled_at: input.scheduled_at,
+    sync_distributions: input.sync_distributions !== false,
   });
 }

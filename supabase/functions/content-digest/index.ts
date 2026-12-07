@@ -164,11 +164,38 @@ async function loadProfiles(
   return map;
 }
 
+/** V2 新增統計：主文（origin='hotspot'）與社媒分流包（article_id 非空） */
+interface DigestV2Counts {
+  master_articles_created: number;
+  master_articles_published: number;
+  social_derivations: number;
+}
+
+type DigestStatsWithV2 = ContentDigestStats & DigestV2Counts;
+
+/**
+ * 把 V2 統計塞進既有 HTML／text。
+ * 只插入一行摘要，不改 src/lib/contentDigest 的模板；沒有資料一律顯示 0。
+ */
+function appendV2CountsToEmail(
+  email: ContentDigestEmail,
+  counts: DigestV2Counts,
+): ContentDigestEmail {
+  const summary = `主文 ${counts.master_articles_created} 篇／社媒分流 ${counts.social_derivations} 篇`;
+  const line = `<p style="margin: 0 0 12px; font-size: 12.5px; color: #0d1a2d;">${summary}</p>`;
+  const marker = '    <table role="presentation" width="100%"';
+  const html = email.html.includes(marker)
+    ? email.html.replace(marker, `${line}\n${marker}`)
+    : email.html;
+  const text = email.text ? `${summary}\n${email.text}` : summary;
+  return { ...email, html, text };
+}
+
 /** 從 DB 組出 buildDigestStats 的輸入（統計口徑為香港時間「日」） */
 async function loadDigestStats(
   supabase: Db,
   date: string,
-): Promise<{ stats: ContentDigestStats; email: ContentDigestEmail }> {
+): Promise<{ stats: DigestStatsWithV2; email: ContentDigestEmail }> {
   const now = new Date();
   const windowStart = zonedWallTimeToUtc(addDaysToDateString(date, -7), "00:00", HKT);
   const windowStartIso = windowStart.toISOString();
@@ -197,6 +224,42 @@ async function loadDigestStats(
   });
   const siteById = new Map(siteRows.map((site) => [site.website_profile_id, site]));
   const siteIds = sites.map((site) => site.id);
+
+  // V2 統計（全站口徑）：今日新建熱點主文數、今日發佈主文數、今日產出的分組分流包數
+  const [masterCreatedRes, masterPublishedRes, socialDerivedRes] = await Promise.all([
+    supabase
+      .from("content_articles")
+      .select("id", { count: "exact", head: true })
+      .eq("origin", "hotspot")
+      .gte("created_at", dayStartIso)
+      .lt("created_at", dayEndIso),
+    supabase
+      .from("content_articles")
+      .select("id", { count: "exact", head: true })
+      .eq("origin", "hotspot")
+      .gte("published_at", dayStartIso)
+      .lt("published_at", dayEndIso),
+    supabase
+      .from("content_social_posts")
+      .select("id", { count: "exact", head: true })
+      .not("article_id", "is", null)
+      .gte("created_at", dayStartIso)
+      .lt("created_at", dayEndIso),
+  ]);
+  if (masterCreatedRes.error) {
+    console.warn("content-digest: 主文統計失敗", dbError(masterCreatedRes.error));
+  }
+  if (masterPublishedRes.error) {
+    console.warn("content-digest: 主文發佈統計失敗", dbError(masterPublishedRes.error));
+  }
+  if (socialDerivedRes.error) {
+    console.warn("content-digest: 分流統計失敗", dbError(socialDerivedRes.error));
+  }
+  const v2Counts: DigestV2Counts = {
+    master_articles_created: masterCreatedRes.count ?? 0,
+    master_articles_published: masterPublishedRes.count ?? 0,
+    social_derivations: socialDerivedRes.count ?? 0,
+  };
 
   const articles: DigestArticleRef[] = [];
   const slots: DigestSlotRef[] = [];
@@ -308,7 +371,7 @@ async function loadDigestStats(
     }
   }
 
-  const stats = buildDigestStats({
+  const built = buildDigestStats({
     date,
     sites,
     slots,
@@ -317,7 +380,11 @@ async function loadDigestStats(
     extraPending,
     now,
   });
-  const email = buildDigestEmail({ stats, siteOrigin: appOrigin() });
+  const stats: DigestStatsWithV2 = { ...built, ...v2Counts };
+  const email = appendV2CountsToEmail(
+    buildDigestEmail({ stats, siteOrigin: appOrigin() }),
+    v2Counts,
+  );
   return { stats, email };
 }
 

@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Archive, Loader2, Pencil, Plus, RotateCcw } from 'lucide-react';
+import { Archive, Loader2, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -34,7 +34,7 @@ import {
 import type { CreateSocialAccountInput } from '@/lib/contentSocialApi.ts';
 import { FormDialog, FormField, InlineAlert, MUTED } from './socialAccountsUi';
 
-const CREATE_PLATFORMS: SocialPlatformKey[] = SOCIAL_PLATFORM_ORDER;
+const CREATE_PLATFORMS: SocialPlatformKey[] = SOCIAL_PLATFORM_ORDER.filter((key) => key !== 'framer');
 const LOGIN_STATUS_OPTIONS: SocialLoginStatus[] = ['unknown', 'active', 'expired'];
 
 // ============================================================
@@ -356,8 +356,12 @@ export function CreateAccountsDialog({
     errors: { handle: string; message: string }[];
   }>;
 }) {
+  const [mode, setMode] = useState<'single' | 'bulk'>('single');
   const [platform, setPlatform] = useState<SocialPlatformKey>('instagram');
   const [loginStatus, setLoginStatus] = useState<SocialLoginStatus>('unknown');
+  const [rows, setRows] = useState<{ platform: SocialPlatformKey; name: string; handle: string }[]>([
+    { platform: 'instagram', name: '', handle: '' },
+  ]);
   const [lines, setLines] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -365,8 +369,10 @@ export function CreateAccountsDialog({
 
   useEffect(() => {
     if (!open) {
+      setMode('single');
       setPlatform('instagram');
       setLoginStatus('unknown');
+      setRows([{ platform: 'instagram', name: '', handle: '' }]);
       setLines('');
       setError('');
       setIssues([]);
@@ -375,6 +381,21 @@ export function CreateAccountsDialog({
   }, [open]);
 
   const parsed = useMemo(() => parseBulkAccountLines(lines, platform), [lines, platform]);
+
+  /** 逐一新增：只留填了賬號 ID 的列，並去掉同平台重複 */
+  const singleRows = useMemo(
+    () =>
+      rows
+        .map((row) => ({ ...row, handle: normalizeSocialHandle(row.handle) }))
+        .filter((row) => row.handle.length > 0)
+        .filter(
+          (row, index, list) =>
+            list.findIndex((item) => item.platform === row.platform && item.handle === row.handle) === index,
+        ),
+    [rows],
+  );
+
+  const pendingCount = mode === 'single' ? singleRows.length : parsed.rows.length;
 
   /** 只移除「已成功建立」的行；格式錯誤與伺服器回報失敗的行留在原處 */
   const removeCreatedLines = (errors: { handle: string }[]) => {
@@ -398,20 +419,49 @@ export function CreateAccountsDialog({
     );
   };
 
+  const removeCreatedRows = (errors: { handle: string }[]) => {
+    const failed = new Set(errors.map((entry) => normalizeSocialHandle(entry.handle).toLocaleLowerCase()));
+    setRows((current) =>
+      current.filter((row) => {
+        const handle = normalizeSocialHandle(row.handle).toLocaleLowerCase();
+        if (!handle) return true;
+        return failed.has(handle);
+      }),
+    );
+  };
+
   const submit = async () => {
-    if (parsed.rows.length === 0) {
-      setIssues(parsed.problems);
-      setError(parsed.problems.length > 0 ? '新增帳號的內容有問題，請看下方說明。' : '請至少輸入一行平台帳號。');
+    if (pendingCount === 0) {
+      setIssues(mode === 'bulk' ? parsed.problems : []);
+      setError(
+        mode === 'single'
+          ? '請至少填一個賬號 ID（例如 beauty100.hk）。'
+          : parsed.problems.length > 0
+            ? '新增賬號的內容有問題，請看下方說明。'
+            : '請至少輸入一行平台賬號。',
+      );
       return;
     }
     setBusy(true);
     setError('');
     try {
-      const result = await onSubmit(parsed.rows.map((row) => ({ ...row, loginStatus })));
+      const payload: CreateSocialAccountInput[] =
+        mode === 'single'
+          ? singleRows.map((row) => ({
+              platform: row.platform,
+              handle: row.handle,
+              displayName: row.name.trim() || null,
+              loginStatus: 'unknown' as SocialLoginStatus,
+            }))
+          : parsed.rows.map((row) => ({ ...row, loginStatus }));
+      const result = await onSubmit(payload);
       const serverIssues = result.errors.map((entry) => `@${entry.handle}：${entry.message}`);
-      const nextIssues = [...parsed.problems, ...serverIssues];
+      const nextIssues = [...(mode === 'bulk' ? parsed.problems : []), ...serverIssues];
       setIssues(nextIssues);
-      if (result.created > 0) removeCreatedLines(result.errors);
+      if (result.created > 0) {
+        if (mode === 'bulk') removeCreatedLines(result.errors);
+        else removeCreatedRows(result.errors);
+      }
       if (result.created > 0 && nextIssues.length === 0) onClose();
     } catch (thrown) {
       setError(thrown instanceof Error ? thrown.message : '新增失敗');
@@ -427,18 +477,18 @@ export function CreateAccountsDialog({
         if (!busy && !next) onClose();
       }}
       icon={<Plus size={16} className="text-teal-600" />}
-      title="新增帳號"
-      description="每行一個平台帳號；也可以寫「顯示名稱 | 平台帳號」。新帳號預設標記「未設定」，之後在帳號列表確認登入狀態。"
+      title="新增社媒賬號"
+      description="預設可以一筆一筆加；熟悉的人也可以切到「批次貼上」。新賬號建立後再到分組把它們加進來。"
       footer={
         <>
           <span className={MUTED}>
-            {parsed.rows.length > 0 ? `將新增 ${parsed.rows.length} 個帳號` : '尚未輸入帳號'}
+            {pendingCount > 0 ? `將新增 ${pendingCount} 個賬號` : '尚未輸入賬號'}
           </span>
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
               取消
             </Button>
-            <Button size="sm" onClick={() => void submit()} disabled={busy || parsed.rows.length === 0}>
+            <Button size="sm" onClick={() => void submit()} disabled={busy || pendingCount === 0}>
               {busy ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}
               新增
             </Button>
@@ -447,45 +497,156 @@ export function CreateAccountsDialog({
       }
     >
       <div className="flex flex-col gap-3">
-        <div className="grid gap-2 sm:grid-cols-2">
-          <FormField label="平台">
-            <Select value={platform} onValueChange={(value) => setPlatform(value as SocialPlatformKey)}>
-              <SelectTrigger className="h-9 bg-white text-[13px]" aria-label="新帳號平台">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {CREATE_PLATFORMS.map((key) => (
-                  <SelectItem key={key} value={key}>
-                    {SOCIAL_PLATFORM_LABEL[key] ?? key}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </FormField>
-          <FormField label="登入狀態">
-            <Select value={loginStatus} onValueChange={(value) => setLoginStatus(value as SocialLoginStatus)}>
-              <SelectTrigger className="h-9 bg-white text-[13px]" aria-label="新帳號登入狀態">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {LOGIN_STATUS_OPTIONS.map((status) => (
-                  <SelectItem key={status} value={status}>
-                    {loginStatusMeta(status).label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </FormField>
+        <div className="flex gap-1 border-b border-slate-200">
+          {([
+            { id: 'single' as const, label: '逐一新增' },
+            { id: 'bulk' as const, label: '批次貼上' },
+          ]).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setMode(item.id);
+                setError('');
+                setIssues([]);
+              }}
+              className={
+                ' -mb-px border-b-2 px-2.5 py-1.5 text-[12px] font-semibold transition-colors ' +
+                (mode === item.id
+                  ? 'border-teal-600 text-[#0d1a2d]'
+                  : 'border-transparent text-slate-500 hover:text-[#0d1a2d]')
+              }
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
-        <FormField label="帳號清單" hint="支援「顯示名稱 | @handle」">
-          <Textarea
-            value={lines}
-            onChange={(event) => setLines(event.target.value)}
-            placeholder={'beauty100.hk\nBeauty100 編輯室 | beauty100.editor'}
-            className="min-h-[96px] bg-white font-mono text-[12.5px]"
-            aria-label="每行一個平台帳號"
-          />
-        </FormField>
+
+        {mode === 'single' ? (
+          <div className="space-y-2">
+            {rows.map((row, index) => (
+              <div
+                key={index}
+                className="grid gap-1.5 rounded-md border border-slate-200 bg-slate-50/60 p-2 sm:grid-cols-[120px_1fr_1fr_auto]"
+              >
+                <Select
+                  value={row.platform}
+                  onValueChange={(value) =>
+                    setRows((current) =>
+                      current.map((item, i) =>
+                        i === index ? { ...item, platform: value as SocialPlatformKey } : item,
+                      ),
+                    )
+                  }
+                >
+                  <SelectTrigger className="h-8 bg-white text-[12px]" aria-label={`第 ${index + 1} 個平台`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CREATE_PLATFORMS.map((key) => (
+                      <SelectItem key={key} value={key}>
+                        {SOCIAL_PLATFORM_LABEL[key] ?? key}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Input
+                  value={row.name}
+                  onChange={(event) =>
+                    setRows((current) =>
+                      current.map((item, i) => (i === index ? { ...item, name: event.target.value } : item)),
+                    )
+                  }
+                  placeholder="顯示名稱（如 Beauty100 官方）"
+                  className="h-8 bg-white text-[12px]"
+                  aria-label={`第 ${index + 1} 個顯示名稱`}
+                />
+                <Input
+                  value={row.handle}
+                  onChange={(event) =>
+                    setRows((current) =>
+                      current.map((item, i) => (i === index ? { ...item, handle: event.target.value } : item)),
+                    )
+                  }
+                  placeholder="賬號 ID（如 beauty100.hk）"
+                  className="h-8 bg-white font-mono text-[12px]"
+                  aria-label={`第 ${index + 1} 個賬號 ID`}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 w-8 px-0 text-slate-400 hover:text-rose-600"
+                  disabled={rows.length <= 1}
+                  onClick={() => setRows((current) => current.filter((_, i) => i !== index))}
+                  aria-label="移除這一列"
+                >
+                  <Trash2 size={12} />
+                </Button>
+              </div>
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 gap-1 px-2 text-[11.5px]"
+              onClick={() =>
+                setRows((current) => [
+                  ...current,
+                  { platform: current[current.length - 1]?.platform ?? 'instagram', name: '', handle: '' },
+                ])
+              }
+            >
+              <Plus size={11} /> 再加一筆
+            </Button>
+            <p className={MUTED}>
+              賬號 ID 就是平台上的 @handle（不用打 @）。同平台同 ID 不會重複建立。
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <div className="grid gap-2 sm:grid-cols-3">
+              <FormField label="平台">
+                <Select value={platform} onValueChange={(value) => setPlatform(value as SocialPlatformKey)}>
+                  <SelectTrigger className="h-9 bg-white text-[13px]" aria-label="批次新增平台">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CREATE_PLATFORMS.map((key) => (
+                      <SelectItem key={key} value={key}>
+                        {SOCIAL_PLATFORM_LABEL[key] ?? key}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FormField>
+              <FormField label="預設狀態">
+                <Select value={loginStatus} onValueChange={(value) => setLoginStatus(value as SocialLoginStatus)}>
+                  <SelectTrigger className="h-9 bg-white text-[13px]" aria-label="批次新增預設狀態">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {LOGIN_STATUS_OPTIONS.map((status) => (
+                      <SelectItem key={status} value={status}>
+                        {loginStatusMeta(status).label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FormField>
+            </div>
+            <FormField label="賬號清單" hint="每行一個；也支援「顯示名稱 | @handle」">
+              <Textarea
+                value={lines}
+                onChange={(event) => setLines(event.target.value)}
+                placeholder={'beauty100.hk\nBeauty100 編輯室 | beauty100.editor'}
+                className="min-h-[96px] bg-white font-mono text-[12.5px]"
+                aria-label="每行一個平台賬號"
+              />
+            </FormField>
+          </div>
+        )}
+
         {error && <InlineAlert>{error}</InlineAlert>}
         {issues.length > 0 && (
           <InlineAlert tone="warn" title="以下項目未能加入">

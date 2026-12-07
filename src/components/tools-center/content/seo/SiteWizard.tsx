@@ -1,10 +1,12 @@
 /**
- * 接入精靈（M1-09、PRD §8.2.2）
+ * 接入精靈（M1-09、PRD §8.2.2；UX-21 真正 3 頁 3 步）
  *
- * 5 步：選站 → 欄目 → 語言與品牌語氣 → cadence 與發布模式 → 連線測試。
- * 步驟條可點回上一步；所有輸入都存在 component state，回頭修改不丟資料。
+ * 3 步（進度條與頁面一一對應，每按一次「下一步」前進一格）：
+ *   1. 選擇網站、主站固定標籤與發佈方式（Tier／語言／時區／發佈系統收在「進階選項」）
+ *   2. 分類欄目、更新頻率與選填品牌語氣（slug／external_id／content_type 收在「進階」）
+ *   3. 測試連線並完成
  *
- * 第 5 步順序（後端函式要求）：
+ * 第 3 步順序（後端函式要求，未變動）：
  *   1. upsert_settings 建站（tier/adapter/publish_mode/locale/timezone/cadence/
  *      seo_defaults/brand_voice，首次呼叫會建立 content_sites 列）
  *   2. 逐筆 upsert_section
@@ -19,7 +21,6 @@ import {
   ArrowRight,
   CalendarDays,
   Check,
-  CheckCircle2,
   DatabaseZap,
   Globe2,
   Loader2,
@@ -52,12 +53,10 @@ import { ContentStatusPill } from '../shell/ContentStatusPill';
 import {
   ADAPTER_LABEL,
   ADAPTER_OPTION_LABEL,
-  CADENCE_FREQUENCY_LABEL,
   CADENCE_FREQUENCY_OPTION_LABEL,
   PUBLISH_MODE_LABEL,
   PUBLISH_MODE_OPTION_LABEL,
   SECTION_TYPE_OPTION_LABEL,
-  TIER_LABEL,
   TIER_OPTION_LABEL,
 } from '@/lib/contentState';
 import { cadenceSummary, planSlots, validateCadence } from '@/lib/contentPlanner';
@@ -79,10 +78,10 @@ import {
   type ContentConnectionTestResult,
   type ContentPublishMode,
   type ContentSectionType,
+  type ContentSiteCheckKind,
   type ContentTier,
 } from '@/lib/contentTypes';
-import type { ContentDomainId } from '@/lib/contentDomains.ts';
-import { DomainPicker } from './DomainPicker';
+import { PrimaryTagPicker } from './PrimaryTagPicker';
 import type { ContentViewProps } from '@/lib/contentNavigation';
 import {
   ADAPTER_OPTIONS,
@@ -116,23 +115,10 @@ interface WizardStepMeta {
 }
 
 const WIZARD_STEPS: readonly WizardStepMeta[] = [
-  { key: 'site', label: '選擇網站與領域', hint: '從官網主檔挑選，並選領域' },
-  { key: 'sections', label: '選擇欄目', hint: '文章要發到哪個欄目' },
-  { key: 'voice', label: '品牌語氣', hint: '讀者、語氣與不能寫的話' },
-  { key: 'cadence', label: '發佈方式與頻率', hint: '自動發佈、手動複製或存草稿，以及每週哪幾天' },
-  { key: 'test', label: '測試連線並啟用', hint: '綠燈後就可以開始；進階 SEO 會套用預設值' },
+  { key: 'site', label: '選擇網站、主標籤與發佈方式', hint: '挑官網、選主站固定標籤，選手動或自動發佈' },
+  { key: 'sections', label: '分類欄目與更新頻率', hint: '填一個分類名稱，選每週哪幾天幾點' },
+  { key: 'test', label: '測試連線並完成', hint: '逐項確認綠燈後完成接入' },
 ];
-
-const WIZARD_PHASES: readonly { label: string; hint: string; steps: readonly number[] }[] = [
-  { label: '選擇網站與領域', hint: '挑選官網、領域與欄目', steps: [0, 1] },
-  { label: '設定發佈方式與頻率', hint: '自動發佈、手動複製或存草稿', steps: [2, 3] },
-  { label: '測試連線並啟用', hint: '綠燈即完成', steps: [4] },
-];
-
-function wizardPhaseIndex(step: number): number {
-  const found = WIZARD_PHASES.findIndex((phase) => phase.steps.includes(step));
-  return found >= 0 ? found : 0;
-}
 
 const LAST_STEP = WIZARD_STEPS.length - 1;
 
@@ -145,6 +131,15 @@ const FREQUENCY_PRESET_WEEKDAYS: Record<Exclude<ContentCadenceFrequency, 'custom
 };
 
 const AUTO_WEEKDAY_FREQUENCIES: readonly ContentCadenceFrequency[] = ['daily', 'every_2_days'];
+
+/** 連線檢查的白話標題（逐項結果用，不含工程字） */
+const CHECK_PLAIN_LABEL: Record<ContentSiteCheckKind, string> = {
+  settings: '發文設定正常',
+  domain: '網站可正常打開',
+  sitemap: '網站地圖可讀取（選填）',
+  credential: '登入憑證可用',
+  adapter: '自動發佈連接正常',
+};
 
 interface SectionDraft {
   key: string;
@@ -191,6 +186,47 @@ function Field({
   );
 }
 
+/** 預設收合的進階區塊（▸ 點開才顯示；內容一律實際渲染） */
+function Collapsible({
+  title,
+  hint,
+  children,
+  className,
+  defaultOpen = false,
+}: {
+  title: string;
+  hint?: string;
+  children: React.ReactNode;
+  className?: string;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div
+      className={cn(
+        'rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50/50',
+        className,
+      )}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen((previous) => !previous)}
+        aria-expanded={open}
+        className="flex w-full flex-wrap items-center gap-1.5 px-2.5 py-2 text-left text-[11.5px] font-medium text-slate-600 transition-colors hover:text-teal-700"
+      >
+        <span className="text-[10px] leading-none text-slate-400">{open ? '▾' : '▸'}</span>
+        <span>{title}</span>
+        {hint && <span className="text-[10.5px] font-normal text-muted-foreground">{hint}</span>}
+      </button>
+      {open && (
+        <div className="space-y-2.5 border-t border-[rgba(13,26,45,0.06)] px-2.5 py-2.5">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function StepBar({
   current,
   onSelect,
@@ -200,17 +236,16 @@ function StepBar({
 }) {
   return (
     <ol className="grid gap-2 sm:grid-cols-3">
-      {WIZARD_PHASES.map((meta, index) => {
-        const phaseStep = meta.steps[0] ?? 0;
-        const done = wizardPhaseIndex(current) > index;
-        const active = wizardPhaseIndex(current) === index;
-        const reachable = phaseStep <= current;
+      {WIZARD_STEPS.map((meta, index) => {
+        const done = current > index;
+        const active = current === index;
+        const reachable = index <= current;
         return (
           <li key={meta.label}>
             <button
               type="button"
               disabled={!reachable}
-              onClick={() => onSelect(phaseStep)}
+              onClick={() => onSelect(index)}
               title={reachable ? meta.hint : '請用「下一步」繼續'}
               className={cn(
                 'flex w-full items-start gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors',
@@ -255,19 +290,19 @@ function StepBar({
   );
 }
 
-function CheckList({ checks }: { checks: ContentConnectionTestResult['checks'] }) {
+function PlainCheckList({ checks }: { checks: ContentConnectionTestResult['checks'] }) {
   if (checks.length === 0) {
     return <p className="text-[12px] text-muted-foreground">沒有回傳檢查項目。</p>;
   }
   return (
     <ul className="space-y-1.5">
       {checks.map((check) => {
-        const Icon = check.ok ? CheckCircle2 : check.blocking ? XCircle : AlertTriangle;
+        const label = CHECK_PLAIN_LABEL[check.kind] ?? check.label;
         return (
           <li
             key={`${check.kind}-${check.label}`}
             className={cn(
-              'flex items-start gap-2 rounded-md border px-2.5 py-2',
+              'flex items-start gap-2 rounded-md border px-3 py-2 text-[12.5px]',
               check.ok
                 ? 'border-emerald-200 bg-emerald-50/50'
                 : check.blocking
@@ -275,16 +310,12 @@ function CheckList({ checks }: { checks: ContentConnectionTestResult['checks'] }
                   : 'border-amber-200 bg-amber-50/50',
             )}
           >
-            <Icon
-              size={14}
-              className={cn(
-                'mt-0.5 shrink-0',
-                check.ok ? 'text-emerald-600' : check.blocking ? 'text-rose-600' : 'text-amber-600',
-              )}
-            />
+            <span className="mt-[1px] shrink-0 text-[13px] leading-none">
+              {check.ok ? '✅' : check.blocking ? '❌' : '⚠️'}
+            </span>
             <div className="min-w-0 flex-1">
-              <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-semibold text-[#0d1a2d]">
-                {check.label || check.kind}
+              <p className="flex flex-wrap items-center gap-1.5 font-semibold text-[#0d1a2d]">
+                {label}
                 {!check.ok && (
                   <span
                     className={cn(
@@ -294,7 +325,7 @@ function CheckList({ checks }: { checks: ContentConnectionTestResult['checks'] }
                         : 'bg-amber-100 text-amber-700',
                     )}
                   >
-                    {check.blocking ? '阻擋排程' : '僅警告'}
+                    {check.blocking ? '需要修正才能排程' : '只是提醒'}
                   </span>
                 )}
               </p>
@@ -316,12 +347,17 @@ function CheckList({ checks }: { checks: ContentConnectionTestResult['checks'] }
 export function SiteWizard({ navigate }: ContentViewProps) {
   const { systemUser } = useAuth();
   const canManageSites = can({ role: systemUser?.role ?? null }, 'manage_sites');
-  const { sites, loading: sitesLoading, error: sitesError, missingSchema: sitesMissingSchema, refresh: refreshSites } =
-    useContentSites();
+  const {
+    sites,
+    loading: sitesLoading,
+    error: sitesError,
+    missingSchema: sitesMissingSchema,
+    refresh: refreshSites,
+  } = useContentSites();
 
   const [step, setStep] = useState(0);
 
-  // ---- 步驟 1：選站 ----
+  // ---- 第 1 步：網站、主站固定標籤與發佈方式 ----
   const [candidateQuery, setCandidateQuery] = useState('');
   const [candidates, setCandidates] = useState<SiteCandidate[]>([]);
   const [candidatesLoading, setCandidatesLoading] = useState(true);
@@ -332,34 +368,30 @@ export function SiteWizard({ navigate }: ContentViewProps) {
   const [tier, setTier] = useState<ContentTier>('B');
   const [adapter, setAdapter] = useState<ContentAdapterName>('manual');
   const [timezone, setTimezone] = useState(HONG_KONG_TIME_ZONE);
-
-  // ---- 步驟 2：欄目 ----
-  const [sectionRows, setSectionRows] = useState<SectionDraft[]>([createSectionRow()]);
-  /** 第 5 步已成功建立的欄目 id（key = row.key）；重試時改用 update，避免 slug 重複 */
-  const [savedSectionIds, setSavedSectionIds] = useState<Record<string, string>>({});
-
-  // ---- 步驟 3：語言與品牌語氣 ----
+  const [primaryTag, setPrimaryTag] = useState('');
   const [locale, setLocale] = useState('zh-HK');
+  const [publishMode, setPublishMode] = useState<ContentPublishMode>('manual');
+
+  // ---- 第 2 步：欄目、更新頻率與品牌語氣 ----
+  const [sectionRows, setSectionRows] = useState<SectionDraft[]>([createSectionRow()]);
+  /** 第 3 步已成功建立的欄目 id（key = row.key）；重試時改用 update，避免網址代稱重複 */
+  const [savedSectionIds, setSavedSectionIds] = useState<Record<string, string>>({});
+  const [cadence, setCadence] = useState<ContentCadence>(DEFAULT_CADENCE);
+  const [blackoutDateInput, setBlackoutDateInput] = useState('');
   const [tone, setTone] = useState(DEFAULT_BRAND_VOICE.tone);
   const [audience, setAudience] = useState('');
   const [cta, setCta] = useState('');
   const [factBoundaries, setFactBoundaries] = useState('');
   const [bannedWordsInput, setBannedWordsInput] = useState('');
   const [allowAiImages, setAllowAiImages] = useState(DEFAULT_BRAND_VOICE.allowAiImages);
-  const [domains, setDomains] = useState<ContentDomainId[]>([]);
 
-  // ---- 步驟 4：cadence 與發布模式 ----
-  const [cadence, setCadence] = useState<ContentCadence>(DEFAULT_CADENCE);
-  const [publishMode, setPublishMode] = useState<ContentPublishMode>('manual');
-  const [blackoutDateInput, setBlackoutDateInput] = useState('');
-
-  // ---- 步驟 5：連線測試 ----
+  // ---- 第 3 步：連線測試 ----
   const [testPhase, setTestPhase] = useState<TestPhase>('idle');
   const [testProgress, setTestProgress] = useState<string | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<ContentConnectionTestResult | null>(null);
   const [testRequested, setTestRequested] = useState(false);
-  const [distillNotice, setDistillNotice] = useState<string | null>(null);
+  const [styleNotice, setStyleNotice] = useState<string | null>(null);
 
   // ------------------------------------------------------------
   // 候選站點（Edge Function：list_site_candidates）
@@ -415,6 +447,17 @@ export function SiteWizard({ navigate }: ContentViewProps) {
     setTier(inferTierFromLevel(candidate.level));
   };
 
+  /** 發佈方式大卡片：手動（新手推薦）／自動 */
+  const choosePublishMode = (mode: 'manual' | 'direct') => {
+    setPublishMode(mode);
+    if (mode === 'manual') {
+      setAdapter('manual');
+      return;
+    }
+    // 自動發佈需要一個已串接的發佈系統；預設帶入 Beauty100，可在「進階選項」改。
+    setAdapter((previous) => (previous === 'manual' ? 'beauty100' : previous));
+  };
+
   // ------------------------------------------------------------
   // 欄目驗證
   // ------------------------------------------------------------
@@ -441,7 +484,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
 
   /**
    * 送出前補齊空白網址代稱（選填欄位，不逼營運人員填）：
-   * 名稱含英文就轉 kebab；純中文給 category-N；撞名自動加序號。
+   * 名稱含英文就轉小寫連字號；純中文給 category-N；撞名自動加序號。
    */
   const withResolvedSlugs = <T extends { name: string; slug: string }>(rows: T[]): T[] => {
     const used: string[] = [];
@@ -481,7 +524,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
   };
 
   // ------------------------------------------------------------
-  // cadence 驗證與 30 天預估
+  // 更新頻率驗證與 30 天預估
   // ------------------------------------------------------------
   const cadenceIssues = useMemo(() => validateCadence(cadence), [cadence]);
 
@@ -549,12 +592,14 @@ export function SiteWizard({ navigate }: ContentViewProps) {
   // 步驟切換與驗證
   // ------------------------------------------------------------
   const stepIssue = useMemo(() => {
-    if (step === 0) return siteId ? null : '請先選擇要接入的站點。';
-    if (step === 1) return sectionIssues[0] ?? null;
-    if (step === 2) return locale.trim() ? null : '請選擇站點語言（locale）。';
-    if (step === 3) return cadenceIssues[0] ?? null;
+    if (step === 0) {
+      if (!siteId) return '請先選擇要接入的網站。';
+      if (!primaryTag.trim()) return '請選擇主站固定標籤（單選、必填）。';
+      return null;
+    }
+    if (step === 1) return sectionIssues[0] ?? cadenceIssues[0] ?? null;
     return null;
-  }, [cadenceIssues, locale, sectionIssues, siteId, step]);
+  }, [cadenceIssues, primaryTag, sectionIssues, siteId, step]);
 
   const goToStep = (index: number) => {
     if (index < 0 || index > LAST_STEP || index > step) return;
@@ -565,7 +610,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
       setTestResult(null);
       setTestError(null);
       setTestProgress(null);
-      setDistillNotice(null);
+      setStyleNotice(null);
     }
     setStep(index);
   };
@@ -586,7 +631,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
   };
 
   // ------------------------------------------------------------
-  // 第 5 步：儲存設定 → 欄目 → 連線測試
+  // 第 3 步：儲存設定 → 欄目 → 連線測試
   // ------------------------------------------------------------
   const runWizardTest = useCallback(async () => {
     if (!siteId) return;
@@ -610,18 +655,20 @@ export function SiteWizard({ navigate }: ContentViewProps) {
     };
     const resolvedSections = withResolvedSlugs(sectionRows);
     setSectionRows(resolvedSections);
-    const sectionDrafts: (ContentSiteSectionDraft & { rowKey: string })[] = resolvedSections.map((row) => ({
-      rowKey: row.key,
-      ...(savedSectionIds[row.key] ? { id: savedSectionIds[row.key] } : {}),
-      name: row.name.trim(),
-      slug: row.slug.trim(),
-      external_id: row.external_id.trim() || null,
-      content_type: row.content_type,
-    }));
+    const sectionDrafts: (ContentSiteSectionDraft & { rowKey: string })[] =
+      resolvedSections.map((row) => ({
+        rowKey: row.key,
+        ...(savedSectionIds[row.key] ? { id: savedSectionIds[row.key] } : {}),
+        name: row.name.trim(),
+        slug: row.slug.trim(),
+        external_id: row.external_id.trim() || null,
+        content_type: row.content_type,
+      }));
 
     setTestPhase('saving');
     setTestError(null);
     setTestResult(null);
+    setStyleNotice(null);
     setTestProgress('正在儲存站點設定…');
     try {
       await saveSite(siteId, {
@@ -634,15 +681,15 @@ export function SiteWizard({ navigate }: ContentViewProps) {
         cadence,
         seo_defaults: seoDefaults,
         brand_voice: brandVoice,
-        domains,
+        primary_tag: primaryTag.trim(),
       });
       try {
-        const distill = await requestStyleDistill(siteId, 'site_onboarding');
-        setDistillNotice(distill.message);
-      } catch (thrown) {
-        setDistillNotice(`深度蒸餾要求沒有記下：${contentErrorMessage(thrown)}。文章方向分析不會代替蒸餾。`);
+        await requestStyleDistill(siteId, 'site_onboarding');
+        setStyleNotice('已排入網站風格分析，完成後會套用到之後的文章。');
+      } catch {
+        setStyleNotice('風格分析需求暫時沒有記下，不影響接入與發文。');
       }
-      const analysis = await analyzeSite(siteId, { preserveDomains: domains.length > 0 });
+      const analysis = await analyzeSite(siteId, { preserveDomains: false });
       if (analysis.warning) {
         toast.message('站點已儲存，領域分析未完成', { description: analysis.warning });
       }
@@ -697,6 +744,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
     cta,
     factBoundaries,
     locale,
+    primaryTag,
     publishMode,
     refreshSites,
     savedSectionIds,
@@ -708,7 +756,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
     tone,
   ]);
 
-  // 進入第 5 步自動跑一次（回到上一步後再進來會重跑）
+  // 進入第 3 步自動跑一次（回到上一步後再進來會重跑）
   useEffect(() => {
     if (step !== LAST_STEP || testRequested || !siteId) return;
     setTestRequested(true);
@@ -724,7 +772,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
   const pageHeader = (
     <ContentPageHeader
       title="接入新網站"
-      subtitle="3 步完成：選擇網站與領域、設定發佈方式與頻率、測試連線並啟用。進階 SEO 會自動套用，不必手填。"
+      subtitle="3 步完成：選擇網站與主站固定標籤、設定分類與更新頻率、測試連線。最快 30 秒接入一個手動站點。"
       actions={
         <Button variant="outline" size="sm" onClick={() => navigate('seo', 'sites')}>
           <ArrowLeft size={13} />
@@ -762,7 +810,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
           icon={ShieldCheck}
           tone="warning"
           title="需要站點管理權限"
-          description="接入站點、寫入憑證與連線測試屬於 manage_sites：只有管理層（management／system_dev）可以執行。可請管理員代為接入，或請對方把角色調整後再試。"
+          description="接入站點、寫入憑證與連線測試屬於站點管理：只有管理層（management／system_dev）可以執行。可請管理員代為接入，或請對方把角色調整後再試。"
           action={
             <Button size="sm" onClick={() => navigate('seo', 'sites')}>
               返回上頁
@@ -798,7 +846,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
       <div className="space-y-5">
         {pageHeader}
         <div className="grid gap-2 sm:grid-cols-3">
-          {WIZARD_PHASES.map((meta) => (
+          {WIZARD_STEPS.map((meta) => (
             <div
               key={meta.label}
               className="h-14 animate-pulse rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card"
@@ -811,33 +859,36 @@ export function SiteWizard({ navigate }: ContentViewProps) {
   }
 
   // ------------------------------------------------------------
-  // 各步驟內容
+  // 第 1 步：選擇網站、主站固定標籤與發佈方式
   // ------------------------------------------------------------
   const renderSiteStep = () => (
-    <section className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-0 flex-1">
-          <Search
-            size={14}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-          />
-          <Input
-            value={candidateQuery}
-            onChange={(event) => setCandidateQuery(event.target.value)}
-            placeholder="搜尋站點名稱或網域（例如 BWA、bwteam.com）"
-            className="h-9 bg-white pl-8 text-[13px]"
-          />
+    <section className="space-y-4">
+      <div>
+        <p className="mb-1.5 text-[12px] font-semibold text-[#0d1a2d]">① 要接入哪個官網？</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search
+              size={14}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            />
+            <Input
+              value={candidateQuery}
+              onChange={(event) => setCandidateQuery(event.target.value)}
+              placeholder="搜尋網站名稱或網域（例如 BWA、bwteam.com）"
+              className="h-9 bg-white pl-8 text-[13px]"
+            />
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 gap-1.5"
+            onClick={() => void loadCandidates(candidateQuery)}
+            disabled={candidatesLoading}
+          >
+            <RefreshCw size={13} className={candidatesLoading ? 'animate-spin' : undefined} />
+            搜尋
+          </Button>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-9 gap-1.5"
-          onClick={() => void loadCandidates(candidateQuery)}
-          disabled={candidatesLoading}
-        >
-          <RefreshCw size={13} className={candidatesLoading ? 'animate-spin' : undefined} />
-          搜尋
-        </Button>
       </div>
 
       {candidatesLoading && mergedCandidates.length === 0 && (
@@ -855,10 +906,15 @@ export function SiteWizard({ navigate }: ContentViewProps) {
         <div className="flex items-start gap-2 rounded-md border border-rose-200 bg-rose-50/70 px-3 py-2">
           <AlertTriangle size={14} className="mt-0.5 shrink-0 text-rose-600" />
           <div className="min-w-0 flex-1">
-            <p className="text-[12.5px] font-semibold text-rose-700">站點主檔載入失敗</p>
+            <p className="text-[12.5px] font-semibold text-rose-700">網站清單載入失敗</p>
             <p className="mt-0.5 break-words text-[11.5px] text-rose-600">{candidatesError}</p>
           </div>
-          <Button variant="outline" size="sm" className="h-7 px-2 text-[11px]" onClick={() => void loadCandidates(candidateQuery)}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 px-2 text-[11px]"
+            onClick={() => void loadCandidates(candidateQuery)}
+          >
             重試
           </Button>
         </div>
@@ -870,14 +926,14 @@ export function SiteWizard({ navigate }: ContentViewProps) {
           title="找不到符合的站點"
           description={
             candidateQuery.trim()
-              ? `站點主檔沒有符合「${candidateQuery.trim()}」的網站。可換個關鍵字，或先到「網站」模組新增站點主檔。`
-              : '站點主檔（webandsystem_list）目前沒有資料。請先到「網站」模組建立站點。'
+              ? `網站清單沒有符合「${candidateQuery.trim()}」的網站。可換個關鍵字，或先到「網站」模組新增站點。`
+              : '網站清單目前沒有資料。請先到「網站」模組建立站點。'
           }
         />
       )}
 
       {mergedCandidates.length > 0 && (
-        <div className="max-h-[336px] space-y-1.5 overflow-y-auto pr-1">
+        <div className="max-h-[292px] space-y-1.5 overflow-y-auto pr-1">
           {mergedCandidates.map((candidate) => {
             const active = candidate.id === siteId;
             return (
@@ -920,7 +976,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
                     </span>
                     {candidate.platform && <span>· {candidate.platform}</span>}
                     {candidate.brand && <span>· {candidate.brand}</span>}
-                    {candidate.level != null && <span>· Level {candidate.level}</span>}
+                    {candidate.level != null && <span>· 站點等級 {candidate.level}</span>}
                   </span>
                 </span>
               </button>
@@ -929,393 +985,508 @@ export function SiteWizard({ navigate }: ContentViewProps) {
         </div>
       )}
 
-      {selectedCandidate && (
-        <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-slate-50/60 p-3">
-          <p className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-[#0d1a2d]">
-            <ShieldCheck size={12} className="text-teal-600" />
-            已選「{selectedCandidate.website_name}」的基本設定
-          </p>
-          <div className="grid gap-2.5 sm:grid-cols-3">
-            <Field label="站點等級（Tier）" hint="等級越高，系統越優先安排產出">
-              <Select value={tier} onValueChange={(value) => setTier(value as ContentTier)}>
-                <SelectTrigger className="h-9 bg-white text-[13px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {TIER_OPTIONS.map((option) => (
-                    <SelectItem key={option} value={option}>
-                      {TIER_OPTION_LABEL[option] ?? TIER_LABEL[option] ?? option}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field label="發佈方式（Adapter）" hint="先選「手動內容」；日後接好網站 API 再改自動">
-              <Select
-                value={adapter}
-                onValueChange={(value) => setAdapter(value as ContentAdapterName)}
-              >
-                <SelectTrigger className="h-9 bg-white text-[13px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {ADAPTER_OPTIONS.map((option) => (
-                    <SelectItem key={option} value={option}>
-                      {ADAPTER_OPTION_LABEL[option] ?? ADAPTER_LABEL[option] ?? option}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field label="網站時區" hint="排程時間與畫面顯示都用這個時區">
-              <Select value={timezone} onValueChange={setTimezone}>
-                <SelectTrigger className="h-9 bg-white text-[13px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {TIMEZONE_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-          </div>
-          <p className="mt-2 text-[11px] text-muted-foreground">
-            站點等級由站點主檔的 level 推薦（1 → A1、2 → A2、其餘 B），可依實際優先級調整。
-          </p>
-        </div>
-      )}
-    </section>
-  );
+      <div>
+        <p className="mb-1.5 text-[12px] font-semibold text-[#0d1a2d]">② 主站固定標籤（必填）</p>
+        <p className="mb-2 text-[11.5px] leading-relaxed text-muted-foreground">
+          每個主站固定配置 1 個主題標籤。所有綁定此站的社媒分組都會自動鎖定繼承這個標籤，
+          不可在分組內刪除或改成別的標籤。
+        </p>
+        <PrimaryTagPicker value={primaryTag || null} onChange={setPrimaryTag} />
+      </div>
 
-  const renderSectionsStep = () => (
-    <section className="space-y-3">
-      <p className="text-[12px] leading-relaxed text-muted-foreground">
-        欄目就是網站上的分類（例如「裝修知識」）。文章會發到這個分類；「網址代稱」會出現在文章網址中，
-        全站不可重複；手動貼上的站點不需要填「官網分類編號」。
-      </p>
-
-      <div className="space-y-2">
-        {sectionRows.map((row, index) => (
-          <div
-            key={row.key}
-            className="rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-2.5"
+      <div>
+        <p className="mb-1.5 text-[12px] font-semibold text-[#0d1a2d]">③ 內容要怎麼發到網站？</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => choosePublishMode('manual')}
+            aria-pressed={publishMode === 'manual'}
+            className={cn(
+              'rounded-lg border p-3 text-left transition-colors',
+              publishMode === 'manual'
+                ? 'border-teal-500 bg-teal-50/60 ring-1 ring-inset ring-teal-200'
+                : 'border-[rgba(13,26,45,0.12)] bg-white hover:border-teal-300',
+            )}
           >
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-muted-foreground">
-                欄目 {index + 1}
+            <p className="flex items-center gap-1.5 text-[13px] font-bold text-[#0d1a2d]">
+              <span className="text-[15px] leading-none">📝</span>
+              手動複製發佈
+              <span className="rounded bg-teal-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                推薦新手
               </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6 gap-1 px-1.5 text-[11px] text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                onClick={() => setSectionRows((rows) => rows.filter((item) => item.key !== row.key))}
-                disabled={sectionRows.length <= 1}
-                title={sectionRows.length <= 1 ? '至少要保留一個欄目' : '刪除這個欄目'}
-              >
-                <Trash2 size={11} />
-                移除
-              </Button>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Field label="欄目名稱" hint="會顯示在網站的選單或分類頁">
-                <Input
-                  value={row.name}
-                  onChange={(event) => handleSectionNameChange(row, index, event.target.value)}
-                  placeholder="例如：裝修知識"
-                  className="h-9 bg-white text-[13px]"
-                />
-              </Field>
-              <details className="group rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50/50 px-2.5 py-2 sm:col-span-2">
-                <summary className="cursor-pointer list-none text-[11.5px] font-medium text-slate-600">
-                  進階：自訂網址代稱（可選，不用填）
-                  <span className="ml-1 text-[10.5px] text-muted-foreground">
-                    目前：{row.slug || '系統將自動產生'}
-                  </span>
-                </summary>
-                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                  不用填。系統會自動產生（例如 category-1），只在後台分類識別用，不會出現在官網文章網址。
-                  只有你想指定英文代稱時才需要改；官網分類頁網址的最後一段英文就是它（例：/category/renovation → renovation）。
-                </p>
-                <Input
-                  value={row.slug}
-                  onChange={(event) =>
-                    updateSectionRow(row.key, { slug: event.target.value, slugTouched: true })
-                  }
-                  placeholder="renovation"
-                  className="mt-1.5 h-9 bg-white font-mono text-[12.5px]"
-                />
-              </details>
-              <Field label="官網分類編號（選填）" hint="外部系統的欄目 ID；不知道可留空">
-                <Input
-                  value={row.external_id}
-                  onChange={(event) => updateSectionRow(row.key, { external_id: event.target.value })}
-                  placeholder="category-123"
-                  className="h-9 bg-white font-mono text-[12.5px]"
-                />
-              </Field>
-              <Field label="文章形式（選填）">
-                <Select
-                  value={row.content_type}
-                  onValueChange={(value) =>
-                    updateSectionRow(row.key, { content_type: value as ContentSectionType })
-                  }
-                >
-                  <SelectTrigger className="h-9 bg-white text-[13px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SECTION_TYPE_OPTIONS.map((option) => (
-                      <SelectItem key={option} value={option}>
-                        {SECTION_TYPE_OPTION_LABEL[option] ?? option}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-            </div>
-          </div>
-        ))}
+            </p>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-slate-600">
+              系統幫你寫好文章與圖片，你複製貼上到官網後回填連結即可。不需要任何 API 或憑證。
+            </p>
+          </button>
+          <button
+            type="button"
+            onClick={() => choosePublishMode('direct')}
+            aria-pressed={publishMode === 'direct'}
+            className={cn(
+              'rounded-lg border p-3 text-left transition-colors',
+              publishMode === 'direct'
+                ? 'border-teal-500 bg-teal-50/60 ring-1 ring-inset ring-teal-200'
+                : 'border-[rgba(13,26,45,0.12)] bg-white hover:border-teal-300',
+            )}
+          >
+            <p className="flex items-center gap-1.5 text-[13px] font-bold text-[#0d1a2d]">
+              <span className="text-[15px] leading-none">⚡</span>
+              自動發佈
+            </p>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-slate-600">
+              到點直接寫進官網（Beauty100 等已串接的站點）。需要先有可用的後台憑證。
+            </p>
+          </button>
+        </div>
       </div>
 
-      {sectionIssues.length > 0 && (
-        <ul className="space-y-0.5 rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11.5px] text-amber-800">
-          {sectionIssues.map((issue) => (
-            <li key={issue} className="flex items-start gap-1.5">
-              <AlertTriangle size={11} className="mt-0.5 shrink-0" />
-              {issue}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <Button
-        variant="outline"
-        size="sm"
-        className="gap-1.5"
-        onClick={() => setSectionRows((rows) => [...rows, createSectionRow()])}
+      <Collapsible
+        title="進階選項"
+        hint={
+          publishMode === 'direct'
+            ? `目前：${PUBLISH_MODE_LABEL[publishMode]} · ${ADAPTER_LABEL[adapter] ?? ''}`
+            : '產出優先級、網站語言、時區與發佈系統（已帶入建議值）'
+        }
       >
-        <Plus size={13} />
-        新增欄目
-      </Button>
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <Field label="產出優先級" hint="等級越高，系統越優先安排產出">
+            <Select value={tier} onValueChange={(value) => setTier(value as ContentTier)}>
+              <SelectTrigger className="h-9 bg-white text-[13px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {TIER_OPTIONS.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {TIER_OPTION_LABEL[option] ?? option}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="網站語言">
+            <Select value={locale} onValueChange={setLocale}>
+              <SelectTrigger className="h-9 bg-white text-[13px]">
+                <SelectValue placeholder="選擇語言" />
+              </SelectTrigger>
+              <SelectContent>
+                {LOCALE_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="網站時區" hint="排程時間與畫面顯示都用這個時區">
+            <Select value={timezone} onValueChange={setTimezone}>
+              <SelectTrigger className="h-9 bg-white text-[13px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {TIMEZONE_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="上線方式">
+            <Select
+              value={publishMode}
+              onValueChange={(value) => setPublishMode(value as ContentPublishMode)}
+            >
+              <SelectTrigger className="h-9 bg-white text-[13px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PUBLISH_MODE_OPTIONS.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {PUBLISH_MODE_OPTION_LABEL[option] ?? PUBLISH_MODE_LABEL[option] ?? option}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field
+            label="發佈系統"
+            hint="自動發佈時要寫入哪一種網站；手動複製發佈維持「手動內容」即可"
+            className="sm:col-span-2"
+          >
+            <Select
+              value={adapter}
+              onValueChange={(value) => setAdapter(value as ContentAdapterName)}
+            >
+              <SelectTrigger className="h-9 bg-white text-[13px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ADAPTER_OPTIONS.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {ADAPTER_OPTION_LABEL[option] ?? ADAPTER_LABEL[option] ?? option}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        </div>
+        {selectedCandidate && (
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
+            已選「{selectedCandidate.website_name}」：產出優先級由站點等級推薦（1 → A1、2 → A2、其餘
+            B），可依實際優先級調整。
+          </p>
+        )}
+      </Collapsible>
     </section>
   );
 
-  const renderVoiceStep = () => (
-    <section className="space-y-3">
-      <Field
-        label="內容領域"
-        hint="可多選美妝、時尚。留空則在儲存後由模型依站名與最近文章判斷。"
-      >
-        <DomainPicker value={domains} onChange={setDomains} />
-      </Field>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="網站語言">
-          <Select value={locale} onValueChange={setLocale}>
-            <SelectTrigger className="h-9 bg-white text-[13px]">
-              <SelectValue placeholder="選擇語言" />
-            </SelectTrigger>
-            <SelectContent>
-              {LOCALE_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field label="品牌語氣（選填）" hint="生成文章時會提供給 AI 參考，例如「專業、可信、具體」">
-          <Input
-            value={tone}
-            onChange={(event) => setTone(event.target.value)}
-            placeholder={DEFAULT_BRAND_VOICE.tone}
-            className="h-9 bg-white text-[13px]"
-          />
-        </Field>
-        <Field label="目標讀者（選填）" hint="例如「香港 30–45 歲業主、餐飲創業者」">
-          <Input
-            value={audience}
-            onChange={(event) => setAudience(event.target.value)}
-            placeholder="描述讀者是誰、在意什麼"
-            className="h-9 bg-white text-[13px]"
-          />
-        </Field>
-        <Field label="希望讀者下一步做什麼（CTA，選填）" hint="例如「預約免費度尺」">
-          <Input
-            value={cta}
-            onChange={(event) => setCta(event.target.value)}
-            placeholder="文章結尾希望讀者做什麼"
-            className="h-9 bg-white text-[13px]"
-          />
-        </Field>
-        <Field
-          label="不可編造的內容（事實邊界，選填）"
-          hint="例如「不得捏造價格、獎項與客戶名稱」"
-          className="sm:col-span-2"
+  // ------------------------------------------------------------
+  // 第 2 步：分類欄目、更新頻率與品牌語氣
+  // ------------------------------------------------------------
+  const renderSectionsStep = () => (
+    <section className="space-y-4">
+      <div>
+        <p className="mb-1.5 text-[12px] font-semibold text-[#0d1a2d]">① 文章要放在哪個分類？</p>
+        <p className="mb-2 text-[11.5px] leading-relaxed text-muted-foreground">
+          分類就是網站上的欄目（例如「裝修知識」）。先填一個就好，之後可以在站點詳情再新增。
+        </p>
+
+        <div className="space-y-2">
+          {sectionRows.map((row, index) => (
+            <div
+              key={row.key}
+              className="rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-2.5"
+            >
+              <div className="flex items-start gap-2">
+                <Field label={`分類名稱 ${index + 1}`} className="min-w-0 flex-1">
+                  <Input
+                    value={row.name}
+                    onChange={(event) => handleSectionNameChange(row, index, event.target.value)}
+                    placeholder="例如：裝修知識"
+                    className="h-9 bg-white text-[13px]"
+                  />
+                </Field>
+                {sectionRows.length > 1 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="mt-5 h-9 shrink-0 gap-1 px-1.5 text-[11px] text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                    onClick={() =>
+                      setSectionRows((rows) => rows.filter((item) => item.key !== row.key))
+                    }
+                    title="刪除這個分類"
+                  >
+                    <Trash2 size={11} />
+                    移除
+                  </Button>
+                )}
+              </div>
+
+              <Collapsible
+                title="進階：網址代稱／官網分類編號／文章形式"
+                hint="可全部留空"
+                className="mt-2 bg-slate-50/40"
+              >
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  不用填。系統會自動產生網址代稱（例如 category-1），只有你想指定英文代稱時才需要改。
+                </p>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <Field label="網址代稱" hint={`目前：${row.slug || '系統將自動產生'}`}>
+                    <Input
+                      value={row.slug}
+                      onChange={(event) =>
+                        updateSectionRow(row.key, {
+                          slug: event.target.value,
+                          slugTouched: true,
+                        })
+                      }
+                      placeholder="renovation"
+                      className="h-9 bg-white font-mono text-[12.5px]"
+                    />
+                  </Field>
+                  <Field label="官網分類編號" hint="外部系統的欄位；不知道可留空">
+                    <Input
+                      value={row.external_id}
+                      onChange={(event) =>
+                        updateSectionRow(row.key, { external_id: event.target.value })
+                      }
+                      placeholder="category-123"
+                      className="h-9 bg-white font-mono text-[12.5px]"
+                    />
+                  </Field>
+                  <Field label="文章形式">
+                    <Select
+                      value={row.content_type}
+                      onValueChange={(value) =>
+                        updateSectionRow(row.key, { content_type: value as ContentSectionType })
+                      }
+                    >
+                      <SelectTrigger className="h-9 bg-white text-[13px]">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SECTION_TYPE_OPTIONS.map((option) => (
+                          <SelectItem key={option} value={option}>
+                            {SECTION_TYPE_OPTION_LABEL[option] ?? option}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                </div>
+              </Collapsible>
+            </div>
+          ))}
+        </div>
+
+        <Button
+          variant="outline"
+          size="sm"
+          className="mt-2 gap-1.5"
+          onClick={() => setSectionRows((rows) => [...rows, createSectionRow()])}
         >
-          <Textarea
-            value={factBoundaries}
-            onChange={(event) => setFactBoundaries(event.target.value)}
-            placeholder="例如：價格、獎項、客戶名稱必須有資料來源"
-            className="min-h-[64px] bg-white text-[13px]"
-          />
-        </Field>
-        <Field
-          label="禁用詞（選填）"
-          hint="逗號、頓號或換行分隔；同時套用到品牌語氣與 SEO 檢查"
-          className="sm:col-span-2"
-        >
-          <Textarea
-            value={bannedWordsInput}
-            onChange={(event) => setBannedWordsInput(event.target.value)}
-            placeholder="療效、保證有效、最好"
-            className="min-h-[56px] bg-white text-[13px]"
-          />
-        </Field>
+          <Plus size={13} />
+          新增分類
+        </Button>
+
+        {sectionIssues.length > 0 && (
+          <ul className="mt-2 space-y-0.5 rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11.5px] text-amber-800">
+            {sectionIssues.map((issue) => (
+              <li key={issue} className="flex items-start gap-1.5">
+                <AlertTriangle size={11} className="mt-0.5 shrink-0" />
+                {issue}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
-      <div className="flex items-center justify-between rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50/60 px-3 py-2">
-        <div>
-          <p className="text-[12.5px] font-semibold text-[#0d1a2d]">允許 AI 生成配圖</p>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            關閉時只會從素材庫挑圖，不會自動生成圖片。
+      <div>
+        <p className="mb-1.5 text-[12px] font-semibold text-[#0d1a2d]">② 多久發一次？</p>
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <Field label="更新頻率">
+            <Select
+              value={cadence.frequency}
+              onValueChange={(value) => changeFrequency(value as ContentCadenceFrequency)}
+            >
+              <SelectTrigger className="h-9 bg-white text-[13px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(
+                  [
+                    'daily',
+                    'every_2_days',
+                    'twice_weekly',
+                    'weekly',
+                    'custom',
+                  ] as ContentCadenceFrequency[]
+                ).map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {CADENCE_FREQUENCY_OPTION_LABEL[option] ?? option}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="發佈時間" hint={`網站時區 ${timezone}`}>
+            <Input
+              type="time"
+              value={cadence.publish_time}
+              onChange={(event) =>
+                setCadence((previous) => ({ ...previous, publish_time: event.target.value }))
+              }
+              className="h-9 bg-white text-[13px]"
+            />
+          </Field>
+        </div>
+
+        <div className="mt-2 space-y-1.5">
+          <Label className="text-[12px] font-semibold text-slate-600">
+            每週哪幾天
+            {autoWeekdays && (
+              <span className="font-normal text-muted-foreground">（由更新頻率自動決定）</span>
+            )}
+          </Label>
+          <div className="flex flex-wrap gap-1.5">
+            {WEEKDAY_OPTIONS.map((option) => {
+              const active = cadence.weekdays.includes(option.value);
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  disabled={autoWeekdays}
+                  aria-pressed={active}
+                  onClick={() => toggleWeekday(option.value)}
+                  className={cn(
+                    'rounded-md border px-2 py-1 text-[12px] font-medium transition-colors',
+                    active
+                      ? 'border-teal-500 bg-teal-50 text-teal-700'
+                      : 'border-[rgba(13,26,45,0.12)] bg-white text-slate-600 hover:border-teal-300',
+                    autoWeekdays && 'cursor-not-allowed opacity-60',
+                  )}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="mt-2 rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50/70 px-3 py-2.5">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[#0d1a2d]">
+            <CalendarDays size={13} className="text-teal-600" />
+            <strong>{cadenceSummary(cadence)}</strong>
+            <span className="text-muted-foreground">（{timezone}）</span>
+          </p>
+          <p className="mt-1 text-[12px] text-muted-foreground">
+            未來 30 天約{' '}
+            <strong className="text-[13px] tabular-nums text-teal-700">{cadencePreview.count}</strong>{' '}
+            篇
+            {cadence.blackout_dates.length > 0 &&
+              `；已排除 ${cadence.blackout_dates.length} 個不發佈日期`}
           </p>
         </div>
-        <Switch checked={allowAiImages} onCheckedChange={setAllowAiImages} />
-      </div>
-    </section>
-  );
 
-  const renderCadenceStep = () => (
-    <section className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="發佈頻率">
-          <Select
-            value={cadence.frequency}
-            onValueChange={(value) => changeFrequency(value as ContentCadenceFrequency)}
-          >
-            <SelectTrigger className="h-9 bg-white text-[13px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {(
-                ['daily', 'every_2_days', 'twice_weekly', 'weekly', 'custom'] as ContentCadenceFrequency[]
-              ).map((option) => (
-                <SelectItem key={option} value={option}>
-                  {CADENCE_FREQUENCY_OPTION_LABEL[option] ?? CADENCE_FREQUENCY_LABEL[option] ?? option}
-                </SelectItem>
+        {cadenceIssues.length > 0 ? (
+          <ul className="mt-2 space-y-0.5 rounded-md border border-rose-200 bg-rose-50/70 px-3 py-2 text-[11.5px] text-rose-700">
+            {cadenceIssues.map((issue) => (
+              <li key={issue} className="flex items-start gap-1.5">
+                <AlertTriangle size={11} className="mt-0.5 shrink-0" />
+                {issue}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          cadencePreview.warnings.length > 0 && (
+            <ul className="mt-2 space-y-0.5 rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11.5px] text-amber-800">
+              {cadencePreview.warnings.slice(0, 4).map((warning) => (
+                <li key={warning} className="flex items-start gap-1.5">
+                  <AlertTriangle size={11} className="mt-0.5 shrink-0" />
+                  {warning}
+                </li>
               ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field label="發佈時間（網站時區）">
-          <Input
-            type="time"
-            value={cadence.publish_time}
-            onChange={(event) =>
-              setCadence((previous) => ({ ...previous, publish_time: event.target.value }))
-            }
-            className="h-9 bg-white text-[13px]"
-          />
-        </Field>
+            </ul>
+          )
+        )}
       </div>
 
-      <div className="space-y-1.5">
-        <Label className="text-[12px] font-semibold text-slate-600">
-          發佈星期 {autoWeekdays && <span className="font-normal text-muted-foreground">（由頻率自動決定）</span>}
-        </Label>
-        <div className="flex flex-wrap gap-1.5">
-          {WEEKDAY_OPTIONS.map((option) => {
-            const active = cadence.weekdays.includes(option.value);
-            return (
-              <button
-                key={option.value}
-                type="button"
-                disabled={autoWeekdays}
-                onClick={() => toggleWeekday(option.value)}
-                className={cn(
-                  'rounded-md border px-2 py-1 text-[12px] font-medium transition-colors',
-                  active
-                    ? 'border-teal-500 bg-teal-50 text-teal-700'
-                    : 'border-[rgba(13,26,45,0.12)] bg-white text-slate-600 hover:border-teal-300',
-                  autoWeekdays && 'cursor-not-allowed opacity-60',
-                )}
-              >
-                {option.label}
-              </button>
-            );
-          })}
+      <Collapsible
+        title="品牌語氣與禁用詞"
+        hint="選填，不填也能接入"
+        defaultOpen={false}
+      >
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <Field label="品牌語氣" hint="例如「專業、可信、具體」">
+            <Input
+              value={tone}
+              onChange={(event) => setTone(event.target.value)}
+              placeholder={DEFAULT_BRAND_VOICE.tone}
+              className="h-9 bg-white text-[13px]"
+            />
+          </Field>
+          <Field label="禁用詞" hint="逗號、頓號或換行分隔">
+            <Textarea
+              value={bannedWordsInput}
+              onChange={(event) => setBannedWordsInput(event.target.value)}
+              placeholder="療效、保證有效、最好"
+              className="min-h-[56px] bg-white text-[13px]"
+            />
+          </Field>
         </div>
-      </div>
+        <Collapsible title="更多語氣設定（目標讀者／希望讀者做的事／不可編造）" className="bg-white">
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            <Field label="目標讀者" hint="例如「香港 30–45 歲業主、餐飲創業者」">
+              <Input
+                value={audience}
+                onChange={(event) => setAudience(event.target.value)}
+                placeholder="描述讀者是誰、在意什麼"
+                className="h-9 bg-white text-[13px]"
+              />
+            </Field>
+            <Field label="希望讀者下一步做什麼" hint="例如「預約免費度尺」">
+              <Input
+                value={cta}
+                onChange={(event) => setCta(event.target.value)}
+                placeholder="文章結尾希望讀者做什麼"
+                className="h-9 bg-white text-[13px]"
+              />
+            </Field>
+            <Field
+              label="不可編造的內容"
+              hint="例如「不得捏造價格、獎項與客戶名稱」"
+              className="sm:col-span-2"
+            >
+              <Textarea
+                value={factBoundaries}
+                onChange={(event) => setFactBoundaries(event.target.value)}
+                placeholder="例如：價格、獎項、客戶名稱必須有資料來源"
+                className="min-h-[64px] bg-white text-[13px]"
+              />
+            </Field>
+          </div>
+          <div className="flex items-center justify-between rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50/60 px-3 py-2">
+            <div>
+              <p className="text-[12.5px] font-semibold text-[#0d1a2d]">允許 AI 生成配圖</p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                關閉時只會從素材庫挑圖，不會自動生成圖片。
+              </p>
+            </div>
+            <Switch checked={allowAiImages} onCheckedChange={setAllowAiImages} />
+          </div>
+        </Collapsible>
+      </Collapsible>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="提前多久開始準備（小時）" hint="預設 48 小時：發佈前兩天開始生成，預留審稿時間">
-          <Input
-            type="number"
-            min={1}
-            max={336}
-            value={String(cadence.lead_time_hours)}
-            onChange={(event) =>
-              setCadence((previous) => ({
-                ...previous,
-                lead_time_hours: Number(event.target.value) || 0,
-              }))
-            }
-            className="h-9 bg-white text-[13px]"
-          />
-        </Field>
-        <Field label="最遲審稿時間（小時）" hint="發佈前幾小時還沒批准，就會自動保留、不會上線">
-          <Input
-            type="number"
-            min={0}
-            max={168}
-            value={String(cadence.review_cutoff_hours)}
-            onChange={(event) =>
-              setCadence((previous) => ({
-                ...previous,
-                review_cutoff_hours: Number(event.target.value) || 0,
-              }))
-            }
-            className="h-9 bg-white text-[13px]"
-          />
-        </Field>
-        <Field label="每日最多幾篇" hint="同一站點同一天最多幾篇">
-          <Input
-            type="number"
-            min={1}
-            max={5}
-            value={String(cadence.max_articles_per_day)}
-            onChange={(event) =>
-              setCadence((previous) => ({
-                ...previous,
-                max_articles_per_day: Number(event.target.value) || 1,
-              }))
-            }
-            className="h-9 bg-white text-[13px]"
-          />
-        </Field>
-      </div>
+      <Collapsible title="進階：準備時間、每日上限與不發佈日期">
+        <div className="grid gap-2.5 sm:grid-cols-3">
+          <Field label="提前多久開始準備（小時）" hint="預設 48 小時：發佈前兩天開始生成，預留審稿時間">
+            <Input
+              type="number"
+              min={1}
+              max={336}
+              value={String(cadence.lead_time_hours)}
+              onChange={(event) =>
+                setCadence((previous) => ({
+                  ...previous,
+                  lead_time_hours: Number(event.target.value) || 0,
+                }))
+              }
+              className="h-9 bg-white text-[13px]"
+            />
+          </Field>
+          <Field label="最遲審稿時間（小時）" hint="發佈前幾小時還沒批准，就會自動保留、不會上線">
+            <Input
+              type="number"
+              min={0}
+              max={168}
+              value={String(cadence.review_cutoff_hours)}
+              onChange={(event) =>
+                setCadence((previous) => ({
+                  ...previous,
+                  review_cutoff_hours: Number(event.target.value) || 0,
+                }))
+              }
+              className="h-9 bg-white text-[13px]"
+            />
+          </Field>
+          <Field label="每日最多幾篇">
+            <Input
+              type="number"
+              min={1}
+              max={5}
+              value={String(cadence.max_articles_per_day)}
+              onChange={(event) =>
+                setCadence((previous) => ({
+                  ...previous,
+                  max_articles_per_day: Number(event.target.value) || 1,
+                }))
+              }
+              className="h-9 bg-white text-[13px]"
+            />
+          </Field>
+        </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="上線方式">
-          <Select
-            value={publishMode}
-            onValueChange={(value) => setPublishMode(value as ContentPublishMode)}
-          >
-            <SelectTrigger className="h-9 bg-white text-[13px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {PUBLISH_MODE_OPTIONS.map((option) => (
-                <SelectItem key={option} value={option}>
-                  {PUBLISH_MODE_OPTION_LABEL[option] ?? PUBLISH_MODE_LABEL[option] ?? option}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
         <Field label="不發佈的日期（選填）" hint="例如長假、活動檔期；這些日期不會安排文章">
           <div className="flex items-center gap-1.5">
             <Input
@@ -1332,99 +1503,69 @@ export function SiteWizard({ navigate }: ContentViewProps) {
               disabled={!blackoutDateInput}
             >
               <Plus size={13} />
+              加入
             </Button>
           </div>
         </Field>
-      </div>
 
-      {cadence.blackout_dates.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {cadence.blackout_dates.map((date) => (
-            <span
-              key={date}
-              className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800"
-            >
-              {date}
-              <button
-                type="button"
-                onClick={() => removeBlackoutDate(date)}
-                className="text-amber-600 hover:text-rose-600"
-                title="移除"
+        {cadence.blackout_dates.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {cadence.blackout_dates.map((date) => (
+              <span
+                key={date}
+                className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800"
               >
-                ×
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
-
-      <div className="rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50/70 px-3 py-2.5">
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[#0d1a2d]">
-          <CalendarDays size={13} className="text-teal-600" />
-          <strong>{cadenceSummary(cadence)}</strong>
-          <span className="text-muted-foreground">（{timezone}）</span>
-        </p>
-        <p className="mt-1 text-[12px] text-muted-foreground">
-          未來 30 天約{' '}
-          <strong className="text-[13px] tabular-nums text-teal-700">{cadencePreview.count}</strong>{' '}
-          篇
-          {cadence.blackout_dates.length > 0 &&
-            `；已排除 ${cadence.blackout_dates.length} 個不發佈日期`}
-        </p>
-      </div>
-
-      {cadenceIssues.length > 0 ? (
-        <ul className="space-y-0.5 rounded-md border border-rose-200 bg-rose-50/70 px-3 py-2 text-[11.5px] text-rose-700">
-          {cadenceIssues.map((issue) => (
-            <li key={issue} className="flex items-start gap-1.5">
-              <AlertTriangle size={11} className="mt-0.5 shrink-0" />
-              {issue}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        cadencePreview.warnings.length > 0 && (
-          <ul className="space-y-0.5 rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11.5px] text-amber-800">
-            {cadencePreview.warnings.slice(0, 4).map((warning) => (
-              <li key={warning} className="flex items-start gap-1.5">
-                <AlertTriangle size={11} className="mt-0.5 shrink-0" />
-                {warning}
-              </li>
+                {date}
+                <button
+                  type="button"
+                  onClick={() => removeBlackoutDate(date)}
+                  className="text-amber-600 hover:text-rose-600"
+                  title="移除"
+                >
+                  ×
+                </button>
+              </span>
             ))}
-          </ul>
-        )
-      )}
+          </div>
+        )}
+      </Collapsible>
     </section>
   );
 
+  // ------------------------------------------------------------
+  // 第 3 步：測試連線並完成
+  // ------------------------------------------------------------
   const renderTestStep = () => {
     const busy = testPhase === 'saving' || testPhase === 'testing';
     return (
       <section className="space-y-3">
         <div className="grid gap-2 sm:grid-cols-2">
           <div className="rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50/60 px-3 py-2 text-[12px] text-slate-700">
-            <p className="font-semibold text-[#0d1a2d]">將送出</p>
+            <p className="font-semibold text-[#0d1a2d]">這次接入的設定</p>
             <p className="mt-1 leading-relaxed">
-              {selectedCandidate?.website_name ?? siteId} · {TIER_LABEL[tier] ?? tier} ·{' '}
-              {ADAPTER_LABEL[adapter] ?? adapter} · {timezone} · {locale}
+              網站：{selectedCandidate?.website_name ?? siteId}
             </p>
-            <p className="mt-1 leading-relaxed">
-              {cadenceSummary(cadence)} · {PUBLISH_MODE_LABEL[publishMode] ?? publishMode} ·{' '}
-              {sectionRows.length} 個欄目
+            <p className="mt-0.5 leading-relaxed">
+              發佈方式：{PUBLISH_MODE_LABEL[publishMode] ?? publishMode}
+            </p>
+            <p className="mt-0.5 leading-relaxed">更新頻率：{cadenceSummary(cadence)}</p>
+            <p className="mt-0.5 leading-relaxed">
+              分類：{sectionRows.filter((row) => row.name.trim()).map((row) => row.name.trim()).join('、') || '尚未填寫'}
+              （{sectionRows.length} 個）
             </p>
           </div>
           <div className="rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50/60 px-3 py-2 text-[12px] text-slate-700">
-            <p className="font-semibold text-[#0d1a2d]">檢查順序</p>
+            <p className="font-semibold text-[#0d1a2d]">系統會依序確認</p>
             <ol className="mt-1 space-y-0.5 pl-4 leading-relaxed [list-style:decimal]">
-              <li>基本設定完整（站點等級、語言、SEO 必填項、至少一個欄目）</li>
-              <li>網站首頁可開啟（最多等 10 秒）</li>
-              <li>網站地圖（sitemap.xml）可讀取（讀不到只提醒，不阻擋）</li>
-              <li>登入憑證可使用（有填才檢查）</li>
+              <li>發文設定完整（網站語言、至少一個分類）</li>
+              <li>網站首頁可以打開（最多等 10 秒）</li>
+              <li>網站地圖可讀取（選填，讀不到只提醒）</li>
+              <li>登入憑證可用（有設定才檢查）</li>
             </ol>
           </div>
         </div>
 
-        {(testPhase === 'saving' || testPhase === 'testing') && (
+        {busy && (
           <div className="flex items-center gap-2.5 rounded-md border border-blue-200 bg-blue-50/60 px-3 py-2.5 text-[12.5px] text-blue-800">
             <Loader2 size={15} className="animate-spin" />
             <span>{testProgress ?? '處理中…'}</span>
@@ -1434,7 +1575,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
         {testPhase === 'idle' && (
           <div className="flex flex-wrap items-center gap-2 rounded-md border border-[rgba(13,26,45,0.08)] bg-white px-3 py-2.5">
             <p className="text-[12.5px] text-muted-foreground">
-              尚未開始測試。按「開始測試」會先儲存設定與欄目，再依序檢查。
+              尚未開始測試。按「開始測試」會先儲存設定與分類，再依序檢查。
             </p>
             <Button size="sm" className="ml-auto gap-1.5" onClick={() => void runWizardTest()}>
               <Wifi size={13} />
@@ -1451,7 +1592,12 @@ export function SiteWizard({ navigate }: ContentViewProps) {
             </p>
             <p className="break-words text-[11.5px] leading-relaxed text-rose-600">{testError}</p>
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => void runWizardTest()}>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={() => void runWizardTest()}
+              >
                 <RefreshCw size={13} />
                 重新測試
               </Button>
@@ -1463,9 +1609,9 @@ export function SiteWizard({ navigate }: ContentViewProps) {
           </div>
         )}
 
-        {distillNotice && (
-          <div className="rounded-md border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11.5px] leading-relaxed text-amber-950">
-            {distillNotice}
+        {styleNotice && (
+          <div className="rounded-md border border-slate-200 bg-slate-50/80 px-3 py-2 text-[11.5px] leading-relaxed text-slate-600">
+            {styleNotice}
           </div>
         )}
 
@@ -1477,13 +1623,13 @@ export function SiteWizard({ navigate }: ContentViewProps) {
                 測試時間 {formatZoneDateTime(testResult.testedAt, timezone)}
               </span>
             </div>
-            <CheckList checks={testResult.checks} />
+            <PlainCheckList checks={testResult.checks} />
             {testResult.health !== 'ok' && (
               <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11.5px] leading-relaxed text-amber-800">
                 <AlertTriangle size={13} className="mt-0.5 shrink-0" />
                 <span>
-                  站點已接入，但健康狀態不是 OK：阻擋性項目未通過時不會排程與自動生成。可回到上一步修正後重新測試，
-                  或先完成接入，稍後在站點詳情「健康」分頁重新檢查。
+                  站點已接入，但還有項目沒通過：需要修正的項目沒過時不會排程與自動生成。可回上一步修正後重新測試，
+                  或先完成接入，稍後在站點詳情「連線健康」分頁重新檢查。
                 </span>
               </div>
             )}
@@ -1517,15 +1663,19 @@ export function SiteWizard({ navigate }: ContentViewProps) {
             disabled={busy}
             onClick={() => {
               if (!siteId) return;
+              if (testPhase === 'done') {
+                navigate('seo', 'sites');
+                return;
+              }
               navigate('seo', 'site', siteId);
             }}
             title={
               testPhase === 'done'
-                ? '完成接入並前往站點詳情'
+                ? '完成接入並回到站點列表'
                 : '仍要完成接入（設定已儲存，可稍後再測）'
             }
           >
-            完成接入
+            {testPhase === 'done' ? '完成並回到站點列表' : '完成接入'}
             <ArrowRight size={13} />
           </Button>
         </div>
@@ -1536,8 +1686,6 @@ export function SiteWizard({ navigate }: ContentViewProps) {
   const stepBodies: Record<string, () => React.ReactNode> = {
     site: renderSiteStep,
     sections: renderSectionsStep,
-    voice: renderVoiceStep,
-    cadence: renderCadenceStep,
     test: renderTestStep,
   };
 
@@ -1550,7 +1698,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
         <div className="min-w-0 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
           <div className="flex flex-wrap items-center gap-2 border-b border-[rgba(13,26,45,0.08)] px-4 py-2.5">
             <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10.5px] font-bold text-teal-700">
-              第 {wizardPhaseIndex(step) + 1} 步 / {WIZARD_PHASES.length}
+              第 {step + 1} 步 / {WIZARD_STEPS.length}
             </span>
             <h2 className="text-[14px] font-bold text-[#0d1a2d]">{WIZARD_STEPS[step].label}</h2>
             <span className="text-[11.5px] text-muted-foreground">{WIZARD_STEPS[step].hint}</span>
@@ -1563,35 +1711,29 @@ export function SiteWizard({ navigate }: ContentViewProps) {
             <p className="text-[12px] font-bold text-[#0d1a2d]">接入摘要</p>
             <dl className="mt-1.5 space-y-1 text-[11.5px] leading-relaxed">
               <div className="flex gap-2">
-                <dt className="w-14 shrink-0 text-muted-foreground">站點</dt>
+                <dt className="w-14 shrink-0 text-muted-foreground">網站</dt>
                 <dd className="min-w-0 truncate font-semibold text-[#0d1a2d]">
                   {selectedCandidate?.website_name ?? '尚未選擇'}
                 </dd>
               </div>
               <div className="flex gap-2">
-                <dt className="w-14 shrink-0 text-muted-foreground">Tier／Adapter</dt>
-                <dd className="min-w-0 truncate">
-                  {tier} · {ADAPTER_LABEL[adapter] ?? adapter}
+                <dt className="w-14 shrink-0 text-muted-foreground">主標籤</dt>
+                <dd className="min-w-0 truncate font-semibold text-[#0d1a2d]">
+                  {primaryTag ? `🔒 ${primaryTag}` : '尚未選擇'}
                 </dd>
               </div>
               <div className="flex gap-2">
-                <dt className="w-14 shrink-0 text-muted-foreground">語言／時區</dt>
-                <dd className="min-w-0 truncate">
-                  {locale} · {timezone}
-                </dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="w-14 shrink-0 text-muted-foreground">節奏</dt>
-                <dd className="min-w-0">{cadenceSummary(cadence)}</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="w-14 shrink-0 text-muted-foreground">發布模式</dt>
+                <dt className="w-14 shrink-0 text-muted-foreground">發佈方式</dt>
                 <dd className="min-w-0 truncate">
                   {PUBLISH_MODE_LABEL[publishMode] ?? publishMode}
                 </dd>
               </div>
               <div className="flex gap-2">
-                <dt className="w-14 shrink-0 text-muted-foreground">欄目</dt>
+                <dt className="w-14 shrink-0 text-muted-foreground">更新頻率</dt>
+                <dd className="min-w-0">{cadenceSummary(cadence)}</dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-14 shrink-0 text-muted-foreground">分類</dt>
                 <dd className="min-w-0">{sectionRows.length} 個</dd>
               </div>
               <div className="flex gap-2">
@@ -1606,8 +1748,8 @@ export function SiteWizard({ navigate }: ContentViewProps) {
               接入後會發生什麼
             </p>
             <p>
-              站點狀態為 active；排程由 planner 依 cadence 產生，生成提前量到了才會呼叫模型。
-              未通過連線測試（health 非 ok）前，站點不會排程或自動生成。
+              站點會開始運作：系統依更新頻率排程，時間到了才生成內容。連線測試未通過前，
+              不會排程也不會自動生成，你可以先完成接入、稍後再測。
             </p>
           </div>
         </aside>
@@ -1633,6 +1775,12 @@ export function SiteWizard({ navigate }: ContentViewProps) {
             <span className="w-full text-[11.5px] text-amber-700 sm:w-auto">{stepIssue}</span>
           )}
         </div>
+      )}
+
+      {step === LAST_STEP && (
+        <p className="text-center text-[11px] text-muted-foreground">
+          這是第 3 步（最後一步）；測試完成後按「完成並回到站點列表」。
+        </p>
       )}
     </div>
   );

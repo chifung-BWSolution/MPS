@@ -115,6 +115,8 @@ export interface SocialDeskPost {
   event_url?: string | null;
   media_manifest?: MediaManifest;
   enrich_note?: string | null;
+  /** 主管退回原因（有值時工作台卡片直接顯示，不必點進去猜） */
+  reason?: string | null;
   site_articles: SocialDeskSiteArticle[];
   targets: SocialDeskTarget[];
 }
@@ -146,6 +148,8 @@ export interface SocialDeskCreateEventInput {
   title: string;
   url?: string;
   summary?: string;
+  /** 用這個主站的風格產稿；不傳則沿用全部品牌組 */
+  siteId?: string;
 }
 
 export interface SocialDeskReviewOptions {
@@ -153,6 +157,12 @@ export interface SocialDeskReviewOptions {
   scheduledAt?: string;
   /** 駁回原因（後端會寫進函式紀錄，方便追查） */
   reason?: string;
+}
+
+export interface SocialDeskPackageResult {
+  filename: string;
+  package_path: string;
+  signed_url: string;
 }
 
 export interface SocialDeskHook {
@@ -164,13 +174,15 @@ export interface SocialDeskHook {
   createEvent: (
     input: SocialDeskCreateEventInput,
   ) => Promise<{ eventId: string | null; postId: string | null }>;
-  generateNow: (eventId: string) => Promise<void>;
+  generateNow: (eventId: string, siteId: string) => Promise<void>;
   review: (
     postId: string,
     action: 'approve' | 'reject',
     options?: SocialDeskReviewOptions,
   ) => Promise<void>;
   markPublished: (postId: string, targetId?: string, url?: string) => Promise<void>;
+  /** 產生內容包（含圖片與文案）並回傳簽名下載網址；發佈助手「下載內容包」用 */
+  buildPackage: (postId: string) => Promise<SocialDeskPackageResult>;
   /** 正在執行的 mutation key（例如 `review:<postId>`）；null = 閒置 */
   acting: string | null;
   /** 最後一次成功同步的時間（毫秒），給「剛剛更新」用 */
@@ -285,6 +297,7 @@ function normalizePost(raw: unknown): SocialDeskPost {
     event_url: asNullableString(row.event_url),
     media_manifest: parseMediaManifest(row.media_manifest),
     enrich_note: asNullableString(row.enrich_note),
+    reason: asNullableString(row.reason),
     site_articles: asArray(row.site_articles)
       .map(normalizeSiteArticle)
       .filter((article) => article.article_id.length > 0),
@@ -436,11 +449,13 @@ export function useSocialDesk(): SocialDeskHook {
       if (!title) throw new Error('請輸入熱點標題');
       const url = (input.url || '').trim();
       const summary = (input.summary || '').trim();
+      const siteId = (input.siteId || '').trim();
       const payload = await runMutation('create_event', {
         action: 'create_event',
         title,
         ...(url ? { url } : {}),
         ...(summary ? { summary } : {}),
+        ...(siteId ? { site_id: siteId } : {}),
       });
       const record = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
       const event = record.event && typeof record.event === 'object'
@@ -458,11 +473,14 @@ export function useSocialDesk(): SocialDeskHook {
   );
 
   const generateNow = useCallback(
-    async (eventId: string) => {
+    async (eventId: string, siteId: string) => {
       if (!eventId) return;
+      const targetSiteId = (siteId || '').trim();
+      if (!targetSiteId) throw new Error('請先選擇要生成的主站風格');
       const payload = await runMutation(`generate_now:${eventId}`, {
         action: 'generate_now',
         event_id: eventId,
+        site_id: targetSiteId,
       });
       const result = payload as { posts?: unknown; duplicate_of?: string } | null;
       const created = Array.isArray(result?.posts) ? (result!.posts as unknown[]).length : 0;
@@ -512,6 +530,25 @@ export function useSocialDesk(): SocialDeskHook {
     [runMutation],
   );
 
+  const buildPackage = useCallback(
+    async (postId: string): Promise<SocialDeskPackageResult> => {
+      if (!postId) throw new Error('缺少批次 id');
+      const payload = await invokeContentFunction<unknown>(SOCIAL_FUNCTION, {
+        action: 'social_package',
+        post_id: postId,
+      });
+      const record = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const signedUrl = typeof record.signed_url === 'string' ? record.signed_url : '';
+      if (!signedUrl) throw new Error('內容包產生了，但沒有下載網址');
+      return {
+        filename: typeof record.filename === 'string' ? record.filename : 'content-package.zip',
+        package_path: typeof record.package_path === 'string' ? record.package_path : '',
+        signed_url: signedUrl,
+      };
+    },
+    [],
+  );
+
   return {
     data,
     loading,
@@ -522,6 +559,7 @@ export function useSocialDesk(): SocialDeskHook {
     generateNow,
     review,
     markPublished,
+    buildPackage,
     acting,
     lastUpdatedAt,
   };

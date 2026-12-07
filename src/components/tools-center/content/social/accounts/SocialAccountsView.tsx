@@ -16,14 +16,25 @@ import {
   DatabaseZap,
   ExternalLink,
   Loader2,
+  Link2,
+  Lock,
+  MoreHorizontal,
   Pencil,
   Plus,
   RefreshCw,
+  Search,
   ShieldCheck,
   Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
 import {
   Table,
   TableBody,
@@ -41,42 +52,45 @@ import type { ContentViewProps } from '@/lib/contentNavigation.ts';
 import { useSocialDirectory } from '@/hooks/useSocialDirectory';
 import { useContentSites } from '@/hooks/useContentSites';
 import {
+  isPrimaryContentSite,
+  primarySiteIdentity,
+  primarySiteLabel,
+} from '@/lib/contentPrimarySites';
+import {
   canArchiveSocialGroup,
   credentialExpiryLabel,
-  deriveCredentialStatus,
-  summarizeCredentials,
   summarizeGroupHealth,
   type SocialAccountWithGroups,
   type SocialGroupWithAccounts,
 } from '@/lib/contentSocialGroups.ts';
 import {
-  dailyGenerationLimitLabel,
   promotionPlanSummary,
   promotionStatus,
+  distributionLimitLabel,
+  delayMinutesLabel,
 } from '@/lib/contentSocialPromotion.ts';
+import { lockedTagClass, tagChipClass } from '@/lib/contentTags.ts';
 import { SOCIAL_OAUTH_MESSAGE, oauthProviderForPlatform } from '@/lib/contentSocialOAuth.ts';
-import { socialPlatformLabel } from '@/lib/contentSocialGenerate.ts';
+import { SOCIAL_PLATFORM_ORDER, socialPlatformLabel } from '@/lib/contentSocialGenerate.ts';
+import { cn } from '@/lib/utils';
 import type { CreateSocialAccountInput } from '@/lib/contentSocialApi.ts';
 import { ContentEmptyState } from '../../shell/ContentEmptyState';
-import { ContentMetricBar, type ContentMetricItem } from '../../shell/ContentMetricBar';
-import { ContentPageHeader } from '../../shell/ContentPageHeader';
 import {
   AccountsCard,
   AccountsCardHeader,
-  CredentialStatusPill,
+  ConnectionStatusPill,
   InlineAlert,
-  LoginStatusPill,
   MUTED,
   PlatformLabel,
+  unifiedConnection,
 } from './socialAccountsUi';
 import {
   ArchiveGroupDialog,
   CreateAccountsDialog,
   NewGroupDialog,
-  RenameGroupDialog,
   RestoreGroupButton,
 } from './GroupDialogs';
-import { GroupEditorDialog, type GroupEditorSubmitPayload } from './GroupEditorDialog';
+import { GroupManagerSheet, type GroupManagerSubmitPayload } from './GroupManagerSheet';
 import { AccountEditorDialog, type AccountEditorPayload } from './AccountEditorDialog';
 
 type AccountsTab = 'groups' | 'accounts';
@@ -109,97 +123,16 @@ function CountPill({
 }
 
 // ============================================================
-// 帳號列（組卡內）
-// ============================================================
-
-function AccountLine({
-  account,
-  canWrite,
-  onEdit,
-  onOAuth,
-}: {
-  account: SocialAccountWithGroups;
-  canWrite: boolean;
-  onEdit: () => void;
-  onOAuth?: (account: SocialAccountWithGroups) => void;
-}) {
-  const credentialStatus = deriveCredentialStatus(account);
-  const credentialExpiry = credentialExpiryLabel(account.credential_expires_at);
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
-      <div className="flex min-w-0 flex-1 items-start gap-2.5">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-            <PlatformLabel platform={account.platform} />
-            <span className="truncate font-mono text-[12px] text-slate-500">@{account.handle}</span>
-            {account.display_name && (
-              <span className="truncate text-[12px] text-muted-foreground">{account.display_name}</span>
-            )}
-            {account.groups.length > 1 && (
-              <CountPill tone="slate">同時在 {account.groups.length} 組</CountPill>
-            )}
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-            {credentialStatus === 'none' ? (
-              <>
-                <LoginStatusPill status={account.login_status} withHint />
-                <span className={MUTED}>手動標記</span>
-              </>
-            ) : (
-              <>
-                <CredentialStatusPill status={credentialStatus} />
-                <span className={MUTED}>
-                  {credentialExpiry ? `到期 ${credentialExpiry}` : '長效 token'}
-                </span>
-              </>
-            )}
-            <span className={MUTED}>{checkedAtLabel(account.last_checked_at)}</span>
-            {account.notes && (
-              <span className={`${MUTED} truncate`} title={account.notes}>
-                · {account.notes}
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-      {oauthProviderForPlatform(account.platform) && onOAuth && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-8 gap-1 px-2 text-[11.5px] text-teal-700 hover:bg-teal-50 hover:text-teal-800"
-          disabled={!canWrite}
-          onClick={() => onOAuth(account)}
-          title="用平台 OAuth 重新登入（token 只會加密存在後端）"
-        >
-          <ExternalLink size={11} />
-          平台登入
-        </Button>
-      )}
-      <Button
-        variant="ghost"
-        size="sm"
-        className="h-8 gap-1 px-2 text-[11.5px]"
-        disabled={!canWrite}
-        onClick={onEdit}
-      >
-        <Pencil size={11} />
-        編輯
-      </Button>
-    </div>
-  );
-}
-
-// ============================================================
 // 組卡片
 // ============================================================
 
 function GroupCard({
   group,
   siteName,
+  sitePrimaryTag,
   promotionAnalyzing,
   canWrite,
-  onEditGroup,
-  onRename,
+  onManage,
   onArchive,
   onEditAccount,
   onOAuth,
@@ -207,10 +140,10 @@ function GroupCard({
 }: {
   group: SocialGroupWithAccounts;
   siteName?: string | null;
+  sitePrimaryTag?: string | null;
   promotionAnalyzing?: boolean;
   canWrite: boolean;
-  onEditGroup: () => void;
-  onRename: () => void;
+  onManage: () => void;
   onArchive: () => void;
   onEditAccount: (account: SocialAccountWithGroups) => void;
   onOAuth: (account: SocialAccountWithGroups) => void;
@@ -220,8 +153,11 @@ function GroupCard({
   const description = (group.description || '').trim();
   const promotion = promotionStatus(group);
   const planSummary = promotionPlanSummary(group.promotion_plan);
-  const dailyLimit = dailyGenerationLimitLabel(group.daily_generation_limit);
-  const targetSiteLabel = siteName || group.target_site_id || null;
+  const distributionLimit = group.daily_distribution_limit ?? 0;
+  const delayMinutes = group.default_delay_minutes ?? 0;
+  const groupTags = Array.isArray(group.group_tags) ? group.group_tags : [];
+  const lockedTag = (sitePrimaryTag || '').trim();
+  const produced = group.today_post_count ?? 0;
   const hasPromotionUrl = Boolean((group.promotion_url || '').trim());
 
   return (
@@ -230,76 +166,115 @@ function GroupCard({
         title={group.name}
         badge={
           <>
+            {lockedTag ? (
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 rounded border px-1.5 py-[1px] text-[10.5px] font-bold',
+                  lockedTagClass(lockedTag),
+                )}
+                title="主站固定標籤：分組自動繼承，不可修改"
+              >
+                <Lock size={9} strokeWidth={2.5} />
+                {lockedTag}
+              </span>
+            ) : (
+              <CountPill tone="amber">未綁定主站標籤</CountPill>
+            )}
+            {groupTags.map((tag) => (
+              <span
+                key={tag}
+                className={cn(
+                  'inline-flex items-center rounded border px-1.5 py-[1px] text-[10.5px] font-semibold',
+                  tagChipClass(tag),
+                )}
+                title="分組自訂標籤：AI 改寫分流文案的切角"
+              >
+                #{tag}
+              </span>
+            ))}
             {health.needsAttention > 0 ? (
               <CountPill tone="amber">
                 <AlertTriangle size={11} />
-                {health.needsAttention} 個需處理
+                {health.needsAttention} 個需重新授權
               </CountPill>
             ) : health.total > 0 ? (
-              <CountPill tone="emerald">登入正常</CountPill>
+              <CountPill tone="emerald">全部已授權</CountPill>
             ) : (
-              <CountPill tone="slate">尚無帳號</CountPill>
+              <CountPill tone="slate">尚無賬號</CountPill>
             )}
-            {health.total > 0 && <CountPill tone="slate">{health.total} 個帳號</CountPill>}
+            {health.total > 0 && <CountPill tone="slate">{health.total} 個社媒賬號</CountPill>}
           </>
         }
-        subtitle={
-          <>
-            {health.connected} 個可交付
-            {description ? ` · ${description}` : ' · 尚未填寫說明'}
-          </>
-        }
+        subtitle={description || '尚未填寫說明'}
         actions={
           <>
             <Button
               size="sm"
               className="h-8 gap-1.5"
               disabled={!canWrite}
-              onClick={onEditGroup}
-              title="改名、加入現有帳號或批量新增帳號"
+              onClick={onManage}
+              title="改名、綁定官網、設定每日上限與管理成員"
             >
               <Users size={13} />
-              編輯組
+              管理分組
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 gap-1.5"
-              disabled={!canWrite}
-              onClick={onRename}
-            >
-              <Pencil size={12} />
-              改名
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 gap-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
-              disabled={!canWrite}
-              onClick={onArchive}
-            >
-              <Archive size={12} />
-              歸檔
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 w-8 px-0 text-slate-500"
+                  aria-label="更多"
+                >
+                  <MoreHorizontal size={15} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-40">
+                <DropdownMenuItem
+                  className="text-[12px] text-rose-600 focus:text-rose-700"
+                  disabled={!canWrite}
+                  onSelect={onArchive}
+                >
+                  <Archive size={12} className="mr-1.5" /> 歸檔這個分組
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </>
         }
       />
 
+      {/* 規則摘要列（3 格） */}
       <div className="grid gap-2 border-t border-slate-100 bg-[#fbfdff] px-4 py-2.5 sm:grid-cols-3">
         <div className="min-w-0">
-          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">目標主站</p>
-          <p className="mt-0.5 truncate text-[12px] font-semibold text-[#0d1a2d]" title={targetSiteLabel ?? undefined}>
-            {targetSiteLabel || '未指定（沿用舊邏輯）'}
+          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">綁定主站</p>
+          <p
+            className="mt-0.5 truncate text-[12px] font-semibold text-[#0d1a2d]"
+            title={siteName ?? undefined}
+          >
+            {siteName || '未綁定（不參與自動生成）'}
           </p>
+          {lockedTag && (
+            <p className="mt-0.5 flex items-center gap-1 text-[10.5px] text-slate-500">
+              <Lock size={9} /> 鎖定主站標籤：{lockedTag}
+            </p>
+          )}
         </div>
         <div className="min-w-0">
-          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">推廣連結</p>
+          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">分流配額與錯峰</p>
+          <p className="mt-0.5 text-[12px] font-semibold text-[#0d1a2d]">
+            {distributionLimit === 0 ? '跟隨主站全部主文' : `每日最多 ${distributionLimit} 篇`}
+            <span className="ml-1 font-normal text-slate-500">· {delayMinutesLabel(delayMinutes)}</span>
+          </p>
+          <p className="mt-0.5 text-[10.5px] text-slate-500">今日已承接 {produced} 篇分流</p>
+        </div>
+        <div className="min-w-0">
+          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">推廣導流連結（僅社媒）</p>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
             {!hasPromotionUrl ? (
               <span className="text-[12px] text-muted-foreground">未設定</span>
             ) : promotion === 'ready' ? (
               <span className="rounded border border-teal-200 bg-teal-50 px-1.5 py-[1px] text-[10.5px] font-semibold text-teal-700">
-                已分析
+                ✅ 已分析就緒
               </span>
             ) : promotion === 'failed' ? (
               <span className="rounded border border-rose-200 bg-rose-50 px-1.5 py-[1px] text-[10.5px] font-semibold text-rose-700">
@@ -318,7 +293,7 @@ function GroupCard({
                 className="truncate text-[11px] text-teal-700 underline-offset-2 hover:underline"
                 title={group.promotion_url ?? undefined}
               >
-                開啟連結
+                開啟
               </a>
             )}
             {hasPromotionUrl && canWrite && onAnalyzePromotion && (
@@ -329,7 +304,7 @@ function GroupCard({
                 className="inline-flex items-center gap-1 rounded px-1.5 py-[1px] text-[10.5px] font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-teal-700 disabled:cursor-wait disabled:opacity-50"
               >
                 {promotionAnalyzing ? <Loader2 size={10} className="animate-spin" /> : null}
-                {promotionAnalyzing ? '分析中' : '重新分析'}
+                {promotionAnalyzing ? '分析中' : '重測'}
               </button>
             )}
           </div>
@@ -339,37 +314,52 @@ function GroupCard({
             </p>
           )}
           {promotion === 'failed' && group.promotion_analysis_error && (
-            <p className="mt-1 line-clamp-2 text-[10.5px] leading-4 text-rose-600" title={group.promotion_analysis_error}>
+            <p
+              className="mt-1 line-clamp-2 text-[10.5px] leading-4 text-rose-600"
+              title={group.promotion_analysis_error}
+            >
               {group.promotion_analysis_error}
             </p>
           )}
         </div>
-        <div className="min-w-0">
-          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">每日生成</p>
-          <p className="mt-0.5 text-[12px] font-semibold text-[#0d1a2d]">{dailyLimit}</p>
-          <p className="mt-0.5 text-[10.5px] leading-4 text-muted-foreground">
-            今日已產 {group.today_post_count ?? 0}
-            {group.daily_generation_limit ? ` / ${group.daily_generation_limit}` : ''} 篇
-            {group.daily_generation_limit ? '；到上限後當日不再自動產稿' : ''}
-          </p>
-        </div>
       </div>
 
-      <div className="divide-y divide-slate-100">
-        {group.accounts.map((account) => (
-          <AccountLine
-            key={account.id}
-            account={account}
-            canWrite={canWrite}
-            onEdit={() => onEditAccount(account)}
-            onOAuth={onOAuth}
-          />
-        ))}
-        {group.accounts.length === 0 && (
-          <p className="px-4 py-4 text-[12px] leading-relaxed text-muted-foreground">
-            這個組還沒有帳號。按右上角「編輯組」，勾選其他組的帳號或按平台批量新增；新帳號會先標記「未設定」，
-            之後到「編輯帳號」確認登入狀態。
+      {/* 成員膠囊區 */}
+      <div className="border-t border-slate-100 px-4 py-2.5">
+        {group.accounts.length === 0 ? (
+          <p className="text-[12px] leading-relaxed text-muted-foreground">
+            這個分組還沒有賬號。按「管理分組」→「成員賬號管理」勾選現有賬號，或直接新建一個。
           </p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {group.accounts.map((account) => {
+              const connection = unifiedConnection(account);
+              return (
+                <button
+                  key={account.id}
+                  type="button"
+                  onClick={() => (connection.needsAction ? onOAuth(account) : onEditAccount(account))}
+                  title={
+                    connection.needsAction
+                      ? `授權需要重新連結：${connection.detail}（點一下處理）`
+                      : `編輯 @${account.handle}`
+                  }
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors',
+                    connection.needsAction
+                      ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:text-teal-700',
+                  )}
+                >
+                  <span className="text-[10px] text-slate-400">
+                    {socialPlatformLabel(account.platform)}
+                  </span>
+                  @{account.handle}
+                  {connection.needsAction && <AlertTriangle size={10} className="text-amber-600" />}
+                </button>
+              );
+            })}
+          </div>
         )}
       </div>
     </AccountsCard>
@@ -399,7 +389,7 @@ function AccountsTable({
             <TableHead className="w-[150px]">平台</TableHead>
             <TableHead className="min-w-[180px]">帳號</TableHead>
             <TableHead className="min-w-[140px]">顯示名稱</TableHead>
-            <TableHead className="w-[170px]">憑證／登入</TableHead>
+            <TableHead className="w-[190px]">授權狀態</TableHead>
             <TableHead className="min-w-[160px]">所屬組</TableHead>
             <TableHead className="w-[150px]">最近檢查</TableHead>
             <TableHead className="w-[80px] text-right">操作</TableHead>
@@ -420,22 +410,11 @@ function AccountsTable({
               </TableCell>
               <TableCell>
                 {(() => {
-                  const status = deriveCredentialStatus(account);
-                  if (status === 'none') {
-                    return (
-                      <div className="flex flex-col gap-0.5">
-                        <LoginStatusPill status={account.login_status} withHint />
-                        <span className="text-[11px] text-muted-foreground">手動標記</span>
-                      </div>
-                    );
-                  }
-                  const expiry = credentialExpiryLabel(account.credential_expires_at);
+                  const connection = unifiedConnection(account);
                   return (
                     <div className="flex flex-col gap-0.5">
-                      <CredentialStatusPill status={status} />
-                      <span className="text-[11px] text-muted-foreground">
-                        {expiry ? `到期 ${expiry}` : '長效 token'}
-                      </span>
+                      <ConnectionStatusPill connection={connection} />
+                      <span className="text-[10.5px] text-muted-foreground">{connection.detail}</span>
                     </div>
                   );
                 })()}
@@ -461,10 +440,10 @@ function AccountsTable({
                       className="h-8 gap-1 px-2 text-[11.5px] text-teal-700 hover:bg-teal-50 hover:text-teal-800"
                       disabled={!canWrite}
                       onClick={() => onOAuth(account)}
-                      title="用平台 OAuth 重新登入"
+                      title="用官方帳號重新授權"
                     >
-                      <ExternalLink size={11} />
-                      登入
+                      <Link2 size={11} />
+                      重新授權
                     </Button>
                   )}
                   <Button
@@ -526,16 +505,20 @@ export function SocialAccountsView({
     saveCredential,
     clearCredential,
     diagnoseCredentials,
+    removeMember,
     oauthProviders,
     startOAuth,
   } = useSocialDirectory();
 
   const [newGroupOpen, setNewGroupOpen] = useState(false);
-  const [renameGroup, setRenameGroup] = useState<SocialGroupWithAccounts | null>(null);
   const [archiveGroup, setArchiveGroup] = useState<SocialGroupWithAccounts | null>(null);
   const [editorGroupId, setEditorGroupId] = useState<string | null>(null);
+  const [editorInitialTab, setEditorInitialTab] = useState<'basic' | 'members'>('basic');
   const [createAccountsOpen, setCreateAccountsOpen] = useState(false);
   const [editAccountId, setEditAccountId] = useState<string | null>(null);
+  const [accountSearch, setAccountSearch] = useState('');
+  const [platformFilter, setPlatformFilter] = useState<string>('all');
+  const [needsActionOnly, setNeedsActionOnly] = useState(false);
 
   const groups = directory?.groups ?? [];
   const archivedGroups = directory?.archivedGroups ?? [];
@@ -557,51 +540,54 @@ export function SocialAccountsView({
   const siteNameById = useMemo(() => {
     const map = new Map<string, string>();
     for (const site of contentSites) {
-      map.set(site.website_profile_id, site.profile?.website_name?.trim() || site.website_profile_id);
+      const identity = primarySiteIdentity(site);
+      const name = isPrimaryContentSite(identity)
+        ? primarySiteLabel(identity)
+        : site.profile?.website_name?.trim() || site.website_profile_id;
+      map.set(site.website_profile_id, name);
+    }
+    return map;
+  }, [contentSites]);
+  const sitePrimaryTagById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const site of contentSites) {
+      const tag = (site.primary_tag || '').trim();
+      if (tag) map.set(site.website_profile_id, tag);
     }
     return map;
   }, [contentSites]);
 
-  const credentialSummary = useMemo(() => summarizeCredentials(activeAccounts), [activeAccounts]);
+  const credentialSummary = useMemo(() => {
+    let needsAction = 0;
+    for (const account of activeAccounts) {
+      if (unifiedConnection(account).needsAction) needsAction += 1;
+    }
+    return { needsAction, total: activeAccounts.length };
+  }, [activeAccounts]);
 
-  const metricItems = useMemo<ContentMetricItem[]>(
-    () => [
-      { label: '品牌組', value: groups.length, hint: '未歸檔的組數', onClick: () => setTab('groups') },
-      {
-        label: '帳號',
-        value: activeAccounts.length,
-        hint: '未歸檔的社群帳號',
-        onClick: () => setTab('accounts'),
-      },
-      {
-        label: '憑證有效',
-        value: credentialSummary.active,
-        tone: credentialSummary.active > 0 ? 'ok' : 'default',
-        hint: '憑證已加密儲存且未到期',
-        onClick: () => setTab('accounts'),
-      },
-      {
-        label: '憑證待處理',
-        value: credentialSummary.needsAttention,
-        tone: credentialSummary.needsAttention > 0 ? 'warn' : 'default',
-        hint: '即將到期／已過期／已失效，需要重新登入',
-        onClick: () => setTab('accounts'),
-      },
-      {
-        label: '未設定憑證',
-        value: credentialSummary.none,
-        hint: '尚未記錄登入憑證（純手動交付可略）',
-        onClick: () => setTab('accounts'),
-      },
-    ],
-    [
-      activeAccounts.length,
-      credentialSummary.active,
-      credentialSummary.needsAttention,
-      credentialSummary.none,
-      groups.length,
-    ],
-  );
+  /** 賬號搜尋／平台／「只看需處理授權」 */
+  const filteredAccounts = useMemo(() => {
+    const keyword = accountSearch.trim().toLocaleLowerCase();
+    return activeAccounts.filter((account) => {
+      if (platformFilter !== 'all' && account.platform !== platformFilter) return false;
+      if (needsActionOnly && !unifiedConnection(account).needsAction) return false;
+      if (!keyword) return true;
+      return [
+        account.handle,
+        account.display_name ?? '',
+        account.notes ?? '',
+        account.groups.map((group) => group.name).join(' '),
+      ]
+        .join(' ')
+        .toLocaleLowerCase()
+        .includes(keyword);
+    });
+  }, [accountSearch, activeAccounts, needsActionOnly, platformFilter]);
+
+  const platformOptions = useMemo(() => {
+    const present = new Set(activeAccounts.map((account) => account.platform));
+    return SOCIAL_PLATFORM_ORDER.filter((platform) => present.has(platform));
+  }, [activeAccounts]);
 
   const notifyError = (thrown: unknown, fallback = '操作失敗') => {
     toast.error(thrown instanceof Error ? thrown.message : contentErrorMessage(thrown) || fallback);
@@ -619,16 +605,13 @@ export function SocialAccountsView({
   // ---- 組 ----------------------------------------------------
 
   const handleCreateGroup = async ({ name, description }: { name: string; description: string }) => {
-    await createGroup({ name, description });
-    toast.success(`已建立組「${name.trim()}」`, {
-      description: '按「編輯組」把帳號加進來，生成內容時就會包含它。',
+    const row = await createGroup({ name, description });
+    toast.success(`已建立分組「${name.trim()}」`, {
+      description: '接著到「成員賬號管理」勾選賬號，這個分組就能開始產稿。',
     });
-  };
-
-  const handleRenameGroup = async (name: string) => {
-    if (!renameGroup) return;
-    await updateGroup(renameGroup.id, { name });
-    toast.success(`已改名為「${name.trim()}」`);
+    // 建組即組隊：直接打開同一個抽屜的成員頁籤
+    setEditorInitialTab('members');
+    setEditorGroupId(row.id);
   };
 
   const handleArchiveGroup = async () => {
@@ -646,7 +629,7 @@ export function SocialAccountsView({
     }
   };
 
-  const handleGroupEditorSubmit = async (payload: GroupEditorSubmitPayload) => {
+  const handleGroupManagerSubmit = async (payload: GroupManagerSubmitPayload) => {
     if (!editorGroup) return { added: 0, created: 0, errors: [] };
     const groupId = editorGroup.id;
     let added = 0;
@@ -684,9 +667,6 @@ export function SocialAccountsView({
           toast.error('推廣連結分析失敗', { description: contentErrorMessage(thrown) });
         });
     }
-    for (const accountId of payload.reactivateAccountIds ?? []) {
-      await updateAccount(accountId, { archived: false });
-    }
     if (payload.addAccountIds.length > 0) {
       await addMembers(groupId, payload.addAccountIds);
       added = payload.addAccountIds.length;
@@ -700,11 +680,17 @@ export function SocialAccountsView({
     if (added > 0 || created > 0) {
       const parts: string[] = [];
       if (payload.renameTo !== undefined) parts.push('組名已更新');
-      if (added > 0) parts.push(`加入 ${added} 個帳號`);
-      if (created > 0) parts.push(`新增 ${created} 個帳號`);
+      if (added > 0) parts.push(`加入 ${added} 個賬號`);
+      if (created > 0) parts.push(`新增 ${created} 個賬號`);
       toast.success(`「${payload.renameTo || editorGroup.name}」已更新`, { description: parts.join('、') });
     }
     return { added, created, errors };
+  };
+
+  /** 立即把成員移出本組（重用既有 removeMember） */
+  const handleRemoveMember = async (accountId: string) => {
+    if (!editorGroup) return;
+    await removeMember(editorGroup.id, accountId);
   };
 
   // ---- 帳號 --------------------------------------------------
@@ -712,8 +698,8 @@ export function SocialAccountsView({
   const handleCreateAccounts = async (rows: CreateSocialAccountInput[]) => {
     const result = await createAccounts(rows);
     if (result.created.length > 0) {
-      toast.success(`已新增 ${result.created.length} 個帳號`, {
-        description: result.errors.length > 0 ? `另有 ${result.errors.length} 個未能新增` : '記得確認登入狀態。',
+      toast.success(`已新增 ${result.created.length} 個賬號`, {
+        description: result.errors.length > 0 ? `另有 ${result.errors.length} 個未能新增` : '記得確認授權狀態。',
       });
     }
     return { created: result.created.length, errors: result.errors };
@@ -837,54 +823,64 @@ export function SocialAccountsView({
   // ---- 畫面 --------------------------------------------------
 
   const header = (
-    <ContentPageHeader
-      eyebrow={<span className="text-teal-700">社媒自動化營運</span>}
-      title={presentation === 'accounts' ? '社媒賬號' : '賬號分組'}
-      subtitle={
-        presentation === 'accounts'
-          ? '集中管理 IG、FB、Threads、小紅書等賬號的登入狀態。要組隊發任務，請到右邊的賬號分組。'
-          : '把官網與社媒賬號組成一個營運專案：綁定主站、勾選成員、貼上推廣連結、設定每天最多生成幾篇。'
-      }
-      actions={
-        <>
-          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate('social', 'overview')}>
-            <Users size={13} />
-            今日待辦
-          </Button>
-          <Button variant="outline" size="sm" className="gap-1.5" disabled={acting !== null} onClick={() => void handleRefresh()}>
-            <RefreshCw size={13} className={acting !== null ? 'animate-spin' : undefined} />
-            重新整理
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1.5"
-            disabled={!canWrite || acting !== null}
-            onClick={() => void handleDiagnoseAll()}
-            title="解密自檢＋到期日檢查（不呼叫平台 API）"
-          >
-            {acting === 'diagnose_credentials' ? (
-              <Loader2 size={13} className="animate-spin" />
-            ) : (
-              <ShieldCheck size={13} />
-            )}
-            檢測全部
-          </Button>
-          {presentation !== 'accounts' && (
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div>
+        <h1 className="text-[17px] font-bold text-[#0d1a2d]">
+          {presentation === 'accounts' ? '社媒賬號' : '賬號分組'}
+        </h1>
+        <p className="text-[11.5px] text-muted-foreground">
+          {presentation === 'accounts'
+            ? `共 ${credentialSummary.total} 個賬號${
+                credentialSummary.needsAction > 0
+                  ? ` · ${credentialSummary.needsAction} 個授權待更新`
+                  : ' · 授權都正常'
+              }。要組隊發任務，請到「賬號分組」。`
+            : '把官網與社媒賬號組成一個營運專案：綁定官網、管理成員、貼上推廣連結、設定每天最多產幾篇。'}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button
+          variant="outline"
+          size="sm"
+          className="gap-1.5"
+          disabled={acting !== null}
+          onClick={() => void handleRefresh()}
+        >
+          <RefreshCw size={13} className={acting !== null ? 'animate-spin' : undefined} />
+          重新整理
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          className="gap-1.5"
+          disabled={!canWrite || acting !== null}
+          onClick={() => void handleDiagnoseAll()}
+          title="檢查每個賬號的授權是否過期或失效（不呼叫平台 API）"
+        >
+          {acting === 'diagnose_credentials' ? (
+            <Loader2 size={13} className="animate-spin" />
+          ) : (
+            <ShieldCheck size={13} />
+          )}
+          檢查授權狀態
+        </Button>
+        {presentation !== 'accounts' && (
           <Button
             size="sm"
             className="gap-1"
             disabled={!canWrite}
-            onClick={() => setNewGroupOpen(true)}
+            onClick={() => {
+              setEditorInitialTab('basic');
+              setNewGroupOpen(true);
+            }}
             title={canWrite ? '建立新的賬號分組' : '需要管理層權限'}
           >
             <Plus size={13} />
             新建賬號分組
           </Button>
-          )}
-        </>
-      }
-    />
+        )}
+      </div>
+    </div>
   );
 
   const renderGroups = () => {
@@ -911,10 +907,13 @@ export function SocialAccountsView({
             key={group.id}
             group={group}
             siteName={group.target_site_id ? siteNameById.get(group.target_site_id) ?? group.target_site_id : null}
+            sitePrimaryTag={group.target_site_id ? sitePrimaryTagById.get(group.target_site_id) ?? null : null}
             promotionAnalyzing={acting === `analyze_promotion:${group.id}`}
             canWrite={canWrite}
-            onEditGroup={() => setEditorGroupId(group.id)}
-            onRename={() => setRenameGroup(group)}
+            onManage={() => {
+              setEditorInitialTab('basic');
+              setEditorGroupId(group.id);
+            }}
             onArchive={() => setArchiveGroup(group)}
             onEditAccount={(account) => setEditAccountId(account.id)}
             onOAuth={(account) => void handleStartOAuth(account.id)}
@@ -966,8 +965,8 @@ export function SocialAccountsView({
     <div className="space-y-3">
       <AccountsCard>
         <AccountsCardHeader
-          title="全部帳號"
-          subtitle={`${activeAccounts.length} 個未歸檔帳號${archivedAccounts.length > 0 ? ` · ${archivedAccounts.length} 個已歸檔` : ''}`}
+          title="全部賬號"
+          subtitle={`${activeAccounts.length} 個未歸檔賬號${archivedAccounts.length > 0 ? ` · ${archivedAccounts.length} 個已歸檔` : ''}`}
           actions={
             <Button
               size="sm"
@@ -980,12 +979,70 @@ export function SocialAccountsView({
             </Button>
           }
         />
+
+        {/* 搜尋與篩選 */}
+        {activeAccounts.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2">
+            <div className="relative min-w-[180px] flex-1 sm:max-w-xs">
+              <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Input
+                value={accountSearch}
+                onChange={(event) => setAccountSearch(event.target.value)}
+                placeholder="搜尋賬號名或備註"
+                className="h-7 bg-white pl-7 text-[11.5px]"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setPlatformFilter('all')}
+                className={cn(
+                  'rounded px-2 py-1 text-[11px] font-semibold transition-colors',
+                  platformFilter === 'all'
+                    ? 'bg-[#0d1a2d] text-white'
+                    : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
+                )}
+              >
+                全部平台
+              </button>
+              {platformOptions.map((platform) => (
+                <button
+                  key={platform}
+                  type="button"
+                  onClick={() => setPlatformFilter(platform)}
+                  className={cn(
+                    'rounded px-2 py-1 text-[11px] font-semibold transition-colors',
+                    platformFilter === platform
+                      ? 'bg-[#0d1a2d] text-white'
+                      : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
+                  )}
+                >
+                  {socialPlatformLabel(platform)}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setNeedsActionOnly((current) => !current)}
+              className={cn(
+                'inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-semibold transition-colors',
+                needsActionOnly
+                  ? 'border-rose-300 bg-rose-50 text-rose-700'
+                  : 'border-slate-200 bg-white text-slate-500 hover:border-rose-200 hover:text-rose-600',
+              )}
+            >
+              <AlertTriangle size={10} />
+              只看需處理授權（{credentialSummary.needsAction}）
+            </button>
+          </div>
+        )}
+
         {activeAccounts.length === 0 ? (
           <div className="px-4">
             <ContentEmptyState
               icon={Users}
-              title="還沒有帳號"
-              description="按「新增帳號」批量貼上平台帳號；建立後再到各組把它們加進來。"
+              title="還沒有賬號"
+              description="按「新增社媒賬號」逐一新增或批次貼上；建立後再到分組把它們加進來。"
               action={
                 <Button
                   size="sm"
@@ -1000,9 +1057,30 @@ export function SocialAccountsView({
               className="border-0 shadow-none"
             />
           </div>
+        ) : filteredAccounts.length === 0 ? (
+          <div className="px-4">
+            <ContentEmptyState
+              title="沒有符合條件的賬號"
+              description="清除搜尋、平台或「需處理授權」篩選再試一次。"
+              action={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setAccountSearch('');
+                    setPlatformFilter('all');
+                    setNeedsActionOnly(false);
+                  }}
+                >
+                  清除篩選
+                </Button>
+              }
+              className="border-0 shadow-none"
+            />
+          </div>
         ) : (
           <AccountsTable
-            accounts={activeAccounts}
+            accounts={filteredAccounts}
             canWrite={canWrite}
             onEdit={(account) => setEditAccountId(account.id)}
             onOAuth={(account) => void handleStartOAuth(account.id)}
@@ -1013,8 +1091,8 @@ export function SocialAccountsView({
       {archivedAccounts.length > 0 && (
         <AccountsCard>
           <AccountsCardHeader
-            title={<span className="text-slate-500">已歸檔帳號</span>}
-            subtitle={`${archivedAccounts.length} 個帳號 · 可還原`}
+            title={<span className="text-slate-500">已歸檔賬號</span>}
+            subtitle={`${archivedAccounts.length} 個賬號 · 可還原`}
           />
           <AccountsTable
             accounts={archivedAccounts}
@@ -1110,29 +1188,9 @@ export function SocialAccountsView({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {header}
-      <ContentMetricBar
-        items={metricItems}
-        loading={loading || acting !== null}
-        actions={
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 gap-1.5 px-2 text-muted-foreground"
-            onClick={() => void handleRefresh()}
-            title="重新整理品牌與帳號"
-          >
-            <RefreshCw size={13} className={loading || acting !== null ? 'animate-spin' : undefined} />
-          </Button>
-        }
-      />
       {renderBody()}
-
-      <p className="text-[11px] leading-relaxed text-muted-foreground">
-        資料表：content_social_groups／content_social_accounts／content_social_group_members。
-        變更即時生效，「今日工作」最多 20 秒後同步。
-      </p>
 
       {/* ---- 對話框 ---- */}
       <NewGroupDialog
@@ -1141,16 +1199,6 @@ export function SocialAccountsView({
         existingNames={allGroups.map((group) => group.name)}
         onSubmit={handleCreateGroup}
       />
-
-      {renameGroup && (
-        <RenameGroupDialog
-          open
-          onClose={() => setRenameGroup(null)}
-          currentName={renameGroup.name}
-          existingNames={allGroups.map((group) => group.name)}
-          onSubmit={handleRenameGroup}
-        />
-      )}
 
       {archiveGroup && (
         <ArchiveGroupDialog
@@ -1168,13 +1216,32 @@ export function SocialAccountsView({
       )}
 
       {editorGroup && (
-        <GroupEditorDialog
+        <GroupManagerSheet
           open
           onClose={() => setEditorGroupId(null)}
           group={editorGroup}
           accounts={accounts}
           groups={groups}
-          onSubmit={handleGroupEditorSubmit}
+          canWrite={canWrite}
+          initialTab={editorInitialTab}
+          onSubmit={handleGroupManagerSubmit}
+          onRemoveMember={handleRemoveMember}
+          onEditAccount={(account) => {
+            setEditorGroupId(null);
+            setEditAccountId(account.id);
+          }}
+          onAnalyzePromotion={async () => {
+            try {
+              const result = await analyzePromotion(editorGroup.id);
+              toast.success('推廣連結分析完成', {
+                description: result.plan?.anchor_text
+                  ? `建議錨文字：${result.plan.anchor_text}`
+                  : '之後的文章與社媒文案會帶入這個連結。',
+              });
+            } catch (thrown) {
+              toast.error('推廣連結分析失敗', { description: contentErrorMessage(thrown) });
+            }
+          }}
         />
       )}
 

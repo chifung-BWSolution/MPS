@@ -62,6 +62,10 @@ export interface UseSocialDirectoryResult {
     targetSiteId?: string | null;
     promotionUrl?: string | null;
     dailyGenerationLimit?: number;
+    groupTags?: readonly string[];
+    groupAngleNote?: string | null;
+    dailyDistributionLimit?: number;
+    defaultDelayMinutes?: number;
   }) => Promise<SocialGroupRow>;
   updateGroup: (groupId: string, patch: SocialGroupEditorPatch) => Promise<SocialGroupRow>;
   /** 分析組的推廣連結落地頁；成功後 promotion_plan 寫回組 */
@@ -195,6 +199,10 @@ export function useSocialDirectory(): UseSocialDirectoryResult {
       targetSiteId?: string | null;
       promotionUrl?: string | null;
       dailyGenerationLimit?: number;
+      groupTags?: readonly string[];
+      groupAngleNote?: string | null;
+      dailyDistributionLimit?: number;
+      defaultDelayMinutes?: number;
     }) => runMutation('create_group', () => createSocialGroup(input)),
     [runMutation],
   );

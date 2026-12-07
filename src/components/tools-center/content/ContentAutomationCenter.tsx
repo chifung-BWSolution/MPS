@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { DatabaseZap, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -18,28 +19,45 @@ import {
 import type { ContentNavigate } from '@/lib/contentNavigation.ts';
 import { can } from '@/lib/contentPermissions.ts';
 import { buildSeoRadarHash } from '@/lib/seoRadarRoute.ts';
+import { cn } from '@/lib/utils';
 import { ContentEmptyState } from './shell/ContentEmptyState';
 import { ContentErrorBoundary } from './shell/ContentErrorBoundary';
-import { AdminSettingsButton, SocialSubNav, type ContentOpsNavPage } from './social/SocialSubNav';
+import {
+  AdminSettingsButton,
+  SocialSubNav,
+  type ContentOpsNavPage,
+  type SocialTodoBreakdown,
+} from './social/SocialSubNav';
 import { SocialHealthBanner, type SocialHealthBannerItem } from './social/SocialHealthBanner';
 import { SocialAutopilotSwitch } from './social/SocialAutopilotSwitch';
 import { TodayWorkbench } from './social/TodayWorkbench';
 import { SocialAccountsView } from './social/accounts/SocialAccountsView';
 import { RadarView } from './social/RadarView';
-import { StudioView } from './social/StudioView';
+import { ContentStudioView } from './social/ContentStudioView';
 import { CalendarView } from './social/CalendarView';
 import { LibraryView } from './social/LibraryView';
 import { SiteListView } from './seo/SiteListView';
 import { SiteWizard } from './seo/SiteWizard';
 import { SiteDetailView } from './seo/SiteDetailView';
 import { PlanBoardView } from './seo/PlanBoardView';
-import { ArticleStudioView } from './seo/ArticleStudioView';
 import { PublishLogView } from './seo/PublishLogView';
 import { DigestView } from './seo/DigestView';
 import { ContentSettingsView } from './seo/ContentSettingsView';
 import { UsageView } from './seo/UsageView';
 
 type SchemaState = 'checking' | 'ready' | 'missing';
+
+const EMPTY_ROUTE: ContentShellRoute = {
+  page: 'today',
+  id: null,
+  focus: null,
+  tab: null,
+  view: null,
+  source: null,
+  action: null,
+  type: null,
+  redirect: null,
+};
 
 function readShell(): ContentShellRoute {
   if (typeof window === 'undefined') {
@@ -53,6 +71,59 @@ function replaceHash(hash: string) {
   if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== next) {
     window.history.replaceState(null, '', next);
   }
+}
+
+/**
+ * 子頁的輕量底線式頁籤（設計書 §四 模組 0-3）：
+ * 不再用黑底分段條壓在主導航下面，避免四層堆疊。
+ */
+function HubTabs<T extends string>({
+  items,
+  value,
+  onChange,
+  trailing,
+}: {
+  items: { id: T; label: string; badge?: number | null }[];
+  value: T;
+  onChange: (id: T) => void;
+  trailing?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-2 border-b border-[rgba(13,26,45,0.08)]">
+      <div className="flex flex-wrap items-center gap-0.5">
+        {items.map((item) => {
+          const active = item.id === value;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onChange(item.id)}
+              aria-current={active ? 'page' : undefined}
+              className={cn(
+                '-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-[12.5px] font-semibold transition-colors',
+                active
+                  ? 'border-teal-600 text-[#0d1a2d]'
+                  : 'border-transparent text-slate-500 hover:border-slate-200 hover:text-[#0d1a2d]',
+              )}
+            >
+              {item.label}
+              {item.badge != null && item.badge > 0 && (
+                <span
+                  className={cn(
+                    'rounded px-1 py-[1px] text-[10px] font-bold tabular-nums',
+                    active ? 'bg-teal-50 text-teal-700' : 'bg-slate-100 text-slate-500',
+                  )}
+                >
+                  {item.badge > 99 ? '99+' : item.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      {trailing}
+    </div>
+  );
 }
 
 /**
@@ -84,15 +155,9 @@ export function ContentAutomationCenter() {
 
   const openPage = useCallback((page: ContentOpsNavPage) => {
     const target: ContentShellRoute = {
+      ...EMPTY_ROUTE,
       page,
-      id: null,
-      focus: null,
       tab: page === 'today' ? 'review' : page === 'calendar' ? 'week' : page === 'accounts' ? 'sites' : null,
-      view: null,
-      source: null,
-      action: null,
-      type: null,
-      redirect: null,
     };
     applyShell(target, 'push');
   }, [applyShell]);
@@ -135,19 +200,17 @@ export function ContentAutomationCenter() {
   const sites = useContentSites();
   const desk = useSocialDesk();
 
-  const todoCount = useMemo(() => {
+  const todoBreakdown = useMemo<SocialTodoBreakdown>(() => {
     const stats = desk.data?.stats;
     const failedPosts = (desk.data?.posts ?? []).filter((post) => post.status === 'failed').length;
-    return (
-      (stats?.pendingReview ?? 0) +
-      inbox.counts.pendingReview +
-      (stats?.readyToPublish ?? 0) +
-      inbox.counts.manualPending +
-      failedPosts +
-      inbox.counts.failed +
-      inbox.counts.missingKeywords
-    );
+    return {
+      review: (stats?.pendingReview ?? 0) + inbox.counts.pendingReview,
+      publish: (stats?.readyToPublish ?? 0) + inbox.counts.manualPending,
+      issue: failedPosts + inbox.counts.failed + inbox.counts.missingKeywords,
+    };
   }, [desk.data, inbox.counts]);
+
+  const todoCount = todoBreakdown.review + todoBreakdown.publish + todoBreakdown.issue;
 
   const accountAlert = useMemo(() => {
     const siteDown = sites.sites.some((site) => site.health === 'down' || site.health === 'degraded');
@@ -175,15 +238,9 @@ export function ContentAutomationCenter() {
       else if (alert.kind === 'review_overdue') onAction = () => openPage('today');
       else if (alert.kind === 'publish_failed_24h' || alert.kind === 'job_dead') {
         onAction = () => applyShell({
+          ...EMPTY_ROUTE,
           page: 'today',
-          id: null,
-          focus: null,
           tab: 'issues',
-          view: null,
-          source: null,
-          action: null,
-          type: null,
-          redirect: null,
         }, 'push');
       } else if (alert.kind === 'source_failing' || alert.kind === 'source_empty') {
         onAction = () => openPage('radar');
@@ -234,17 +291,34 @@ export function ContentAutomationCenter() {
       case 'radar':
         return <RadarView route={legacy} navigate={navigate} />;
       case 'calendar':
-        return <ScheduleHub route={route} legacy={legacy} navigate={navigate} onTab={(tab) => applyShell({ ...route, tab, id: tab === 'week' ? null : route.id, redirect: null }, 'push')} />;
+        return (
+          <ScheduleHub
+            route={route}
+            legacy={legacy}
+            navigate={navigate}
+            onTab={(tab) => applyShell({ ...route, tab, id: tab === 'week' ? null : route.id, redirect: null }, 'push')}
+          />
+        );
       case 'library':
         return <LibraryView route={legacy} navigate={navigate} />;
       case 'accounts':
-        return <AccountsHub route={route} legacy={legacy} navigate={navigate} onSocial={() => navigate('social', 'accounts', 'accounts')} onSites={() => navigate('seo', 'sites')} />;
+        return (
+          <AccountsHub
+            route={route}
+            legacy={legacy}
+            navigate={navigate}
+            onSocial={() => navigate('social', 'accounts', 'accounts')}
+            onSites={() => navigate('seo', 'sites')}
+          />
+        );
       case 'groups':
         return <SocialAccountsView route={legacy} navigate={navigate} presentation="groups" />;
+      case 'review':
+        return <ContentStudioView route={route} navigate={navigate} />;
       case 'studio':
-        return route.type === 'article'
-          ? <ArticleStudioView route={legacy} navigate={navigate} />
-          : <StudioView route={legacy} navigate={navigate} />;
+        // 舊 `type=social|article` 深鏈一律收斂到統一審核工作室：
+        // id 可能是 article_id（type=article）或舊 post_id（type=social），由工作室自行反查。
+        return <ContentStudioView route={route} navigate={navigate} />;
       case 'admin':
         return canManage ? (
           <AdminHub
@@ -260,48 +334,44 @@ export function ContentAutomationCenter() {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="sticky top-[48px] z-30 -mx-6 space-y-3 border-b border-[rgba(13,26,45,0.06)] bg-[#f5f8fc]/95 px-6 py-3 backdrop-blur-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SocialSubNav
-            page={route.page}
-            todoCount={schema === 'ready' ? todoCount : 0}
-            accountAlert={schema === 'ready' && accountAlert}
-            onNavigate={openPage}
-          />
+    <div className="space-y-3">
+      {/* 單行黏性工具列：固定高度，絕不因為告警變多而長高 */}
+      <div className="sticky top-[48px] z-30 -mx-6 border-b border-[rgba(13,26,45,0.06)] bg-[#f5f8fc]/95 px-6 py-2 backdrop-blur-sm">
+        <div className="flex h-[36px] items-center gap-2">
+          <div className="min-w-0 flex-1 overflow-x-auto">
+            <SocialSubNav
+              page={route.page}
+              todoCount={schema === 'ready' ? todoCount : 0}
+              todoBreakdown={schema === 'ready' ? todoBreakdown : undefined}
+              accountAlert={schema === 'ready' && accountAlert}
+              onNavigate={openPage}
+            />
+          </div>
           {schema === 'ready' && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <SocialAutopilotSwitch />
               {canManage && (
                 <AdminSettingsButton
                   active={route.page === 'admin'}
-                  onClick={() => applyShell({
-                    page: 'admin',
-                    id: null,
-                    focus: null,
-                    tab: 'settings',
-                    view: null,
-                    source: null,
-                    action: null,
-                    type: null,
-                    redirect: null,
-                  }, 'push')}
+                  onClick={() => applyShell({ ...EMPTY_ROUTE, page: 'admin', tab: 'settings' }, 'push')}
                 />
               )}
             </div>
           )}
         </div>
-        {schema === 'ready' && (
-          <SocialHealthBanner
-            alerts={bannerItems}
-            loading={health.loading}
-            onRefresh={() => {
-              void health.refresh();
-              void sites.refresh();
-            }}
-          />
-        )}
       </div>
+
+      {/* 告警膠囊：移出 sticky，隨頁面捲動，預設只有一行 */}
+      {schema === 'ready' && (
+        <SocialHealthBanner
+          alerts={bannerItems}
+          loading={health.loading}
+          onRefresh={() => {
+            void health.refresh();
+            void sites.refresh();
+          }}
+        />
+      )}
 
       <ContentErrorBoundary resetKey={`${route.page}/${route.tab ?? ''}/${route.id ?? ''}/${route.type ?? ''}`}>
         {renderBody()}
@@ -328,37 +398,20 @@ function ScheduleHub({
     { id: 'logs', label: '發佈紀錄' },
   ];
   return (
-    <div className="space-y-4">
-      <div className="inline-flex flex-wrap gap-1 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-1 shadow-card">
-        {items.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => onTab(item.id)}
-            className={
-              tab === item.id
-                ? 'rounded-md bg-[#0d1a2d] px-3 py-1.5 text-[12.5px] font-semibold text-white'
-                : 'rounded-md px-3 py-1.5 text-[12.5px] font-semibold text-slate-500 hover:bg-slate-50'
-            }
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+    <div className="space-y-3">
+      <HubTabs
+        items={items}
+        value={tab}
+        onChange={(next) => onTab(next)}
+      />
       {tab === 'plan' && <PlanBoardView route={legacy} navigate={navigate} />}
       {tab === 'logs' && <PublishLogView route={legacy} navigate={navigate} initialTab="logs" />}
-      {tab === 'plan' && (
-        <div className="flex justify-end">
-          <Button
-            size="sm"
-            variant={route.focus === 'missing' ? 'default' : 'outline'}
-            onClick={() => navigate('seo', 'plan', route.id, route.focus === 'missing' ? null : 'missing')}
-          >
-            {route.focus === 'missing' ? '看全部排程' : '只看缺關鍵字'}
-          </Button>
-        </div>
+      {tab === 'week' && (
+        <CalendarView
+          route={{ zone: 'social', page: 'calendar', id: null, focus: null }}
+          navigate={navigate}
+        />
       )}
-      {tab === 'week' && <CalendarView route={{ zone: 'social', page: 'calendar', id: null, focus: null }} navigate={navigate} />}
     </div>
   );
 }
@@ -380,23 +433,15 @@ function AccountsHub({
   if (route.tab !== 'social' && route.id) return <SiteDetailView route={legacy} navigate={navigate} />;
   const social = route.tab === 'social';
   return (
-    <div className="space-y-4">
-      <div className="inline-flex gap-1 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-1 shadow-card">
-        <button
-          type="button"
-          onClick={onSites}
-          className={!social ? 'rounded-md bg-[#0d1a2d] px-3 py-1.5 text-[12.5px] font-semibold text-white' : 'rounded-md px-3 py-1.5 text-[12.5px] font-semibold text-slate-500'}
-        >
-          官網站點
-        </button>
-        <button
-          type="button"
-          onClick={onSocial}
-          className={social ? 'rounded-md bg-[#0d1a2d] px-3 py-1.5 text-[12.5px] font-semibold text-white' : 'rounded-md px-3 py-1.5 text-[12.5px] font-semibold text-slate-500'}
-        >
-          社媒賬號
-        </button>
-      </div>
+    <div className="space-y-3">
+      <HubTabs
+        items={[
+          { id: 'sites', label: '官網站點' },
+          { id: 'social', label: '社媒賬號' },
+        ]}
+        value={social ? 'social' : 'sites'}
+        onChange={(next) => (next === 'social' ? onSocial() : onSites())}
+      />
       {social
         ? <SocialAccountsView route={legacy} navigate={navigate} presentation="accounts" />
         : <SiteListView route={legacy} navigate={navigate} />}
@@ -421,23 +466,8 @@ function AdminHub({
     { id: 'digest', label: '每日 Email 日報' },
   ];
   return (
-    <div className="space-y-4">
-      <div className="inline-flex flex-wrap gap-1 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-1 shadow-card">
-        {items.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => onTab(item.id)}
-            className={
-              tab === item.id
-                ? 'rounded-md bg-[#0d1a2d] px-3 py-1.5 text-[12.5px] font-semibold text-white'
-                : 'rounded-md px-3 py-1.5 text-[12.5px] font-semibold text-slate-500 hover:bg-slate-50'
-            }
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+    <div className="space-y-3">
+      <HubTabs items={items} value={tab} onChange={(next) => onTab(next)} />
       {tab === 'usage' && <UsageView route={legacy} navigate={navigate} />}
       {tab === 'digest' && <DigestView route={legacy} navigate={navigate} />}
       {tab === 'settings' && <ContentSettingsView route={legacy} navigate={navigate} />}

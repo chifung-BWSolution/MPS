@@ -3,24 +3,24 @@
  *
  * 版面：
  *   ContentPageHeader（標題＋「接入新站」）
- *   ContentMetricBar（今日生成／待審／已發／失敗／缺關鍵字；查詢失敗一律顯示 0）
- *   站點卡片牆（tier、健康、cadence、今日數字、快捷動作）
+ *   站點卡片牆（連線狀態、發佈方式、更新頻率、今日數字、主要動作與更多選單）
  *
  * 四態：loading 骨架／empty 引導接入／error 可重試／missingSchema「功能尚未啟用」。
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
   AlertTriangle,
   CalendarDays,
   CheckCircle2,
-  ChevronRight,
   DatabaseZap,
   ExternalLink,
   FileText,
   Globe2,
   Loader2,
+  Lock,
+  MoreHorizontal,
   Pause,
   Play,
   Plus,
@@ -32,9 +32,17 @@ import {
   XCircle,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { can } from '@/lib/contentPermissions';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
   Dialog,
   DialogContent,
@@ -45,15 +53,15 @@ import {
 } from '@/components/ui/dialog';
 import { ContentPageHeader } from '../shell/ContentPageHeader';
 import { ContentEmptyState } from '../shell/ContentEmptyState';
-import { ContentMetricBar, type ContentMetricItem } from '../shell/ContentMetricBar';
 import { ContentStatusPill } from '../shell/ContentStatusPill';
 import { cadenceSummary } from '@/lib/contentPlanner';
 import {
-  ADAPTER_LABEL,
-  CADENCE_FREQUENCY_LABEL,
-  PUBLISH_MODE_LABEL,
-} from '@/lib/contentState';
-import { domainFromUrl, formatZoneDateTime } from '@/lib/contentFormat';
+  isGeneratablePrimarySite,
+  isStudentAcneSite,
+  primarySiteIdentity,
+} from '@/lib/contentPrimarySites';
+import { PUBLISH_MODE_LABEL } from '@/lib/contentState';
+import { domainFromUrl } from '@/lib/contentFormat';
 import { contentErrorMessage } from '@/lib/contentApi';
 import {
   CONTENT_NOT_ENABLED_MESSAGE,
@@ -73,12 +81,6 @@ import {
   type ContentSiteTodayCounts,
 } from '@/hooks/useContentSites';
 
-const SITE_STATUS_LABEL: Record<ContentSiteStatus, string> = {
-  active: '啟用中',
-  paused: '已暫停',
-  archived: '已歸檔',
-};
-
 const EMPTY_COUNTS: ContentSiteTodayCounts = {
   generated: 0,
   pending: 0,
@@ -87,6 +89,13 @@ const EMPTY_COUNTS: ContentSiteTodayCounts = {
 };
 
 type SiteMetricFocus = Exclude<ContentListFocus, 'missing'>;
+
+const HEALTH_STATUS: Record<string, { dot: string; label: string; tone: string }> = {
+  ok: { dot: 'bg-emerald-500', label: '連線正常', tone: 'text-emerald-700' },
+  degraded: { dot: 'bg-amber-500', label: '連線可用（有提醒）', tone: 'text-amber-700' },
+  down: { dot: 'bg-rose-500', label: '連線異常', tone: 'text-rose-700' },
+  untested: { dot: 'bg-slate-300', label: '還沒測試過', tone: 'text-slate-500' },
+};
 
 function CountLink({
   label,
@@ -103,7 +112,7 @@ function CountLink({
     <button
       type="button"
       onClick={onClick}
-      title={`查看${label}列表，點文章即可編輯`}
+      title={`查看${label}的文章，點文章即可編輯`}
       className="rounded px-0.5 text-left text-muted-foreground transition-colors hover:bg-white hover:text-[#0d1a2d] hover:underline"
     >
       {label} <strong className={cn('tabular-nums', valueClassName)}>{value}</strong>
@@ -120,7 +129,7 @@ function siteDomain(site: ContentSiteWithProfile): string {
  * 判斷是否為 Beauty100。
  *
  * 不能只看 adapter：既有站點在切換成 beauty100 之前，adapter 可能仍是 manual；
- * 但名稱／網域已經是 Beauty100。這種站點也要走專用卡片（沒有「移除接入」）。
+ * 但名稱／網域已經是 Beauty100。這種站點也要走主站卡（沒有「移除接入」）。
  */
 function isBeauty100Site(site: ContentSiteWithProfile): boolean {
   if (site.adapter === 'beauty100') return true;
@@ -155,10 +164,17 @@ interface SiteCardProps {
   counts: ContentSiteTodayCounts;
   canManageSites: boolean;
   busy: boolean;
-  onOpen: () => void;
+  testing: boolean;
+  /** 主站（已設定主站固定標籤／Beauty100 等同級站）不提供「移除接入」。 */
+  primary?: boolean;
+  /** V2：已綁定的社媒分組數 */
+  boundGroupCount: number;
+  onOpenSettings: () => void;
+  onArticles: () => void;
   onPlan: () => void;
+  onTest: () => void;
   onToggleStatus: () => void;
-  onRemove: () => void;
+  onRemove?: () => void;
   onMetric: (focus: SiteMetricFocus) => void;
 }
 
@@ -167,8 +183,13 @@ function SiteCard({
   counts,
   canManageSites,
   busy,
-  onOpen,
+  testing,
+  primary,
+  boundGroupCount,
+  onOpenSettings,
+  onArticles,
   onPlan,
+  onTest,
   onToggleStatus,
   onRemove,
   onMetric,
@@ -176,7 +197,16 @@ function SiteCard({
   const name = siteDisplayName(site);
   const paused = site.status === 'paused';
   const archived = site.status === 'archived';
-  const looksLikeBeauty100 = isBeauty100Site(site);
+  const health = HEALTH_STATUS[site.health] ?? HEALTH_STATUS.untested;
+  const domainText = siteDomain(site);
+  const rawDomain = site.profile?.domain_url?.trim() ?? '';
+  const liveHref = rawDomain
+    ? /^https?:\/\//i.test(rawDomain)
+      ? rawDomain
+      : `https://${rawDomain}`
+    : null;
+  const publishLabel = PUBLISH_MODE_LABEL[site.publish_mode] ?? '手動複製發佈';
+  const primaryTag = (site.primary_tag ?? '').trim();
 
   return (
     <article
@@ -185,51 +215,62 @@ function SiteCard({
         archived && 'opacity-75',
       )}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <ContentStatusPill status={site.health} machine="health" />
-          {looksLikeBeauty100 && (
-            <ContentStatusPill
-              label={
-                site.adapter === 'beauty100' && site.publish_mode === 'direct'
-                  ? 'Beauty100 自動發佈'
-                  : 'Beauty100（未啟用）'
-              }
-              tone={
-                site.adapter === 'beauty100' && site.publish_mode === 'direct'
-                  ? 'teal'
-                  : 'amber-outline'
-              }
-            />
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded-full border border-[rgba(13,26,45,0.08)] bg-slate-50 px-2 py-0.5 text-[11px] font-semibold',
+            health.tone,
           )}
-          {paused && <ContentStatusPill label={SITE_STATUS_LABEL.paused} tone="amber-outline" />}
-          {archived && <ContentStatusPill label={SITE_STATUS_LABEL.archived} tone="muted" />}
-        </div>
-        <button
-          type="button"
-          onClick={onOpen}
-          title="開啟站點詳情"
-          className="flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[11px] font-semibold text-teal-700 transition-colors hover:bg-teal-50"
         >
-          詳情
-          <ChevronRight size={12} />
-        </button>
+          <span className={cn('h-1.5 w-1.5 rounded-full', health.dot)} />
+          {health.label}
+        </span>
+        {primaryTag ? (
+          <span
+            className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10.5px] font-semibold text-teal-700"
+            title="主站固定標籤：所有綁定此站的社媒分組都會鎖定繼承"
+          >
+            <Lock size={9} /> {primaryTag}
+          </span>
+        ) : (
+          <span
+            className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800"
+            title="到站點設定選擇主站固定標籤，才會參與自動生成"
+          >
+            未設定主站標籤
+          </span>
+        )}
+        {paused && <ContentStatusPill label="已暫停" tone="amber-outline" />}
+        {archived && <ContentStatusPill label="已歸檔" tone="muted" />}
       </div>
 
       <div className="min-w-0">
         <button
           type="button"
-          onClick={onOpen}
+          onClick={onOpenSettings}
           className="block max-w-full truncate text-left text-[15px] font-bold leading-snug text-[#0d1a2d] transition-colors hover:text-teal-700"
-          title={name}
+          title={`開啟 ${name} 的站點設定`}
         >
           {name}
         </button>
-        <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11.5px] text-muted-foreground">
+        <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px] text-muted-foreground">
           <Globe2 size={11} className="shrink-0" />
-          <span className="truncate">{siteDomain(site)}</span>
-          <span>·</span>
-          <span className="truncate">{ADAPTER_LABEL[site.adapter] ?? site.adapter}</span>
+          <span className="truncate">{domainText}</span>
+          <span className="text-slate-300">·</span>
+          <span className="rounded bg-teal-50 px-1.5 py-0.5 font-semibold text-teal-700">
+            {publishLabel}
+          </span>
+          <span className="text-slate-300">·</span>
+          <span
+            className={cn(
+              'rounded px-1.5 py-0.5 font-semibold',
+              boundGroupCount > 0 ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-500',
+            )}
+          >
+            {boundGroupCount > 0
+              ? `已綁定 ${boundGroupCount} 個社媒分組`
+              : '尚未綁定社媒分組'}
+          </span>
         </p>
       </div>
 
@@ -237,14 +278,25 @@ function SiteCard({
         <p className="flex items-center gap-1.5 text-[11.5px] text-slate-600">
           <CalendarDays size={11} className="shrink-0 text-teal-600" />
           <span className="truncate" title={cadenceSummary(site.cadence)}>
-            {CADENCE_FREQUENCY_LABEL[site.cadence.frequency] ?? site.cadence.frequency} ·{' '}
-            {cadenceSummary(site.cadence)}
+            更新頻率：{cadenceSummary(site.cadence)}
           </span>
         </p>
-        <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px]">
-          <CountLink label="今日生成" value={counts.generated} valueClassName="text-[#0d1a2d]" onClick={() => onMetric('generated')} />
-          <CountLink label="待審" value={counts.pending} valueClassName="text-amber-700" onClick={() => onMetric('pending')} />
-          <CountLink label="已發" value={counts.published} valueClassName="text-teal-700" onClick={() => onMetric('published')} />
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]">
+          <span className="text-[10.5px] font-semibold text-slate-400">今日</span>
+          <CountLink
+            label="待審"
+            value={counts.pending}
+            valueClassName="text-amber-700"
+            onClick={() => onMetric('pending')}
+          />
+          <span className="text-slate-300">·</span>
+          <CountLink
+            label="已發"
+            value={counts.published}
+            valueClassName="text-teal-700"
+            onClick={() => onMetric('published')}
+          />
+          <span className="text-slate-300">·</span>
           <CountLink
             label="失敗"
             value={counts.failed}
@@ -254,248 +306,89 @@ function SiteCard({
         </div>
       </div>
 
-      <div className="mt-auto flex flex-wrap items-center gap-1.5">
-        <Button size="sm" variant="outline" className="h-7 px-2 text-[11.5px]" onClick={onOpen}>
-          詳情
-        </Button>
+      <div className="mt-auto flex items-center gap-1.5">
         <Button
           size="sm"
           variant="outline"
-          className="h-7 gap-1 px-2 text-[11.5px]"
-          onClick={onPlan}
-          title="到排程表看這個站點的格子"
+          className="h-7 gap-1 px-2.5 text-[11.5px]"
+          onClick={onOpenSettings}
         >
-          <CalendarDays size={11} />
-          排程
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-7 gap-1 px-2 text-[11.5px]"
-          disabled={busy || !canManageSites || archived}
-          onClick={onToggleStatus}
-          title={
-            archived
-              ? '已歸檔站點不會自動運作'
-              : canManageSites
-                ? paused
-                  ? '恢復排程與自動生成'
-                  : '暫停排程與自動生成（既有文章保留）'
-                : '只有管理層可以變更站點狀態'
-          }
-        >
-          {busy ? (
-            <Loader2 size={11} className="animate-spin" />
-          ) : paused ? (
-            <Play size={11} />
-          ) : (
-            <Pause size={11} />
-          )}
-          {paused ? '啟用' : '暫停'}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-7 gap-1 px-2 text-[11.5px] text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-          disabled={busy || !canManageSites}
-          onClick={onRemove}
-          title={
-            canManageSites
-              ? '解除接入：刪除這個站點的內容自動化設定，之後可以重新接入'
-              : '只有管理層可以解除接入'
-          }
-        >
-          <Trash2 size={11} />
-          移除接入
-        </Button>
-      </div>
-    </article>
-  );
-}
-
-interface Beauty100SiteCardProps {
-  site: ContentSiteWithProfile;
-  counts: ContentSiteTodayCounts;
-  canManageSites: boolean;
-  busy: boolean;
-  testing: boolean;
-  onManage: () => void;
-  onArticles: () => void;
-  onPlan: () => void;
-  onMetric: (focus: SiteMetricFocus) => void;
-  onTest: () => void;
-  onToggleStatus: () => void;
-}
-
-/**
- * Beauty100 專用站點卡。
- *
- * 與其他站點不同：**沒有「移除接入」**（避免誤刪 MPS 內的文章／排程／憑證）。
- * 但保留手動站點該有的管理能力：設定、文章、排程、暫停／啟用、測試連線、官網。
- */
-function Beauty100SiteCard({
-  site,
-  counts,
-  canManageSites,
-  busy,
-  testing,
-  onManage,
-  onArticles,
-  onPlan,
-  onMetric,
-  onTest,
-  onToggleStatus,
-}: Beauty100SiteCardProps) {
-  const name = siteDisplayName(site);
-  const paused = site.status === 'paused';
-  const archived = site.status === 'archived';
-  const configured = site.adapter === 'beauty100' && site.publish_mode === 'direct';
-  const domain = site.profile?.domain_url?.trim() || '';
-  const liveHref = domain
-    ? /^https?:\/\//i.test(domain)
-      ? domain
-      : `https://${domain}`
-    : null;
-
-  return (
-    <article className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-4 shadow-card transition-shadow hover:shadow-card-hover">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <ContentStatusPill status={site.health} machine="health" />
-            <ContentStatusPill
-              label={configured ? 'Beauty100 自動發佈' : '尚未啟用自動發佈'}
-              tone={configured ? 'teal' : 'amber-outline'}
-            />
-            {paused && <ContentStatusPill label={SITE_STATUS_LABEL.paused} tone="amber-outline" />}
-            {archived && <ContentStatusPill label={SITE_STATUS_LABEL.archived} tone="muted" />}
-          </div>
-
-          <h3 className="mt-1.5 text-[16px] font-bold leading-snug text-[#0d1a2d]">{name}</h3>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11.5px] text-muted-foreground">
-            <Globe2 size={11} className="shrink-0" />
-            <span className="truncate">{domain || '未設定網域'}</span>
-            <span>·</span>
-            <span>{ADAPTER_LABEL[site.adapter] ?? site.adapter}</span>
-            <span>·</span>
-            <span>{PUBLISH_MODE_LABEL[site.publish_mode] ?? site.publish_mode}</span>
-          </p>
-        </div>
-
-        {liveHref && (
-          <a
-            href={liveHref}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2 text-[11.5px] font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <ExternalLink size={11} />
-            前往官網
-          </a>
-        )}
-      </div>
-
-      <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        {(
-          [
-            ['generated', '今日生成', counts.generated, 'text-[#0d1a2d]'],
-            ['pending', '待審', counts.pending, 'text-amber-700'],
-            ['published', '今日已發', counts.published, 'text-teal-700'],
-            ['failed', '失敗', counts.failed, counts.failed > 0 ? 'text-rose-600' : 'text-slate-400'],
-          ] as const
-        ).map(([focus, label, value, tone]) => (
-          <button
-            key={focus}
-            type="button"
-            onClick={() => onMetric(focus)}
-            title={`查看${label}列表，點文章即可編輯`}
-            className="rounded-md border border-[rgba(13,26,45,0.08)] bg-slate-50/70 px-2.5 py-2 text-left transition-colors hover:border-teal-200 hover:bg-white"
-          >
-            <p className="text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
-              {label}
-            </p>
-            <p className={cn('mt-0.5 text-[16px] font-bold tabular-nums', tone)}>{value}</p>
-          </button>
-        ))}
-      </div>
-
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-slate-600">
-        <span className="inline-flex items-center gap-1">
-          <CalendarDays size={11} className="text-teal-600" />
-          {CADENCE_FREQUENCY_LABEL[site.cadence.frequency] ?? site.cadence.frequency} ·{' '}
-          {cadenceSummary(site.cadence)}
-        </span>
-        <span className="text-muted-foreground">
-          最後測試：
-          {site.last_verified_at
-            ? formatZoneDateTime(site.last_verified_at, site.timezone)
-            : '尚未測試'}
-        </span>
-        {!configured && (
-          <span className="text-amber-700">
-            尚未啟用：請到「管理設定」把發佈方式改成 Beauty100、上線方式改成直接公開。
-          </span>
-        )}
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[rgba(13,26,45,0.08)] pt-3">
-        <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-[11.5px]" onClick={onManage}>
           <Settings2 size={11} />
-          管理設定
+          站點設定
         </Button>
-        <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-[11.5px]" onClick={onArticles}>
+        <Button
+          size="sm"
+          className="h-7 gap-1 bg-teal-600 px-2.5 text-[11.5px] hover:bg-teal-700"
+          onClick={onArticles}
+        >
           <FileText size={11} />
-          文章佇列
+          查看文章
         </Button>
-        <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-[11.5px]" onClick={onPlan}>
-          <CalendarDays size={11} />
-          排程
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-7 gap-1 px-2 text-[11.5px]"
-          onClick={onTest}
-          disabled={!canManageSites || testing || archived || !configured}
-          title={
-            !configured
-              ? '先把發佈方式改成 Beauty100、上線方式改成直接公開'
-              : canManageSites
-                ? '登入 Beauty100、讀文章表、上傳／刪除 probe 檔'
-                : '只有管理層可以測試連線'
-          }
-        >
-          {testing ? <Loader2 size={11} className="animate-spin" /> : <Wifi size={11} />}
-          測試連線
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-7 gap-1 px-2 text-[11.5px]"
-          onClick={onToggleStatus}
-          disabled={busy || !canManageSites || archived}
-          title={
-            archived
-              ? '已歸檔站點不會自動運作'
-              : canManageSites
-                ? paused
-                  ? '恢復排程與自動生成'
-                  : '暫停排程與自動生成（既有文章保留）'
-                : '只有管理層可以變更站點狀態'
-          }
-        >
-          {busy ? (
-            <Loader2 size={11} className="animate-spin" />
-          ) : paused ? (
-            <Play size={11} />
-          ) : (
-            <Pause size={11} />
-          )}
-          {paused ? '啟用' : '暫停'}
-        </Button>
-        <span className="ml-auto text-[10.5px] text-muted-foreground">
-          Beauty100 卡片不提供「移除接入」，避免誤刪 MPS 的文章與排程。
-        </span>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 w-7 shrink-0 px-0 text-slate-500 hover:text-[#0d1a2d]"
+              title="更多動作"
+              aria-label="更多動作"
+            >
+              <MoreHorizontal size={16} />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuItem className="gap-2 text-[12px]" onSelect={onPlan}>
+              <CalendarDays size={13} className="text-slate-500" />
+              看排程
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="gap-2 text-[12px]"
+              onSelect={onTest}
+              disabled={testing || archived}
+            >
+              {testing ? (
+                <Loader2 size={13} className="animate-spin text-slate-500" />
+              ) : (
+                <Wifi size={13} className="text-slate-500" />
+              )}
+              測試連線
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="gap-2 text-[12px]"
+              onSelect={onToggleStatus}
+              disabled={busy || !canManageSites || archived}
+            >
+              {paused ? (
+                <Play size={13} className="text-slate-500" />
+              ) : (
+                <Pause size={13} className="text-slate-500" />
+              )}
+              {paused ? '啟用站點' : '暫停站點'}
+            </DropdownMenuItem>
+            {liveHref && (
+              <DropdownMenuItem
+                className="gap-2 text-[12px]"
+                onSelect={() => window.open(liveHref, '_blank', 'noopener,noreferrer')}
+              >
+                <ExternalLink size={13} className="text-slate-500" />
+                前往官網
+              </DropdownMenuItem>
+            )}
+            {onRemove && !primary && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="gap-2 text-[12px] text-rose-600 focus:bg-rose-50 focus:text-rose-700"
+                  onSelect={onRemove}
+                  disabled={busy || !canManageSites}
+                >
+                  <Trash2 size={13} />
+                  移除接入
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </article>
   );
@@ -514,6 +407,9 @@ export function SiteListView({ navigate }: ContentViewProps) {
   const [beauty100TestResult, setBeauty100TestResult] =
     useState<ContentConnectionTestResult | null>(null);
   const [beauty100TestFailure, setBeauty100TestFailure] = useState<string | null>(null);
+  const [peerTestingId, setPeerTestingId] = useState<string | null>(null);
+  /** V2：content_social_groups 依 target_site_id 統計（未歸檔） */
+  const [groupCounts, setGroupCounts] = useState<Record<string, number>>({});
 
   const beauty100Site = useMemo(
     () =>
@@ -522,14 +418,40 @@ export function SiteListView({ navigate }: ContentViewProps) {
       null,
     [sites],
   );
+  /** 主站＝已設定主站固定標籤（status 非 archived）的站點；不再用 domains 判斷。 */
+  const primarySites = useMemo(() => sites.filter((site) => isGeneratablePrimarySite(site)), [sites]);
   const otherSites = useMemo(
-    () => sites.filter((site) => !isBeauty100Site(site)),
+    () => sites.filter((site) => !isGeneratablePrimarySite(site)),
     [sites],
   );
 
+  const loadGroupCounts = useCallback(async () => {
+    try {
+      const { data, error: countsError } = await supabase
+        .from('content_social_groups')
+        .select('target_site_id')
+        .eq('archived', false)
+        .not('target_site_id', 'is', null);
+      if (countsError) return;
+      const next: Record<string, number> = {};
+      for (const row of (data ?? []) as Array<Record<string, unknown>>) {
+        const siteId = typeof row.target_site_id === 'string' ? row.target_site_id : '';
+        if (!siteId) continue;
+        next[siteId] = (next[siteId] ?? 0) + 1;
+      }
+      setGroupCounts(next);
+    } catch {
+      // 社媒分組統計失敗不影響站點清單（卡片顯示 0 組）
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadGroupCounts();
+  }, [loadGroupCounts]);
+
   const refreshAll = useCallback(async () => {
-    await Promise.all([refresh(), metrics.refresh()]);
-  }, [metrics, refresh]);
+    await Promise.all([refresh(), metrics.refresh(), loadGroupCounts()]);
+  }, [loadGroupCounts, metrics, refresh]);
 
   const handleToggleStatus = useCallback(
     async (site: ContentSiteWithProfile) => {
@@ -602,15 +524,15 @@ export function SiteListView({ navigate }: ContentViewProps) {
         setBeauty100TestResult(result);
         if (result.health === 'ok') {
           toast.success('Beauty100 連線測試通過', {
-            description: '登入、文章表、分類與封面 bucket 都正常。',
+            description: '登入、文章、分類與封面圖片都正常。',
           });
         } else if (result.health === 'degraded') {
-          toast.message('Beauty100 可用但降級', {
-            description: '非阻擋檢查（通常是 sitemap）失敗，請看逐項結果。',
+          toast.message('Beauty100 可用但有提醒', {
+            description: '部分非必要檢查（例如網站地圖）未通過，請看逐項結果。',
           });
         } else {
           toast.error('Beauty100 連線測試未通過', {
-            description: '請看逐項結果並修正憑證或 bucket 設定。',
+            description: '請看逐項結果，並確認憑證或圖片資料夾設定。',
           });
         }
         // 測試本身已成功；refresh 失敗不應把結果誤報成「測試失敗」。
@@ -630,76 +552,47 @@ export function SiteListView({ navigate }: ContentViewProps) {
     [canManageSites, refreshAll],
   );
 
-  const metricItems = useMemo<ContentMetricItem[]>(    () => [
-      {
-        label: '今日生成',
-        value: metrics.metrics.generated,
-        hint: '今天新增的文章，點進去可編輯',
-        onClick: () => navigate('seo', 'articles', null, 'generated'),
-      },
-      {
-        label: '待審',
-        value: metrics.metrics.pending,
-        tone: metrics.metrics.pending > 0 ? 'warn' : 'default',
-        hint: '待審與需修改的文章，點進去可編輯',
-        onClick: () => navigate('seo', 'articles', null, 'pending'),
-      },
-      {
-        label: '已發',
-        value: metrics.metrics.published,
-        tone: 'ok',
-        hint: '今天完成發布的文章，點進去可查看與編輯',
-        onClick: () => navigate('seo', 'articles', null, 'published'),
-      },
-      {
-        label: '失敗',
-        value: metrics.metrics.failed,
-        tone: metrics.metrics.failed > 0 ? 'danger' : 'default',
-        hint: '發佈失敗或驗證失敗的文章，點進去可處理',
-        onClick: () => navigate('seo', 'articles', null, 'failed'),
-      },
-      {
-        label: '缺關鍵字',
-        value: metrics.metrics.missingKeywords,
-        tone: metrics.metrics.missingKeywords > 0 ? 'warn' : 'default',
-        hint: '尚未指派關鍵字的排程格，點進去可補上',
-        onClick: () => navigate('seo', 'plan', null, 'missing'),
-      },
-    ],
-    [metrics.metrics, navigate],
+  const handleTestPeer = useCallback(
+    async (site: ContentSiteWithProfile) => {
+      if (!canManageSites) {
+        toast.error('沒有測試連線的權限');
+        return;
+      }
+      setPeerTestingId(site.website_profile_id);
+      try {
+        const result = await runConnectionTest(site.website_profile_id);
+        if (result.health === 'ok') {
+          toast.success(`${siteDisplayName(site)} 連線測試通過`);
+        } else {
+          toast.error(`${siteDisplayName(site)} 連線測試未通過`);
+        }
+        await refresh();
+      } catch (thrown) {
+        toast.error('連線測試失敗', {
+          description: thrown instanceof Error ? thrown.message : '請稍後再試',
+        });
+      } finally {
+        setPeerTestingId(null);
+      }
+    },
+    [canManageSites, refresh],
   );
 
   const header = (
     <ContentPageHeader
       title="官網站點"
-      subtitle="接入官網、看連線是否正常、今天發了幾篇。進階的 SEO 模板會自動套用，不必在這裡填。"
+      subtitle="每個網站一張卡：連線好不好、多久更新一次、今天有幾篇要處理。"
       actions={
-        <>
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1.5"
-            onClick={() => void refreshAll()}
-            title="重新整理站點與今日數字"
-          >
-            <RefreshCw size={13} className={loading || metrics.loading ? 'animate-spin' : undefined} />
-            重新整理
-          </Button>
-          <Button
-            size="sm"
-            className="gap-1"
-            onClick={() => navigate('seo', 'site')}
-            disabled={!canManageSites}
-            title={
-              canManageSites
-                ? '從站點主檔選一個網站接入'
-                : '只有管理層可以接入新站點'
-            }
-          >
-            <Plus size={13} />
-            接入新站
-          </Button>
-        </>
+        <Button
+          size="sm"
+          className="gap-1"
+          onClick={() => navigate('seo', 'site')}
+          disabled={!canManageSites}
+          title={canManageSites ? '從站點主檔選一個網站接入' : '只有管理層可以接入新站點'}
+        >
+          <Plus size={13} />
+          接入新站
+        </Button>
       }
     />
   );
@@ -779,29 +672,50 @@ export function SiteListView({ navigate }: ContentViewProps) {
 
     return (
       <div className="space-y-4">
-        {beauty100Site ? (
-          <Beauty100SiteCard
-            site={beauty100Site}
-            counts={metrics.perSite[beauty100Site.website_profile_id] ?? EMPTY_COUNTS}
-            canManageSites={canManageSites}
-            busy={busySiteId === beauty100Site.website_profile_id}
-            testing={beauty100Testing}
-            onManage={() => navigate('seo', 'site', beauty100Site.website_profile_id)}
-            onArticles={() => navigate('seo', 'articles', beauty100Site.website_profile_id)}
-            onPlan={() => navigate('seo', 'plan', beauty100Site.website_profile_id)}
-            onMetric={(focus) => navigate('seo', 'articles', beauty100Site.website_profile_id, focus)}
-            onTest={() => void handleTestBeauty100(beauty100Site)}
-            onToggleStatus={() => void handleToggleStatus(beauty100Site)}
-          />
+        {primarySites.length > 0 ? (
+          <div className="space-y-2">
+            <h2 className="flex flex-wrap items-center gap-1.5 text-[13px] font-bold text-[#0d1a2d]">
+              主站
+              <span className="rounded-full bg-teal-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-teal-700">
+                {primarySites.length} 個已設定主站固定標籤
+              </span>
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {primarySites.map((site) => (
+                <SiteCard
+                  primary
+                  key={site.website_profile_id}
+                  site={site}
+                  counts={metrics.perSite[site.website_profile_id] ?? EMPTY_COUNTS}
+                  canManageSites={canManageSites}
+                  busy={busySiteId === site.website_profile_id}
+                  testing={
+                    (beauty100Testing && beauty100Site?.website_profile_id === site.website_profile_id) ||
+                    peerTestingId === site.website_profile_id
+                  }
+                  boundGroupCount={groupCounts[site.website_profile_id] ?? 0}
+                  onOpenSettings={() => navigate('seo', 'site', site.website_profile_id)}
+                  onArticles={() => navigate('seo', 'articles', site.website_profile_id)}
+                  onPlan={() => navigate('seo', 'plan', site.website_profile_id)}
+                  onMetric={(focus) => navigate('seo', 'articles', site.website_profile_id, focus)}
+                  onTest={() =>
+                    site.adapter === 'beauty100'
+                      ? void handleTestBeauty100(site)
+                      : void handleTestPeer(site)
+                  }
+                  onToggleStatus={() => void handleToggleStatus(site)}
+                />
+              ))}
+            </div>
+          </div>
         ) : (
           <section className="rounded-lg border border-dashed border-[rgba(13,26,45,0.12)] bg-white p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
-                <h3 className="text-[15px] font-bold text-[#0d1a2d]">Beauty100</h3>
+                <h3 className="text-[15px] font-bold text-[#0d1a2d]">還沒有主站</h3>
                 <p className="mt-1 max-w-2xl text-[12px] leading-relaxed text-slate-600">
-                  尚未接入內容自動化，或站點主檔沒有 Beauty100。接入後會顯示專用管理卡：
-                  有設定、文章、排程、測試連線與暫停／啟用，但沒有「移除接入」，
-                  避免誤刪 MPS 的文章與排程。
+                  主站＝已設定「主站固定標籤」的站點。到站點設定選一個主站固定標籤後，這裡會出現主站卡，
+                  其下綁定的社媒分組都會自動鎖定繼承這個標籤。
                 </p>
               </div>
               <Button
@@ -809,10 +723,10 @@ export function SiteListView({ navigate }: ContentViewProps) {
                 className="shrink-0 gap-1"
                 onClick={() => navigate('seo', 'site')}
                 disabled={!canManageSites}
-                title={canManageSites ? '從站點主檔接入 Beauty100' : '只有管理層可以接入站點'}
+                title={canManageSites ? '從站點主檔接入並設定主站固定標籤' : '只有管理層可以接入站點'}
               >
                 <Plus size={13} />
-                接入 Beauty100
+                接入站點並設定主標籤
               </Button>
             </div>
           </section>
@@ -820,24 +734,38 @@ export function SiteListView({ navigate }: ContentViewProps) {
 
         {otherSites.length > 0 && (
           <div className="space-y-2">
-            {beauty100Site && (
-              <h2 className="text-[13px] font-bold text-[#0d1a2d]">其他站點</h2>
-            )}
+            <h2 className="text-[13px] font-bold text-[#0d1a2d]">其他站點</h2>
+            <p className="text-[11.5px] text-muted-foreground">
+              尚未設定主站固定標籤的站點：仍可管理與發佈，但不會參與熱點自動生成與分組分流。
+            </p>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {otherSites.map((site) => (
-                <SiteCard
-                  key={site.website_profile_id}
-                  site={site}
-                  counts={metrics.perSite[site.website_profile_id] ?? EMPTY_COUNTS}
-                  canManageSites={canManageSites}
-                  busy={busySiteId === site.website_profile_id}
-                  onOpen={() => navigate('seo', 'site', site.website_profile_id)}
-                  onPlan={() => navigate('seo', 'plan', site.website_profile_id)}
-                  onMetric={(focus) => navigate('seo', 'articles', site.website_profile_id, focus)}
-                  onToggleStatus={() => void handleToggleStatus(site)}
-                  onRemove={() => setRemoveTarget(site)}
-                />
-              ))}
+              {otherSites.map((site) => {
+                const protectedPrimary =
+                  isBeauty100Site(site) || isStudentAcneSite(primarySiteIdentity(site));
+                return (
+                  <SiteCard
+                    key={site.website_profile_id}
+                    site={site}
+                    primary={protectedPrimary}
+                    counts={metrics.perSite[site.website_profile_id] ?? EMPTY_COUNTS}
+                    canManageSites={canManageSites}
+                    busy={busySiteId === site.website_profile_id}
+                    testing={peerTestingId === site.website_profile_id}
+                    boundGroupCount={groupCounts[site.website_profile_id] ?? 0}
+                    onOpenSettings={() => navigate('seo', 'site', site.website_profile_id)}
+                    onArticles={() => navigate('seo', 'articles', site.website_profile_id)}
+                    onPlan={() => navigate('seo', 'plan', site.website_profile_id)}
+                    onMetric={(focus) => navigate('seo', 'articles', site.website_profile_id, focus)}
+                    onTest={() =>
+                      site.adapter === 'beauty100'
+                        ? void handleTestBeauty100(site)
+                        : void handleTestPeer(site)
+                    }
+                    onToggleStatus={() => void handleToggleStatus(site)}
+                    onRemove={protectedPrimary ? undefined : () => setRemoveTarget(site)}
+                  />
+                );
+              })}
             </div>
           </div>
         )}
@@ -848,22 +776,6 @@ export function SiteListView({ navigate }: ContentViewProps) {
   return (
     <div className="space-y-5">
       {header}
-      <ContentMetricBar
-        items={metricItems}
-        loading={metrics.loading}
-        actions={
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 gap-1.5 px-2 text-muted-foreground"
-            onClick={() => void metrics.refresh()}
-            title="重新整理今日數字"
-          >
-            <RefreshCw size={13} className={metrics.loading ? 'animate-spin' : undefined} />
-            今日數字
-          </Button>
-        }
-      />
       {renderBody()}
 
       <Dialog
@@ -925,8 +837,8 @@ export function SiteListView({ navigate }: ContentViewProps) {
               Beauty100 連線測試
             </DialogTitle>
             <DialogDescription className="text-[12.5px] leading-relaxed">
-              會真的登入 Beauty100、讀取 `blog_articles`、上傳並刪除一個 probe 檔、確認封面 bucket
-              公開可讀；<b>不會發佈文章</b>。
+              會實際登入 Beauty100、讀取網站文章、上傳並刪除一個檢查檔、確認封面圖片可讀；
+              <b>不會發佈文章</b>。
             </DialogDescription>
           </DialogHeader>
 
@@ -934,7 +846,7 @@ export function SiteListView({ navigate }: ContentViewProps) {
             {beauty100Testing ? (
               <div className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-4 text-[12px] text-slate-600">
                 <Loader2 size={14} className="animate-spin text-teal-600" />
-                正在登入、讀表與測試封面 bucket...
+                正在登入、讀取文章與確認封面圖片...
               </div>
             ) : beauty100TestFailure ? (
               <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-3 text-[12px] leading-relaxed text-rose-700">

@@ -1,8 +1,13 @@
 /**
  * 社媒半自動交付頁（C）—— `/social-delivery/:postId`
  *
+ * V2：改以「主文」為資料源——
+ *   1. 先呼叫 `content-social:studio_detail`（post_id 反查主文），
+ *      封面讀主文 cover_url／media manifest，主文網址讀 article.live_url；
+ *   2. 若後端尚未支援或查不到（舊資料），自動 fallback 舊 `delivery` action。
+ *
  * 手機優先：複製文案 → 開平台 → 貼上發佈 → 回來標記已發。
- * 只讀取既有稿件資料；「標記已發」呼叫既有 `mark` action，不改審核／排期閘門。
+ * 「標記已發」行為不變（沿用 content-social:mark）。
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -13,6 +18,7 @@ import {
   CheckCheck,
   Copy,
   ExternalLink,
+  FileText,
   ImageDown,
   Loader2,
   RefreshCw,
@@ -20,6 +26,7 @@ import {
 import { toast } from 'sonner';
 import { contentErrorMessage } from '@/lib/contentApi.ts';
 import { formatZoneDateTime } from '@/lib/contentFormat.ts';
+import { parseMediaManifest } from '@/lib/contentDomains.ts';
 import {
   buildDeliveryPlatformGroups,
   deliveryProgress,
@@ -27,19 +34,32 @@ import {
 } from '@/lib/contentSocialDelivery.ts';
 import {
   fetchSocialDelivery,
+  fetchStudioDetail,
   markSocialTargetPublished,
   type SocialDeliveryPost,
 } from '@/lib/contentSocialApi.ts';
 
 const HKT = 'Asia/Hong_Kong';
 
+interface DeliverySourceMeta {
+  articleTitle: string | null;
+  articleStatus: string | null;
+  articleUrl: string | null;
+  isFromStudio: boolean;
+}
+
 export function SocialDeliveryPage() {
   const { postId } = useParams<{ postId: string }>();
   const [post, setPost] = useState<SocialDeliveryPost | null>(null);
+  const [meta, setMeta] = useState<DeliverySourceMeta>({
+    articleTitle: null,
+    articleStatus: null,
+    articleUrl: null,
+    isFromStudio: false,
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copyingKey, setCopyingKey] = useState<string | null>(null);
-  const [copyingTarget, setCopyingTarget] = useState<string | null>(null);
   const [acting, setActing] = useState<string | null>(null);
   const [urlDrafts, setUrlDrafts] = useState<Record<string, string>>({});
 
@@ -47,11 +67,58 @@ export function SocialDeliveryPage() {
     if (!postId) return;
     setLoading(true);
     try {
-      const data = await fetchSocialDelivery(postId);
-      setPost(data.post);
+      // V2 主路徑：讀主文 + 該分組分流包
+      const detail = await fetchStudioDetail({ postId });
+      const matched = detail.distributions.find((distribution) => distribution.post_id === postId) ?? null;
+      if (!matched) throw new Error('這個檔期找不到對應的分組分流包');
+      const coverFromManifest =
+        parseMediaManifest(detail.media_manifest).slots.find(
+          (slot) => slot.role === 'cover' && slot.signed_url,
+        )?.signed_url ?? null;
+      setPost({
+        id: matched.post_id,
+        title: detail.article.title || '',
+        body_md: detail.article.body_md ?? '',
+        status: matched.status || detail.article.status,
+        scheduled_at: matched.scheduled_at ?? detail.article.scheduled_publish_at,
+        group_name: matched.group_name ?? null,
+        event_title: detail.event?.title ?? null,
+        cover_asset_id: detail.article.cover_asset_id ?? null,
+        cover_url: detail.cover_url ?? coverFromManifest,
+        targets: matched.targets.map((target) => ({
+          id: target.id,
+          account_id: target.account_id,
+          platform: target.platform,
+          handle: target.handle,
+          display_name: target.display_name,
+          copy_text: target.copy_text,
+          status: target.status,
+          published_url: target.published_url,
+          published_at: target.published_at,
+        })),
+      });
+      setMeta({
+        articleTitle: detail.article.title || null,
+        articleStatus: detail.article.status ?? null,
+        articleUrl: detail.article.live_url ?? detail.article.manual_url ?? null,
+        isFromStudio: true,
+      });
       setError(null);
-    } catch (thrown) {
-      setError(contentErrorMessage(thrown));
+    } catch {
+      // 舊資料／後端尚未支援：退回既有 delivery action
+      try {
+        const data = await fetchSocialDelivery(postId);
+        setPost(data.post);
+        setMeta({
+          articleTitle: null,
+          articleStatus: null,
+          articleUrl: null,
+          isFromStudio: false,
+        });
+        setError(null);
+      } catch (fallbackError) {
+        setError(contentErrorMessage(fallbackError));
+      }
     } finally {
       setLoading(false);
     }
@@ -168,9 +235,38 @@ export function SocialDeliveryPage() {
               已發 {progress.published}／{progress.total}（剩 {progress.remaining}）
             </span>
           </div>
+          {meta.isFromStudio && (
+            <div className="mt-2 rounded-md border border-blue-200 bg-blue-50/60 px-2.5 py-2">
+              <p className="flex flex-wrap items-center gap-1 text-[11px] font-semibold text-blue-800">
+                <FileText size={11} /> 主文
+                {meta.articleStatus && (
+                  <span className="rounded-full bg-white px-1.5 py-[1px] text-[10px] text-blue-700">
+                    {meta.articleStatus}
+                  </span>
+                )}
+              </p>
+              {meta.articleTitle && (
+                <p className="mt-0.5 line-clamp-2 text-[11.5px] font-semibold text-[#0d1a2d]">
+                  {meta.articleTitle}
+                </p>
+              )}
+              {meta.articleUrl && /^https?:\/\//i.test(meta.articleUrl) ? (
+                <a
+                  href={meta.articleUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 underline"
+                >
+                  開啟主文網址 <ExternalLink size={10} />
+                </a>
+              ) : (
+                <p className="mt-0.5 text-[10.5px] text-blue-700/80">主文尚未上線；文案連結會在發佈後自動同步。</p>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* 封面 */}
+        {/* 封面（主文封面／media manifest） */}
         {post.cover_url && (
           <div className="overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
             <img src={post.cover_url} alt={post.title} className="aspect-video w-full object-cover" />
@@ -292,7 +388,7 @@ export function SocialDeliveryPage() {
 
         {groups.length === 0 && (
           <p className="rounded-lg border border-dashed border-slate-300 bg-white px-4 py-6 text-center text-[12.5px] text-muted-foreground">
-            這批還沒有綁定帳號，請先到品牌組加入帳號並重新生成。
+            這個分組還沒有綁定帳號，請先到品牌組加入帳號並重新生成分流。
           </p>
         )}
       </div>

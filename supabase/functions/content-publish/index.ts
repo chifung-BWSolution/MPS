@@ -464,6 +464,38 @@ async function syncSlotStatus(
   if (error) console.warn("content-publish: sync slot failed", dbError(error));
 }
 
+/**
+ * V2：主文內容更新後把「未發佈」的分流包標成 is_stale（設計書 §3 #4、契約 §6）。
+ * 已發佈／發佈中／已取消的分流包不動；失敗只記 warning，不擋主文存檔。
+ */
+async function markSocialPostsStale(supabase: Db, articleId: string): Promise<void> {
+  try {
+    const { error } = await supabase
+      .from("content_social_posts")
+      .update({ is_stale: true })
+      .eq("article_id", articleId)
+      .not("status", "in", '("published","publishing","cancelled")');
+    if (error) {
+      console.warn("content-publish: 標記分流包 is_stale 失敗", dbError(error));
+    }
+  } catch (error) {
+    console.warn("content-publish: 標記分流包 is_stale 失敗", errorMessage(error));
+  }
+}
+
+/** V2：主文網址寫進該主文底下全部分組的所有平台文案；沿用 contentSocialLinks 的替換邏輯。 */
+async function syncSocialCopiesSafe(
+  supabase: Db,
+  articleId: string,
+  context: string,
+): Promise<void> {
+  try {
+    await syncSocialCopiesForArticle(supabase, articleId);
+  } catch (error) {
+    console.warn(`content-publish: ${context}同步社媒主站連結失敗`, errorMessage(error));
+  }
+}
+
 async function writePublishLog(
   supabase: Db,
   params: {
@@ -772,6 +804,9 @@ async function saveDraft(
       throw new ActionError(500, "revision_failed", dbError(revisionError));
     }
   }
+
+  // V2：主文存檔後，未發佈的分流包標記建議重寫（不擋存檔）
+  await markSocialPostsStale(supabase, articleId);
   return okJson(updated);
 }
 
@@ -836,6 +871,8 @@ async function approveArticle(
     response: { status: "approved", reviewer_id: reviewerId },
     actorId: reviewerId,
   });
+  // V2：主文批准後把預定網址／既有 live_url 同步到所有分組文案
+  await syncSocialCopiesSafe(supabase, articleId, "批准後");
   return okJson(updated);
 }
 
@@ -981,6 +1018,8 @@ async function confirmArticle(
     { article_id: articleId, dedupe_key: dedupeKey },
     scheduledDate.toISOString(),
   );
+  // V2：排期確定後同步各分組文案裡的預定主文網址
+  await syncSocialCopiesSafe(supabase, articleId, "排程後");
   return okJson(updated);
 }
 
@@ -1135,6 +1174,8 @@ async function rescheduleArticle(
     },
     scheduledDate.toISOString(),
   );
+  // V2：改期後同步各分組文案裡的預定主文網址
+  await syncSocialCopiesSafe(supabase, articleId, "改期後");
   return okJson(updated);
 }
 

@@ -7,6 +7,11 @@
  *   - 品牌組的 promotion_url 會保留／補上，不會被清連結邏輯洗掉。
  *   - 只使用文章狀態為 published／manual_done 的 live_url。
  *
+ * V2（2026-12-08）起：
+ *   - 分流包直接以 `content_social_posts.article_id` 關聯主文；
+ *     `syncSocialCopiesForArticle` 先查這條外鍵，橋接表只作為歷史資料 fallback。
+ *   - 主文定稿／排期後，把同一篇主文底下「所有分組、所有平台」的 target 一次同步。
+ *
  * 查詢失敗時不改文案，避免把現有連結清掉。
  */
 
@@ -31,21 +36,37 @@ function warn(message: string): void {
 }
 
 export async function syncSocialCopiesForArticle(db: LinkDb, articleId: string): Promise<void> {
+  const postIds = new Set<string>();
+
+  // V2 主路徑：分流包直接掛 article_id（1 主文 → N 分組分流包）
   const { data, error } = await db
+    .from("content_social_posts")
+    .select("id")
+    .eq("article_id", articleId);
+  if (error) {
+    warn(`讀取主文分流包失敗，改用橋接表：${error.message}`);
+  } else {
+    for (const row of (data ?? []) as { id?: string }[]) {
+      if (row.id) postIds.add(row.id);
+    }
+  }
+
+  // 歷史資料 fallback：舊流程用 content_social_site_articles 建立 N:M 關聯
+  const { data: linkRows, error: linkError } = await db
     .from("content_social_site_articles")
     .select("post_id")
     .eq("article_id", articleId);
-  if (error) {
-    warn(`讀取站文關聯失敗：${error.message}`);
-    return;
+  if (linkError) {
+    warn(`讀取站文關聯失敗：${linkError.message}`);
+  } else {
+    for (const row of (linkRows ?? []) as { post_id?: string }[]) {
+      if (row.post_id) postIds.add(row.post_id);
+    }
   }
-  const postIds = [...new Set(
-    ((data ?? []) as { post_id?: string }[])
-      .map((row) => row.post_id)
-      .filter((id): id is string => Boolean(id)),
-  )];
+
   for (const postId of postIds) {
-    await syncSocialCopiesForPost(db, postId);
+    // 舊分流包不在橋接表時，直接把這篇主文當成同步來源，避免查不到文章而清空連結
+    await syncSocialCopiesForPost(db, postId, { extraArticleIds: [articleId] });
   }
 }
 
@@ -73,7 +94,11 @@ async function loadPromotionUrl(db: LinkDb, postId: string): Promise<string | nu
   return normalizePromotionUrl((groupRow as { promotion_url?: string | null } | null)?.promotion_url);
 }
 
-export async function syncSocialCopiesForPost(db: LinkDb, postId: string): Promise<void> {
+export async function syncSocialCopiesForPost(
+  db: LinkDb,
+  postId: string,
+  options?: { extraArticleIds?: readonly string[] },
+): Promise<void> {
   const { data: targetRows, error: targetError } = await db
     .from("content_social_targets")
     .select("id, copy_text")
@@ -95,7 +120,11 @@ export async function syncSocialCopiesForPost(db: LinkDb, postId: string): Promi
     return;
   }
   const links = (linkRows ?? []) as { site_id: string; article_id: string }[];
-  const articleIds = [...new Set(links.map((row) => row.article_id).filter(Boolean))];
+  // V2：分流包直接掛 article_id，呼叫端可把主文 id 帶進來（不依賴橋接表）
+  const articleIds = [...new Set([
+    ...links.map((row) => row.article_id).filter(Boolean),
+    ...(options?.extraArticleIds ?? []).map((id) => (id || "").trim()).filter(Boolean),
+  ])];
 
   const siteUrls: string[] = [];
   if (articleIds.length > 0) {

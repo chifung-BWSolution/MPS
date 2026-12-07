@@ -284,3 +284,51 @@ export function articleHasPromotionLink(
   return Boolean(context?.url) && includesUrl(bodyMd, context.url);
 }
 
+
+// ============================================================
+// V2：分組分流上限與錯峰時間（純函式，前端與 Edge Function 共用）
+// ============================================================
+
+export const SOCIAL_DAILY_DISTRIBUTION_MAX = 100;
+export const SOCIAL_DELAY_MINUTES_MAX = 1440;
+
+/** 0 = 跟隨主站全部；其餘取整並夾在 0–100。 */
+export function normalizeDistributionLimit(value: unknown): number {
+  const parsed = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.min(SOCIAL_DAILY_DISTRIBUTION_MAX, Math.max(0, Math.trunc(parsed)));
+}
+
+export function distributionLimitLabel(value: unknown): string {
+  const limit = normalizeDistributionLimit(value);
+  return limit === 0 ? '跟隨主站全部' : `每日最多 ${limit} 篇`;
+}
+
+/** 0–1440 分鐘；非數字回 0。 */
+export function normalizeDelayMinutes(value: unknown): number {
+  const parsed = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.min(SOCIAL_DELAY_MINUTES_MAX, Math.max(0, Math.trunc(parsed)));
+}
+
+export function delayMinutesLabel(value: unknown): string {
+  const minutes = normalizeDelayMinutes(value);
+  if (minutes === 0) return '與主文同時';
+  if (minutes % 60 === 0) return `+${minutes / 60} 小時`;
+  return `+${minutes} 分鐘`;
+}
+
+/**
+ * 分組排期 = 主文排期 + 錯峰延遲，且保證不早於主文（設計書 §4.1-3）。
+ * 主文還沒有排期時回 null（分組先不排，等主文定稿）。
+ */
+export function computeGroupScheduledAt(
+  articleScheduledAt: string | null | undefined,
+  delayMinutes: unknown,
+): string | null {
+  if (!articleScheduledAt) return null;
+  const base = new Date(articleScheduledAt).getTime();
+  if (!Number.isFinite(base)) return null;
+  const delay = normalizeDelayMinutes(delayMinutes);
+  return new Date(base + delay * 60_000).toISOString();
+}

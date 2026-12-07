@@ -177,14 +177,18 @@ export function parseSiteStyleProfile(value: unknown): SiteStyleProfile | null {
       lexicalRules: asStringList(voice.lexicalRules, 10, 160),
       avoid: asStringList(voice.avoid, 10, 160),
     },
-    images: {
-      perArticleMin: Math.min(6, Math.max(4, Math.round(asFiniteNumber(images.perArticleMin, 4)))),
-      perArticleMax: Math.min(6, Math.max(4, Math.round(asFiniteNumber(images.perArticleMax, 6)))),
+    images: (() => {
+      const perArticleMin = Math.min(6, Math.max(1, Math.round(asFiniteNumber(images.perArticleMin, 4))));
+      const perArticleMax = Math.min(6, Math.max(perArticleMin, Math.round(asFiniteNumber(images.perArticleMax, 6))));
+      return {
+      perArticleMin,
+      perArticleMax,
       charsPerImage: Math.min(2_000, Math.max(120, Math.round(asFiniteNumber(images.charsPerImage, 420)))),
       placement: asStringList(images.placement, 8, 160),
       coverStyle: typeof images.coverStyle === 'string' ? images.coverStyle.slice(0, 240) : '',
       inlineStyle: typeof images.inlineStyle === 'string' ? images.inlineStyle.slice(0, 240) : '',
-    },
+      };
+    })(),
     styleCard,
   };
 }

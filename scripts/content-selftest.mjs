@@ -39,6 +39,7 @@ const socialCluster = await import('../src/lib/contentSocialCluster.ts');
 const beauty100 = await import('../src/lib/contentBeauty100.ts');
 const socialPromotion = await import('../src/lib/contentSocialPromotion.ts');
 const publishChannel = await import('../src/lib/contentPublishChannel.ts');
+const primarySites = await import('../src/lib/contentPrimarySites.ts');
 
 // ============================================================
 // 時區與格式化
@@ -1694,6 +1695,49 @@ test('Adapter：Shopify 契約（token header＋文章公開 URL）', async () =
   assert.equal(calls.some((url) => url.includes('blogs.json')), false);
 });
 
+test('Adapter：Shopify client credentials 打在 myshopify，公開網址用站點網域', async () => {
+  const calls = [];
+  const fakeFetch = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    if (String(url).includes('/admin/oauth/access_token')) {
+      return new Response(JSON.stringify({ access_token: 'shpat_fresh', scope: 'write_content' }), { status: 200 });
+    }
+    if (String(url).includes('articles.json')) {
+      return new Response(JSON.stringify({ article: { id: 88, handle: 'teen-guide' } }), { status: 201 });
+    }
+    return new Response(JSON.stringify({ blog: { id: 9, handle: 'news' } }), { status: 200 });
+  };
+  const result = await adapters.shopifyAdapter.createArticle({
+    site: { id: 's', name: 'S', domain: 'attitude-teen.com', publishMode: 'direct', timezone: 'Asia/Hong_Kong' },
+    credentials: {
+      secret: JSON.stringify({
+        client_id: 'cid',
+        client_secret: 'sec',
+        shop: 'vezs4n-4v.myshopify.com',
+        blog_id: 9,
+      }),
+    },
+    article: {
+      title: 'T',
+      slug: 'teen-guide',
+      excerpt: 'E',
+      bodyHtml: '<p>B</p>',
+      bodyMd: 'B',
+      canonical: '',
+      metaDescription: 'M',
+    },
+    fetchImpl: fakeFetch,
+  });
+  const tokenCall = calls.find((call) => call.url.includes('/admin/oauth/access_token'));
+  assert.match(tokenCall.url, /^https:\/\/vezs4n-4v\.myshopify\.com\/admin\/oauth\/access_token$/);
+  assert.match(String(tokenCall.init.body), /grant_type=client_credentials/);
+  assert.match(String(tokenCall.init.body), /client_id=cid/);
+  const post = calls.find((call) => String(call.init.method) === 'POST' && call.url.includes('articles.json'));
+  assert.match(post.url, /^https:\/\/vezs4n-4v\.myshopify\.com\/admin\/api\/2024-10\/blogs\/9\/articles\.json$/);
+  assert.equal(post.init.headers['X-Shopify-Access-Token'], 'shpat_fresh');
+  assert.equal(result.liveUrl, 'https://attitude-teen.com/blogs/news/teen-guide');
+});
+
 test('Adapter：Webflow 契約（RichText 欄位＋draft 不送 live）', async () => {
   const calls = [];
   const fakeFetch = async (url, init = {}) => {
@@ -2189,6 +2233,18 @@ test('預估文章網址：Beauty100 用 /topics/{handle}，其他用 canonical�
     }),
     'https://shop.example.com/blogs/news/live',
   );
+});
+
+test('主站：學生暗瘡與 Beauty100 同級，不把網域當標題', () => {
+  const teen = { adapter: 'manual', websiteName: 'attitude-teen.com', domainUrl: 'https://attitude-teen.com/' };
+  const beauty = { adapter: 'beauty100', websiteName: 'Beauty100', domainUrl: 'https://beauty100.com.hk' };
+  const other = { adapter: 'wordpress', websiteName: '別的站', domainUrl: 'https://example.com' };
+  assert.equal(primarySites.isStudentAcneSite(teen), true);
+  assert.equal(primarySites.isPrimaryContentSite(teen), true);
+  assert.equal(primarySites.primarySiteLabel(teen), '學生暗瘡-護膚百科');
+  assert.equal(primarySites.primarySiteLabel(beauty), 'Beauty100');
+  assert.equal(primarySites.isPrimaryContentSite(other), false);
+  assert.equal(primarySites.isStudentAcneSite(beauty), false);
 });
 
 report();

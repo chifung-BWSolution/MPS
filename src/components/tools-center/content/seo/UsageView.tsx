@@ -232,7 +232,7 @@ export function UsageView({ navigate }: ContentViewProps) {
       <ContentPageHeader
         eyebrow={
           <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-teal-700">
-            SEO · 成本與額度
+            管理設定 · AI 用量與費用
           </span>
         }
         title="AI 用量與費用"

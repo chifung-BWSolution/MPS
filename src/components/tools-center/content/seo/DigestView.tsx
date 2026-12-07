@@ -9,7 +9,7 @@
  *   - 寄送紀錄 → useContentDigests（content_email_digests）
  *   - HTML／統計 → content-digest Edge Function 的 preview action
  *
- * 狀態語義（PRD §9.2.4）：寄送失敗保留 HTML、可重寄；未設定 Resend 或尚未寄出
+ * 狀態語義（PRD §9.2.4）：寄送失敗保留 HTML、可重寄；尚未開通系統寄信服務或尚未寄出
  * 一律標「未寄出」，HTML 仍可預覽，不得顯示成已寄出。
  */
 
@@ -273,7 +273,7 @@ export function DigestView({ navigate }: ContentViewProps) {
       return;
     }
     if (resendConfigured !== true) {
-      toast.error('尚未設定 Resend，無法寄送測試信');
+      toast.error('尚未開通系統寄信服務，無法寄送測試信');
       return;
     }
     setTesting(true);
@@ -289,7 +289,7 @@ export function DigestView({ navigate }: ContentViewProps) {
         idempotencyKey: `content-digest-test/${date}/${Date.now()}`,
       });
       toast.success(`已寄出測試信到 ${selfEmail}`, {
-        description: result.id ? `Resend ID：${result.id}` : undefined,
+        description: result.id ? `寄送編號：${result.id}` : undefined,
       });
     } catch (err) {
       toast.error('測試寄送失敗', { description: contentErrorMessage(err) });
@@ -324,7 +324,7 @@ export function DigestView({ navigate }: ContentViewProps) {
           </span>
         }
         title="每日 Email 日報"
-        subtitle="預覽指定日期的日報、手動寄送或測試寄送給自己，並檢視最近 30 筆寄送紀錄與重寄。未設定 Resend 或尚未寄出時一律標示「未寄出」。"
+        subtitle="預覽指定日期的日報、手動寄送或測試寄送給自己，並檢視最近 30 筆寄送紀錄與重寄。尚未開通系統寄信服務或尚未寄出時一律標示「未寄出」。"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -345,7 +345,7 @@ export function DigestView({ navigate }: ContentViewProps) {
                 title={
                   resendConfigured === true
                     ? '用目前預覽內容寄一封信給自己的登入電郵（不寫寄送紀錄）'
-                    : '尚未設定 Resend，測試寄送不可用'
+                    : '尚未開通系統寄信服務，測試寄送不可用'
                 }
               >
                 {testing ? <Loader2 size={13} className="animate-spin" /> : <Mail size={13} />}
@@ -357,7 +357,7 @@ export function DigestView({ navigate }: ContentViewProps) {
                 size="sm"
                 onClick={() => setConfirm({ kind: 'send', date })}
                 disabled={sending || testing || resendConfigured === false}
-                title={resendConfigured === false ? '尚未設定 Resend，無法寄送' : '寄出所選日期的日報'}
+                title={resendConfigured === false ? '尚未開通系統寄信服務，無法寄送' : '寄出所選日期的日報'}
               >
                 {sending ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
                 {sending ? '寄送中…' : '寄送'}
@@ -409,7 +409,7 @@ export function DigestView({ navigate }: ContentViewProps) {
                 : '自動日報未啟用：目前不會自動寄送'}
           </p>
           <p>
-            Resend：
+            系統寄信服務：
             <span
               className={cn(
                 'ml-0.5 font-semibold',
@@ -518,7 +518,7 @@ export function DigestView({ navigate }: ContentViewProps) {
                   <Mail size={22} className="text-slate-300" />
                   <p className="text-[13px] font-semibold text-[#0d1a2d]">尚未載入日報 HTML</p>
                   <p className="max-w-sm text-[12px] leading-relaxed text-muted-foreground">
-                    按右上角「預覽」載入 {formatDigestDate(date)} 的內容。即使未設定 Resend 或尚未寄出，也能在這裡檢視 HTML。
+                    按右上角「預覽」載入 {formatDigestDate(date)} 的內容。即使尚未開通系統寄信服務或尚未寄出，也能在這裡檢視 HTML。
                   </p>
                   <Button size="sm" variant="outline" onClick={() => void loadPreview(date)}>
                     <Eye size={13} />
@@ -580,7 +580,7 @@ export function DigestView({ navigate }: ContentViewProps) {
                       tone={digestEnabled ? 'teal' : 'slate'}
                     />
                   </dd>
-                  <dt className="text-muted-foreground">Resend</dt>
+                  <dt className="text-muted-foreground">系統寄信服務</dt>
                   <dd className="text-right">
                     <ContentStatusPill
                       label={
@@ -610,7 +610,7 @@ export function DigestView({ navigate }: ContentViewProps) {
                   </dd>
                 </dl>
                 <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                  未設定 Resend 時仍可預覽 HTML；寄送失敗會保留 HTML 並可重寄。
+                  尚未開通系統寄信服務時仍可預覽 HTML；寄送失敗會保留 HTML 並可重寄。
                 </p>
               </SectionCard>
 
@@ -744,8 +744,8 @@ export function DigestView({ navigate }: ContentViewProps) {
                                 }
                                 title={
                                   resendConfigured === false
-                                    ? '尚未設定 Resend，無法重寄'
-                                    : '以 resend=true 重新寄出（會二次確認）'
+                                    ? '尚未開通系統寄信服務，無法重寄'
+                                    : '重新寄出這份日報（會二次確認）'
                                 }
                                 onClick={() =>
                                   setConfirm({ kind: 'resend', date: record.digest_date })
@@ -793,7 +793,7 @@ export function DigestView({ navigate }: ContentViewProps) {
                     </p>
                     {resendConfigured === false && (
                       <p className="text-rose-600">
-                        目前偵測不到 Resend 設定，這次寄送很可能失敗（失敗仍會保留 HTML）。
+                        目前偵測不到系統寄信服務設定，這次寄送很可能失敗（失敗仍會保留 HTML）。
                       </p>
                     )}
                   </>

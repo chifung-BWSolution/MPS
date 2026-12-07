@@ -47,13 +47,42 @@ const CHECK_FIELD_MAP: Record<string, ArticleEditableField> = {
 
 const FIELD_LABEL: Partial<Record<ArticleEditableField, string>> = {
   title: '主標題',
-  slug: 'Slug',
+  slug: '文章網址尾段',
   excerpt: '摘要',
   body_md: '正文',
-  meta_title: 'Meta title',
-  meta_description: 'Meta description',
-  canonical: 'Canonical',
+  meta_title: '搜尋標題',
+  meta_description: '搜尋結果摘要',
+  canonical: '標準網址',
 };
+
+/**
+ * 檢查 id → 運營白話標題。
+ * 規則與通過與否一律來自 evaluateSeoQa()，這裡只換「給人看的字」。
+ * 沒列到的 id 會退回原本的 label（新增規則時不會消失）。
+ */
+const PLAIN_LABEL: Record<string, string> = {
+  title_present: '已填主標題',
+  title_length: '主標題長度 10–70 字',
+  meta_present: '已填搜尋結果摘要',
+  meta_length: '搜尋結果摘要 50–160 字',
+  slug_valid: '文章網址尾段格式正確（英文小寫連字號、≤ 8 詞）',
+  slug_unique: '文章網址尾段沒有與其他文章重複',
+  canonical_present: '已設定標準網址',
+  word_count_min: '字數達到站點要求',
+  banned_words: '沒有用到禁用詞',
+  word_count_max: '字數沒有超過站點上限',
+  internal_links: '站內連結數量在建議範圍',
+  excerpt: '摘要長度 60–200 字',
+  h2_structure: '正文至少分成 2 個小節',
+  keyword_usage: '關鍵字出現在標題與正文',
+  image_alt: '每張內文圖都有圖片說明',
+  section_mapped: '已對應網站分類欄目',
+  canonical_shape: '標準網址與站點網域一致',
+};
+
+function displayLabel(check: ContentQaCheck): string {
+  return PLAIN_LABEL[check.id] ?? check.label;
+}
 
 export interface SeoQaPanelProps {
   report: ContentQaReport;
@@ -92,8 +121,7 @@ function CheckRow({
             check.passed ? 'text-[#0d1a2d]' : check.severity === 'hard' ? 'text-rose-700' : 'text-amber-700',
           )}
         >
-          {check.label}
-        </div>
+          {displayLabel(check)}        </div>
         <div className="mt-0.5 break-words text-[11px] leading-relaxed text-muted-foreground">
           {check.detail}
         </div>
@@ -215,7 +243,7 @@ export function SeoQaPanel({
           <div>
             <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#0d1a2d]">
               <ListChecks size={13} className="text-teal-600" strokeWidth={2} />
-              SEO 檢查
+              完整檢查
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
               <span className="tabular-nums">
@@ -223,7 +251,7 @@ export function SeoQaPanel({
                 {rangeLabel ? `（目標 ${rangeLabel}）` : ''}
               </span>
               <span className={cn('tabular-nums font-semibold', report.softScore >= 80 ? 'text-emerald-600' : 'text-amber-600')}>
-                軟檢查 {report.softScore} 分
+                品質分數 {report.softScore} 分
               </span>
             </div>
           </div>
@@ -233,13 +261,13 @@ export function SeoQaPanel({
               report.hardPassed ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700',
             )}
           >
-            {report.hardPassed ? '硬檢查通過' : `${hardReasons.length} 項阻擋確認`}
+            {report.hardPassed ? '可以發佈' : `${hardReasons.length} 項待修`}
           </span>
         </div>
 
         <div className="mt-2.5">
           <div className="mb-1 flex items-center justify-between text-[10.5px] text-muted-foreground">
-            <span>軟檢查分數</span>
+            <span>品質分數</span>
             <span className={cn('font-semibold tabular-nums', scoreTone)}>{report.softScore} / 100</span>
           </div>
           <Progress
@@ -258,7 +286,7 @@ export function SeoQaPanel({
 
       {/* 硬檢查 */}
       <div className={cn(embedded ? 'p-2' : 'rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-2 shadow-card')}>
-        <GroupHeader title="硬檢查（未過不可 Confirm）" passed={passedHard} total={report.hard.length} hard />
+        <GroupHeader title="必要檢查（未過不能發佈）" passed={passedHard} total={report.hard.length} hard />
         <div className="mt-1 space-y-0.5">
           {report.hard.map((check) => (
             <CheckRow key={check.id} check={check} onFocus={onFocusField} />
@@ -270,7 +298,7 @@ export function SeoQaPanel({
         <div className="rounded-md border border-rose-200 bg-rose-50/70 px-3 py-2">
           <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-rose-700">
             <AlertTriangle size={12} strokeWidth={2.2} />
-            Confirm 會被後端拒絕，原因：
+            這些必要條件還沒過，發佈會被系統擋下：
           </div>
           <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] leading-relaxed text-rose-700/90">
             {hardReasons.map((reason) => (
@@ -282,7 +310,7 @@ export function SeoQaPanel({
 
       {/* 軟檢查 */}
       <div className={cn(embedded ? 'p-2' : 'rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-2 shadow-card')}>
-        <GroupHeader title="軟檢查（只影響分數）" passed={passedSoft} total={report.soft.length} hard={false} />
+        <GroupHeader title="品質建議（不影響能不能發）" passed={passedSoft} total={report.soft.length} hard={false} />
         <div className="mt-1 space-y-0.5">
           {report.soft.map((check) => (
             <CheckRow key={check.id} check={check} onFocus={onFocusField} />

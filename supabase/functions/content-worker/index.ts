@@ -12,6 +12,7 @@ import {
 } from "../_shared/contentAuth.ts";
 import { generateArticleWithLlm, llmConfigured } from "../_shared/contentLlm.ts";
 import { enrichSocialPost } from "../_shared/contentSocialEnrich.ts";
+import { deriveForArticle, SocialDeriveError } from "../_shared/contentSocialDerive.ts";
 import { syncSocialCopiesForArticle } from "../_shared/contentSocialLinks.ts";
 import { listAssetMarkers } from "../../../src/lib/contentImagePlacement.ts";
 import {
@@ -142,6 +143,7 @@ const JOB_MIN_BUDGET_MS: Record<string, number> = {
   plan_slots: 10_000,
   refresh_site_pages: 10_000,
   site_health: 10_000,
+  derive_social_distributions: 45_000,
 };
 const RETRY_DELAY_MINUTES = [1, 5, 15];
 /** UNIQUE(site_id, keyword_id) 撞到時最多再試幾個候選詞（PRD §12 slug／關鍵字衝突） */
@@ -750,6 +752,42 @@ async function runEnrichSocialPostJob(ctx: JobContext): Promise<HandlerResult> {
   }
 }
 
+/**
+ * V2：主文 → 分組分流包（Stage 2）。
+ * 與 content-social:derive_for_article 共用 `_shared/contentSocialDerive.deriveForArticle`，
+ * 單組失敗只記在結果的 skipped／warnings，不讓整個 job 爆掉。
+ */
+async function runDeriveSocialDistributionsJob(ctx: JobContext): Promise<HandlerResult> {
+  const payload = ctx.job.payload as Partial<ContentJobPayloads["derive_social_distributions"]>;
+  const articleId = text(payload.article_id);
+  if (!articleId) {
+    throw new JobFailure("invalid_payload", "derive_social_distributions 缺少 article_id", false);
+  }
+  const groupIds = Array.isArray(payload.group_ids)
+    ? payload.group_ids.map((id) => text(id)).filter(Boolean)
+    : [];
+  // 留 RESERVE_MS 收尾；超過就讓 deriveForArticle 跳過剩餘組別，交給下次 job／tick
+  const deadlineAt = ctx.startedAt + BUDGET_MS - RESERVE_MS;
+  try {
+    const result = await deriveForArticle(ctx.supabase, {
+      article_id: articleId,
+      ...(groupIds.length > 0 ? { group_ids: groupIds } : {}),
+      stale_only: payload.stale_only === true,
+      deadlineAt,
+    });
+    return done({
+      article_id: result.article_id,
+      derived: result.derived.length,
+      skipped: result.skipped.length,
+      warnings: result.warnings.slice(0, 10),
+    });
+  } catch (error) {
+    // 4xx（主文不存在／狀態不允許）重試無意義；其餘（LLM／DB）可重試
+    const retryable = !(error instanceof SocialDeriveError) || error.status >= 500;
+    throw new JobFailure("derive_failed", errorMessage(error), retryable);
+  }
+}
+
 async function runJob(ctx: JobContext): Promise<HandlerResult> {
   switch (ctx.job.type) {
     case "plan_slots":
@@ -770,6 +808,8 @@ async function runJob(ctx: JobContext): Promise<HandlerResult> {
       return runDeleteArticleJob(ctx);
     case "enrich_social_post":
       return runEnrichSocialPostJob(ctx);
+    case "derive_social_distributions":
+      return runDeriveSocialDistributionsJob(ctx);
     default:
       throw new JobFailure("unknown_job_type", `未知的 job 類型：${ctx.job.type}`, false);
   }
@@ -3241,11 +3281,35 @@ async function runSiteHealthJob(ctx: JobContext): Promise<HandlerResult> {
 // send_digest（PRD §9.2.4、M2-11 / M2-12）
 // ============================================================
 
+/** V2 日報統計：當日熱點主文數與分組分流包數 */
+interface DigestV2Counts {
+  master_articles_created: number;
+  master_articles_published: number;
+  social_derivations: number;
+}
+
+type DigestStatsWithV2 = ContentDigestStats & DigestV2Counts;
+
+/** 把 V2 統計以一行摘要插入既有 HTML／text（模板仍由 src/lib/contentDigest 提供） */
+function appendV2CountsToEmail(
+  email: ContentDigestEmail,
+  counts: DigestV2Counts,
+): ContentDigestEmail {
+  const summary = `主文 ${counts.master_articles_created} 篇／社媒分流 ${counts.social_derivations} 篇`;
+  const line = `<p style="margin: 0 0 12px; font-size: 12.5px; color: #0d1a2d;">${summary}</p>`;
+  const marker = '    <table role="presentation" width="100%"';
+  const html = email.html.includes(marker)
+    ? email.html.replace(marker, `${line}\n${marker}`)
+    : email.html;
+  const text = email.text ? `${summary}\n${email.text}` : summary;
+  return { ...email, html, text };
+}
+
 /** 從 DB 組出 buildDigestStats 的輸入（與 content-digest 的小複本同步） */
 async function loadDigestStats(
   supabase: Db,
   date: string,
-): Promise<{ stats: ContentDigestStats; email: ContentDigestEmail; siteCount: number }> {
+): Promise<{ stats: DigestStatsWithV2; email: ContentDigestEmail; siteCount: number }> {
   const now = new Date();
   const windowStart = zonedWallTimeToUtc(addDaysToDateString(date, -7), "00:00", HKT);
   const windowStartIso = windowStart.toISOString();
@@ -3274,6 +3338,42 @@ async function loadDigestStats(
   });
   const siteById = new Map(siteRows.map((site) => [site.website_profile_id, site]));
   const siteIds = sites.map((site) => site.id);
+
+  // V2 日報統計（全站口徑）
+  const [masterCreatedRes, masterPublishedRes, socialDerivedRes] = await Promise.all([
+    supabase
+      .from("content_articles")
+      .select("id", { count: "exact", head: true })
+      .eq("origin", "hotspot")
+      .gte("created_at", dayStartIso)
+      .lt("created_at", dayEndIso),
+    supabase
+      .from("content_articles")
+      .select("id", { count: "exact", head: true })
+      .eq("origin", "hotspot")
+      .gte("published_at", dayStartIso)
+      .lt("published_at", dayEndIso),
+    supabase
+      .from("content_social_posts")
+      .select("id", { count: "exact", head: true })
+      .not("article_id", "is", null)
+      .gte("created_at", dayStartIso)
+      .lt("created_at", dayEndIso),
+  ]);
+  if (masterCreatedRes.error) {
+    console.warn("content-worker: 主文統計失敗", dbError(masterCreatedRes.error));
+  }
+  if (masterPublishedRes.error) {
+    console.warn("content-worker: 主文發佈統計失敗", dbError(masterPublishedRes.error));
+  }
+  if (socialDerivedRes.error) {
+    console.warn("content-worker: 分流統計失敗", dbError(socialDerivedRes.error));
+  }
+  const v2Counts: DigestV2Counts = {
+    master_articles_created: masterCreatedRes.count ?? 0,
+    master_articles_published: masterPublishedRes.count ?? 0,
+    social_derivations: socialDerivedRes.count ?? 0,
+  };
 
   const articles: DigestArticleRef[] = [];
   const slots: DigestSlotRef[] = [];
@@ -3381,7 +3481,7 @@ async function loadDigestStats(
     }
   }
 
-  const stats = buildDigestStats({
+  const built = buildDigestStats({
     date,
     sites,
     slots,
@@ -3390,7 +3490,11 @@ async function loadDigestStats(
     extraPending,
     now,
   });
-  const email = buildDigestEmail({ stats, siteOrigin: appOrigin() });
+  const stats: DigestStatsWithV2 = { ...built, ...v2Counts };
+  const email = appendV2CountsToEmail(
+    buildDigestEmail({ stats, siteOrigin: appOrigin() }),
+    v2Counts,
+  );
   return { stats, email, siteCount: sites.length };
 }
 

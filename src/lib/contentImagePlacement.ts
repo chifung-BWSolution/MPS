@@ -296,7 +296,9 @@ export function buildImagePromptInstruction(input: {
   const shared = [
     '提示詞只用中文描述畫面：主體、物件、動作、場景、光線、構圖、鏡頭。20 到 800 字。',
     '禁止把上下文原句、摘錄或標題句子照抄進提示詞。不要用引號包住原文。',
-    '畫面不要文字、浮水印或標誌。',
+    /允許畫面文字/.test(visualStyle)
+      ? '這張圖是中文資訊圖，必須寫上清楚的繁體中文標題和短句。不要亂碼、不要無意義英文、不要浮水印。'
+      : '畫面不要文字、浮水印或標誌。',
     factLine,
     retry,
     '只輸出 JSON：{"prompt":"..."}',
@@ -351,8 +353,11 @@ export function fallbackImagePrompt(title: string, alt: string, visualStyle = ''
     .filter(Boolean)
     .join('，')
     .slice(0, 160);
-  const base = `寫實編輯照片，主體清楚：${subject || '與文章主題直接相關的物件'}。自然光，構圖乾淨，不要文字、浮水印、標誌。`;
   const style = visualStyle.replace(/\s+/g, ' ').trim().slice(0, 240);
+  const allowText = /允許畫面文字/.test(style);
+  const base = allowText
+    ? `中文資訊圖，主體清楚：${subject || '與文章主題直接相關的步驟'}。扁平插畫，編號卡片，標題和短句用清楚的繁體中文，不要亂碼或浮水印。`
+    : `寫實編輯照片，主體清楚：${subject || '與文章主題直接相關的物件'}。自然光，構圖乾淨，不要文字、浮水印、標誌。`;
   if (!style) return base;
   return `${base} 只採用這項視覺約束：${style}。不得因此加入試用、醫療功效、認證、報價、背書或標誌。`;
 }

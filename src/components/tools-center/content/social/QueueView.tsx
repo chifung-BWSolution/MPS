@@ -191,8 +191,8 @@ export function QueueView({ navigate }: ContentViewProps) {
   return (
     <div className="space-y-4">
       <ContentPageHeader
-        title="進度看板"
-        subtitle="話題 → 待審 → 已排程 → 已發佈；點卡片進審核工作室。"
+        title="全部內容看板"
+        subtitle="從產稿到發佈一眼看完；點卡片進審核室。"
         actions={
           <Button variant="outline" size="sm" onClick={() => navigate('social', 'calendar')}>
             發佈日曆

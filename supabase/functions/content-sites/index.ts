@@ -26,13 +26,20 @@ import {
   parseBeauty100Credential,
 } from "../../../src/lib/contentBeauty100.ts";
 import {
-  isContentDomainId,
   mergeStyleDistillRequest,
-  normalizeContentDomains,
   parseEditorialProfile,
+  type ContentDomainId,
   type StyleDistillRequest,
 } from "../../../src/lib/contentDomains.ts";
 import { refreshSiteDirection } from "../_shared/contentSocialEnrich.ts";
+import {
+  CONTENT_TAG_LABEL_MAX,
+  normalizeTagLabel,
+  type ContentTag,
+  type ContentTagColorToken,
+  type ContentTagKind,
+} from "../../../src/lib/contentTags.ts";
+import { normalizePromotionUrl } from "../../../src/lib/contentSocialPromotion.ts";
 import {
   CONTENT_NOT_ENABLED_MESSAGE,
   type ContentAdapterName,
@@ -131,6 +138,22 @@ const CHECK_KINDS: ReadonlySet<ContentSiteCheckKind> = new Set<ContentSiteCheckK
   "adapter",
 ]);
 
+/** 標籤字典（content_tags）的 kind 與色票白名單；與 src/lib/contentTags.ts 對齊。 */
+const TAG_KINDS: ReadonlySet<ContentTagKind> = new Set<ContentTagKind>([
+  "site_primary",
+  "group_angle",
+]);
+const TAG_COLOR_TOKENS: ReadonlySet<ContentTagColorToken> = new Set<ContentTagColorToken>([
+  "teal",
+  "rose",
+  "indigo",
+  "amber",
+  "slate",
+  "emerald",
+]);
+const TAG_PROMPT_HINT_MAX = 500;
+const TAG_SELECT_COLUMNS = "id, slug, label, kind, color_token, prompt_hint, archived, created_at";
+
 const CHECK_LABELS: Record<ContentSiteCheckKind, string> = {
   settings: "設定完整",
   domain: "網域可達",
@@ -159,7 +182,7 @@ const SITE_PAGE_LIMIT = 200;
 const CANDIDATE_LIMIT = 200;
 const MAX_SECRET_LENGTH = 8_000;
 
-const VIEW_ACTIONS: ReadonlySet<string> = new Set(["list", "get"]);
+const VIEW_ACTIONS: ReadonlySet<string> = new Set(["list", "get", "list_tags"]);
 
 // ============================================================
 // HTTP 錯誤（handler 內直接 throw，由入口統一轉成 failJson）
@@ -363,8 +386,24 @@ interface ContentSiteRow {
   notes: string | null;
   domains?: unknown;
   editorial_profile?: unknown;
+  manual_publish_url?: string | null;
+  primary_tag?: string | null;
+  daily_article_limit?: number | null;
+  site_fit_rules?: string | null;
+  default_promotion_url?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+interface ContentTagRow {
+  id: string;
+  slug: string;
+  label: string;
+  kind: string;
+  color_token: string | null;
+  prompt_hint: string | null;
+  archived: boolean | null;
+  created_at: string;
 }
 
 interface ProfileRow {
@@ -416,6 +455,47 @@ interface CredentialMetaRow {
   last_verified_at: string | null;
 }
 
+const DOMAIN_ID_MAX = 40;
+
+/**
+ * 讀取 domains：DB 已解除「只允許 beauty/fashion」的 CHECK，
+ * 這裡保留任何合法字串 id（型別仍是 ContentDomainId[]，維持契約型別安全）。
+ */
+function normalizeDomainListForRead(value: unknown): ContentDomainId[] {
+  const raw = Array.isArray(value) ? value : [];
+  const output: ContentDomainId[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const text = typeof item === "string" ? item.trim().toLowerCase() : "";
+    if (!text || text.length > DOMAIN_ID_MAX || seen.has(text)) continue;
+    seen.add(text);
+    output.push(text as ContentDomainId);
+  }
+  return output;
+}
+
+/** 寫入 domains：不再限制品類，但仍要求是字串陣列、去空白去重、長度合理。 */
+function normalizeDomainListForWrite(value: unknown): string[] {
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
+    fail(400, "invalid_patch", "domains 必須是字串陣列", { field: "domains" });
+  }
+  const output: string[] = [];
+  const seen = new Set<string>();
+  for (const item of value as string[]) {
+    const text = item.trim().toLowerCase();
+    if (!text) continue;
+    if (text.length > DOMAIN_ID_MAX) {
+      fail(400, "invalid_patch", `domains 的每個值不可超過 ${DOMAIN_ID_MAX} 字`, {
+        field: "domains",
+      });
+    }
+    if (seen.has(text)) continue;
+    seen.add(text);
+    output.push(text);
+  }
+  return output;
+}
+
 function toContentSite(row: ContentSiteRow): ContentSite {
   const tier =
     typeof row.tier === "string" && TIERS.has(row.tier as ContentTier)
@@ -440,12 +520,19 @@ function toContentSite(row: ContentSiteRow): ContentSite {
 
   return {
     website_profile_id: row.website_profile_id,
-    domains: normalizeContentDomains(row.domains),
+    domains: normalizeDomainListForRead(row.domains),
     editorial_profile: parseEditorialProfile(row.editorial_profile),
     tier,
     adapter,
     publish_mode: publishMode,
     manual_publish_url: asTrimmedString(row.manual_publish_url),
+    primary_tag: asTrimmedString(row.primary_tag),
+    daily_article_limit:
+      typeof row.daily_article_limit === "number" && Number.isFinite(row.daily_article_limit)
+        ? Math.min(50, Math.max(0, Math.trunc(row.daily_article_limit)))
+        : undefined,
+    site_fit_rules: asTrimmedString(row.site_fit_rules),
+    default_promotion_url: asTrimmedString(row.default_promotion_url),
     locale: asTrimmedString(row.locale) ?? "zh-HK",
     timezone: asTrimmedString(row.timezone) ?? "Asia/Hong_Kong",
     cadence: normalizeCadence(row.cadence as Partial<ContentCadence> | null | undefined),
@@ -457,6 +544,27 @@ function toContentSite(row: ContentSiteRow): ContentSite {
     notes: row.notes ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at,
+  };
+}
+
+function toContentTag(row: ContentTagRow): ContentTag {
+  const kind: ContentTagKind =
+    typeof row.kind === "string" && TAG_KINDS.has(row.kind as ContentTagKind)
+      ? (row.kind as ContentTagKind)
+      : "group_angle";
+  const colorToken: ContentTagColorToken =
+    typeof row.color_token === "string" && TAG_COLOR_TOKENS.has(row.color_token as ContentTagColorToken)
+      ? (row.color_token as ContentTagColorToken)
+      : "teal";
+  return {
+    id: row.id,
+    slug: row.slug,
+    label: row.label,
+    kind,
+    color_token: colorToken,
+    prompt_hint: row.prompt_hint ?? null,
+    archived: Boolean(row.archived),
+    created_at: row.created_at,
   };
 }
 
@@ -746,11 +854,50 @@ function buildSettingsPatch(
   }
   if (patch.notes !== undefined) update.notes = parseNotes(patch.notes);
   if (patch.domains !== undefined) {
-    if (!Array.isArray(patch.domains) || patch.domains.some((item) => !isContentDomainId(item))) {
-      fail(400, "invalid_patch", "領域只能選擇美妝或時尚", { field: "domains" });
+    // V2：DB 已解除 beauty/fashion 限制，domains 仍可寫入但不再限制品類
+    update.domains = normalizeDomainListForWrite(patch.domains);
+  }
+  if (patch.daily_article_limit !== undefined) {
+    const raw = patch.daily_article_limit;
+    const limit =
+      typeof raw === "number"
+        ? raw
+        : typeof raw === "string" && raw.trim() !== ""
+          ? Number(raw)
+          : Number.NaN;
+    if (!Number.isInteger(limit) || limit < 0 || limit > 50) {
+      fail(400, "invalid_patch", "daily_article_limit 必須是 0–50 的整數", {
+        field: "daily_article_limit",
+      });
     }
-    const domains = normalizeContentDomains(patch.domains);
-    update.domains = domains;
+    update.daily_article_limit = limit;
+  }
+  if (patch.site_fit_rules !== undefined) {
+    if (patch.site_fit_rules === null) {
+      update.site_fit_rules = null;
+    } else if (typeof patch.site_fit_rules !== "string") {
+      fail(400, "invalid_patch", "site_fit_rules 必須是字串或 null", { field: "site_fit_rules" });
+    } else {
+      const rules = patch.site_fit_rules.trim();
+      if ([...rules].length > 1000) {
+        fail(400, "invalid_patch", "site_fit_rules 不可超過 1000 字", { field: "site_fit_rules" });
+      }
+      update.site_fit_rules = rules || null;
+    }
+  }
+  if (patch.default_promotion_url !== undefined) {
+    const raw = asTrimmedString(patch.default_promotion_url);
+    if (!raw) {
+      update.default_promotion_url = null;
+    } else {
+      const normalized = normalizePromotionUrl(raw);
+      if (!normalized) {
+        fail(400, "invalid_patch", "default_promotion_url 必須是 http(s) 網址或 null", {
+          field: "default_promotion_url",
+        });
+      }
+      update.default_promotion_url = normalized;
+    }
   }
 
   if (patch.cadence !== undefined) {
@@ -793,6 +940,60 @@ function buildSettingsPatch(
   }
 
   return update;
+}
+
+/**
+ * primary_tag 寫入驗證（需要查標籤字典，所以獨立於同步的 buildSettingsPatch）：
+ *   · 1–20 字，正規化規則與 src/lib/contentTags.normalizeTagLabel 相同
+ *   · 必須存在於 content_tags(kind='site_primary') 且未歸檔
+ *   · status='active' 的站點不可清空
+ */
+async function applyPrimaryTagPatch(
+  db: ContentDb,
+  patch: Record<string, unknown>,
+  existing: ContentSite | null,
+  update: Record<string, unknown>,
+): Promise<void> {
+  let resolved: string | null | undefined;
+  if (patch.primary_tag !== undefined) {
+    if (patch.primary_tag !== null && typeof patch.primary_tag !== "string") {
+      fail(400, "invalid_patch", "primary_tag 必須是字串或 null", { field: "primary_tag" });
+    }
+    const raw = patch.primary_tag === null ? "" : patch.primary_tag;
+    const label = normalizeTagLabel(raw);
+    if (label && [...label].length > CONTENT_TAG_LABEL_MAX) {
+      fail(400, "invalid_patch", `primary_tag 不可超過 ${CONTENT_TAG_LABEL_MAX} 字`, {
+        field: "primary_tag",
+      });
+    }
+    if (label) {
+      const { data, error } = await db
+        .from("content_tags")
+        .select("id")
+        .eq("kind", "site_primary")
+        .eq("label", label)
+        .eq("archived", false)
+        .maybeSingle();
+      throwDb(error, "讀取標籤字典失敗");
+      if (!data) {
+        fail(400, "invalid_patch", `主站固定標籤「${label}」不存在於標籤字典（content_tags）`, {
+          field: "primary_tag",
+        });
+      }
+    }
+    resolved = label || null;
+    update.primary_tag = resolved;
+  }
+
+  const resultingStatus =
+    (update.status as ContentSiteStatus | undefined) ?? existing?.status ?? "active";
+  const resultingPrimary =
+    resolved !== undefined ? resolved : (existing?.primary_tag ?? null);
+  if (resultingStatus === "active" && !resultingPrimary) {
+    fail(400, "invalid_patch", "狀態為 active 的站點必須設定主站固定標籤（primary_tag）", {
+      field: "primary_tag",
+    });
+  }
 }
 
 // ============================================================
@@ -875,6 +1076,7 @@ async function handleUpsertSettings(body: Record<string, unknown>): Promise<Cont
 
   const existing = existingRow ? toContentSite(existingRow as ContentSiteRow) : null;
   const update = buildSettingsPatch(patch, existing);
+  await applyPrimaryTagPatch(db, patch, existing, update);
 
   const { data, error } = existing
     ? await db
@@ -1570,9 +1772,9 @@ async function checkAdapter(
     };
   }
 
-  // 這次只為 Beauty100 加「真的打站點」的檢查；其他 adapter 沿用既有憑證檢查，
-  // 避免改動 WordPress／Shopify／Webflow 站點既有的健康判定。
-  if (site.adapter !== "beauty100") {
+  // Beauty100 與 Shopify 會真的打站點 API。其餘 adapter 沿用憑證可解密檢查，
+  // 避免改動 WordPress／Webflow 既有站點的健康判定。
+  if (site.adapter !== "beauty100" && site.adapter !== "shopify") {
     return {
       kind: "adapter",
       ok: true,
@@ -1823,6 +2025,107 @@ async function handleListSiteCandidates(
 }
 
 // ============================================================
+// 動作：list_tags / create_tag（標籤字典；設計書 §5.4、契約 §5）
+// ============================================================
+
+function tagLabelHash(label: string): string {
+  let hash = 0x811c9dc5;
+  for (const char of label) {
+    hash ^= char.codePointAt(0) ?? 0;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+/** 英數標籤轉 kebab slug；含中文等無法轉寫時用穩定 hash 後備（不用時間戳，重跑結果一致）。 */
+function buildTagSlug(label: string): string {
+  const ascii = label
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  return ascii || `tag-${tagLabelHash(label)}`;
+}
+
+async function handleListTags(): Promise<{ tags: ContentTag[] }> {
+  const db = serviceClient();
+  const { data, error } = await db
+    .from("content_tags")
+    .select(TAG_SELECT_COLUMNS)
+    .eq("archived", false)
+    .order("kind", { ascending: true })
+    .order("label", { ascending: true });
+  throwDb(error, "讀取標籤字典失敗");
+  return { tags: ((data ?? []) as ContentTagRow[]).map(toContentTag) };
+}
+
+async function handleCreateTag(body: Record<string, unknown>): Promise<{ tag: ContentTag }> {
+  const db = serviceClient();
+
+  if (typeof body.label !== "string") {
+    fail(400, "invalid_tag", "缺少有效的 label");
+  }
+  const label = normalizeTagLabel(body.label);
+  if (!label) fail(400, "invalid_tag", "標籤名稱不可為空（label）");
+
+  const kind = pickEnum(body.kind, TAG_KINDS, "kind", "invalid_tag");
+  const colorToken =
+    body.color_token === undefined || body.color_token === null
+      ? "teal"
+      : pickEnum(body.color_token, TAG_COLOR_TOKENS, "color_token", "invalid_tag");
+
+  let promptHint: string | null = null;
+  if (body.prompt_hint !== undefined && body.prompt_hint !== null) {
+    if (typeof body.prompt_hint !== "string") {
+      fail(400, "invalid_tag", "prompt_hint 必須是字串或 null", { field: "prompt_hint" });
+    }
+    const hint = body.prompt_hint.trim().slice(0, TAG_PROMPT_HINT_MAX);
+    promptHint = hint || null;
+  }
+
+  // label 在 DB 是 UNIQUE；先查一次回契約要的 409 tag_exists，避免把 23505 當 500
+  const { data: duplicated, error: duplicateError } = await db
+    .from("content_tags")
+    .select("id")
+    .eq("label", label)
+    .limit(1);
+  throwDb(duplicateError, "讀取標籤字典失敗");
+  if (duplicated && duplicated.length > 0) {
+    fail(409, "tag_exists", `標籤「${label}」已存在`);
+  }
+
+  let slug = buildTagSlug(label);
+  const { data: slugTaken, error: slugError } = await db
+    .from("content_tags")
+    .select("id")
+    .eq("slug", slug)
+    .maybeSingle();
+  throwDb(slugError, "讀取標籤字典失敗");
+  if (slugTaken) slug = `${slug}-${tagLabelHash(label)}`;
+
+  const { data, error } = await db
+    .from("content_tags")
+    .insert({
+      slug,
+      label,
+      kind,
+      color_token: colorToken,
+      prompt_hint: promptHint,
+    })
+    .select(TAG_SELECT_COLUMNS)
+    .single();
+  if (error) {
+    if (String(error.code ?? "") === "23505") {
+      fail(409, "tag_exists", `標籤「${label}」已存在`);
+    }
+    throwDb(error, "新增標籤失敗");
+  }
+
+  return { tag: toContentTag(data as ContentTagRow) };
+}
+
+// ============================================================
 // 入口
 // ============================================================
 
@@ -1843,6 +2146,8 @@ const ACTION_HANDLERS: Record<string, ActionHandler> = {
   clear_credential: handleClearCredential,
   test_connection: handleTestConnection,
   list_site_candidates: handleListSiteCandidates,
+  list_tags: () => handleListTags(),
+  create_tag: handleCreateTag,
 };
 
 function readAction(body: Record<string, unknown>): string {

@@ -11,6 +11,7 @@ import type { ComponentType } from 'react';
 import type { LucideProps } from 'lucide-react';
 import {
   AlertTriangle,
+  Check,
   DatabaseZap,
   Gauge,
   Loader2,
@@ -571,12 +572,12 @@ export function ContentSettingsView({ navigate }: ContentViewProps) {
           <SectionCard
             icon={Gauge}
             title="每日上限"
-            description="控制每日自動生成量；達到上限後剩餘 job 會順延至次日 00:05，slot 轉 held 並在日報標示「額度不足」（PRD §12）。"
+            description="每天最多自動寫幾篇、最多呼叫幾次 AI。達到上限後，當天剩下的時段會順延到隔天，並在日報標示「額度不足」。"
           >
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-1.5">
                 <FieldLabel htmlFor="content-daily-article-limit">
-                  每日生成篇數上限（daily_article_limit）
+                  每天最多自動寫幾篇
                 </FieldLabel>
                 <Input
                   id="content-daily-article-limit"
@@ -590,12 +591,12 @@ export function ContentSettingsView({ navigate }: ContentViewProps) {
                   className="h-9 text-[13px] tabular-nums"
                 />
                 <p className="text-[11.5px] text-muted-foreground">
-                  出廠 0 = 不自動生成；設定為 0 不會刪除任何既有文章。
+                  出廠 0 ＝ 不自動寫稿；改成 0 不會刪掉任何既有文章或排程。
                 </p>
               </div>
               <div className="space-y-1.5">
                 <FieldLabel htmlFor="content-daily-llm-call-limit">
-                  每日 LLM 呼叫上限（daily_llm_call_limit）
+                  每天最多呼叫幾次 AI
                 </FieldLabel>
                 <Input
                   id="content-daily-llm-call-limit"
@@ -609,20 +610,50 @@ export function ContentSettingsView({ navigate }: ContentViewProps) {
                   className="h-9 text-[13px] tabular-nums"
                 />
                 <p className="text-[11.5px] text-muted-foreground">
-                  以 content_llm_usage 的呼叫數計；0 = 完全不呼叫 LLM。
+                  每一次寫稿、改寫、生圖都算一次；0 ＝ 完全不呼叫 AI。
                 </p>
               </div>
             </div>
 
-            {draft.daily_article_limit === 0 && (
-              <div className="mt-3 flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2.5 text-[12.5px] leading-relaxed text-amber-900">
-                <AlertTriangle size={15} className="mt-0.5 shrink-0" />
-                <p>
-                  <strong>0 = 不自動生成（目前關閉）。</strong>
-                  裝好不等於開跑：目前沒有自動生成配額。要用免費層跑，可套用建議上限（
-                  {RECOMMENDED_DAILY_ARTICLE_LIMIT} 篇 / {RECOMMENDED_DAILY_LLM_CALL_LIMIT}{' '}
-                  次），或自行輸入大於 0 的數字後按「儲存設定」。
-                </p>
+            {(draft.daily_article_limit === 0 || draft.daily_llm_call_limit === 0) && (
+              <div className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2.5 text-[12.5px] leading-relaxed text-amber-900">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="font-semibold">
+                      目前上限為 0，系統不會自動寫稿
+                      {draft.daily_article_limit === 0 && draft.daily_llm_call_limit === 0
+                        ? '（篇數與 AI 呼叫都是 0）'
+                        : draft.daily_article_limit === 0
+                          ? '（每日篇數上限是 0）'
+                          : '（每日 AI 呼叫上限是 0）'}
+                    </p>
+                    <p className="mt-0.5">
+                      這跟右上角的「自動營運」總開關是兩件事：總開關管「要不要抓熱點、自動產稿」，
+                      這裡管「一天最多做多少」。兩個都要打開，系統才會自動出稿；手動貼熱點永遠可用。
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-7 gap-1 bg-amber-600 px-2 text-[11.5px] text-white hover:bg-amber-700"
+                        onClick={() =>
+                          update({
+                            daily_article_limit: RECOMMENDED_DAILY_ARTICLE_LIMIT,
+                            daily_llm_call_limit: RECOMMENDED_DAILY_LLM_CALL_LIMIT,
+                          })
+                        }
+                        disabled={!canManage || saving}
+                      >
+                        套用建議值（{RECOMMENDED_DAILY_ARTICLE_LIMIT} 篇 /{' '}
+                        {RECOMMENDED_DAILY_LLM_CALL_LIMIT} 次）
+                      </Button>
+                      <span className="text-[11px] text-amber-800/80">
+                        套用後記得按頁面下方的「儲存設定」。
+                      </span>
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -643,84 +674,80 @@ export function ContentSettingsView({ navigate }: ContentViewProps) {
                 {RECOMMENDED_DAILY_LLM_CALL_LIMIT} 次）
               </Button>
               <span className="text-[11.5px] text-muted-foreground">
-                建議值來自 PRD 假設 A5，可按實際額度調整。
+                建議值只是起點，可按實際方案調整。
               </span>
             </div>
 
             <div className="mt-4 grid gap-3 md:grid-cols-2">
               <UsageMeter
-                label="今日 LLM 呼叫"
+                label="今日 AI 呼叫"
                 used={today.calls}
                 limit={draft.daily_llm_call_limit}
                 loading={today.loading}
                 error={today.error}
-                zeroHint="上限 0 = 不呼叫 LLM，自動生成不會執行。"
+                zeroHint="上限 0 ＝ 不呼叫 AI，自動寫稿不會執行。"
               />
               <UsageMeter
-                label="今日生成篇數"
+                label="今日已寫篇數"
                 used={today.articles}
                 limit={draft.daily_article_limit}
                 loading={today.loading}
                 error={today.error}
-                zeroHint="上限 0 = 不自動生成（出廠預設）。"
+                zeroHint="上限 0 ＝ 不自動寫稿（出廠預設）。"
               />
             </div>
             <p className="mt-2 text-[11.5px] leading-relaxed text-muted-foreground">
-              計數以 content_llm_usage 為準、香港時間當日 00:00 起算；文章數另查 content_articles。
+              用量以香港時間當天 00:00 起算；AI 呼叫次數與文章篇數分開計算。
             </p>
           </SectionCard>
 
-          {/* 3. 熔斷 */}
+          {/* 3. 省錢保護模式 */}
           <SectionCard
             icon={ShieldAlert}
             title="省錢保護模式"
-            description="額度不夠或錯誤變多時，系統會少做一些事。由完整模式降到精簡檢查、僅用圖卡，最後可以暫停 AI 生成。"
+            description="AI 額度快用完或一直出錯時，可以讓系統少做一些事。選一個檔位即可，品質與花費的取捨寫在卡片上。"
           >
-            <div className="grid gap-4 md:grid-cols-[minmax(0,320px)_minmax(0,1fr)] md:items-start">
-              <div className="space-y-1.5">
-                <FieldLabel>保護檔位</FieldLabel>
-                <Select
-                  value={draft.breaker_mode}
-                  onValueChange={(value) => update({ breaker_mode: value as ContentBreakerMode })}
-                  disabled={!canManage || saving}
-                >
-                  <SelectTrigger className="h-9 text-[13px]">
-                    <SelectValue placeholder="選擇保護檔位" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {BREAKER_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value} className="text-[13px]">
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2 rounded-md border border-[rgba(13,26,45,0.08)] bg-[#fbfdff] px-3.5 py-2.5">
-                {BREAKER_OPTIONS.map((option) => (
-                  <div key={option.value} className="flex items-start gap-2">
-                    <span
-                      className={cn(
-                        'mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full',
-                        draft.breaker_mode === option.value ? 'bg-teal-600' : 'bg-slate-300',
-                      )}
-                    />
-                    <p className="text-[12px] leading-relaxed text-muted-foreground">
+            <div className="grid gap-2 sm:grid-cols-2">
+              {BREAKER_OPTIONS.map((option) => {
+                const active = draft.breaker_mode === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    disabled={!canManage || saving}
+                    onClick={() => update({ breaker_mode: option.value as ContentBreakerMode })}
+                    aria-pressed={active}
+                    className={cn(
+                      'rounded-lg border px-3 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+                      active
+                        ? 'border-teal-500 bg-teal-50/70 ring-1 ring-teal-200'
+                        : 'border-[rgba(13,26,45,0.1)] bg-white hover:border-teal-300',
+                    )}
+                  >
+                    <div className="flex items-center gap-1.5">
                       <span
                         className={cn(
-                          'font-semibold',
-                          draft.breaker_mode === option.value
-                            ? 'text-teal-800'
-                            : 'text-[#0d1a2d]',
+                          'flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border',
+                          active ? 'border-teal-600 bg-teal-600' : 'border-slate-300 bg-white',
+                        )}
+                      >
+                        {active && <Check size={9} className="text-white" strokeWidth={3} />}
+                      </span>
+                      <span
+                        className={cn(
+                          'text-[12.5px] font-bold',
+                          active ? 'text-teal-900' : 'text-[#0d1a2d]',
                         )}
                       >
                         {option.label}
                       </span>
-                      ／{option.description}
+                    </div>
+                    <p className="mt-1 text-[11.5px] leading-relaxed text-slate-600">
+                      {option.description}
                     </p>
-                  </div>
-                ))}
-              </div>
+                  </button>
+                );
+              })}
             </div>
           </SectionCard>
 
@@ -872,47 +899,35 @@ export function ContentSettingsView({ navigate }: ContentViewProps) {
             </div>
           </SectionCard>
 
-          {/* 5. 危險區（只說明，不提供刪除按鈕） */}
+          {/* 5. 安全區（只說明，不提供刪除按鈕） */}
           <SectionCard
             icon={ShieldAlert}
             tone="danger"
-            title="危險區（回滾語義）"
-            description="這裡只有說明，不提供刪除資料的按鈕；任何回滾都先做 L1，確認不夠再往下。"
+            title="安全設定"
+            description="這裡沒有任何「刪除全部資料」的按鈕。想先停下來，用下面兩個方法就夠。"
           >
-            <ol className="space-y-2.5 text-[12.5px] leading-relaxed text-[#0d1a2d]">
-              <li className="flex items-start gap-2">
-                <span className="mt-0.5 shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-bold text-slate-600">
-                  L1
-                </span>
-                <span>
-                  <strong>隱藏入口</strong>：從 AppContext 移除 social-automation 子項並重新部署前端。資料與函式全保留，零資料損失。
-                </span>
-              </li>
-              <li className="flex items-start gap-2">
+            <div className="space-y-2.5 text-[12.5px] leading-relaxed text-[#0d1a2d]">
+              <div className="flex items-start gap-2">
                 <span className="mt-0.5 shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-bold text-amber-700">
-                  L2
+                  1
                 </span>
                 <span>
-                  <strong>停止生成</strong>：把「每日生成篇數上限」設為 0、關閉自動日報（就是上方這組設定）。只影響插件；已排程 slot 會轉 held。
+                  <strong>先停止自動寫稿</strong>：把上面的「每天最多自動寫幾篇」設為 0，或關掉右上角的「自動營運」。
+                  既有文章、素材與排程都會保留，手動貼熱點也仍可用。
                 </span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="mt-0.5 shrink-0 rounded bg-rose-100 px-1.5 py-0.5 text-[10.5px] font-bold text-rose-700">
-                  L3
-                </span>
-                <span>
-                  <strong>停用排程</strong>：由管理者在資料庫逐一 cron.unschedule 四支 content-* 排程。只停插件排程，既有 job 不動。
-                </span>
-              </li>
-              <li className="flex items-start gap-2 text-muted-foreground">
+              </div>
+              <div className="flex items-start gap-2">
                 <span className="mt-0.5 shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-bold text-slate-600">
-                  L4
+                  2
                 </span>
                 <span>
-                  完整移除（drop 資料表）不在本頁提供；需先備份、逐表確認，由工程師執行。本頁永遠不會提供「刪除全部資料」按鈕。
+                  <strong>要完全移除自動化</strong>：請聯絡技術人員停用背景排程；資料不會被自動刪除。
                 </span>
-              </li>
-            </ol>
+              </div>
+            </div>
+            <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+              匯出或備份需求請走正式流程，避免在營運頁誤觸。
+            </p>
           </SectionCard>
         </>
       )}

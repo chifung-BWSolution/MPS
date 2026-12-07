@@ -80,6 +80,11 @@ const MIGRATIONS = [
   { version: '20261127110000', name: 'content_article_delete', file: '20261127110000_content_article_delete.sql' },
   { version: '20261127130000', name: 'content_beauty100_publish', file: '20261127130000_content_beauty100_publish.sql' },
   { version: '20261127170000', name: 'content_social_dedupe', file: '20261127170000_content_social_dedupe.sql' },
+  { version: '20261208090000', name: 'content_tags_and_site_primary_tag', file: '20261208090000_content_tags_and_site_primary_tag.sql' },
+  { version: '20261208091000', name: 'content_social_group_tags', file: '20261208091000_content_social_group_tags.sql' },
+  { version: '20261208092000', name: 'content_articles_hub_source', file: '20261208092000_content_articles_hub_source.sql' },
+  { version: '20261208093000', name: 'content_social_posts_derivation', file: '20261208093000_content_social_posts_derivation.sql' },
+  { version: '20261208094000', name: 'content_hot_events_matched_tags', file: '20261208094000_content_hot_events_matched_tags.sql' },
 ];
 
 const TARGETS = ONLY_VERSIONS.length
@@ -121,7 +126,7 @@ console.log(`\n內容自動化 · 套用 content migration${DRY_RUN ? '（DRY RU
 
 // ---- 前置檢查 -------------------------------------------------
 const historyRows = await query(
-  "select version from supabase_migrations.schema_migrations where version like '20261126%' or version like '20261127%' order by version",
+  "select version from supabase_migrations.schema_migrations where version like '20261126%' or version like '20261127%' or version like '20261208%' order by version",
 );
 const applied = new Set((historyRows ?? []).map((row) => String(row.version)));
 const pending = TARGETS.filter((item) => !applied.has(item.version));

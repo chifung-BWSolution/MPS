@@ -37,6 +37,7 @@ import {
   zonedWallTimeToUtc,
 } from '@/lib/contentFormat';
 import { normalizeCadence } from '@/lib/contentPlanner';
+import { isStudentAcneSite, primarySiteIdentity, primarySiteLabel } from '@/lib/contentPrimarySites';
 import type {
   ContentAdapterName,
   ContentArticleStatus,
@@ -274,6 +275,12 @@ export function normalizeContentSite(value: unknown): ContentSiteWithProfile | n
     website_profile_id: siteId,
     tier: pickEnum(raw.tier, TIER_OPTIONS, 'B'),
     domains: normalizeContentDomains(raw.domains),
+    primary_tag: asTrimmedString(raw.primary_tag),
+    daily_article_limit: Number.isFinite(Number(raw.daily_article_limit))
+      ? Math.min(50, Math.max(0, Math.trunc(Number(raw.daily_article_limit))))
+      : 3,
+    site_fit_rules: asTrimmedString(raw.site_fit_rules),
+    default_promotion_url: asTrimmedString(raw.default_promotion_url),
     editorial_profile: parseEditorialProfile(raw.editorial_profile ?? emptyEditorialProfile()),
     adapter: pickEnum(raw.adapter, ADAPTER_OPTIONS, 'manual'),
     publish_mode: pickEnum(raw.publish_mode, PUBLISH_MODE_OPTIONS, 'manual'),
@@ -1009,6 +1016,14 @@ export interface ContentSiteSettingsPatch {
   seo_defaults?: Partial<ContentSeoDefaults>;
   brand_voice?: Partial<ContentBrandVoice>;
   domains?: ContentDomainId[];
+  /** V2：主站固定標籤（單選、必填；啟用中的站點不可清空） */
+  primary_tag?: string | null;
+  /** V2：每日從熱點自動生成的主文上限（0 = 不限） */
+  daily_article_limit?: number;
+  /** V2：同主標籤下的受眾適配規則（選填） */
+  site_fit_rules?: string | null;
+  /** V2：官網主文可帶的站內統一推廣連結（選填） */
+  default_promotion_url?: string | null;
 }
 
 interface ContentSitesFunctionBody extends Record<string, unknown> {
@@ -1210,5 +1225,7 @@ export function parseListInput(value: string): string[] {
 
 /** 站點顯示名稱（profile 缺席時退回 id） */
 export function siteDisplayName(site: ContentSiteWithProfile): string {
+  const identity = primarySiteIdentity(site);
+  if (isStudentAcneSite(identity)) return primarySiteLabel(identity);
   return site.profile?.website_name?.trim() || site.website_profile_id;
 }

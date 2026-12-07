@@ -18,7 +18,10 @@ import {
 } from '@/components/ui/dialog';
 import { SOCIAL_PLATFORM_LABEL, socialPlatformLabel } from '@/lib/contentSocialGenerate.ts';
 import {
+  credentialDaysLeft,
+  credentialExpiryLabel,
   credentialStatusMeta,
+  deriveCredentialStatus,
   loginStatusMeta,
   platformDotClass,
   type SocialCredentialStatus,
@@ -149,6 +152,106 @@ export function PlatformBadge({ platform }: { platform: string }) {
     <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-[3px] text-[11px] font-semibold text-slate-600">
       <span className={cn('h-1.5 w-1.5 rounded-full', platformDotClass(platform))} />
       {SOCIAL_PLATFORM_LABEL[platform] ?? SOCIAL_PLATFORM_LABEL.other}
+    </span>
+  );
+}
+
+// ============================================================
+// 統一「連線／授權狀態」（設計書 §四 模組 6.1-1）
+//
+// 舊版同時存在「登入狀態（手動標記）」與「登入憑證（半自動）」兩套狀態，
+// 一線運營完全分不清。這裡合併成 3 種直覺狀態：
+//   🟢 已授權連線（含「即將到期」的琥珀提醒）
+//   🔴 授權需重新連結
+//   ⚪ 手動發佈
+// ============================================================
+
+export type UnifiedConnectionKind = 'connected' | 'expiring' | 'relink' | 'manual';
+
+export interface UnifiedConnection {
+  kind: UnifiedConnectionKind;
+  label: string;
+  tone: 'emerald' | 'amber' | 'rose' | 'slate';
+  detail: string;
+  needsAction: boolean;
+}
+
+export function unifiedConnection(account: {
+  platform?: string;
+  credential_kind?: string | null;
+  credential_status?: string | null;
+  credential_expires_at?: string | null;
+  notes?: string | null;
+  login_status?: string | null;
+}): UnifiedConnection {
+  const status = deriveCredentialStatus(
+    account as Parameters<typeof deriveCredentialStatus>[0],
+  );
+  const days = credentialDaysLeft(account.credential_expires_at ?? null);
+  const expiry = credentialExpiryLabel(account.credential_expires_at ?? null);
+
+  if (status === 'expired' || status === 'invalid') {
+    return {
+      kind: 'relink',
+      label: '授權需重新連結',
+      tone: 'rose',
+      detail: status === 'invalid' ? '授權已失效' : '授權已到期',
+      needsAction: true,
+    };
+  }
+  if (status === 'expiring') {
+    return {
+      kind: 'expiring',
+      label: '已授權連線',
+      tone: 'amber',
+      detail: days != null && days >= 0 ? `剩 ${days} 天到期，建議續約` : '即將到期',
+      needsAction: true,
+    };
+  }
+  if (status === 'active') {
+    return {
+      kind: 'connected',
+      label: '已授權連線',
+      tone: 'emerald',
+      detail: expiry ? `到期 ${expiry}` : '長效授權',
+      needsAction: false,
+    };
+  }
+  return {
+    kind: 'manual',
+    label: '手動發佈',
+    tone: 'slate',
+    detail: (account.notes || '').trim() || '不需要授權，手動複製貼上',
+    needsAction: false,
+  };
+}
+
+const CONNECTION_TONE: Record<UnifiedConnection['tone'], { pill: string; dot: string }> = {
+  emerald: { pill: 'border-emerald-200 bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' },
+  amber: { pill: 'border-amber-200 bg-amber-50 text-amber-800', dot: 'bg-amber-500' },
+  rose: { pill: 'border-rose-200 bg-rose-50 text-rose-700', dot: 'bg-rose-500' },
+  slate: { pill: 'border-slate-200 bg-slate-50 text-slate-600', dot: 'bg-slate-400' },
+};
+
+export function ConnectionStatusPill({
+  connection,
+  className,
+}: {
+  connection: UnifiedConnection;
+  className?: string;
+}) {
+  const tone = CONNECTION_TONE[connection.tone];
+  return (
+    <span
+      title={connection.detail}
+      className={cn(
+        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-[3px] text-[11px] font-semibold leading-4',
+        tone.pill,
+        className,
+      )}
+    >
+      <span className={cn('h-1.5 w-1.5 rounded-full', tone.dot)} />
+      {connection.label}
     </span>
   );
 }
