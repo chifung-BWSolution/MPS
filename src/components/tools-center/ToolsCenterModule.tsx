@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AuthContext';
+import { canAccessSettings } from '@/lib/permissions';
 import { ArrowLeft } from 'lucide-react';
 import {
   filmPromptKindForSubModule,
@@ -22,6 +25,21 @@ import { VoPromptTool } from './vo-prompt/VoPromptTool';
 import { QuoteEventTool } from './quote-event/QuoteEventTool';
 import { QuoteWebTool } from './quote-web/QuoteWebTool';
 import { ToolHeaderActionsContext } from './ToolHeaderActions';
+
+/** 社媒自動化營運是管理員 Demo。其他身份直接改去公開工具，避免網址還能打開。 */
+function AdminOnlySocialAutomation() {
+  const { navigateTo } = useApp();
+  const { systemUser, loading } = useAuth();
+  const allowed = canAccessSettings(systemUser?.role);
+
+  useEffect(() => {
+    if (loading || allowed) return;
+    navigateTo('tools-center', 'alt-pilot');
+  }, [allowed, loading, navigateTo]);
+
+  if (loading || !allowed) return null;
+  return <ContentAutomationCenter />;
+}
 
 /** 結果頁會收起大標題，所以要跟著 hash（`?result=`）重新渲染。 */
 function useCurrentHash(): string {
@@ -63,7 +81,7 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
   };
 
   if (subModule === 'social-automation') {
-    return <ContentAutomationCenter />;
+    return <AdminOnlySocialAutomation />;
   }
 
   if (subModule === 'alt-pilot') {

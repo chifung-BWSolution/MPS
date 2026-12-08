@@ -84,6 +84,7 @@ function SidebarSubItem({
   indented?: boolean;
 }) {
   const isSubActive = !subItem.linkTo && currentSubModule === subItem.id;
+  const itemTitle = [subItem.label, subItem.badge, subItem.caption].filter(Boolean).join(' ');
 
   return (
     <li>
@@ -99,7 +100,7 @@ function SidebarSubItem({
             : 'text-[#0d1a2d]/70 hover:bg-[#f5f8fc] hover:text-[#0d1a2d]',
           sidebarCollapsed && 'justify-center px-0'
         )}
-        title={sidebarCollapsed || indented ? subItem.label : undefined}
+        title={sidebarCollapsed || indented || subItem.badge || subItem.caption ? itemTitle : undefined}
       >
         {!sidebarCollapsed ? (
           <>
@@ -107,7 +108,21 @@ function SidebarSubItem({
               'w-1.5 h-1.5 rounded-full shrink-0',
               isSubActive ? 'bg-teal-500' : 'bg-[#0d1a2d]/20'
             )} />
-            <span className={cn(indented && 'min-w-0 truncate')}>{subItem.label}</span>
+            <span className="min-w-0 flex-1">
+              <span className="flex flex-wrap items-center gap-1">
+                <span className={cn(indented && 'min-w-0', 'truncate')}>{subItem.label}</span>
+                {subItem.badge && (
+                  <span className="inline-flex shrink-0 items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-800">
+                    {subItem.badge}
+                  </span>
+                )}
+              </span>
+              {subItem.caption && (
+                <span className="mt-0.5 block text-[10px] font-medium leading-tight text-muted-foreground">
+                  {subItem.caption}
+                </span>
+              )}
+            </span>
           </>
         ) : (
           <span className={cn(

@@ -18,6 +18,10 @@ export interface SubMenuItem {
   linkTo?: { module: string; subModule: string };
   /** Same visibility as 系統設定: 管理層 or above. */
   adminOnly?: boolean;
+  /** Small pill after the label, e.g. Demo. */
+  badge?: string;
+  /** Muted note under the label, e.g. （非公開）. */
+  caption?: string;
   /** Super Admin only. Check users.role_tag, not the collapsed systemUser.role. */
   superAdminOnly?: boolean;
 }
@@ -258,7 +262,14 @@ export const mainMenuItems: MainMenuItem[] = [
     subMenus: [
       { id: 'readdy-framer', label: 'Readdy → Framer 轉換', section: '網站營運' },
       { id: 'alt-pilot', label: 'ALT Pilot', section: '網站營運' },
-      { id: 'social-automation', label: '社媒自動化營運', section: '市場營銷' },
+      {
+        id: 'social-automation',
+        label: '社媒自動化營運',
+        section: '市場營銷',
+        badge: 'Demo',
+        caption: '（非公開）',
+        adminOnly: true,
+      },
       { id: 'hotspot-radar', label: '熱點雷達', section: '市場營銷', retired: true },
       { id: 'crosspost', label: 'AI跨平台一稿多發', section: '市場營銷' },
       { id: 'tone-rewrite', label: 'AI文案工坊', section: '市場營銷' },
