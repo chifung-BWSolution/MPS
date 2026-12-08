@@ -26,6 +26,13 @@ import {
   SAME_EVENT_RELATIONS,
 } from "../_shared/contentSocialLlm.ts";
 import { estimateLlmCostUsd } from "../../../src/lib/contentFormat.ts";
+import {
+  assertPublicHttpUrl,
+  isWithinHours,
+  parsePageMetadata,
+  parseSitemapXml,
+} from "../../../src/lib/contentSourceSafety.ts";
+import { corroborationScore } from "../../../src/lib/contentSocialScoring.ts";
 
 /** 呼叫 Gemini 判斷兩則報導的關係，並把 token 用量寫進 content_llm_usage（use_case=social_dedupe） */
 async function judgeWithUsage(
@@ -90,8 +97,8 @@ function verdictSaysSame(
 const FETCH_TIMEOUT_MS = 20_000;
 const TICK_BUDGET_MS = 90_000;
 const MAX_ITEMS_PER_SOURCE = 40;
-/** 只收 48 小時內的新聞；Google News 搜尋會回傳很久以前的文章 */
-const MAX_AGE_HOURS = 48;
+/** 只收 72 小時內的新聞；Google News 搜尋會回傳很久以前的文章 */
+const MAX_AGE_HOURS = 72;
 /** 每輪最多用模型判斷幾個「疑似同一事件」的候選，控制延遲與成本 */
 const MAX_LLM_CHECKS = 6;
 
@@ -100,6 +107,7 @@ interface RecentEvent {
   title: string;
   summary: string | null;
   item_ids: string[] | null;
+  evidence_sources?: string[] | null;
   heat: number;
   status?: string;
   duplicate_of?: string | null;
@@ -249,7 +257,7 @@ async function loadRecentEvents(db: Db, days = 14): Promise<RecentEvent[]> {
   const since = new Date(Date.now() - days * 24 * 3_600_000).toISOString();
   const { data, error } = await db
     .from("content_hot_events")
-    .select("id, title, summary, item_ids, heat, status, duplicate_of")
+    .select("id, title, summary, item_ids, evidence_sources, heat, status, duplicate_of")
     .gte("created_at", since)
     .order("created_at", { ascending: false })
     .limit(300);
@@ -258,7 +266,7 @@ async function loadRecentEvents(db: Db, days = 14): Promise<RecentEvent[]> {
     if (String((error as { code?: string }).code) === "PGRST204") {
       const fallback = await db
         .from("content_hot_events")
-        .select("id, title, summary, item_ids, heat, status")
+        .select("id, title, summary, item_ids, evidence_sources, heat, status")
         .gte("created_at", since)
         .order("created_at", { ascending: false })
         .limit(300);
@@ -301,16 +309,19 @@ async function attachToEvent(
     return false;
   }
   const nextIds = [...(event.item_ids ?? []), (itemRow as { id: string }).id];
+  const evidence = [...new Set([...(event.evidence_sources ?? []), source.id])];
+  const nextHeat = Math.min(100, Math.max(Number(event.heat ?? 0), Math.round(heatScore(source.tier, 0)) + Math.round(corroborationScore(evidence.length) * 0.15)));
   const { error: updateError } = await db
     .from("content_hot_events")
-    .update({ item_ids: nextIds, heat: Math.min(100, Number(event.heat ?? 0) + 3) })
+    .update({ item_ids: nextIds, heat: nextHeat, evidence_sources: evidence })
     .eq("id", event.id);
   if (updateError) {
     console.warn(`[content-sources] 更新事件聚簇失敗：${dbError(updateError)}`);
     return false;
   }
   event.item_ids = nextIds;
-  event.heat = Math.min(100, Number(event.heat ?? 0) + 3);
+  event.evidence_sources = evidence;
+  event.heat = nextHeat;
   return true;
 }
 
@@ -324,32 +335,30 @@ async function fetchSource(db: Db, source: SourceRow): Promise<{
   llmChecks?: number;
   error?: string;
 }> {
-  let response: Response;
+  let responseText = "";
+  let responseStatus = 0;
   try {
-    response = await fetch(source.url, {
-      headers: { "user-agent": USER_AGENT, accept: "application/rss+xml, application/xml, text/xml" },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
+    assertPublicHttpUrl(source.url);
+    if (source.kind === "sitemap") return await fetchSitemapSource(db, source);
+    const fetched = await fetchPublicText(source.url, FETCH_TIMEOUT_MS, 1_500_000);
+    responseText = fetched.text;
+    responseStatus = fetched.status;
   } catch (error) {
     await markSourceFailed(db, source, errorMessage(error));
     return { name: source.name, fetched: 0, inserted: 0, skipped: 0, error: errorMessage(error) };
   }
 
-  if (!response.ok) {
-    const message = `HTTP ${response.status}`;
+  if (responseStatus < 200 || responseStatus >= 300) {
+    const message = `HTTP ${responseStatus}`;
     await markSourceFailed(db, source, message);
     return { name: source.name, fetched: 0, inserted: 0, skipped: 0, error: message };
   }
 
-  const xml = await response.text();
+  const xml = responseText;
   const parsedItems = parseFeed(xml);
-  // 只留新鮮內容；沒有 pubDate 的保守保留（有些 feed 不提供）
+  // 沒有公布時間、或超過 72 小時的項目不進選題池。
   const items = parsedItems
-    .filter((item) => {
-      if (!item.publishedAt) return true;
-      const ageHours = (Date.now() - new Date(item.publishedAt).getTime()) / 3_600_000;
-      return ageHours <= MAX_AGE_HOURS;
-    })
+    .filter((item) => isWithinHours(item.publishedAt, MAX_AGE_HOURS))
     .slice(0, MAX_ITEMS_PER_SOURCE);
   const staleCount = parsedItems.length - items.length;
   if (items.length === 0) {
@@ -445,6 +454,9 @@ async function fetchSource(db: Db, source: SourceRow): Promise<{
         url: item.url,
         heat,
         source: source.kind === "rss" ? "rss" : source.kind,
+        source_id: source.id,
+        published_at: item.publishedAt,
+        evidence_sources: [source.id],
         status: "open",
         dedupe_key: item.key,
       })
@@ -465,15 +477,21 @@ async function fetchSource(db: Db, source: SourceRow): Promise<{
         title: item.title,
         summary: item.summary,
         item_ids: [],
+        evidence_sources: [source.id],
         heat,
       });
     }
     inserted += 1;
   }
 
+  const empty = inserted + clustered === 0;
   await db
     .from("content_sources")
-    .update({ last_fetched_at: nowIso(), consecutive_empty: 0, last_error: null })
+    .update({
+      last_fetched_at: nowIso(),
+      consecutive_empty: empty ? source.consecutive_empty + 1 : 0,
+      last_error: null,
+    })
     .eq("id", source.id);
 
   return {
@@ -967,6 +985,315 @@ async function handleHealth(db: Db): Promise<unknown> {
   return { generatedAt: nowIso(), alerts };
 }
 
+const SOURCE_FETCH_BYTES = 1_500_000;
+const SITEMAP_PAGE_BYTES = 500_000;
+
+async function readLimitedText(response: Response, maxBytes: number): Promise<string> {
+  const contentLength = Number(response.headers.get("content-length") || "0");
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw new Error(`回應超過 ${maxBytes} bytes`);
+  }
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try { await reader.cancel(); } catch { /* 已結束 */ }
+      throw new Error(`回應超過 ${maxBytes} bytes`);
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(merged);
+}
+
+async function fetchPublicText(
+  rawUrl: string,
+  timeoutMs: number,
+  maxBytes: number,
+): Promise<{ finalUrl: string; status: number; text: string }> {
+  let current = assertPublicHttpUrl(rawUrl).toString();
+  for (let hop = 0; hop <= 3; hop += 1) {
+    const response = await fetch(current, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { "user-agent": USER_AGENT, accept: "application/xml, text/xml, text/html, */*" },
+    });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location) throw new Error("重新導向沒有 Location");
+      current = assertPublicHttpUrl(new URL(location, current).toString()).toString();
+      continue;
+    }
+    const text = await readLimitedText(response, maxBytes);
+    return { finalUrl: current, status: response.status, text };
+  }
+  throw new Error("重新導向次數過多");
+}
+
+async function fetchSitemapSource(db: Db, source: SourceRow): Promise<{
+  name: string;
+  fetched: number;
+  inserted: number;
+  clustered?: number;
+  skipped: number;
+  stale?: number;
+  error?: string;
+}> {
+  const queue = [assertPublicHttpUrl(source.url).toString()];
+  const seen = new Set<string>();
+  const pages: { loc: string; lastmod: string | null }[] = [];
+  let indexes = 0;
+  while (queue.length > 0 && pages.length < 40 && indexes < 8) {
+    const url = queue.shift();
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    const fetched = await fetchPublicText(url, 15_000, SOURCE_FETCH_BYTES);
+    if (fetched.status < 200 || fetched.status >= 300) {
+      throw new Error(`Sitemap HTTP ${fetched.status}`);
+    }
+    const parsed = parseSitemapXml(fetched.text);
+    if (parsed.kind === "index") {
+      indexes += 1;
+      for (const entry of parsed.entries.slice(0, 20)) {
+        try {
+          queue.push(assertPublicHttpUrl(entry.loc).toString());
+        } catch {
+          // 巢狀索引裡的內網位址直接丟掉
+        }
+      }
+      continue;
+    }
+    for (const entry of parsed.entries) {
+      if (!isWithinHours(entry.lastmod, MAX_AGE_HOURS)) continue;
+      pages.push(entry);
+      if (pages.length >= 40) break;
+    }
+  }
+
+  const items: RssItem[] = [];
+  for (const page of pages.slice(0, 15)) {
+    try {
+      const html = await fetchPublicText(page.loc, 15_000, SITEMAP_PAGE_BYTES);
+      if (html.status < 200 || html.status >= 300) continue;
+      const meta = parsePageMetadata(html.text);
+      const title = meta.title || page.loc;
+      items.push({
+        title,
+        url: page.loc,
+        summary: meta.description || null,
+        publishedAt: meta.publishedAt || page.lastmod,
+      });
+    } catch (error) {
+      console.warn(`[content-sources] Sitemap 頁面略過（${page.loc}）：${errorMessage(error)}`);
+    }
+  }
+  if (items.length === 0) {
+    await markSourceFailed(db, source, "72 小時內沒有可收錄的新文章");
+    return { name: source.name, fetched: pages.length, inserted: 0, skipped: 0, stale: 0, error: "72 小時內沒有可收錄的新文章" };
+  }
+  return ingestParsedItems(db, source, items, pages.length);
+}
+
+/**
+ * RSS 與 Sitemap 共用的去重、聚簇、入庫。
+ * 呼叫端已過濾時效。
+ */
+async function ingestParsedItems(
+  db: Db,
+  source: SourceRow,
+  items: RssItem[],
+  fetchedCount: number,
+): Promise<{
+  name: string;
+  fetched: number;
+  inserted: number;
+  clustered?: number;
+  skipped: number;
+  stale?: number;
+  llmChecks?: number;
+}> {
+  const seen = new Set<string>();
+  const candidates = items
+    .map((item) => ({ ...item, key: dedupeKey(item.url, item.title) }))
+    .filter((item) => {
+      if (seen.has(item.key)) return false;
+      seen.add(item.key);
+      return true;
+    });
+  const existing = await loadExistingKeys(db, candidates.map((item) => item.key));
+  const recentEvents = await loadRecentEvents(db);
+  let inserted = 0;
+  let skipped = 0;
+  let clustered = 0;
+  let llmChecks = 0;
+  for (const item of candidates) {
+    if (existing.has(item.key)) {
+      skipped += 1;
+      continue;
+    }
+    const similar = findSimilarEvents(item, recentEvents, (event) => event, 3);
+    let matched: RecentEvent | null = null;
+    for (const candidate of similar) {
+      const verdict = duplicateVerdict(candidate.score);
+      if (verdict === "distinct") break;
+      if (verdict === "duplicate") {
+        matched = candidate.item;
+        break;
+      }
+      if (!grokConfigured() || llmChecks >= MAX_LLM_CHECKS) break;
+      llmChecks += 1;
+      const first = await judgeWithUsage(db, {
+        titleA: item.title,
+        summaryA: item.summary,
+        titleB: candidate.item.title,
+        summaryB: candidate.item.summary,
+        timeoutMs: 12_000,
+      });
+      if (!verdictSaysSame(first)) continue;
+      matched = candidate.item;
+      break;
+    }
+    if (matched && await attachToEvent(db, matched, item, source)) {
+      clustered += 1;
+      continue;
+    }
+    const ageHours = item.publishedAt
+      ? Math.max(0, (Date.now() - new Date(item.publishedAt).getTime()) / 3_600_000)
+      : 0;
+    const heat = Math.round(heatScore(source.tier, ageHours));
+    const { data, error } = await db.from("content_hot_events").insert({
+      title: item.title,
+      summary: item.summary,
+      url: item.url,
+      heat,
+      source: source.kind,
+      source_id: source.id,
+      published_at: item.publishedAt,
+      evidence_sources: [source.id],
+      status: "open",
+      dedupe_key: item.key,
+    }).select("id").single();
+    if (error) {
+      if (String((error as { code?: string }).code) === "23505") {
+        skipped += 1;
+        continue;
+      }
+      console.warn(`[content-sources] 寫入熱點失敗（${source.name}）：${dbError(error)}`);
+      continue;
+    }
+    if (data) {
+      recentEvents.unshift({
+        id: (data as { id: string }).id,
+        title: item.title,
+        summary: item.summary,
+        item_ids: [],
+        evidence_sources: [source.id],
+        heat,
+      });
+    }
+    inserted += 1;
+  }
+  const empty = inserted + clustered === 0;
+  await db.from("content_sources").update({
+    last_fetched_at: nowIso(),
+    consecutive_empty: empty ? source.consecutive_empty + 1 : 0,
+    last_error: null,
+  }).eq("id", source.id);
+  return { name: source.name, fetched: fetchedCount, inserted, clustered, skipped, llmChecks };
+}
+
+function cleanStringList(value: unknown, limit = 20): string[] {
+  const raw = Array.isArray(value) ? value : [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    const text = String(item ?? "").trim();
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    result.push(text.slice(0, 80));
+    if (result.length >= limit) break;
+  }
+  return result;
+}
+
+async function handleListSources(db: Db): Promise<unknown> {
+  const { data, error } = await db.from("content_sources").select("*").order("name", { ascending: true });
+  if (error) throw new Error(dbError(error));
+  const since = new Date(Date.now() - 7 * 24 * 3_600_000).toISOString();
+  const { data: events } = await db
+    .from("content_hot_events")
+    .select("source_id")
+    .gte("created_at", since)
+    .limit(500);
+  const counts = new Map<string, number>();
+  for (const row of (events ?? []) as { source_id: string | null }[]) {
+    if (!row.source_id) continue;
+    counts.set(row.source_id, (counts.get(row.source_id) ?? 0) + 1);
+  }
+  return {
+    sources: ((data ?? []) as SourceRow[]).map((source) => ({
+      ...source,
+      items_7d: counts.get(source.id) ?? 0,
+    })),
+  };
+}
+
+async function handleUpsertSource(db: Db, body: Record<string, unknown>, actorId: string | null): Promise<unknown> {
+  const name = String(body.name ?? "").trim().slice(0, 80);
+  const url = String(body.url ?? "").trim();
+  const kind = String(body.kind ?? "rss");
+  if (!name) throw new Error("請填來源名稱");
+  if (!["rss", "sitemap", "hotlist", "manual"].includes(kind)) throw new Error("不支援的來源類型");
+  assertPublicHttpUrl(url);
+  const tier = Math.min(3, Math.max(1, Math.trunc(Number(body.tier ?? 2)) || 2));
+  const payload = {
+    name,
+    kind,
+    url,
+    tier,
+    enabled: body.enabled !== false,
+    fetch_interval_minutes: Math.min(24 * 60, Math.max(15, Math.trunc(Number(body.fetch_interval_minutes ?? 60)) || 60)),
+    scope_tags: cleanStringList(body.scope_tags),
+    scope_group_ids: cleanStringList(body.scope_group_ids),
+    config: body.config && typeof body.config === "object" ? body.config : {},
+  };
+  const id = String(body.id ?? "").trim();
+  const query = id
+    ? db.from("content_sources").update(payload).eq("id", id)
+    : db.from("content_sources").insert({ ...payload, created_by: actorId });
+  const { data, error } = await query.select("*").single();
+  if (error) throw new Error(dbError(error));
+  return { source: data };
+}
+
+async function handleDeleteSource(db: Db, body: Record<string, unknown>): Promise<unknown> {
+  const id = String(body.id ?? "").trim();
+  if (!id) throw new Error("缺少來源 id");
+  const { error } = await db.from("content_sources").delete().eq("id", id);
+  if (error) throw new Error(dbError(error));
+  return { deleted: id };
+}
+
+async function handleTestSource(db: Db, body: Record<string, unknown>): Promise<unknown> {
+  const id = String(body.id ?? "").trim();
+  if (!id) throw new Error("缺少來源 id");
+  const { data, error } = await db.from("content_sources").select("*").eq("id", id).maybeSingle();
+  if (error) throw new Error(dbError(error));
+  if (!data) throw new Error("找不到這個來源");
+  return fetchSource(db, data as SourceRow);
+}
+
 // ============================================================
 // 入口
 // ============================================================
@@ -1026,6 +1353,30 @@ Deno.serve(async (req: Request) => {
       const denied = requireAction(actor, "view");
       if (denied) return denied;
       return okJson(await handleHealth(db));
+    }
+
+    if (action === "list_sources") {
+      const denied = requireAction(actor, "view");
+      if (denied) return denied;
+      return okJson(await handleListSources(db));
+    }
+
+    if (action === "upsert_source") {
+      const denied = requireAction(actor, "write");
+      if (denied) return denied;
+      return okJson(await handleUpsertSource(db, body, actor.userId));
+    }
+
+    if (action === "delete_source") {
+      const denied = requireAction(actor, "write");
+      if (denied) return denied;
+      return okJson(await handleDeleteSource(db, body));
+    }
+
+    if (action === "test_source") {
+      const denied = requireAction(actor, "write");
+      if (denied) return denied;
+      return okJson(await handleTestSource(db, body));
     }
 
     return failJson(400, "unknown_action", `未知的動作：${action || "(空白)"}`);

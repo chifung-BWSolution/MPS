@@ -91,6 +91,21 @@ import {
 } from "../../../src/lib/contentTags.ts";
 import { can } from "../../../src/lib/contentPermissions.ts";
 import { generateForEventV2, type PipelineArticle } from "../_shared/contentSocialPipeline.ts";
+import {
+  generateConfirmedMatch,
+  previewGroupProfile,
+  runSelectWindow,
+} from "../_shared/contentSocialSelect.ts";
+import { pickNextOpenSlot } from "../../../src/lib/contentPlanner.ts";
+import {
+  nextSelectionWindowIso,
+  normalizeKeywordList,
+  normalizeAutopilotLevel,
+  normalizeExampleUrls,
+  normalizePostRejectCode,
+  normalizeRelevanceThreshold,
+  stepSourceWeight,
+} from "../../../src/lib/contentSocialScoring.ts";
 import { deriveForArticle, SocialDeriveError } from "../_shared/contentSocialDerive.ts";
 import type {
   DeriveForArticleResult,
@@ -226,11 +241,13 @@ function clampLimit(value: unknown, fallback: number, max: number): number {
   return Math.min(max, Math.max(1, Math.floor(parsed)));
 }
 const AUTO_SCAN_LIMIT = 20;
+/** 選題與自動掃描只看 72 小時內的熱點 */
+const AUTO_EVENT_WINDOW_HOURS = 72;
 const AUTO_TICK_EVENT_LIMIT = 3;
 /**
  * 全域每日自動產稿安全上限（以 HKT 日界計；手動產稿也計入）。
- * 2026-12-07 起每組可設自己的 daily_generation_limit，這個全域值只防止失控爆量，
- * 不再當作每組的主要控制；實際產量以各組上限為準。
+ * 每個主站由 daily_article_limit 控制主文量，每個分組由 daily_distribution_limit
+ * 控制承接量；這個全域值只防止失控爆量。
  */
 const DAILY_AUTO_POST_LIMIT = 30;
 /** 手動「貼上熱點／立即生成」最多用多少時間產稿；剩餘組別留待下一輪（契約 §2：總時限 110 秒）。 */
@@ -238,10 +255,9 @@ const MANUAL_GENERATION_BUDGET_MS = 110_000;
 /** 一次最多送多少個話題給 LLM 評分 */
 const TOPIC_SCORE_LIMIT = 20;
 /**
- * 自動掃描的熱點年齡上限。雷達的「待生成」backlog 可能超過 7 天，
- * 仍交給 LLM 評分（含時效）決定排序；太舊的話分數自然會被压低。
+ * 自動掃描的熱點年齡上限（72 小時）。超過時效的熱點不再進入自動產稿。
  */
-const AUTO_EVENT_WINDOW_DAYS = 90;
+const AUTO_EVENT_WINDOW_DAYS = AUTO_EVENT_WINDOW_HOURS / 24;
 const CHUNK_SIZE = 100;
 
 const MIN_TITLE_LENGTH = 2;
@@ -289,9 +305,6 @@ const REVIEWABLE_STATUSES: ReadonlySet<string> = new Set(["pending_review", "cha
 const READY_STATUSES: readonly string[] = ["approved", "scheduled", "publishing"];
 const READY_STATUS_SET: ReadonlySet<string> = new Set(READY_STATUSES);
 
-/** 建熱點卻沒有任何可產稿的組／帳號時的回應（第一次使用最常撞到，訊息要說真話） */
-const NO_ACCOUNTS_MESSAGE = "請先建立品牌組與社群帳號";
-
 const SERVICE_ACTIONS = new Set([
   "auto_tick",
   "llm_check",
@@ -307,6 +320,9 @@ const AUTOPILOT_FLAG = "social_autopilot";
 interface AutopilotStatus {
   enabled: boolean;
   updatedAt: string | null;
+  mode: "shadow" | "live";
+  nextWindowAt: string;
+  lastRun: Record<string, unknown> | null;
 }
 
 async function loadAutopilot(db: Db): Promise<AutopilotStatus> {
@@ -317,22 +333,39 @@ async function loadAutopilot(db: Db): Promise<AutopilotStatus> {
     .maybeSingle();
   if (error) throwDb(error, "讀取自動營運設定失敗");
   const flags = (data?.feature_flags ?? {}) as Record<string, unknown>;
+  let lastRun: Record<string, unknown> | null = null;
+  const { data: run, error: runError } = await db
+    .from("content_autopilot_runs")
+    .select("id, window_at, mode, scanned, rejected_by, selected, generated, failed, notes, created_at")
+    .order("window_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!runError && run) lastRun = run as Record<string, unknown>;
   return {
     enabled: flags[AUTOPILOT_FLAG] !== false,
     updatedAt: (data as { updated_at?: string } | null)?.updated_at ?? null,
+    mode: flags.social_autopilot_mode === "live" ? "live" : "shadow",
+    nextWindowAt: nextSelectionWindowIso(),
+    lastRun,
   };
 }
 
-async function saveAutopilot(db: Db, enabled: boolean): Promise<AutopilotStatus> {
+async function saveAutopilot(
+  db: Db,
+  enabled: boolean,
+  mode?: "shadow" | "live",
+): Promise<AutopilotStatus> {
   const { data, error } = await db
     .from("content_settings")
     .select("feature_flags")
     .eq("id", "default")
     .maybeSingle();
   if (error) throwDb(error, "讀取自動營運設定失敗");
+  const previous = (data?.feature_flags ?? {}) as Record<string, unknown>;
   const flags = {
-    ...((data?.feature_flags ?? {}) as Record<string, unknown>),
+    ...previous,
     [AUTOPILOT_FLAG]: enabled,
+    social_autopilot_mode: mode ?? (previous.social_autopilot_mode === "live" ? "live" : "shadow"),
   };
   const { data: updated, error: updateError } = await db
     .from("content_settings")
@@ -345,6 +378,9 @@ async function saveAutopilot(db: Db, enabled: boolean): Promise<AutopilotStatus>
   return {
     enabled: nextFlags[AUTOPILOT_FLAG] !== false,
     updatedAt: (updated as { updated_at?: string } | null)?.updated_at ?? null,
+    mode: nextFlags.social_autopilot_mode === "live" ? "live" : "shadow",
+    nextWindowAt: nextSelectionWindowIso(),
+    lastRun: null,
   };
 }
 
@@ -508,7 +544,7 @@ interface SocialGroupRow {
   promotion_plan?: SocialPromotionPlan | null;
   promotion_analyzed_at?: string | null;
   promotion_analysis_error?: string | null;
-  daily_generation_limit?: number | null;
+  autopilot_level?: number | null;
 }
 
 interface SocialAccountRow {
@@ -785,7 +821,7 @@ const POST_COLUMNS =
   "id, article_id, event_id, group_id, title, body_md, status, scheduled_at, approved_at, created_at, updated_at, generator, cover_asset_id, domains, media_manifest, enrich_note";
 const GROUP_COLUMNS =
   "id, name, archived, target_site_id, promotion_url, promotion_plan, " +
-  "promotion_analyzed_at, promotion_analysis_error, daily_generation_limit";
+  "promotion_analyzed_at, promotion_analysis_error, autopilot_level";
 const ACCOUNT_COLUMNS =
   "id, platform, handle, display_name, login_status, archived, " +
   "credential_status, credential_kind, credential_expires_at, credential_fingerprint, credential_updated_at";
@@ -2881,17 +2917,17 @@ async function handleCreateEvent(
   const roster = await loadRoster(db);
   if (siteIds.length > 0) {
     const missing = siteIds.filter((siteId) => !roster.some(
-      (entry) => entry.group.target_site_id === siteId && entry.accounts.length > 0,
+      (entry) => entry.group.target_site_id === siteId,
     ));
     if (missing.length > 0) {
       fail(
         400,
-        "no_accounts",
-        `指定的主站還沒有綁定可用的品牌組與帳號（${missing.join("、")}），請先到品牌組把目標網站指到這些主站`,
+        "no_group",
+        `指定的主站還沒有賬號分組（${missing.join("、")}）。社媒賬號可以先不綁，但分組必須指定主站`,
       );
     }
-  } else if (!roster.some((entry) => entry.accounts.length > 0)) {
-    fail(400, "no_accounts", NO_ACCOUNTS_MESSAGE);
+  } else if (!roster.some((entry) => Boolean(entry.group.target_site_id))) {
+    fail(400, "no_group", "還沒有綁定主站的賬號分組。社媒賬號可以先不綁，請先建立分組並指定主站");
   }
 
   // 貼之前先用「標題＋摘要」比對最近 14 天：是同一件事就不再建新熱點。
@@ -2963,13 +2999,13 @@ async function handleGenerateNow(
   if (siteIds.length > 0) {
     const roster = await loadRoster(db);
     const missing = siteIds.filter((siteId) => !roster.some(
-      (entry) => entry.group.target_site_id === siteId && entry.accounts.length > 0,
+      (entry) => entry.group.target_site_id === siteId,
     ));
     if (missing.length > 0) {
       fail(
         400,
-        "no_accounts",
-        `指定的主站還沒有綁定可用的品牌組與帳號（${missing.join("、")}），請先到品牌組把目標網站指到這些主站`,
+        "no_group",
+        `指定的主站還沒有賬號分組（${missing.join("、")}）。社媒賬號可以先不綁，但分組必須指定主站`,
       );
     }
   }
@@ -3593,13 +3629,43 @@ async function handleAutoTick(
   const dedupeBudget: DedupeBudget = { remaining: DEDUPE_LLM_BUDGET_TICK };
 
   const roster = await loadRoster(db);
-  if (!roster.some((entry) => entry.accounts.length > 0)) {
-    // 沒有任何可用帳號時不用掃描，避免每 2 分鐘白跑一輪查詢
+  const { count: activeSiteCount, error: siteCountError } = await db
+    .from("content_sites")
+    .select("website_profile_id", { count: "exact", head: true })
+    .eq("status", "active");
+  if (siteCountError) throwDb(siteCountError, "讀取主站數量失敗");
+  const runnableGroups = roster.filter(
+    (entry) => normalizeAutopilotLevel((entry.group as { autopilot_level?: number }).autopilot_level) >= 1,
+  );
+  if ((activeSiteCount ?? 0) === 0 && runnableGroups.length === 0) {
+    return { advanced, generated, deduped, events: generatedEventIds };
+  }
+
+  const autopilotMode = (await loadAutopilot(db)).mode;
+  if (autopilotMode === "live") {
+    const { data: pendingMatches, error: matchError } = await db
+      .from("content_event_matches")
+      .select("id")
+      .eq("status", "selected")
+      .order("score", { ascending: false })
+      .limit(2);
+    if (matchError) {
+      console.warn(`[content-social] 讀取待生成選題失敗：${dbError(matchError)}`);
+      return { advanced, generated, deduped, events: generatedEventIds };
+    }
+    for (const match of (pendingMatches ?? []) as { id: string }[]) {
+      try {
+        const result = await generateConfirmedMatch(db, match.id);
+        if (result.status === "generated") generated += 1;
+      } catch (error) {
+        console.warn(`[content-social] live 選題生成失敗（${match.id}）：${errorMessage(error)}`);
+      }
+    }
     return { advanced, generated, deduped, events: generatedEventIds };
   }
 
   const since = new Date(
-    Date.now() - AUTO_EVENT_WINDOW_DAYS * 24 * 60 * 60 * 1000,
+    Date.now() - AUTO_EVENT_WINDOW_HOURS * 60 * 60 * 1000,
   ).toISOString();
   const { data: openEvents, error: openError } = await db
     .from("content_hot_events")
@@ -5388,8 +5454,11 @@ async function handleSetAutopilot(
   db: Db,
   body: Record<string, unknown>,
 ): Promise<AutopilotStatus> {
-  const enabled = body.enabled === true;
-  return saveAutopilot(db, enabled);
+  const enabled = body.enabled === undefined
+    ? (await loadAutopilot(db)).enabled
+    : body.enabled === true;
+  const mode = body.mode === "live" || body.mode === "shadow" ? body.mode : undefined;
+  return saveAutopilot(db, enabled, mode);
 }
 
 // ============================================================
@@ -6301,6 +6370,55 @@ async function handleStudioDetail(
   };
 }
 
+async function nextOpenSlotForSite(db: Db, siteId: string): Promise<string> {
+  const fallback = new Date(Date.now() + 3_600_000).toISOString();
+  const { data: site } = await db
+    .from("content_sites")
+    .select("cadence, timezone")
+    .eq("website_profile_id", siteId)
+    .maybeSingle();
+  const { data: taken } = await db
+    .from("content_articles")
+    .select("scheduled_publish_at")
+    .eq("site_id", siteId)
+    .not("scheduled_publish_at", "is", null)
+    .limit(80);
+  const occupied = ((taken ?? []) as { scheduled_publish_at: string | null }[])
+    .map((row) => row.scheduled_publish_at)
+    .filter((value): value is string => Boolean(value));
+  const row = site as { cadence?: unknown; timezone?: string | null } | null;
+  return pickNextOpenSlot({
+    cadence: row?.cadence as never,
+    timezone: row?.timezone,
+    occupiedIso: occupied,
+  }) ?? fallback;
+}
+
+async function nudgeOffTopicSource(db: Db, articleId: string): Promise<void> {
+  const { data: article } = await db
+    .from("content_articles")
+    .select("event_id")
+    .eq("id", articleId)
+    .maybeSingle();
+  const eventId = (article as { event_id?: string | null } | null)?.event_id;
+  if (!eventId) return;
+  const { data: event } = await db
+    .from("content_hot_events")
+    .select("source_id")
+    .eq("id", eventId)
+    .maybeSingle();
+  const sourceId = (event as { source_id?: string | null } | null)?.source_id;
+  if (!sourceId) return;
+  const { data: source } = await db
+    .from("content_sources")
+    .select("config")
+    .eq("id", sourceId)
+    .maybeSingle();
+  const config = ((source as { config?: Record<string, unknown> } | null)?.config ?? {}) as Record<string, unknown>;
+  const next = stepSourceWeight(Number(config.selection_weight ?? 1), "down");
+  await db.from("content_sources").update({ config: { ...config, selection_weight: next } }).eq("id", sourceId);
+}
+
 // ============================================================
 // review_package：主文＋分組一次批准／駁回（契約 §1.3）
 // ============================================================
@@ -6426,14 +6544,22 @@ async function handleReviewPackage(
       .update({ status: "changes_requested", reason })
       .eq("id", article.id);
     throwDb(error, "更新主文狀態失敗");
+    const rejectCode = normalizePostRejectCode(body.reject_code);
     for (const post of await loadPackageDistributions(db, article.id, onlyPostIds)) {
       if (LOCKED_DISTRIBUTION_STATUSES.includes(post.status)) continue;
       const { error: postError } = await db
         .from("content_social_posts")
-        .update({ status: "changes_requested", rejection_reason: reason })
+        .update({
+          status: "changes_requested",
+          rejection_reason: reason,
+          ...(rejectCode ? { reject_code: rejectCode } : {}),
+        })
         .eq("id", post.id);
       if (postError) warnings.push(`分流包 ${post.id} 退回失敗：${postError.message}`);
       else rejectedPostIds.push(post.id);
+    }
+    if (rejectCode === "off_topic") {
+      await nudgeOffTopicSource(db, article.id);
     }
     return {
       article_id: article.id,
@@ -6448,7 +6574,7 @@ async function handleReviewPackage(
   // ---------- approve：先走 content-publish preflight + 批准主文 T ----------
   const scheduledAt = parseOptionalDateTime(body.scheduled_at, "scheduled_at", "invalid_scheduled_at")
     ?? article.scheduled_publish_at
-    ?? new Date(Date.now() + 3_600_000).toISOString();
+    ?? await nextOpenSlotForSite(db, article.site_id);
 
   const preflight = await callContentPublish(req, {
     action: "preflight",
@@ -6786,6 +6912,21 @@ async function handleUpdateGroup(
   if (body.default_delay_minutes !== undefined) {
     patch.default_delay_minutes = normalizeDelayMinutes(body.default_delay_minutes);
   }
+  if (body.autopilot_level !== undefined) {
+    patch.autopilot_level = normalizeAutopilotLevel(body.autopilot_level);
+  }
+  if (body.include_keywords !== undefined) {
+    patch.include_keywords = normalizeKeywordList(body.include_keywords);
+  }
+  if (body.exclude_keywords !== undefined) {
+    patch.exclude_keywords = normalizeKeywordList(body.exclude_keywords);
+  }
+  if (body.relevance_threshold !== undefined) {
+    patch.relevance_threshold = normalizeRelevanceThreshold(body.relevance_threshold);
+  }
+  if (body.example_urls !== undefined) {
+    patch.example_urls = normalizeExampleUrls(body.example_urls);
+  }
   if (body.promotion_url !== undefined) {
     const nextPromotionUrl = normalizePromotionUrl(body.promotion_url);
     patch.promotion_url = nextPromotionUrl;
@@ -6881,6 +7022,13 @@ const ACTION_PERMISSIONS: Record<string, ContentAction> = {
   // V2：依主文生成分流包、分組設定防呆寫入
   derive_for_article: "write",
   update_group: "write",
+  preview_group_profile: "view",
+  confirm_match: "write",
+  skip_match: "write",
+  assign_match: "write",
+  list_event_matches: "view",
+  performance_summary: "view",
+  next_slot: "view",
 };
 
 const LOCKED_POST_STATUSES = new Set(["published", "publishing", "cancelled"]);
@@ -8196,6 +8344,135 @@ const ACTION_HANDLERS: Record<string, ActionHandler> = {
   autopilot_status: (db) => handleAutopilotStatus(db),
   set_autopilot: (db, _actor, body) => handleSetAutopilot(db, body),
   auto_tick: (db) => handleAutoTick(db),
+  select_window: (db) => runSelectWindow(db),
+  preview_group_profile: (db, _actor, body) => previewGroupProfile(db, {
+    groupId: String(body.group_id ?? ""),
+    includeKeywords: body.include_keywords,
+    excludeKeywords: body.exclude_keywords,
+    relevanceThreshold: body.relevance_threshold,
+    angleNote: body.angle_note,
+    groupTags: body.group_tags,
+  }),
+  confirm_match: async (db, _actor, body) => {
+    const matchId = requireUuid(body.match_id, "invalid_match_id", "缺少有效的 match_id");
+    await db.from("content_event_matches").update({ status: "selected" }).eq("id", matchId).eq("status", "pending_confirm");
+    return generateConfirmedMatch(db, matchId);
+  },
+  skip_match: async (db, _actor, body) => {
+    const matchId = requireUuid(body.match_id, "invalid_match_id", "缺少有效的 match_id");
+    const { error } = await db.from("content_event_matches").update({
+      status: "skipped",
+      reject_code: "skipped",
+      reason: "編輯跳過這則選題",
+    }).eq("id", matchId);
+    throwDb(error, "更新選題狀態失敗");
+    return { match_id: matchId, status: "skipped" };
+  },
+  assign_match: async (db, _actor, body) => {
+    const eventId = requireUuid(body.event_id, "invalid_event_id", "缺少有效的 event_id");
+    const groupId = requireUuid(body.group_id, "invalid_group_id", "缺少有效的 group_id");
+    const { data: existing } = await db.from("content_event_matches").select("id, status").eq("event_id", eventId).eq("group_id", groupId).maybeSingle();
+    const payload = {
+      event_id: eventId,
+      group_id: groupId,
+      score: 100,
+      reason: "手動指定派給這個分組",
+      status: "selected",
+      reject_code: null,
+    };
+    const matchRow = existing as { id: string; status?: string } | null;
+    if (matchRow?.id) {
+      if (matchRow.status === "generated") return { match_id: matchRow.id, status: "generated" };
+      const { error } = await db.from("content_event_matches").update(payload).eq("id", matchRow.id);
+      throwDb(error, "更新手動派題失敗");
+      return generateConfirmedMatch(db, matchRow.id);
+    }
+    const { data, error } = await db.from("content_event_matches").insert(payload).select("id").single();
+    throwDb(error, "建立手動派題失敗");
+    return generateConfirmedMatch(db, String((data as { id: string }).id));
+  },
+  list_event_matches: async (db, _actor, body) => {
+    const limit = clampLimit(body.limit, 50, 200);
+    let query = db.from("content_event_matches").select("id, event_id, group_id, score, factors, reason, status, reject_code, window_id, article_id, post_id, created_at").order("created_at", { ascending: false }).limit(limit);
+    if (typeof body.event_id === "string" && body.event_id) query = query.eq("event_id", body.event_id);
+    if (typeof body.group_id === "string" && body.group_id) query = query.eq("group_id", body.group_id);
+    if (typeof body.status === "string" && body.status) query = query.eq("status", body.status);
+    if (typeof body.article_id === "string" && body.article_id) query = query.eq("article_id", body.article_id);
+    const { data, error } = await query;
+    throwDb(error, "讀取選題決策失敗");
+    const matches = (data ?? []) as { event_id?: string }[];
+    const eventIds = [...new Set(matches.map((row) => String(row.event_id ?? "")).filter(Boolean))];
+    const titles = new Map<string, string>();
+    if (eventIds.length > 0) {
+      const { data: events } = await db.from("content_hot_events").select("id, title").in("id", eventIds);
+      for (const event of (events ?? []) as { id: string; title: string | null }[]) {
+        titles.set(event.id, String(event.title ?? ""));
+      }
+    }
+    return {
+      matches: matches.map((row) => ({
+        ...row,
+        title: titles.get(String(row.event_id ?? "")) || null,
+      })),
+    };
+  },
+  next_slot: async (db, _actor, body) => {
+    const siteId = requireUuid(body.site_id, "invalid_site_id", "缺少有效的 site_id");
+    return { scheduled_at: await nextOpenSlotForSite(db, siteId) };
+  },
+  performance_summary: async (db) => {
+    const since = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString();
+    const { data: articles, error } = await db
+      .from("content_articles")
+      .select("id, site_id, title, live_url, primary_tag_snapshot, published_at, event_id")
+      .eq("status", "published")
+      .gte("published_at", since)
+      .limit(80);
+    if (error) throwDb(error, "讀取已發佈主文失敗");
+    const rows = (articles ?? []) as {
+      id: string;
+      live_url: string | null;
+      primary_tag_snapshot: string | null;
+      event_id: string | null;
+    }[];
+    const urls = rows.map((row) => row.live_url).filter((url): url is string => Boolean(url));
+    let clicks = 0;
+    let impressions = 0;
+    if (urls.length > 0) {
+      const { data: metrics } = await db
+        .from("gsc_page_daily_metrics")
+        .select("page, clicks, impressions")
+        .in("page", urls.slice(0, 40))
+        .gte("metric_date", since.slice(0, 10))
+        .limit(400);
+      for (const metric of (metrics ?? []) as { clicks: number; impressions: number }[]) {
+        clicks += Number(metric.clicks) || 0;
+        impressions += Number(metric.impressions) || 0;
+      }
+    }
+    const { data: rejects } = await db
+      .from("content_social_posts")
+      .select("reject_code, group_id")
+      .not("reject_code", "is", null)
+      .gte("updated_at", since)
+      .limit(200);
+    return {
+      window_days: 30,
+      published: rows.length,
+      clicks,
+      impressions,
+      by_tag: rows.reduce<Record<string, number>>((bag, row) => {
+        const tag = row.primary_tag_snapshot || "未標籤";
+        bag[tag] = (bag[tag] ?? 0) + 1;
+        return bag;
+      }, {}),
+      reject_codes: ((rejects ?? []) as { reject_code: string | null }[]).reduce<Record<string, number>>((bag, row) => {
+        const code = row.reject_code || "other";
+        bag[code] = (bag[code] ?? 0) + 1;
+        return bag;
+      }, {}),
+    };
+  },
   purge_social_assets: (db) => handlePurgeSocialAssets(db),
   backfill_scores: (db) => handleBackfillScores(db),
   dedupe_cleanup: (db, _actor, body) => handleDedupeCleanup(db, body),
@@ -8258,7 +8535,13 @@ Deno.serve(async (req: Request) => {
     if (!handler) fail(400, "unknown_action", `未知的動作：${action}`);
 
     // 2) 權限：auto_tick 只准 service_role；其餘依 action 查角色權限
-    if (SERVICE_ACTIONS.has(action)) {
+    if (action === "select_window") {
+      const serviceDenied = requireServiceRole(req);
+      if (serviceDenied) {
+        const denied = requireAction(actor, "manage_settings");
+        if (denied) return denied;
+      }
+    } else if (SERVICE_ACTIONS.has(action)) {
       const denied = requireServiceRole(req);
       if (denied) return denied;
     } else {

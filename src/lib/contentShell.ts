@@ -55,7 +55,7 @@ export function isContentShellPage(value: unknown): value is ContentShellPage {
   return typeof value === 'string' && SHELL_PAGE_SET.has(value);
 }
 
-function blank(page: ContentShellPage = 'today'): ContentShellRoute {
+function blank(page: ContentShellPage = 'calendar'): ContentShellRoute {
   return {
     page,
     id: null,
@@ -104,11 +104,11 @@ export function legacyCallToShell(
   if (zone === 'social') {
     switch (page) {
       case 'overview':
-        return { ...blank('today'), tab: 'review' };
+        return { ...blank('calendar'), tab: 'review' };
       case 'radar':
         return blank('radar');
       case 'queue':
-        return { ...blank('today'), tab: 'all', view: 'board' };
+        return { ...blank('calendar'), tab: 'all', view: 'board' };
       case 'studio':
         return { ...blank('studio'), type: 'social', id: idValue };
       case 'calendar':
@@ -123,7 +123,7 @@ export function legacyCallToShell(
       case 'settings':
         return { ...blank('admin'), tab: 'settings' };
       default:
-        return { ...blank('today'), tab: 'review' };
+        return { ...blank('calendar'), tab: 'review' };
     }
   }
 
@@ -137,12 +137,12 @@ export function legacyCallToShell(
       return { ...blank('calendar'), tab: 'plan', id: idValue, focus: focusValue };
     case 'articles': {
       const tab = focusValue === 'pending' ? 'review' : focusValue === 'failed' ? 'issues' : 'all';
-      return { ...blank('today'), tab, source: 'seo', id: idValue, focus: focusValue };
+      return { ...blank('calendar'), tab, source: 'seo', id: idValue, focus: focusValue };
     }
     case 'studio':
       return { ...blank('studio'), type: 'article', id: idValue };
     case 'publish':
-      return { ...blank('today'), tab: 'publish' };
+      return { ...blank('calendar'), tab: 'publish' };
     case 'digest':
       return { ...blank('admin'), tab: 'digest' };
     case 'usage':
@@ -150,7 +150,7 @@ export function legacyCallToShell(
     case 'settings':
       return { ...blank('admin'), tab: 'settings' };
     default:
-      return { ...blank('today'), tab: 'review' };
+      return { ...blank('calendar'), tab: 'review' };
   }
 }
 
@@ -186,10 +186,11 @@ export function parseContentShell(hash: string): ContentShellRoute {
   }
 
   if (pageParam === 'keywords') {
-    return { ...blank('today'), id, redirect: 'seo-radar' };
+    return { ...blank('calendar'), id, redirect: 'seo-radar' };
   }
 
-  const page: ContentShellPage = isContentShellPage(pageParam) ? pageParam : 'today';
+  const requested: ContentShellPage = isContentShellPage(pageParam) ? pageParam : 'calendar';
+  const page: ContentShellPage = requested === 'today' ? 'calendar' : requested;
   const viewParam = params.get('view');
   const sourceParam = params.get('source');
   const actionParam = params.get('action');
@@ -198,7 +199,11 @@ export function parseContentShell(hash: string): ContentShellRoute {
     {
       ...blank(page),
       id,
-      tab: cleanId(params.get('tab')),
+      tab: requested === 'today'
+        ? (cleanId(params.get('tab')) && ['publish', 'issues', 'all', 'topics'].includes(String(params.get('tab')))
+          ? cleanId(params.get('tab'))
+          : 'review')
+        : (cleanId(params.get('tab')) ?? (page === 'calendar' ? 'review' : null)),
       view: viewParam === 'board' || viewParam === 'list' ? viewParam : null,
       source: sourceParam === 'seo' || sourceParam === 'social' ? sourceParam : null,
       action: actionParam === 'new' ? 'new' : null,

@@ -13,14 +13,14 @@ import type { WorkbenchCounts } from '@/lib/contentWorkbench.ts';
 import { useContentWorkbench } from '@/hooks/useContentWorkbench';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
-export type ContentOpsNavPage = 'today' | 'radar' | 'calendar' | 'library' | 'accounts' | 'groups';
+export type ContentOpsNavPage = 'calendar' | 'radar' | 'library' | 'sites' | 'social' | 'groups';
 
 const ITEMS: { page: ContentOpsNavPage; label: string; icon: typeof LayoutDashboard }[] = [
-  { page: 'today', label: '今日待辦', icon: LayoutDashboard },
-  { page: 'radar', label: '內容熱點', icon: Radar },
   { page: 'calendar', label: '內容排期', icon: CalendarDays },
+  { page: 'radar', label: '內容熱點', icon: Radar },
   { page: 'library', label: '素材庫', icon: Images },
-  { page: 'accounts', label: '賬號管理', icon: Waypoints },
+  { page: 'sites', label: '官網站點', icon: Waypoints },
+  { page: 'social', label: '社媒賬號', icon: LayoutDashboard },
   { page: 'groups', label: '賬號分組', icon: Users },
 ];
 
@@ -35,6 +35,7 @@ export interface SocialTodoBreakdown {
 
 export interface SocialSubNavProps {
   page: ContentShellPage;
+  tab?: string | null;
   /** 總數；不給時由下面三個細項或 workbench counts 相加 */
   todoCount?: number;
   /** 拆解數字，用來決定徽章顏色與 Hover 明細（舊殼層用） */
@@ -83,13 +84,22 @@ function resolveFromProps(props: SocialSubNavProps): ResolvedTodo | null {
   };
 }
 
+function navActive(item: ContentOpsNavPage, page: ContentShellPage, tab: string | null | undefined): boolean {
+  if (item === 'sites') return page === 'accounts' && tab !== 'social';
+  if (item === 'social') return page === 'accounts' && tab === 'social';
+  if (item === 'calendar') return page === 'calendar' || page === 'today';
+  return item === page;
+}
+
 function NavShell({
   page,
+  tab,
   todo,
   accountAlert,
   onNavigate,
 }: {
   page: ContentShellPage;
+  tab?: string | null;
   todo: ResolvedTodo;
   accountAlert: boolean;
   onNavigate: (page: ContentOpsNavPage) => void;
@@ -105,10 +115,10 @@ function NavShell({
     >
       <TooltipProvider delayDuration={200}>
         {ITEMS.map((item) => {
-          const active = item.page === page;
+          const active = navActive(item.page, page, tab);
           const Icon = item.icon;
           const badge =
-            item.page === 'today' ? (
+            item.page === 'calendar' ? (
               todo.total > 0 ? (
                 <span
                   className={cn(
@@ -142,7 +152,7 @@ function NavShell({
                   />
                   {item.label}
                   {badge}
-                  {item.page === 'accounts' && accountAlert && (
+                  {item.page === 'social' && accountAlert && (
                     <span
                       className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-500"
                       aria-label="有賬號需要處理"
@@ -151,9 +161,9 @@ function NavShell({
                 </button>
               </TooltipTrigger>
               <TooltipContent side="bottom" className="text-[11px]">
-                {item.page === 'today'
+                {item.page === 'calendar'
                   ? tooltipText
-                  : item.page === 'accounts'
+                  : item.page === 'social' || item.page === 'sites'
                     ? accountAlert
                       ? '有社媒授權或網站連線需要處理'
                       : '所有賬號連線正常'
@@ -182,6 +192,7 @@ function SelfFetchedNav(props: SocialSubNavProps) {
   return (
     <NavShell
       page={props.page}
+      tab={props.tab}
       todo={todo}
       accountAlert={props.accountAlert}
       onNavigate={props.onNavigate}
@@ -196,6 +207,7 @@ export function SocialSubNav(props: SocialSubNavProps) {
     return (
       <NavShell
         page={props.page}
+        tab={props.tab}
         todo={resolved}
         accountAlert={props.accountAlert}
         onNavigate={props.onNavigate}
@@ -208,6 +220,7 @@ export function SocialSubNav(props: SocialSubNavProps) {
     return (
       <NavShell
         page={props.page}
+        tab={props.tab}
         todo={{
           breakdown: props.todoBreakdown,
           total: props.todoCount ?? review + publish + issue,

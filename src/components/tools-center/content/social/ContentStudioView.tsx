@@ -356,6 +356,8 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
   const [derivingKey, setDerivingKey] = useState<string | null>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
+  const [rejectCode, setRejectCode] = useState('off_topic');
+  const [why, setWhy] = useState<{ score: number; reason: string | null } | null>(null);
   const [rejectError, setRejectError] = useState<string | null>(null);
   const [scheduleOpen, setScheduleOpen] = useState<'article' | 'all' | 'reschedule' | null>(null);
   const [scheduleValue, setScheduleValue] = useState('');
@@ -828,6 +830,7 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
         article_id: article.id,
         decision: 'reject',
         reason,
+        reject_code: rejectCode,
       });
       toast.success('已退回修改');
       setRejectOpen(false);
@@ -838,7 +841,51 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
     } finally {
       setBusy(null);
     }
-  }, [article.id, busy, rejectReason, studio]);
+  }, [article.id, busy, rejectCode, rejectReason, studio]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void invokeContentFunction<{ matches: { score: number; reason: string | null }[] }>('content-social', {
+      action: 'list_event_matches',
+      article_id: article.id,
+      limit: 5,
+    }).then((result) => {
+      if (cancelled) return;
+      const first = result.matches?.[0];
+      setWhy(first ? { score: Number(first.score) || 0, reason: first.reason } : null);
+    }).catch(() => {
+      if (!cancelled) setWhy(null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [article.id]);
+
+  const publishNow = async () => {
+    if (busy) return;
+    setBusy('schedule');
+    try {
+      await invokeContentFunction('content-publish', { action: 'publish_now', article_id: article.id });
+      toast.success('已通過預檢，發佈任務已排入現在');
+      await studio.refresh();
+    } catch (thrown) {
+      toast.error(contentErrorMessage(thrown));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const fillNextSlot = async () => {
+    try {
+      const result = await invokeContentFunction<{ scheduled_at: string }>('content-social', {
+        action: 'next_slot',
+        site_id: article.site_id,
+      });
+      if (result.scheduled_at) setScheduleValue(toZoneInputValue(result.scheduled_at, HONG_KONG_TIME_ZONE));
+    } catch (thrown) {
+      toast.error(contentErrorMessage(thrown));
+    }
+  };
 
   const submitRegenerateArticle = useCallback(
     async (direction: string) => {
@@ -1028,6 +1075,26 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
                 )}
                 AI 重寫主文
               </Button>
+            )}
+            {canEdit && editable && (
+              <div className="flex flex-wrap gap-1">
+                {[
+                  ['更口語', '改成香港口語，短句，少書面語'],
+                  ['縮短字數', '縮短約三成，保留事實與結論'],
+                  ['加香港本地例子', '加入一個香港本地生活例子'],
+                  ['改成清單體', '把重點改成條列清單'],
+                ].map(([label, direction]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    disabled={busy === 'regenerate'}
+                    onClick={() => void submitRegenerateArticle(direction)}
+                    className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:border-teal-300"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             )}
 
             <Button
@@ -1792,7 +1859,19 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
                 onClick={() => openScheduleDialog('article')}
                 title="只批准主文，不處理右欄分組"
               >
-                <Check size={12} /> 批准主文
+              <Check size={12} /> 批准主文
+            </Button>
+            )}
+
+            {canApproveAll && reviewable && (
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 gap-1.5 px-2.5 text-[11.5px]"
+                disabled={busy !== null}
+                onClick={() => void publishNow()}
+              >
+                立即發佈
               </Button>
             )}
 
@@ -1857,6 +1936,31 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
+            {why && (
+              <p className="rounded-md bg-teal-50 px-2 py-1 text-[11.5px] text-teal-900">
+                為什麼選這篇：{Math.round(why.score)} 分。{why.reason || '已通過分組主題畫像'}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-1">
+              {[
+                ['off_topic', '離題'],
+                ['fact_issue', '事實疑慮'],
+                ['duplicate', '重複'],
+                ['low_quality', '質量不佳'],
+                ['other', '其他'],
+              ].map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setRejectCode(id)}
+                  className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                    rejectCode === id ? 'border-[#0d1a2d] bg-[#0d1a2d] text-white' : 'border-slate-200 bg-white text-slate-600'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <Textarea
               value={rejectReason}
               onChange={(event) => {
@@ -1922,6 +2026,15 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
                 }
               >
                 1 小時後
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 px-2 text-[11.5px]"
+                onClick={() => void fillNextSlot()}
+              >
+                下一個空白時段
               </Button>
               <Button
                 type="button"

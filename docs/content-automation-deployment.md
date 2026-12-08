@@ -333,3 +333,21 @@ PostgREST 回 400 → 程式忽略錯誤 → 角色回落成 `staff` → 後端 
 - `content-sources`：抓取端聚簇改用「標題＋摘要」前 3 候選與四關係判斷；合併事件時同步收斂稿件（搬導流→刪重複稿），不再只改 `event_id`。
 - 前端：`generateNow` 回傳 `{created, duplicate}`（重複時顯示「已併入既有事件」而不是錯誤）；稿件卡片未綁定單一組時顯示「全品牌組」。
 - 部署：migration → `content-social`／`content-sources`（`--use-api`）。驗證：自測 83/83、`dedupe_cleanup` 200（0 待清）、重複匯入 skipped=1、新建事件 1 篇稿 × 4 導流。
+
+### 2026-12-08 追加：移除舊每日生成欄位＋Stage 2 保險 job
+
+- 舊 `content_social_groups.daily_generation_limit` 已淘汰；分組每日量統一由 `daily_distribution_limit` 控制，站點主文量由 `daily_article_limit` 控制。
+- 新 migration `20261208170000_drop_content_social_group_daily_generation_limit.sql`：先把舊值回填到 `daily_distribution_limit`，再刪除舊 CHECK 與欄位。
+- `contentSocialPipeline`：主文建立／複用後 enqueue `derive_social_distributions`（`only_missing: true`），worker 只補 inline Stage 2 漏掉的分組。
+- **部署順序**：先部署新的 `content-social`／`content-worker` 與前端，確認舊欄位已無人 select／寫入，才套用 drop migration；不可先 drop，否則舊版 `list` 會失敗。
+
+#### 2026-12-08 執行紀錄
+
+| 項目 | 結果 |
+|---|---|
+| `content-social` | 部署 v87（不再 select 舊欄位；含 Stage 2 保險 job） |
+| `content-worker` | 部署 v42（`only_missing` 補缺分流） |
+| 前端 | production 部署 `dpl_CcmpErAVSDRxMcJreaneR5hdy4SU`，bundle 已無舊欄位 |
+| 備份 | `public._backup_content_social_groups_20261208`（3 列，含舊值）；函式 bundle 與 Vercel deployment 記錄在 `backups/pre-content-drop-20261208/` |
+| migration | `20261208170000` 已套用並寫入 history；`daily_generation_limit` 已移除，`daily_distribution_limit` 三組仍為 2 |
+| 還原驗證 | 於 transaction 內加回欄位＋CHECK＋回填舊值成功，rollback 後 production 仍為已移除狀態 |

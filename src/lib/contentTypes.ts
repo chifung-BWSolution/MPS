@@ -638,7 +638,13 @@ export interface ContentJobPayloads {
   generate_social: { event_id: string; dedupe_key?: string };
   delete_article: { article_id: string; reason?: string; dedupe_key?: string };
   enrich_social_post: { post_id: string; dedupe_key?: string };
-  derive_social_distributions: { article_id: string; group_ids?: string[]; stale_only?: boolean; dedupe_key?: string };
+  derive_social_distributions: {
+    article_id: string;
+    group_ids?: string[];
+    stale_only?: boolean;
+    only_missing?: boolean;
+    dedupe_key?: string;
+  };
 }
 
 export interface ContentLlmUsage {

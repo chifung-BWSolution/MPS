@@ -18,9 +18,10 @@
 | `promotion_plan` | 落地頁分析結果（anchor／angle／key_points／placement／avoid） |
 | `promotion_analyzed_at` | 最近一次成功分析時間 |
 | `promotion_analysis_error` | 最近一次分析失敗原因（成功後清空） |
-| `daily_generation_limit` | 每日最多生成幾篇；預設 2，`0` = 不限，上限 100 |
+| `daily_distribution_limit` | 每組每日最多承接幾篇主文改寫分流；`0` = 跟隨主站全部，預設 2，上限 100 |
+| `default_delay_minutes` | 分組排期相對主文的預設錯峰分鐘數 |
 
-組管理卡片會顯示：目標主站、推廣連結分析狀態、每日上限、今日已產篇數。
+組管理卡片會顯示：目標主站、推廣連結分析狀態、每日生成分流篇數、今日已承接篇數。
 
 ### 舊資料過渡
 
@@ -50,22 +51,24 @@
 ### 生成單位
 
 - 以前：一個熱點只有一篇稿，品牌組只是「誰會收到」的名單。
-- 現在：**一個熱點 × 一個品牌組各一篇稿**；不同組可有不同主站、推廣連結、每日上限。
-- DB 唯一鍵：`(event_id, group_id)`（只對兩欄都有值的 row）。
+- 現在（V2／V3）：**一個熱點 × 一個主站只產一篇主文**；同站多個賬號分組若都選中該熱點，共用這篇主文，再各自產出一份社媒分流。
+- 分流唯一鍵仍是 `(event_id, group_id)`（只對兩欄都有值的 row）。沒有社媒賬號的分組只參與選題與主文，不產分流。
 - 舊的 `group_id = null` 稿件保留為 legacy：仍視為「服務所有組」，只補導流，不再參與新生成。
 
-### 每日上限
+### 每日上限（V2 兩層）
 
-- `generateForEvent` 逐組檢查 `daily_generation_limit`；達到上限就跳過該組，其他組照常。
-- 全域安全上限 `DAILY_AUTO_POST_LIMIT = 30`（HKT 日界）；只防止失控爆量，不再是每組的主要控制。
+- 主站層 `content_sites.daily_article_limit`：每個主站每日最多從熱點生成幾篇**主文**；`0` = 不限。
+- 分組層 `content_social_groups.daily_distribution_limit`：每個分組每日最多承接幾篇主文改寫**分流**；`0` = 跟隨主站全部。
+- 舊的 `daily_generation_limit` 已移除；它不再控制產量，也不應在 UI 出現。
+- 全域安全上限 `DAILY_AUTO_POST_LIMIT = 30`（HKT 日界）；只防止失控爆量，不是每組的主要控制。
 - 手動「貼上熱點／立即生成」也計入今日篇數，但不檢查全域上限。
 - 手動生成有 100 秒時間預算；用不完的組別留待下一輪。
 
 ### 文章與文案
 
-- 組有 `target_site_id` 時，`contentSocialEnrich` 直接為該主站生成文章，不再要求 domain 命中。
-- 沒有指定主站時，沿用原本 active 站點 × domain 交集。
-- 同一個站被多個組指定時，會各自產生文章（內容可能相似）；這是「每組獨立」的預期代價。
+- 組有 `target_site_id` 時，Stage 1 為該主站生成一篇主文；同一熱點不會因多個分組再複製一篇主文。
+- 沒有命中主站標籤時不再退回全部 active 站。
+- 同一個站被多個組選中時，只產 1 篇主文，再按組別寫差異化分流。
 
 ---
 
@@ -81,6 +84,13 @@
 4. 全部通過 → 依狀態呼叫 `approve`＋`confirm` 或 `reschedule`，把網站文章排到同一時間。
 5. 更新社媒稿，並把預定網址寫進 IG／FB／Threads 文案。
 6. 到點：Beauty100 由 worker 自動發佈；社交目標同時轉「待手動發佈」，文案已帶連結。
+
+### Stage 2 保險 job
+
+主文建立／複用後，`contentSocialPipeline` 會 enqueue 一筆
+`derive_social_distributions`（30 秒後執行，`only_missing: true`）。
+inline Stage 2 若因 95 秒預算或單組 LLM 失敗而漏掉分組，worker 會只補缺的組；
+已存在的分流包不會被重寫，避免重複收費與覆蓋人工修改。
 
 手動／草稿站的網站文章不會被自動批准；UI 會標示「仍需人手處理」。
 
@@ -121,25 +131,20 @@ Framer／Shopify 沒有可靠的文章預填網址，所以是「複製內容＋
 
 ## 6. 部署
 
-1. 套 migration（依序）：
-   - `20261204100000_social_framer_and_asset_ttl.sql`（前置：`content_social_accounts.site_id`）
-   - `20261207150000_content_social_group_promotion.sql`
-   - `20261207160000_content_social_per_group_posts.sql`
-   - `20261207170000_content_site_manual_publish_url.sql`
-   - `20261207180000_content_social_group_daily_default.sql`（預設每日 2 篇／組）
-2. 部署 Edge Functions（`--use-api`）：
-   - `content-social`（analyze_promotion、per-group generation、review 串接）
-   - `content-publish`（preflight、reschedule、manual_publish）
-   - `content-worker`（stale job guard、manual_done guard）
-   - `content-sites`（manual_publish_url）
-3. 前端 build／部署。
+1. 先部署 Edge Functions 與前端（**不要先 drop 舊欄位**）：
+   - `content-social`（Stage 2 保險 job、移除 `daily_generation_limit` select）
+   - `content-worker`（`derive_social_distributions` 的 `only_missing`）
+   - 前端 build／部署（不再 select／寫入 `daily_generation_limit`）
+2. 套 migration（依序）：
+   - 既有：`20261204100000_social_framer_and_asset_ttl.sql`、`20261207150000_content_social_group_promotion.sql`、`20261207160000_content_social_per_group_posts.sql`、`20261207170000_content_site_manual_publish_url.sql`、`20261207180000_content_social_group_daily_default.sql`
+   - 最後：`20261208170000_drop_content_social_group_daily_generation_limit.sql`（先回填舊值，再 drop 欄位；**必須在舊 content-social／前端下線後才套**）。預設 `content-apply-migrations` 不會跑這支，需明示 `--only=20261208170000` 或 `--include-destructive`。
 4. 站點設定：
    - Beauty100：`adapter=beauty100`、`publish_mode=direct`、`status=active`、憑證已存、測試連線通過、至少一個欄目。
    - 選填「手動發佈後台網址」。
 5. 品牌組：
    - 選目標主站。
    - 填推廣連結 → 儲存 → 等分析完成。
-   - 設每日生成數量。
+   - 設每日生成分流篇數（`daily_distribution_limit`）。
 6. 跑：
    - `node scripts/content-selftest.mjs`
    - `node scripts/run-social-copy-test.ts`
@@ -152,8 +157,8 @@ Framer／Shopify 沒有可靠的文章預填網址，所以是「複製內容＋
 
 ## 7. 已知限制／風險
 
-- **跨組重複**：多個組指定同一個主站時，會各自產生文章，內容可能相似。
-- **模型成本**：每組各呼叫一次 Gemini；組越多成本越高。用 `daily_generation_limit` 控制。
+- **同站多組**：多個組指定同一個主站時，共用一篇主文，各自一份分流；不會各寫一篇主文。
+- **模型成本**：主文每站一篇；分流仍是每組一次改寫。用 `daily_distribution_limit` 與主站 `daily_article_limit` 控制。
 - **IG／FB／Threads 仍手動**：沒有發佈 API；「一起發佈」定義為同一排程時間＋文案預帶連結＋同時轉待手動。
 - **Framer 沒有文章 adapter**：只能手動複製＋開後台。
 - **推廣連結抓取**：已做基本 SSRF 防護與大小／timeout 限制，但沒有 DNS rebinding 防護；不要開放給不受信任的 URL 來源。

@@ -288,6 +288,24 @@ export function findNextPublishAt(
   return null;
 }
 
+/**
+ * 批准時帶入的下一個空白發佈時段。
+ * 已被主文佔用的 publish_at 會跳過，避免多篇撞在同一格。
+ */
+export function pickNextOpenSlot(input: {
+  cadence: ContentCadence | null | undefined;
+  timezone?: string | null;
+  occupiedIso?: readonly string[];
+  now?: Date;
+}): string | null {
+  return findNextPublishAt(
+    normalizeCadence(input.cadence),
+    input.timezone || 'Asia/Hong_Kong',
+    input.now ?? new Date(),
+    input.occupiedIso ?? [],
+  );
+}
+
 /** 供 planner job 判斷哪些既有 slot 不該被覆蓋（PRD §9.2.2 規則 4） */
 export function shouldPreserveSlot(slot: Pick<ContentSlot, 'status' | 'article_id'>): boolean {
   if (slot.article_id) return true;

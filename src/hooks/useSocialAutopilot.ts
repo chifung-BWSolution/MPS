@@ -1,14 +1,29 @@
 import { useCallback, useEffect, useState } from 'react';
 import { contentErrorMessage, invokeContentFunction } from '@/lib/contentApi.ts';
 
+export interface AutopilotRunSummary {
+  window_at?: string;
+  mode?: string;
+  scanned?: number;
+  selected?: number;
+  generated?: number;
+  failed?: number;
+  notes?: string | null;
+  rejected_by?: Record<string, number>;
+}
+
 export interface UseSocialAutopilotResult {
   enabled: boolean;
   updatedAt: string | null;
+  mode: 'shadow' | 'live';
+  nextWindowAt: string | null;
+  lastRun: AutopilotRunSummary | null;
   loading: boolean;
   acting: boolean;
   error: string | null;
   refresh: () => Promise<void>;
   setEnabled: (enabled: boolean) => Promise<void>;
+  setMode: (mode: 'shadow' | 'live') => Promise<void>;
 }
 
 const POLL_MS = 60_000;
@@ -20,18 +35,30 @@ const POLL_MS = 60_000;
 export function useSocialAutopilot(): UseSocialAutopilotResult {
   const [enabled, setEnabledState] = useState(true);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [mode, setModeState] = useState<'shadow' | 'live'>('shadow');
+  const [nextWindowAt, setNextWindowAt] = useState<string | null>(null);
+  const [lastRun, setLastRun] = useState<AutopilotRunSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      const status = await invokeContentFunction<{ enabled: boolean; updatedAt: string | null }>(
+      const status = await invokeContentFunction<{
+        enabled: boolean;
+        updatedAt: string | null;
+        mode?: 'shadow' | 'live';
+        nextWindowAt?: string;
+        lastRun?: AutopilotRunSummary | null;
+      }>(
         'content-social',
         { action: 'autopilot_status' },
       );
       setEnabledState(status.enabled !== false);
       setUpdatedAt(status.updatedAt ?? null);
+      setModeState(status.mode === 'live' ? 'live' : 'shadow');
+      setNextWindowAt(status.nextWindowAt ?? null);
+      setLastRun(status.lastRun ?? null);
       setError(null);
     } catch (thrown) {
       setError(contentErrorMessage(thrown));
@@ -69,5 +96,19 @@ export function useSocialAutopilot(): UseSocialAutopilotResult {
     [],
   );
 
-  return { enabled, updatedAt, loading, acting, error, refresh, setEnabled };
+  const setMode = useCallback(async (next: 'shadow' | 'live') => {
+    setActing(true);
+    try {
+      const status = await invokeContentFunction<{ mode?: 'shadow' | 'live' }>(
+        'content-social',
+        { action: 'set_autopilot', enabled, mode: next },
+      );
+      setModeState(status.mode === 'live' ? 'live' : 'shadow');
+      setError(null);
+    } finally {
+      setActing(false);
+    }
+  }, [enabled]);
+
+  return { enabled, updatedAt, mode, nextWindowAt, lastRun, loading, acting, error, refresh, setEnabled, setMode };
 }

@@ -61,7 +61,6 @@ export interface UseSocialDirectoryResult {
     description?: string | null;
     targetSiteId?: string | null;
     promotionUrl?: string | null;
-    dailyGenerationLimit?: number;
     groupTags?: readonly string[];
     groupAngleNote?: string | null;
     dailyDistributionLimit?: number;
@@ -198,7 +197,6 @@ export function useSocialDirectory(): UseSocialDirectoryResult {
       description?: string | null;
       targetSiteId?: string | null;
       promotionUrl?: string | null;
-      dailyGenerationLimit?: number;
       groupTags?: readonly string[];
       groupAngleNote?: string | null;
       dailyDistributionLimit?: number;

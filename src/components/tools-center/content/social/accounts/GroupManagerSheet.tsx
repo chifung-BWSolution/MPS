@@ -2,7 +2,7 @@
  * 「新建 / 管理分組」右側滑出抽屜（設計書 §四 模組 7；執行清單 UX-23）
  *
  * 取代原本 670 行的巨型 GroupEditorDialog，拆成 2 個頁籤：
- *   頁籤 1 基本與產稿規則：組名、說明、綁定官網、每日上限（1／3／5／不限）、推廣連結
+ *   頁籤 1 基本與產稿規則：組名、說明、綁定官網、每日生成分流篇數、推廣連結
  *   頁籤 2 成員帳號管理：**目前組內成員可直接 × 移出**、勾選加入現有帳號、
  *                         底部「＋ 找不到賬號？直接新建一個並加入」
  *
@@ -76,10 +76,8 @@ import {
   type SocialPlatformKey,
 } from '@/lib/contentSocialGenerate.ts';
 import {
-  SOCIAL_DAILY_GENERATION_MAX,
   SOCIAL_PROMOTION_URL_MAX,
   delayMinutesLabel,
-  normalizeDailyGenerationLimit,
   normalizeDelayMinutes,
   normalizeDistributionLimit,
   normalizePromotionUrl,
@@ -110,15 +108,13 @@ import {
   MUTED,
   unifiedConnection,
 } from './socialAccountsUi';
-
-const LIMIT_PRESETS = [1, 3, 5, 0];
+import { GroupProfileFields } from './GroupProfileFields';
 
 export interface GroupManagerSubmitPayload {
   renameTo?: string;
   description?: string;
   targetSiteId?: string | null;
   promotionUrl?: string | null;
-  dailyGenerationLimit?: number;
   /** V2：分組自訂切角標籤（清洗後；不含主站固定標籤） */
   groupTags?: string[];
   /** V2：分組受眾人設與口吻補充 */
@@ -174,7 +170,6 @@ export function GroupManagerSheet({
   const [description, setDescription] = useState(group.description ?? '');
   const [targetSiteId, setTargetSiteId] = useState(group.target_site_id ?? '');
   const [promotionUrl, setPromotionUrl] = useState(group.promotion_url ?? '');
-  const [dailyLimit, setDailyLimit] = useState(String(group.daily_generation_limit ?? 0));
   // V2：分組標籤與分流規則
   const [groupTags, setGroupTags] = useState<string[]>(group.group_tags ?? []);
   const [angleNote, setAngleNote] = useState(group.group_angle_note ?? '');
@@ -208,7 +203,6 @@ export function GroupManagerSheet({
     setDescription(group.description ?? '');
     setTargetSiteId(group.target_site_id ?? '');
     setPromotionUrl(group.promotion_url ?? '');
-    setDailyLimit(String(group.daily_generation_limit ?? 0));
     setGroupTags(group.group_tags ?? []);
     setAngleNote(group.group_angle_note ?? '');
     setDistributionLimit(String(group.daily_distribution_limit ?? 0));
@@ -227,7 +221,7 @@ export function GroupManagerSheet({
     setError('');
     setRemovedIds(new Set());
     setBusy(false);
-  }, [open, group.id, initialTab, group.name, group.description, group.target_site_id, group.promotion_url, group.daily_generation_limit, group.group_tags, group.group_angle_note, group.daily_distribution_limit, group.default_delay_minutes]);
+  }, [open, group.id, initialTab, group.name, group.description, group.target_site_id, group.promotion_url, group.group_tags, group.group_angle_note, group.daily_distribution_limit, group.default_delay_minutes]);
 
   // V2：載入 group_angle 標籤字典（推薦切角）；失敗就用 FALLBACK_GROUP_ANGLE_TAGS
   useEffect(() => {
@@ -343,7 +337,6 @@ export function GroupManagerSheet({
 
   const promotion = promotionStatus(group);
   const planSummary = promotionPlanSummary(group.promotion_plan);
-  const currentLimit = normalizeDailyGenerationLimit(dailyLimit);
 
   // ---- V2：主站固定標籤 / 分組標籤 / 分流規則 ----
   const selectedSite = useMemo(
@@ -486,7 +479,6 @@ export function GroupManagerSheet({
       return;
     }
     const promotionChanged = (nextPromotionUrl ?? null) !== (group.promotion_url ?? null);
-    const dailyLimitChanged = currentLimit !== normalizeDailyGenerationLimit(group.daily_generation_limit);
     const nextGroupTags = sanitizeGroupTags(primaryTag, groupTags);
     const storedGroupTags = group.group_tags ?? [];
     const tagsChanged =
@@ -504,7 +496,6 @@ export function GroupManagerSheet({
       !descriptionChanged &&
       !targetSiteChanged &&
       !promotionChanged &&
-      !dailyLimitChanged &&
       !rulesChanged &&
       addAccountIds.length === 0 &&
       createRows.length === 0
@@ -548,7 +539,6 @@ export function GroupManagerSheet({
         description: descriptionChanged ? trimmedDescription : undefined,
         ...(targetSiteChanged ? { targetSiteId: nextTargetSiteId } : {}),
         ...(promotionChanged ? { promotionUrl: nextPromotionUrl } : {}),
-        ...(dailyLimitChanged ? { dailyGenerationLimit: currentLimit } : {}),
         ...(rulesChanged
           ? {
               groupTags: nextGroupTags,
@@ -565,11 +555,10 @@ export function GroupManagerSheet({
       if (renameTo) parts.push('名稱已更新');
       if (descriptionChanged) parts.push('說明已更新');
       if (targetSiteChanged) parts.push('主站綁定已更新');
-      if (dailyLimitChanged) parts.push('每日上限已更新');
       if (promotionChanged) parts.push('推廣連結已更新');
       if (tagsChanged) parts.push('分組標籤已更新');
       if (angleNoteChanged) parts.push('分流角度補充已更新');
-      if (distributionLimitChanged) parts.push('每日分流上限已更新');
+      if (distributionLimitChanged) parts.push('每日生成分流篇數已更新');
       if (delayChanged) parts.push('預設錯峰已更新');
       if (result.added > 0) parts.push(`加入 ${result.added} 個賬號`);
       if (result.created > 0) parts.push(`新增 ${result.created} 個賬號`);
@@ -628,7 +617,9 @@ export function GroupManagerSheet({
             {inGroup.length} 個成員
             {group.target_site_id ? ' · 已綁定主站' : ' · 尚未綁定主站（不參與自動生成）'}
             {primaryTag ? ` · 🔒 ${primaryTag}` : ''}
-            {currentLimit > 0 ? ` · 每日最多 ${currentLimit} 篇` : ' · 每日不限篇數'}
+            {currentDistributionLimit > 0
+              ? ` · 每日生成分流 ${currentDistributionLimit} 篇`
+              : ' · 每日生成分流跟隨主站'}
           </SheetDescription>
           <div className="flex gap-1 pt-1">
             {([
@@ -857,6 +848,8 @@ export function GroupManagerSheet({
                 </div>
               </section>
 
+              <GroupProfileFields group={group} canWrite={canWrite} />
+
               <FormField label="說明" hint="選填（分組用途備註，不影響 AI）">
                 <Textarea
                   value={description}
@@ -869,48 +862,11 @@ export function GroupManagerSheet({
                 />
               </FormField>
 
-              <div>
-                <p className="text-[12px] font-semibold text-slate-600">每日最多自動產幾篇</p>
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  {LIMIT_PRESETS.map((value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      disabled={!canWrite}
-                      onClick={() => setDailyLimit(String(value))}
-                      className={cn(
-                        'rounded-md border px-2.5 py-1 text-[11.5px] font-semibold transition-colors',
-                        currentLimit === value
-                          ? 'border-teal-600 bg-teal-600 text-white'
-                          : 'border-slate-200 bg-white text-slate-600 hover:border-teal-300',
-                      )}
-                    >
-                      {value === 0 ? '不限' : `${value} 篇`}
-                    </button>
-                  ))}
-                  <Input
-                    type="number"
-                    min={0}
-                    max={SOCIAL_DAILY_GENERATION_MAX}
-                    value={dailyLimit}
-                    disabled={!canWrite}
-                    onChange={(event) => setDailyLimit(event.target.value)}
-                    className="h-7 w-[76px] bg-white text-[11.5px]"
-                    aria-label="自訂每日上限"
-                  />
-                </div>
-                <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
-                  今日已產 {group.today_post_count ?? 0}
-                  {currentLimit > 0 ? ` / ${currentLimit}` : ''} 篇
-                  {currentLimit > 0 ? '；到上限後當天不再自動產稿（手動貼熱點仍可）。' : '；不設上限。'}
-                </p>
-              </div>
-
-              {/* V2：每日分流上限＋預設錯峰 */}
+              {/* V2：每組每日生成分流篇數＋預設錯峰 */}
               <section className="rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-3">
-                <p className="text-[12px] font-semibold text-[#0d1a2d]">每日分流上限</p>
+                <p className="text-[12px] font-semibold text-[#0d1a2d]">每日生成分流篇數</p>
                 <p className="mt-0.5 text-[10.5px] leading-relaxed text-muted-foreground">
-                  控制本組每天最多承接幾篇主文來改寫社媒分流（依熱點評分高到低排序）。
+                  本組每天最多從主文改寫幾篇社媒分流；0 = 跟隨主站全部（主文不足時以實際篇數為準）。
                 </p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   <button
@@ -924,9 +880,9 @@ export function GroupManagerSheet({
                         : 'border-slate-200 bg-white text-slate-600 hover:border-teal-300',
                     )}
                   >
-                    跟隨主站全部
+                    跟隨主站
                   </button>
-                  {[1, 2, 3].map((value) => (
+                  {[1, 2, 3, 5].map((value) => (
                     <button
                       key={value}
                       type="button"
@@ -942,20 +898,25 @@ export function GroupManagerSheet({
                       {value} 篇
                     </button>
                   ))}
-                  <Input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={distributionLimit}
-                    disabled={!canWrite}
-                    onChange={(event) => setDistributionLimit(event.target.value)}
-                    className="h-7 w-[76px] bg-white text-[11.5px]"
-                    aria-label="自訂每日分流上限"
-                  />
-                  <span className="text-[10.5px] text-muted-foreground">
-                    {currentDistributionLimit === 0 ? '跟隨主站全部' : `每日最多 ${currentDistributionLimit} 篇`}
-                  </span>
+                  <div className="flex items-center gap-1">
+                    <Input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={distributionLimit}
+                      disabled={!canWrite}
+                      onChange={(event) => setDistributionLimit(event.target.value)}
+                      className="h-7 w-[76px] bg-white text-[11.5px]"
+                      aria-label="自訂每日生成分流篇數"
+                    />
+                    <span className="text-[10.5px] text-muted-foreground">篇</span>
+                  </div>
                 </div>
+                <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
+                  今日已承接 {group.today_post_count ?? 0} 篇分流
+                  {currentDistributionLimit > 0 ? `；上限 ${currentDistributionLimit} 篇` : '；跟隨主站全部'}
+                  。
+                </p>
 
                 <p className="mt-2.5 text-[12px] font-semibold text-[#0d1a2d]">預設錯峰時間</p>
                 <p className="mt-0.5 text-[10.5px] leading-relaxed text-muted-foreground">
@@ -1055,6 +1016,7 @@ export function GroupManagerSheet({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-[12.5px] font-bold text-[#0d1a2d]">
                     目前組內成員（{inGroup.length}）
+                    <span className="ml-1 font-normal text-slate-400">選填：不綁定也能做官網選題</span>
                   </h3>
                   <span className="text-[10.5px] text-slate-400">按 × 立即移出本組</span>
                 </div>

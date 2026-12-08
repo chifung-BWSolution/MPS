@@ -195,6 +195,7 @@
    - 該主站下 `archived=false`、`target_site_id=site`、有可用帳號的組；`daily_distribution_limit > 0` 時控制今日承接數（以 `content_social_posts.created_at` HKT 當日、`article_id IS NOT NULL` 計）。
    - 每組呼叫 `deriveGroupSocialCopies`，寫 `content_social_posts(article_id, group_id, event_id, tags_snapshot, is_stale=false)` + `content_social_targets`。
    - 同時最多處理 1 個事件（沿用 auto_tick 現行節流）；`create_event` 同步等待全程，總時限 110 秒，超時未完成的分組留給 `derive_for_article` 或下次 tick，不得拋出半套錯誤。
+   - 主文建立／複用後 enqueue `content_jobs(type='derive_social_distributions', payload={article_id, dedupe_key:'derive:{articleId}', only_missing:true})`；worker 只補缺的組，inline Stage 2 已建立的組不重寫。
 4. **回傳**：`create_event` / `generate_now` 仍回 `{ event, posts[] }`（posts 為新分流包的 `SocialPostView`，`article_id` 有值）；新增 `articles[]` 方便前端提示，可選。
 5. **舊 `enrich_social_post`**：新流程不再排入；`content-worker` 既有 handler 保留讀舊 job，不刪。
 

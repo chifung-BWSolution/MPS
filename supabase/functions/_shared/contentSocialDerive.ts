@@ -209,8 +209,11 @@ async function loadGroups(db: Db, article: ArticleRow, groupIds?: string[]): Pro
     .eq("target_site_id", article.site_id)
     .eq("archived", false)
     .order("name", { ascending: true });
-  const ids = (groupIds ?? []).map((id) => text(id)).filter(Boolean);
-  if (ids.length > 0) query = query.in("id", ids);
+  if (groupIds) {
+    const ids = groupIds.map((id) => text(id)).filter(Boolean);
+    if (ids.length === 0) return [];
+    query = query.in("id", ids);
+  }
   const { data, error } = await query;
   if (error) {
     throw new SocialDeriveError(500, "db_error", `讀取社媒分組失敗：${error.message}`);

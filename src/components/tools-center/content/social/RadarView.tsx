@@ -7,8 +7,8 @@
  *   - 主按鈕 `✨ 幫我寫稿`；寫完直接 `去審核稿件 →`（Toast 也可一鍵直達）。
  */
 
-import { useMemo, useState } from 'react';
-import { Eye, FileUp, Plus, RefreshCw, Search, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Eye, FileUp, Plus, RefreshCw, Search, Settings2, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -30,6 +30,8 @@ import { ContentStatusPill } from '../shell/ContentStatusPill';
 import { RadarCsvImportDialog } from './RadarCsvImportDialog';
 import { QuickPasteHotspotDialog } from './QuickPasteHotspotDialog';
 import { relativeFromNow } from './socialStatus';
+import { SourceSettingsSheet } from './SourceSettingsSheet';
+import { invokeContentFunction } from '@/lib/contentApi.ts';
 
 type StatusFilter = 'all' | 'open' | 'used';
 type SortBy = 'newest' | 'heat' | 'score';
@@ -92,8 +94,32 @@ export function RadarView({ navigate }: ContentViewProps) {
   const [sortBy, setSortBy] = useState<SortBy>('newest');
   const [pasteOpen, setPasteOpen] = useState(false);
   const [csvOpen, setCsvOpen] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [matchByEvent, setMatchByEvent] = useState<Record<string, { score: number; status: string; reason: string | null }[]>>({});
   const [expandedSummary, setExpandedSummary] = useState<ReadonlySet<string>>(new Set());
   const [justGenerated, setJustGenerated] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    void invokeContentFunction<{ matches: { event_id: string; score: number; status: string; reason: string | null }[] }>(
+      'content-social',
+      { action: 'list_event_matches', limit: 200 },
+    ).then((result) => {
+      if (cancelled) return;
+      const next: Record<string, { score: number; status: string; reason: string | null }[]> = {};
+      for (const match of result.matches ?? []) {
+        const list = next[match.event_id] ?? [];
+        list.push({ score: Number(match.score) || 0, status: match.status, reason: match.reason });
+        next[match.event_id] = list;
+      }
+      setMatchByEvent(next);
+    }).catch(() => {
+      if (!cancelled) setMatchByEvent({});
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [data?.events]);
 
   const events = useMemo(
     () => (data?.events ?? []).filter((event) => event.status !== 'ignored'),
@@ -339,6 +365,11 @@ export function RadarView({ navigate }: ContentViewProps) {
                       {relativeFromNow(event.created_at)}
                     </span>
                     {event.post_count > 0 && <span>已寫過 {event.post_count} 次</span>}
+                    {(matchByEvent[event.id] ?? []).slice(0, 2).map((match) => (
+                      <span key={`${match.status}-${match.score}`} title={match.reason ?? ''} className="text-teal-700">
+                        {match.status === 'pending_confirm' ? '待確認' : match.status === 'rejected' ? '落選' : match.status === 'generated' || match.status === 'selected' ? '已入選' : '未匹配'} {Math.round(match.score)}分
+                      </span>
+                    ))}
                   </div>
                 </div>
 
@@ -384,6 +415,9 @@ export function RadarView({ navigate }: ContentViewProps) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setSourcesOpen(true)}>
+            <Settings2 size={13} /> 來源設定
+          </Button>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setCsvOpen(true)}>
             <FileUp size={13} /> 批次匯入
           </Button>
@@ -457,6 +491,7 @@ export function RadarView({ navigate }: ContentViewProps) {
 
       {renderBody()}
 
+      <SourceSettingsSheet open={sourcesOpen} onOpenChange={setSourcesOpen} />
       <QuickPasteHotspotDialog
         open={pasteOpen}
         onOpenChange={setPasteOpen}

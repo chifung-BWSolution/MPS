@@ -2,7 +2,7 @@
  * 站點詳情（M1-10、PRD §8.2.2、§9.1）
  *
  * 3 個分頁：基本與發佈設定／連線健康／網站文章與關鍵字。
- *   - 基本與發佈設定：上層是日常營運（狀態、上線方式、主站固定標籤、每日主文上限、
+ *   - 基本與發佈設定：上層是日常營運（狀態、上線方式、主站固定標籤、每日生成主文篇數、
  *     選題適配規則、預設推廣連結、更新頻率、分類欄目、品牌語氣）；
  *     下層「進階與技術設定」預設折疊，收納網站串接、憑證、SEO 範本與風格分析。
  *   - 連線健康：大字白話狀態、立即重新測試、最近檢查紀錄。
@@ -654,13 +654,16 @@ interface SettingsDraft {
   notes: string;
   /** V2：主站固定標籤（單選、必填） */
   primary_tag: string;
-  /** V2：每日主文自動上限（0 = 不限） */
+  /** V2：每日生成主文篇數（0 = 不限） */
   daily_article_limit: number;
   /** V2：選題適配規則（選填） */
   site_fit_rules: string;
   /** V2：站點預設推廣連結（選填，僅官網主文用） */
   default_promotion_url: string;
 }
+
+/** 與分組一致的每日生成篇數快捷選項；0 = 不限。 */
+const DAILY_ARTICLE_PRESETS = [1, 3, 5, 0] as const;
 
 function toSettingsDraft(site: ContentSiteWithProfile): SettingsDraft {
   return {
@@ -939,7 +942,7 @@ function SettingsTab({
         preserveDomains: site.domains.length > 0,
       });
       toast.success('站點設定已儲存', {
-        description: `主站固定標籤：🔒 ${primaryTag}；每日主文上限：${
+        description: `主站固定標籤：🔒 ${primaryTag}；每日生成主文篇數：${
           draft.daily_article_limit > 0 ? `${draft.daily_article_limit} 篇` : '不限'
         }`,
       });
@@ -1060,29 +1063,53 @@ function SettingsTab({
         </div>
 
         <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
-          <Field label="每日主文自動上限" hint="每天從熱點自動生成幾篇主文；0 = 不限（預設 3）">
-            <div className="flex items-center gap-2">
-              <Input
-                type="number"
-                min={0}
-                max={50}
-                step={1}
-                value={draft.daily_article_limit}
-                disabled={!canManageSites}
-                onChange={(event) => {
-                  const parsed = Number(event.target.value);
-                  update(
-                    'daily_article_limit',
-                    Number.isFinite(parsed) ? Math.min(50, Math.max(0, Math.trunc(parsed))) : 0,
-                  );
-                }}
-                className="h-9 w-24 bg-white text-[13px]"
-                aria-label="每日主文自動上限"
-              />
-              <span className="text-[11.5px] text-muted-foreground">
-                {draft.daily_article_limit > 0 ? `每日最多 ${draft.daily_article_limit} 篇` : '不限篇數'}
-              </span>
+          <Field
+            label="每日生成主文篇數"
+            hint="主站每天從熱點自動生成幾篇主文；分組再從這些主文改寫分流。0 = 不限（預設 3）"
+          >
+            <div className="flex flex-wrap items-center gap-1.5">
+              {DAILY_ARTICLE_PRESETS.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  disabled={!canManageSites}
+                  onClick={() => update('daily_article_limit', value)}
+                  className={cn(
+                    'rounded-md border px-2.5 py-1 text-[11.5px] font-semibold transition-colors',
+                    draft.daily_article_limit === value
+                      ? 'border-teal-600 bg-teal-600 text-white'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-teal-300',
+                  )}
+                >
+                  {value === 0 ? '不限' : `${value} 篇`}
+                </button>
+              ))}
+              <div className="flex items-center gap-1">
+                <Input
+                  type="number"
+                  min={0}
+                  max={50}
+                  step={1}
+                  value={draft.daily_article_limit}
+                  disabled={!canManageSites}
+                  onChange={(event) => {
+                    const parsed = Number(event.target.value);
+                    update(
+                      'daily_article_limit',
+                      Number.isFinite(parsed) ? Math.min(50, Math.max(0, Math.trunc(parsed))) : 0,
+                    );
+                  }}
+                  className="h-8 w-[76px] bg-white text-[12px]"
+                  aria-label="自訂每日生成主文篇數"
+                />
+                <span className="text-[10.5px] text-muted-foreground">篇</span>
+              </div>
             </div>
+            <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
+              {draft.daily_article_limit > 0
+                ? `每日最多 ${draft.daily_article_limit} 篇主文；分組再按各自的「每日生成分流篇數」承接。`
+                : '不限主文篇數；分組仍按各自的「每日生成分流篇數」承接。'}
+            </p>
           </Field>
           <Field label="站點預設推廣連結（選填）" hint="僅注入官網主文；分組推廣連結請在分組設定，不會互相污染">
             <Input

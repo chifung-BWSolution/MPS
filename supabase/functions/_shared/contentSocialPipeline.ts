@@ -42,6 +42,7 @@ import {
   zonedWallTimeToUtc,
 } from "../../../src/lib/contentFormat.ts";
 import { emptyMediaManifest, parseEditorialProfile } from "../../../src/lib/contentDomains.ts";
+import { buildDeriveSocialDistributionsJobPayload } from "../../../src/lib/contentSocialJobs.ts";
 import type { ContentBrief } from "../../../src/lib/contentTypes.ts";
 
 type Db = ReturnType<typeof serviceClient>;
@@ -85,6 +86,12 @@ export interface PipelineResult {
 export interface GenerateForEventV2Options {
   /** 手動指定主站；未帶 = 依熱點標籤自動選站 */
   siteIds?: string[];
+  /**
+   * 選題窗口指定的分組。
+   * 省略＝該主站符合每日上限的分組都可派發。
+   * 空陣列＝只產主文，不派分流。
+   */
+  selectedGroupIds?: string[];
   /** 本次最多寫入幾篇分流包（軟上限，主要給 auto_tick 的每日預算用） */
   maxPosts?: number;
   /** 時間預算（epoch ms）：超時未完成的分組留給 derive_for_article 或下次 tick */
@@ -208,7 +215,7 @@ async function loadMatchedTags(db: Db, event: PipelineEvent): Promise<string[] |
 /**
  * 選出這次要產主文的站點：
  *   - 手動 siteIds：只處理指定站（必須是 active 且有 primary_tag）
- *   - 自動：matched_tags 為空時先 LLM 分類並回寫；沒有命中就退回全部 active 站
+ *   - 自動：依 matched_tags／分類結果對主站標籤；沒有命中就回空陣列，不再塞給全部站
  */
 async function resolveTargetSites(
   db: Db,
@@ -234,8 +241,8 @@ async function resolveTargetSites(
         activeTags,
       );
     } catch (error) {
-      warnings.push(`主站標籤分類失敗，改為全部 active 站：${error instanceof Error ? error.message : String(error)}`);
-      matched = [];
+      warnings.push(`主站標籤分類失敗，已跳過：${error instanceof Error ? error.message : String(error)}`);
+      return { sites: [], warnings };
     }
     if (matched.length > 0) {
       // 回寫分類結果：下一次 auto_tick／雷達不必再花一次 Token
@@ -250,9 +257,16 @@ async function resolveTargetSites(
   }
 
   const tags = new Set((matched ?? []).map((tag) => text(tag)).filter(Boolean));
-  const pool = tags.size > 0 ? sites.filter((site) => tags.has(site.primary_tag)) : sites;
-  // matched_tags 有值但沒有任何站命中（例如站點標籤剛被改掉）→ 退回全部 active 站
-  return { sites: pool.length > 0 ? pool : sites, warnings };
+  if (tags.size === 0) {
+    warnings.push("熱點沒有命中任何主站標籤，已跳過");
+    return { sites: [], warnings };
+  }
+  const pool = sites.filter((site) => tags.has(site.primary_tag));
+  if (pool.length === 0) {
+    warnings.push("命中的標籤沒有對應的 active 主站，已跳過");
+    return { sites: [], warnings };
+  }
+  return { sites: pool, warnings };
 }
 
 /** 站點今日已建立的熱點主文數（HKT 日界，不含已刪除）。 */
@@ -439,6 +453,38 @@ function kickArticleMedia(articleId: string): void {
 }
 
 /**
+ * Stage 2 保險：主文建立／複用後排一個 `derive_social_distributions` job。
+ * inline Stage 2 若因 95 秒預算或單組 LLM 失敗而漏組，worker 會用 only_missing
+ * 只補缺的組，不會重寫已存在的分流包。排 job 失敗不可阻擋主文產出。
+ */
+async function enqueueDeriveDistributionsJob(
+  db: Db,
+  articleId: string,
+  groupIds?: string[],
+): Promise<void> {
+  try {
+    const { error } = await db.from("content_jobs").insert({
+      type: "derive_social_distributions",
+      payload: buildDeriveSocialDistributionsJobPayload(articleId, groupIds),
+      status: "queued",
+      run_at: new Date(Date.now() + 30_000).toISOString(),
+      max_attempts: 3,
+    });
+    if (error && String((error as { code?: string }).code ?? "") !== "23505") {
+      console.warn(
+        `[content-social-pipeline] enqueue derive job 失敗（${articleId}）：${error.message}`,
+      );
+    }
+  } catch (error) {
+    console.warn(
+      `[content-social-pipeline] enqueue derive job 例外（${articleId}）：${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+}
+
+/**
  * 流水線主入口：回傳本次建立／複用的主文與新分流包資料列。
  * 單一站或單一組失敗只記 skipped/warnings，不讓整批回滾。
  */
@@ -449,10 +495,26 @@ export async function generateForEventV2(
 ): Promise<PipelineResult> {
   const skipped: PipelineSkippedSite[] = [];
   const warnings: string[] = [];
+  let requestedSiteIds = options.siteIds;
+  if ((!requestedSiteIds || requestedSiteIds.length === 0) && options.selectedGroupIds && options.selectedGroupIds.length > 0) {
+    const { data: groupRows, error: groupError } = await db
+      .from("content_social_groups")
+      .select("target_site_id")
+      .in("id", options.selectedGroupIds);
+    if (groupError) {
+      warnings.push(`讀取選中分組的主站失敗：${groupError.message}`);
+    } else {
+      requestedSiteIds = [...new Set(
+        ((groupRows ?? []) as { target_site_id: string | null }[])
+          .map((row) => text(row.target_site_id))
+          .filter(Boolean),
+      )];
+    }
+  }
   const { sites: matchedSites, warnings: siteWarnings } = await resolveTargetSites(
     db,
     event,
-    options.siteIds,
+    requestedSiteIds,
   );
   warnings.push(...siteWarnings);
   if (matchedSites.length === 0) {
@@ -657,6 +719,8 @@ export async function generateForEventV2(
   // ---------- Stage 2：分組分流 ----------
   const postIds: string[] = [];
   const siteById = new Map(fitSites.map((site) => [site.id, site]));
+  /** undefined＝該主站全部分組；[]＝只留主文 */
+  const derivePlan = new Map<string, string[] | undefined>();
   for (const article of articles) {
     if (options.maxPosts != null && postIds.length >= options.maxPosts) break;
     if (options.deadlineAt && Date.now() >= options.deadlineAt) break;
@@ -664,18 +728,26 @@ export async function generateForEventV2(
     if (!site) continue;
     try {
       const allowedGroups = await resolveDerivableGroupIds(db, site.id, dayStart);
-      if (allowedGroups && allowedGroups.length === 0) {
+      const selectedIds = options.selectedGroupIds;
+      const narrowed = selectedIds
+        ? selectedIds.filter((id) => !allowedGroups || allowedGroups.includes(id))
+        : allowedGroups;
+      if (narrowed && narrowed.length === 0) {
         skipped.push({
           site_id: site.id,
           site_name: site.name,
-          reason: "daily_distribution_limit（全部分組已達今日上限）",
+          reason: selectedIds
+            ? "選中的分組今日已達承接上限，只保留主文"
+            : "daily_distribution_limit（全部分組已達今日上限）",
         });
+        derivePlan.set(article.article_id, []);
         continue;
       }
+      derivePlan.set(article.article_id, narrowed ?? undefined);
       const result = await deriveForArticle(db, {
         article_id: article.article_id,
         only_missing: true,
-        ...(allowedGroups ? { group_ids: allowedGroups } : {}),
+        ...(narrowed ? { group_ids: narrowed } : {}),
         deadlineAt: options.deadlineAt,
       });
       warnings.push(...result.warnings);
@@ -703,6 +775,12 @@ export async function generateForEventV2(
       continue;
     }
     posts.push(...((data ?? []) as Record<string, unknown>[]));
+  }
+
+  // 保險：即使 inline Stage 2 因 deadline／LLM 失敗漏組，worker 仍會補齊缺的分流包。
+  for (const articleId of [...new Set(articleIds)]) {
+    const planned = derivePlan.has(articleId) ? derivePlan.get(articleId) : options.selectedGroupIds;
+    await enqueueDeriveDistributionsJob(db, articleId, planned);
   }
 
   // 熱點至少產出一篇主文 → 轉 used，避免 auto_tick 重複掃描（與舊流程語義一致）

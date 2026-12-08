@@ -33,7 +33,6 @@ import {
   type SocialLoginStatus,
 } from './contentSocialGroups.ts';
 import {
-  normalizeDailyGenerationLimit,
   normalizeDelayMinutes,
   normalizeDistributionLimit,
   normalizePromotionUrl,
@@ -59,8 +58,9 @@ import type {
 
 const GROUP_COLUMNS =
   'id, name, description, archived, target_site_id, promotion_url, promotion_plan, ' +
-  'promotion_analyzed_at, promotion_analysis_error, daily_generation_limit, ' +
+  'promotion_analyzed_at, promotion_analysis_error, ' +
   'group_tags, group_angle_note, daily_distribution_limit, default_delay_minutes, ' +
+  'autopilot_level, include_keywords, exclude_keywords, relevance_threshold, example_urls, ' +
   'created_at, updated_at';
 const ACCOUNT_COLUMNS =
   'id, brand_id, platform, handle, display_name, login_status, last_checked_at, archived, notes, site_id, created_at, updated_at, ' +
@@ -167,7 +167,6 @@ export interface SocialGroupEditorPatch {
   description?: string | null;
   targetSiteId?: string | null;
   promotionUrl?: string | null;
-  dailyGenerationLimit?: number;
   /** V2：分組自訂切角標籤（主站固定標籤會自動剔除） */
   groupTags?: readonly string[];
   /** V2：分組受眾人設與口吻補充 */
@@ -178,6 +177,11 @@ export interface SocialGroupEditorPatch {
   defaultDelayMinutes?: number;
   /** V2：儲存後把該組待審分流包標記為建議重寫（走 content-social:update_group） */
   markStale?: boolean;
+  autopilotLevel?: number;
+  includeKeywords?: readonly string[];
+  excludeKeywords?: readonly string[];
+  relevanceThreshold?: number;
+  exampleUrls?: readonly string[];
 }
 
 /** 讀取站點當下的主站固定標籤；查不到回空字串（分組標籤清洗仍可運作）。 */
@@ -209,7 +213,6 @@ export async function createSocialGroup(input: {
   description?: string | null;
   targetSiteId?: string | null;
   promotionUrl?: string | null;
-  dailyGenerationLimit?: number;
   groupTags?: readonly string[];
   groupAngleNote?: string | null;
   dailyDistributionLimit?: number;
@@ -230,9 +233,6 @@ export async function createSocialGroup(input: {
       description: (input.description ?? '').trim() || null,
       target_site_id: targetSiteId,
       promotion_url: promotionUrl,
-      ...(input.dailyGenerationLimit !== undefined
-        ? { daily_generation_limit: normalizeDailyGenerationLimit(input.dailyGenerationLimit) }
-        : {}),
       ...(groupTags !== undefined ? { group_tags: groupTags } : {}),
       ...(input.groupAngleNote !== undefined
         ? { group_angle_note: (input.groupAngleNote ?? '').trim() || null }
@@ -260,9 +260,6 @@ export async function updateSocialGroup(
   if (patch.targetSiteId !== undefined) {
     payload.target_site_id = (patch.targetSiteId ?? '').trim() || null;
   }
-  if (patch.dailyGenerationLimit !== undefined) {
-    payload.daily_generation_limit = normalizeDailyGenerationLimit(patch.dailyGenerationLimit);
-  }
   if (patch.dailyDistributionLimit !== undefined) {
     payload.daily_distribution_limit = normalizeDistributionLimit(patch.dailyDistributionLimit);
   }
@@ -280,6 +277,19 @@ export async function updateSocialGroup(
         : await fetchGroupTargetSiteId(groupId);
     const primaryTag = siteId ? await fetchSitePrimaryTag(siteId) : '';
     payload.group_tags = sanitizeGroupTags(primaryTag, patch.groupTags);
+  }
+  if (patch.autopilotLevel !== undefined) {
+    const level = Math.trunc(Number(patch.autopilotLevel));
+    payload.autopilot_level = level === 0 || level === 1 ? level : 2;
+  }
+  if (patch.includeKeywords !== undefined) payload.include_keywords = [...patch.includeKeywords];
+  if (patch.excludeKeywords !== undefined) payload.exclude_keywords = [...patch.excludeKeywords];
+  if (patch.relevanceThreshold !== undefined) {
+    const threshold = Math.trunc(Number(patch.relevanceThreshold));
+    payload.relevance_threshold = Number.isFinite(threshold) ? Math.max(0, Math.min(100, threshold)) : 60;
+  }
+  if (patch.exampleUrls !== undefined) {
+    payload.example_urls = [...patch.exampleUrls].filter((url) => /^https?:\/\//i.test(url)).slice(0, 3);
   }
   if (patch.promotionUrl !== undefined) {
     const raw = (patch.promotionUrl ?? '').trim();

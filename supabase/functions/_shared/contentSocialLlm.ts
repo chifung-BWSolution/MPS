@@ -689,8 +689,8 @@ export async function scoreSocialTopics(
   if (list.length === 0) return new Map();
 
   const prompt = [
-    "你是香港美妝時尚媒體的內容總編。請為以下熱點評分 0–100。",
-    "評分考慮：與香港美妝／時尚讀者的相關度、新聞價值與時效、標題可發揮度與點擊潛力、品牌安全與事實可核實性。",
+    "你是繁體中文（香港）媒體的內容總編。請為以下熱點評分 0–100。",
+    "評分考慮：與香港讀者的相關度、新聞價值與時效、標題可發揮度與點擊潛力、品牌安全與事實可核實性。",
     "只回傳 JSON：{\"scores\":[{\"id\":\"...\",\"score\":87}]}；不要 markdown，不要解釋。",
     "熱點：",
     ...list.map((event) =>
@@ -761,6 +761,155 @@ export async function scoreSocialTopics(
   }
 
   throw lastError ?? new SocialLlmError("score_failed", "Gemini 話題評分失敗");
+}
+
+export interface GroupRelevanceProfile {
+  id: string;
+  name: string;
+  primaryTag?: string | null;
+  groupTags?: readonly string[];
+  includeKeywords?: readonly string[];
+  excludeKeywords?: readonly string[];
+  angleNote?: string | null;
+  exampleUrls?: readonly string[];
+}
+
+export interface EventRelevanceInput {
+  id: string;
+  title: string;
+  summary?: string | null;
+}
+
+/**
+ * 一次為「熱點 × 賬號分組」打相關度。超過 8×4 會拆批，避免回覆被截斷。
+ * 回傳 key = `${eventId}\t${groupId}`。
+ */
+export async function scoreEventsForGroups(
+  events: readonly EventRelevanceInput[],
+  groups: readonly GroupRelevanceProfile[],
+  timeoutMs = 20_000,
+): Promise<Map<string, { relevance: number; reason: string }>> {
+  if (!apiKey()) throw new SocialLlmError("not_configured", "缺少社媒 Gemini API key");
+  // 一次評太多格會把 JSON 截斷，沒回來的格子會被誤當成不相關。拆成小批。
+  if (events.length > 8 || groups.length > 4) {
+    const scores = new Map<string, { relevance: number; reason: string }>();
+    const started = Date.now();
+    for (let eventIndex = 0; eventIndex < events.length; eventIndex += 8) {
+      for (let groupIndex = 0; groupIndex < groups.length; groupIndex += 4) {
+        const remaining = timeoutMs - (Date.now() - started);
+        if (remaining < 3_000) return scores;
+        const part = await scoreEventsForGroups(
+          events.slice(eventIndex, eventIndex + 8),
+          groups.slice(groupIndex, groupIndex + 4),
+          remaining,
+        );
+        for (const [key, value] of part) scores.set(key, value);
+      }
+    }
+    return scores;
+  }
+  const list = events.slice(0, 8);
+  const profiles = groups.slice(0, 4);
+  if (list.length === 0 || profiles.length === 0) return new Map();
+
+  const allowedEvents = new Set(list.map((event) => event.id));
+  const allowedGroups = new Set(profiles.map((group) => group.id));
+  const prompt = [
+    "你是繁體中文（香港）媒體的選題編輯。請為每一個「熱點 × 賬號分組」評估相關度 0–100。",
+    "只看這個分組的主題畫像（主站標籤、自訂標籤、必含詞、排除詞、受眾切角、範例），不要假設所有分組都是美妝。",
+    "品牌不安全、明顯離題、或命中排除詞時，相關度必須低於 40，並在理由說明。",
+    "理由用一句繁體中文（香港），30 字以內。",
+    "只回傳 JSON：{\"cells\":[{\"event_id\":\"...\",\"group_id\":\"...\",\"relevance\":80,\"reason\":\"...\"}]}",
+    "不要 markdown。",
+    "分組：",
+    ...profiles.map((group) =>
+      [
+        `- group_id: ${group.id}`,
+        `名稱：${group.name}`,
+        `主站標籤：${group.primaryTag || "（無）"}`,
+        `自訂標籤：${(group.groupTags ?? []).join("、") || "（無）"}`,
+        `必含詞：${(group.includeKeywords ?? []).join("、") || "（無）"}`,
+        `排除詞：${(group.excludeKeywords ?? []).join("、") || "（無）"}`,
+        `受眾切角：${(group.angleNote || "（無）").slice(0, 160)}`,
+        `範例：${(group.exampleUrls ?? []).slice(0, 3).join(" ") || "（無）"}`,
+      ].join(" | "),
+    ),
+    "熱點：",
+    ...list.map((event) =>
+      `- event_id: ${event.id} | 標題：${(event.title || "").slice(0, 180)} | 摘要：${(event.summary || "").slice(0, 180)}`,
+    ),
+  ].join("\n");
+
+  let lastError: SocialLlmError | null = null;
+  for (const model of topicScoreModels()) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await postGemini({
+        model,
+        prompt,
+        temperature: 0.1,
+        maxOutputTokens: 4_096,
+        signal: controller.signal,
+        operation: "social_group_relevance",
+        thinking: false,
+      });
+      if (!response.ok) {
+        const error = new SocialLlmError(
+          `http_${response.status}`,
+          `Gemini 分組相關度評分失敗：${response.raw.slice(0, 160)}`,
+        );
+        lastError = error;
+        if (modelIsBusy(response.status)) continue;
+        throw error;
+      }
+      const payload = extractJson(response.text) as { cells?: unknown } | unknown[];
+      const rawRows = Array.isArray(payload)
+        ? payload
+        : Array.isArray((payload as { cells?: unknown }).cells)
+          ? ((payload as { cells: unknown[] }).cells)
+          : [];
+      const scores = new Map<string, { relevance: number; reason: string }>();
+      for (const row of rawRows) {
+        if (!row || typeof row !== "object") continue;
+        const item = row as {
+          event_id?: unknown;
+          group_id?: unknown;
+          relevance?: unknown;
+          reason?: unknown;
+        };
+        const eventId = typeof item.event_id === "string" ? item.event_id : "";
+        const groupId = typeof item.group_id === "string" ? item.group_id : "";
+        const relevance = Math.round(Number(item.relevance));
+        if (!allowedEvents.has(eventId) || !allowedGroups.has(groupId) || !Number.isFinite(relevance)) {
+          continue;
+        }
+        const reason = typeof item.reason === "string" ? item.reason.trim().slice(0, 80) : "";
+        scores.set(`${eventId}\t${groupId}`, {
+          relevance: Math.max(0, Math.min(100, relevance)),
+          reason,
+        });
+      }
+      if (scores.size === 0) {
+        lastError = new SocialLlmError("invalid_scores", "Gemini 沒有回傳有效的分組相關度");
+        continue;
+      }
+      return scores;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        lastError = new SocialLlmError("timeout", "Gemini 分組相關度評分逾時");
+        continue;
+      }
+      if (error instanceof SocialLlmError) {
+        lastError = error;
+        continue;
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastError ?? new SocialLlmError("score_failed", "Gemini 分組相關度評分失敗");
 }
 
 /**

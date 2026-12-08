@@ -1,5 +1,5 @@
 /**
- * 社媒自動化營運 · 品牌組推廣連結與每日生成上限（純函式）
+ * 社媒自動化營運 · 品牌組推廣連結與每日生成分流篇數（純函式）
  *
  * 這支同時被 React、Deno Edge Function 與 Node 自測載入，
  * 因此不得 import 任何瀏覽器、Node 或 Deno API。
@@ -11,7 +11,6 @@
  */
 
 export const SOCIAL_PROMOTION_URL_MAX = 500;
-export const SOCIAL_DAILY_GENERATION_MAX = 100;
 export const SOCIAL_PROMOTION_ANALYSIS_TTL_MS = 30 * 60 * 1000;
 
 export type SocialPromotionPlacement = 'lead' | 'body' | 'cta' | 'related';
@@ -91,18 +90,6 @@ export function normalizePromotionUrl(value: unknown): string | null {
 
 export function isValidPromotionUrl(value: unknown): boolean {
   return normalizePromotionUrl(value) !== null;
-}
-
-/** 0 = 不限；其餘取整並夾在 0–100。 */
-export function normalizeDailyGenerationLimit(value: unknown): number {
-  const parsed = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(parsed)) return 0;
-  return Math.min(SOCIAL_DAILY_GENERATION_MAX, Math.max(0, Math.trunc(parsed)));
-}
-
-export function dailyGenerationLimitLabel(value: unknown): string {
-  const limit = normalizeDailyGenerationLimit(value);
-  return limit === 0 ? '不限' : `每日 ${limit} 篇`;
 }
 
 /** 從 LLM 回傳的 JSON 解析成固定形狀；缺欄位用安全預設，完全不合法回 null。 */

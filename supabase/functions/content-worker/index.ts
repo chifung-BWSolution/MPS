@@ -763,16 +763,19 @@ async function runDeriveSocialDistributionsJob(ctx: JobContext): Promise<Handler
   if (!articleId) {
     throw new JobFailure("invalid_payload", "derive_social_distributions 缺少 article_id", false);
   }
-  const groupIds = Array.isArray(payload.group_ids)
-    ? payload.group_ids.map((id) => text(id)).filter(Boolean)
+  const hasGroupFilter = Array.isArray(payload.group_ids);
+  const groupIds = hasGroupFilter
+    ? payload.group_ids!.map((id) => text(id)).filter(Boolean)
     : [];
   // 留 RESERVE_MS 收尾；超過就讓 deriveForArticle 跳過剩餘組別，交給下次 job／tick
   const deadlineAt = ctx.startedAt + BUDGET_MS - RESERVE_MS;
   try {
     const result = await deriveForArticle(ctx.supabase, {
       article_id: articleId,
-      ...(groupIds.length > 0 ? { group_ids: groupIds } : {}),
+      ...(hasGroupFilter ? { group_ids: groupIds } : {}),
       stale_only: payload.stale_only === true,
+      // enqueue 的保險 job 一律只補缺；手動 job 保留原本可重寫的語義。
+      only_missing: payload.only_missing === true,
       deadlineAt,
     });
     return done({

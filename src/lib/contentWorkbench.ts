@@ -212,6 +212,8 @@ export interface ReviewPackageInput {
   post_ids?: string[];
   /** reject：退回理由（必填，寫入文章 reason 與分組 rejection_reason） */
   reason?: string | null;
+  /** reject：off_topic | fact_issue | duplicate | low_quality | other */
+  reject_code?: string | null;
 }
 
 export interface ReviewPackageResult {

@@ -265,7 +265,10 @@ function GroupCard({
             {distributionLimit === 0 ? '跟隨主站全部主文' : `每日最多 ${distributionLimit} 篇`}
             <span className="ml-1 font-normal text-slate-500">· {delayMinutesLabel(delayMinutes)}</span>
           </p>
-          <p className="mt-0.5 text-[10.5px] text-slate-500">今日已承接 {produced} 篇分流</p>
+          <p className="mt-0.5 text-[10.5px] text-slate-500">
+            {group.autopilot_level === 0 ? 'L0 關閉' : group.autopilot_level === 1 ? 'L1 推薦選題' : 'L2 自動生成待審'}
+            {' · '}今日已承接 {produced} 篇
+          </p>
         </div>
         <div className="min-w-0">
           <p className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">推廣導流連結（僅社媒）</p>
@@ -640,17 +643,13 @@ export function SocialAccountsView({
       payload.renameTo !== undefined ||
       payload.description !== undefined ||
       payload.targetSiteId !== undefined ||
-      payload.promotionUrl !== undefined ||
-      payload.dailyGenerationLimit !== undefined
+      payload.promotionUrl !== undefined
     ) {
       await updateGroup(groupId, {
         ...(payload.renameTo !== undefined ? { name: payload.renameTo } : {}),
         ...(payload.description !== undefined ? { description: payload.description } : {}),
         ...(payload.targetSiteId !== undefined ? { targetSiteId: payload.targetSiteId } : {}),
         ...(payload.promotionUrl !== undefined ? { promotionUrl: payload.promotionUrl } : {}),
-        ...(payload.dailyGenerationLimit !== undefined
-          ? { dailyGenerationLimit: payload.dailyGenerationLimit }
-          : {}),
       });
     }
     if (payload.analyzePromotion && payload.promotionUrl) {
@@ -835,7 +834,7 @@ export function SocialAccountsView({
                   ? ` · ${credentialSummary.needsAction} 個授權待更新`
                   : ' · 授權都正常'
               }。要組隊發任務，請到「賬號分組」。`
-            : '把官網與社媒賬號組成一個營運專案：綁定官網、管理成員、貼上推廣連結、設定每天最多產幾篇。'}
+            : '主站必填，社媒賬號可選。綁定官網與主題畫像後，就可以每日選題；社媒賬號只在需要分流時才加。'}
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">

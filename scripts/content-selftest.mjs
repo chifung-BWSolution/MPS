@@ -38,6 +38,7 @@ const socialDedupe = await import('../src/lib/contentSocialDedupe.ts');
 const socialCluster = await import('../src/lib/contentSocialCluster.ts');
 const beauty100 = await import('../src/lib/contentBeauty100.ts');
 const socialPromotion = await import('../src/lib/contentSocialPromotion.ts');
+const socialJobs = await import('../src/lib/contentSocialJobs.ts');
 const publishChannel = await import('../src/lib/contentPublishChannel.ts');
 const primarySites = await import('../src/lib/contentPrimarySites.ts');
 
@@ -1326,11 +1327,11 @@ test('路由：舊連結翻譯到單一工作台', async () => {
   const shell = await import('../src/lib/contentShell.ts');
   assert.equal(
     shell.buildContentShellHash(shell.parseContentShell('#tools-center/social-automation?zone=social&page=overview')),
-    '#tools-center/social-automation?page=today&tab=review',
+    '#tools-center/social-automation?page=calendar&tab=review',
   );
   assert.equal(
     shell.buildContentShellHash(shell.parseContentShell('#tools-center/social-automation?zone=social&page=queue')),
-    '#tools-center/social-automation?page=today&tab=all&view=board',
+    '#tools-center/social-automation?page=calendar&tab=all&view=board',
   );
   assert.equal(
     shell.buildContentShellHash(shell.parseContentShell('#tools-center/social-automation?zone=social&page=studio&id=p1')),
@@ -1358,7 +1359,7 @@ test('路由：舊連結翻譯到單一工作台', async () => {
   );
   assert.equal(
     shell.buildContentShellHash(shell.parseContentShell('#tools-center/social-automation?zone=seo&page=articles&focus=pending')),
-    '#tools-center/social-automation?page=today&tab=review&source=seo&focus=pending',
+    '#tools-center/social-automation?page=calendar&tab=review&source=seo&focus=pending',
   );
   assert.equal(
     shell.buildContentShellHash(shell.parseContentShell('#tools-center/social-automation?zone=seo&page=studio&id=a1')),
@@ -2072,7 +2073,7 @@ test('狀態機：管理員手動上線可從待審／已批准／已排程直�
 });
 
 // ============================================================
-// 品牌組推廣連結與每日生成上限（2026-12-07）
+// 品牌組推廣連結與每日生成分流篇數（2026-12-07，V2）
 // ============================================================
 
 test('推廣連結：正規化只接受 http(s)，自動補 https', () => {
@@ -2092,15 +2093,22 @@ test('推廣連結：正規化只接受 http(s)，自動補 https', () => {
   assert.equal(socialPromotion.isValidPromotionUrl('not a url'), false);
 });
 
-test('每日生成上限：0 = 不限，整數夾在 0–100', () => {
-  assert.equal(socialPromotion.normalizeDailyGenerationLimit(undefined), 0);
-  assert.equal(socialPromotion.normalizeDailyGenerationLimit('3'), 3);
-  assert.equal(socialPromotion.normalizeDailyGenerationLimit(3.9), 3);
-  assert.equal(socialPromotion.normalizeDailyGenerationLimit(-5), 0);
-  assert.equal(socialPromotion.normalizeDailyGenerationLimit(999), 100);
-  assert.equal(socialPromotion.normalizeDailyGenerationLimit('bad'), 0);
-  assert.equal(socialPromotion.dailyGenerationLimitLabel(0), '不限');
-  assert.equal(socialPromotion.dailyGenerationLimitLabel(2), '每日 2 篇');
+test('每日生成分流篇數：0 = 跟隨主站，整數夾在 0–100', () => {
+  assert.equal(socialPromotion.normalizeDistributionLimit(undefined), 0);
+  assert.equal(socialPromotion.normalizeDistributionLimit('3'), 3);
+  assert.equal(socialPromotion.normalizeDistributionLimit(3.9), 3);
+  assert.equal(socialPromotion.normalizeDistributionLimit(-5), 0);
+  assert.equal(socialPromotion.normalizeDistributionLimit(999), 100);
+  assert.equal(socialPromotion.normalizeDistributionLimit('bad'), 0);
+  assert.equal(socialPromotion.distributionLimitLabel(0), '跟隨主站全部');
+  assert.equal(socialPromotion.distributionLimitLabel(2), '每日最多 2 篇');
+});
+
+test('Stage 2 保險 job：固定 dedupe key 與 only_missing', () => {
+  const payload = socialJobs.buildDeriveSocialDistributionsJobPayload('  article-123  ');
+  assert.equal(payload.article_id, 'article-123');
+  assert.equal(payload.dedupe_key, 'derive:article-123');
+  assert.equal(payload.only_missing, true);
 });
 
 test('推廣計畫：解析物件／JSON 字串／圍欄，缺欄位用安全預設', () => {
@@ -2245,6 +2253,164 @@ test('主站：學生暗瘡與 Beauty100 同級，不把網域當標題', () => 
   assert.equal(primarySites.primarySiteLabel(beauty), 'Beauty100');
   assert.equal(primarySites.isPrimaryContentSite(other), false);
   assert.equal(primarySites.isStudentAcneSite(beauty), false);
+});
+
+test('選題評分：72 小時淘汰、排除詞、公式與同站合併', async () => {
+  const scoring = await import('../src/lib/contentSocialScoring.ts');
+  const now = new Date('2026-12-08T08:00:00.000Z');
+  assert.equal(scoring.freshnessScore(10), 100);
+  assert.equal(scoring.freshnessScore(48), 50);
+  assert.equal(scoring.freshnessScore(73), null);
+  assert.equal(scoring.corroborationScore(1), 20);
+  assert.equal(scoring.corroborationScore(3), 80);
+
+  const group = {
+    id: 'g1',
+    name: '生活組',
+    siteId: 'site-1',
+    primaryTag: '生活',
+    groupTags: ['省錢'],
+    includeKeywords: [],
+    excludeKeywords: ['政治'],
+    angleNote: '',
+    relevanceThreshold: 60,
+    autopilotLevel: 2,
+    dailyLimit: 3,
+    usedToday: 0,
+  };
+  const stale = scoring.scoreEventForGroup({
+    event: {
+      id: 'old',
+      title: '舊聞',
+      summary: '',
+      heat: 80,
+      publishedAt: '2026-12-01T00:00:00.000Z',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      evidenceCount: 1,
+      sourceId: null,
+    },
+    group,
+    relevance: 90,
+    relevanceReason: '相關',
+    recentTitles: [],
+    now,
+  });
+  assert.equal(stale.rejectCode, 'stale');
+  assert.equal(stale.eligible, false);
+
+  const excluded = scoring.scoreEventForGroup({
+    event: {
+      id: 'politics',
+      title: '政治新聞',
+      summary: '',
+      heat: 80,
+      publishedAt: now.toISOString(),
+      createdAt: now.toISOString(),
+      evidenceCount: 1,
+      sourceId: null,
+    },
+    group,
+    relevance: 90,
+    relevanceReason: '相關',
+    recentTitles: [],
+    now,
+  });
+  assert.equal(excluded.rejectCode, 'excluded');
+  const includeMiss = scoring.adjustRelevanceForIncludes(80, '跟必含詞無關', ['暗瘡']);
+  assert.equal(includeMiss.relevance, 65);
+  const includeHit = scoring.adjustRelevanceForIncludes(80, '學生暗瘡護理', ['暗瘡']);
+  assert.equal(includeHit.relevance, 88);
+  assert.deepEqual(includeHit.hits, ['暗瘡']);
+
+  const factors = { relevance: 80, heat: 50, freshness: 100, corroboration: 20, novelty: 100 };
+  assert.equal(scoring.compositeScore(factors), 73);
+
+  const picks = scoring.allocateTopPicks({
+    pairs: [
+      { eventId: 'e1', groupId: 'g1', siteId: 'site-1', score: 90, factors, reason: '', rejectCode: null, eligible: true },
+      { eventId: 'e1', groupId: 'g2', siteId: 'site-1', score: 88, factors, reason: '', rejectCode: null, eligible: true },
+      { eventId: 'e2', groupId: 'g1', siteId: 'site-1', score: 70, factors, reason: '', rejectCode: null, eligible: true },
+    ],
+    groups: [
+      group,
+      { ...group, id: 'g2', name: '另一組', autopilotLevel: 1 },
+    ],
+    siteArticleLimit: { 'site-1': 1 },
+    siteUsedToday: { 'site-1': 0 },
+  });
+  const merged = scoring.mergePicksBySiteEvent(picks.picks);
+  assert.equal(merged.length, 1);
+  assert.deepEqual(merged[0].groupIds.sort(), ['g1']);
+  assert.equal(picks.picks.some((pick) => pick.groupId === 'g2' && pick.status === 'pending_confirm'), true);
+
+  const mixed = scoring.allocateTopPicks({
+    pairs: [
+      { eventId: 'e-l1', groupId: 'g-l1', siteId: 'site-1', score: 95, factors, reason: '', rejectCode: null, eligible: true },
+      { eventId: 'e-l2', groupId: 'g1', siteId: 'site-1', score: 80, factors, reason: '', rejectCode: null, eligible: true },
+    ],
+    groups: [
+      { ...group, id: 'g-l1', autopilotLevel: 1 },
+      group,
+    ],
+    siteArticleLimit: { 'site-1': 1 },
+    siteUsedToday: { 'site-1': 0 },
+  });
+  assert.equal(mixed.picks.some((pick) => pick.eventId === 'e-l2' && pick.status === 'selected'), true);
+  assert.equal(mixed.picks.some((pick) => pick.eventId === 'e-l1' && pick.status === 'pending_confirm'), true);
+});
+
+test('時段佇列：已被佔用的發佈時間不會再排一次', async () => {
+  const planner = await import('../src/lib/contentPlanner.ts');
+  const cadence = planner.normalizeCadence({
+    frequency: 'daily',
+    publish_time: '10:00',
+    weekdays: [1, 2, 3, 4, 5, 6, 7],
+    lead_time_hours: 12,
+    review_cutoff_hours: 2,
+    max_articles_per_day: 1,
+    blackout_dates: [],
+  });
+  const now = new Date('2026-12-08T00:00:00.000Z');
+  const first = planner.pickNextOpenSlot({ cadence, timezone: 'Asia/Hong_Kong', now, occupiedIso: [] });
+  assert.ok(first);
+  const second = planner.pickNextOpenSlot({ cadence, timezone: 'Asia/Hong_Kong', now, occupiedIso: [first] });
+  assert.ok(second);
+  assert.notEqual(second, first);
+});
+
+test('來源網址：擋下內網、metadata 與非 http', async () => {
+  const safety = await import('../src/lib/contentSourceSafety.ts');
+  assert.equal(safety.isBlockedHostname('127.0.0.1'), true);
+  assert.equal(safety.isBlockedHostname('169.254.169.254'), true);
+  assert.equal(safety.isBlockedHostname('10.0.0.8'), true);
+  assert.equal(safety.isBlockedHostname('example.com'), false);
+  assert.equal(safety.isBlockedHostname('fd.com'), false);
+  assert.equal(safety.isBlockedHostname('fcbarcelona.com'), false);
+  assert.equal(safety.isBlockedHostname('fd00::1'), true);
+  assert.throws(() => safety.assertPublicHttpUrl('http://localhost/sitemap.xml'));
+  assert.throws(() => safety.assertPublicHttpUrl('file:///etc/passwd'));
+  const parsed = safety.parseSitemapXml(`<?xml version="1.0"?>
+    <urlset>
+      <url><loc>https://example.com/a</loc><lastmod>2026-12-08T01:00:00Z</lastmod></url>
+      <url><loc>https://example.com/b</loc></url>
+    </urlset>`);
+  assert.equal(parsed.kind, 'urlset');
+  assert.equal(parsed.entries.length, 2);
+  assert.equal(safety.isWithinHours('2026-12-08T01:00:00Z', 72, Date.parse('2026-12-08T08:00:00Z')), true);
+  assert.equal(safety.isWithinHours('2026-12-01T01:00:00Z', 72, Date.parse('2026-12-08T08:00:00Z')), false);
+  const page = safety.parsePageMetadata('<html><head><title>舊標題</title><meta property="og:title" content="新標題"><meta name="description" content="摘要"></head></html>');
+  assert.equal(page.title, '新標題');
+  assert.equal(page.description, '摘要');
+});
+
+test('舊 today 路由改落到內容排期待審核', async () => {
+  const shell = await import('../src/lib/contentShell.ts');
+  const route = shell.parseContentShell('#tools-center/social-automation?page=today&tab=publish');
+  assert.equal(route.page, 'calendar');
+  assert.equal(route.tab, 'publish');
+  const home = shell.parseContentShell('#tools-center/social-automation');
+  assert.equal(home.page, 'calendar');
+  assert.equal(home.tab, 'review');
 });
 
 report();

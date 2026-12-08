@@ -10,6 +10,8 @@ import {
   requireActor,
   requireAction,
   serviceClient,
+  SUPABASE_SERVICE_ROLE_KEY,
+  SUPABASE_URL,
   type ContentActor,
 } from "../_shared/contentAuth.ts";
 import {
@@ -95,6 +97,7 @@ const ACTION_PERMISSIONS: Record<string, ContentAction> = {
   manual_done: "write",
   retry: "approve",
   delete_published: "approve",
+  publish_now: "approve",
 };
 
 const DRAFT_PATCH_KEYS = [
@@ -1550,6 +1553,77 @@ async function deletePublished(
 // 入口
 // ============================================================
 
+async function wakeContentWorker(): Promise<void> {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4_000);
+  try {
+    await fetch(`${SUPABASE_URL}/functions/v1/content-worker`, {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        apikey: SUPABASE_SERVICE_ROLE_KEY,
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+    });
+  } catch (error) {
+    console.warn("content-publish: 喚醒 worker 失敗，job 仍會在下一輪 cron 執行", errorMessage(error));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 有 direct adapter 的官網：預檢通過後立刻排 run_at = now 的發佈 job。 */
+async function publishNow(
+  supabase: Db,
+  actor: ContentActor,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const articleId = requireArticleId(body);
+  const article = await loadArticle(supabase, articleId);
+  const preflight = await preflightArticle(supabase, { article_id: articleId });
+  const preflightBody = await preflight.json() as {
+    data?: { blockers?: string[]; channel?: { mode?: string }; publish_mode?: string | null };
+  };
+  const inspected = preflightBody.data ?? {};
+  const blockers = Array.isArray(inspected.blockers) ? inspected.blockers.map((item) => String(item)).filter(Boolean) : [];
+  if (blockers.length > 0) {
+    return failJson(409, "preflight_failed", `未通過發佈預檢：${blockers.join("、")}`, { blockers });
+  }
+  if (inspected.channel?.mode !== "auto" || inspected.publish_mode !== "direct") {
+    return failJson(409, "manual_publish_only", "此官網沒有 direct adapter，請使用手動發佈並回填網址");
+  }
+  const now = nowIso();
+  if (article.status === "pending_review" || article.status === "changes_requested") {
+    const approved = await approveArticle(supabase, actor, {
+      article_id: articleId,
+      expected_version: article.version,
+      scheduled_publish_at: now,
+    });
+    if (!approved.ok) return approved;
+    const approvedBody = await approved.json() as { data?: { version?: number } };
+    const confirmed = await confirmArticle(supabase, actor, {
+      article_id: articleId,
+      expected_version: approvedBody.data?.version,
+      scheduled_publish_at: now,
+    });
+    if (!confirmed.ok) return confirmed;
+  } else if (article.status === "approved" || article.status === "scheduled") {
+    const moved = await rescheduleArticle(supabase, actor, {
+      article_id: articleId,
+      expected_version: article.version,
+      scheduled_publish_at: now,
+    });
+    if (!moved.ok) return moved;
+  } else {
+    return failJson(409, "invalid_transition", `文章狀態為 ${article.status}，不能立即發佈`);
+  }
+  await wakeContentWorker();
+  return okJson({ article_id: articleId, queued: true, run_at: now });
+}
+
 async function handleAction(
   supabase: Db,
   actor: ContentActor,
@@ -1573,6 +1647,8 @@ async function handleAction(
       return manualPublishArticle(supabase, actor, body);
     case "preflight":
       return preflightArticle(supabase, body);
+    case "publish_now":
+      return publishNow(supabase, actor, body);
     case "build_package":
       return buildPackageAction(supabase, actor, body);
     case "manual_done":

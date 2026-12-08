@@ -31,6 +31,7 @@ import {
 import { SocialHealthBanner, type SocialHealthBannerItem } from './social/SocialHealthBanner';
 import { SocialAutopilotSwitch } from './social/SocialAutopilotSwitch';
 import { TodayWorkbench } from './social/TodayWorkbench';
+import { TopicInbox } from './social/TopicInbox';
 import { SocialAccountsView } from './social/accounts/SocialAccountsView';
 import { RadarView } from './social/RadarView';
 import { ContentStudioView } from './social/ContentStudioView';
@@ -48,10 +49,10 @@ import { UsageView } from './seo/UsageView';
 type SchemaState = 'checking' | 'ready' | 'missing';
 
 const EMPTY_ROUTE: ContentShellRoute = {
-  page: 'today',
+  page: 'calendar',
   id: null,
   focus: null,
-  tab: null,
+  tab: 'review',
   view: null,
   source: null,
   action: null,
@@ -154,10 +155,14 @@ export function ContentAutomationCenter() {
   }, [applyShell]);
 
   const openPage = useCallback((page: ContentOpsNavPage) => {
+    if (page === 'sites' || page === 'social') {
+      applyShell({ ...EMPTY_ROUTE, page: 'accounts', tab: page === 'social' ? 'social' : 'sites' }, 'push');
+      return;
+    }
     const target: ContentShellRoute = {
       ...EMPTY_ROUTE,
       page,
-      tab: page === 'today' ? 'review' : page === 'calendar' ? 'week' : page === 'accounts' ? 'sites' : null,
+      tab: page === 'calendar' ? 'review' : null,
     };
     applyShell(target, 'push');
   }, [applyShell]);
@@ -192,7 +197,7 @@ export function ContentAutomationCenter() {
   useEffect(() => {
     if (authLoading || route.page !== 'admin' || canManage || schema !== 'ready') return;
     toast.error('管理設定只有管理層可以打開');
-    openPage('today');
+    openPage('calendar');
   }, [authLoading, canManage, openPage, route.page, schema]);
 
   const inbox = useContentInbox(schema === 'ready');
@@ -235,11 +240,11 @@ export function ContentAutomationCenter() {
     const healthItems: SocialHealthBannerItem[] = health.alerts.map((alert) => {
       let onAction: (() => void) | undefined;
       if (alert.kind === 'credential_invalid') onAction = () => navigate('social', 'accounts', 'accounts');
-      else if (alert.kind === 'review_overdue') onAction = () => openPage('today');
+      else if (alert.kind === 'review_overdue') onAction = () => openPage('calendar');
       else if (alert.kind === 'publish_failed_24h' || alert.kind === 'job_dead') {
         onAction = () => applyShell({
           ...EMPTY_ROUTE,
-          page: 'today',
+          page: 'calendar',
           tab: 'issues',
         }, 'push');
       } else if (alert.kind === 'source_failing' || alert.kind === 'source_empty') {
@@ -287,7 +292,14 @@ export function ContentAutomationCenter() {
 
     switch (route.page) {
       case 'today':
-        return <TodayWorkbench shell={route} navigate={navigate} desk={desk} />;
+        return (
+          <ScheduleHub
+            route={{ ...route, page: 'calendar', tab: route.tab || 'review' }}
+            legacy={legacy}
+            navigate={navigate}
+            onTab={(tab) => applyShell({ ...route, page: 'calendar', tab, redirect: null }, 'push')}
+          />
+        );
       case 'radar':
         return <RadarView route={legacy} navigate={navigate} />;
       case 'calendar':
@@ -341,6 +353,7 @@ export function ContentAutomationCenter() {
           <div className="min-w-0 flex-1 overflow-x-auto">
             <SocialSubNav
               page={route.page}
+              tab={route.tab}
               todoCount={schema === 'ready' ? todoCount : 0}
               todoBreakdown={schema === 'ready' ? todoBreakdown : undefined}
               accountAlert={schema === 'ready' && accountAlert}
@@ -391,11 +404,16 @@ function ScheduleHub({
   navigate: ContentNavigate;
   onTab: (tab: string) => void;
 }) {
-  const tab = route.tab === 'plan' || route.tab === 'logs' ? route.tab : 'week';
+  const known = new Set(['plan', 'logs', 'week', 'review', 'publish', 'issues', 'all', 'topics']);
+  const tab = route.tab && known.has(route.tab) ? route.tab : 'review';
   const items = [
-    { id: 'week', label: '週日曆' },
-    { id: 'plan', label: '站點排程表' },
+    { id: 'topics', label: '選題待確認' },
+    { id: 'review', label: '待審核' },
+    { id: 'week', label: '週曆排期' },
+    { id: 'publish', label: '待我發佈' },
+    { id: 'issues', label: '異常' },
     { id: 'logs', label: '發佈紀錄' },
+    { id: 'plan', label: '站點排程表' },
   ];
   return (
     <div className="space-y-3">
@@ -404,6 +422,13 @@ function ScheduleHub({
         value={tab}
         onChange={(next) => onTab(next)}
       />
+      {(tab === 'review' || tab === 'publish' || tab === 'issues' || tab === 'all') && (
+        <TodayWorkbench
+          shell={{ ...route, page: 'calendar', tab }}
+          navigate={navigate}
+        />
+      )}
+      {tab === 'topics' && <TopicInbox navigate={navigate} />}
       {tab === 'plan' && <PlanBoardView route={legacy} navigate={navigate} />}
       {tab === 'logs' && <PublishLogView route={legacy} navigate={navigate} initialTab="logs" />}
       {tab === 'week' && (

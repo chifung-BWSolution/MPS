@@ -15,8 +15,10 @@
  *
  * 用法：
  *   $env:SUPABASE_ACCESS_TOKEN='sbp_...'
- *   node scripts/content-apply-migrations.mjs            # 套用
+ *   node scripts/content-apply-migrations.mjs            # 套用（不含 drop 欄位）
  *   node scripts/content-apply-migrations.mjs --dry-run  # 只列會做什麼
+ *   node scripts/content-apply-migrations.mjs --only=20261208170000  # 只套 drop（部署後才用）
+ *   node scripts/content-apply-migrations.mjs --include-destructive  # 連 drop 一起套
  */
 
 import { readFileSync } from 'node:fs';
@@ -28,6 +30,10 @@ const DRY_RUN = process.argv.includes('--dry-run');
  * 只套用指定版本（例：--only=20261127092000）。
  * 多人並行時用來避免把其他工作線的 pending migration 一起推上去。
  */
+const INCLUDE_DESTRUCTIVE = process.argv.includes('--include-destructive');
+/** 會 drop 欄位的 migration：預設不跑，必須明確 --only 或 --include-destructive。 */
+const DESTRUCTIVE_VERSIONS = new Set(['20261208170000']);
+
 const ONLY_VERSIONS = (() => {
   const arg = process.argv.find((value) => value.startsWith('--only='));
   if (!arg) return [];
@@ -85,11 +91,12 @@ const MIGRATIONS = [
   { version: '20261208092000', name: 'content_articles_hub_source', file: '20261208092000_content_articles_hub_source.sql' },
   { version: '20261208093000', name: 'content_social_posts_derivation', file: '20261208093000_content_social_posts_derivation.sql' },
   { version: '20261208094000', name: 'content_hot_events_matched_tags', file: '20261208094000_content_hot_events_matched_tags.sql' },
+  { version: '20261208170000', name: 'drop_content_social_group_daily_generation_limit', file: '20261208170000_drop_content_social_group_daily_generation_limit.sql' },
 ];
 
 const TARGETS = ONLY_VERSIONS.length
   ? MIGRATIONS.filter((item) => ONLY_VERSIONS.includes(item.version))
-  : MIGRATIONS;
+  : MIGRATIONS.filter((item) => INCLUDE_DESTRUCTIVE || !DESTRUCTIVE_VERSIONS.has(item.version));
 
 if (ONLY_VERSIONS.length > 0 && TARGETS.length !== ONLY_VERSIONS.length) {
   const known = new Set(MIGRATIONS.map((item) => item.version));
