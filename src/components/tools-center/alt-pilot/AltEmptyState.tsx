@@ -14,7 +14,7 @@ const STEPS = [
   {
     icon: ClipboardCheck,
     title: '確認 ALT，匯出對照表',
-    body: '生成後直接複製或匯出 CSV／JSON，貼進 Framer；貼完可按「驗證已填」比對。',
+    body: '生成後直接複製或匯出 CSV／JSON，貼進 Framer；貼完可按「驗證填寫生效」比對。',
   },
 ];
 

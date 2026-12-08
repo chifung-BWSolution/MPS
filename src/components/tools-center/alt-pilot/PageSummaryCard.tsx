@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Ban,
   CheckCircle2,
   Globe2,
   Link2,
@@ -42,6 +43,8 @@ export interface PageSummaryCardProps {
   coverage?: AltCoverageInfo | null;
   onLoadMore?: () => void;
   loadingMore?: boolean;
+  /** 這個站點是否已開通「批准後直接寫入平台」。 */
+  directFillEnabled?: boolean;
 }
 
 export function PageSummaryCard({
@@ -58,6 +61,7 @@ export function PageSummaryCard({
   coverage,
   onLoadMore,
   loadingMore,
+  directFillEnabled = false,
 }: PageSummaryCardProps) {
   const keywordValues = new Set(keywords.map((option) => option.keyword));
   const hasCurrentKeyword = keyword && !keywordValues.has(keyword);
@@ -142,8 +146,26 @@ export function PageSummaryCard({
               </Select>
             </div>
           ) : (
-            <span className="text-[11px] text-muted-foreground">此站未設定 SEO 關鍵字</span>
+            <span className="text-[11px] text-muted-foreground" title="這是頁面內容分析用的 SEO 關鍵字，不是遠端網站填入的 ALT。">
+              此站未設定頁面 SEO 關鍵字
+            </span>
           )}
+
+          <span
+            className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] ${
+              directFillEnabled
+                ? 'border-teal-200 bg-[#f0fdfa] text-teal-700'
+                : 'border-slate-200 bg-slate-50 text-slate-500'
+            }`}
+            title={
+              directFillEnabled
+                ? '批准後會直接寫入這個站點的 ALT，不需要另外貼上。'
+                : '這個站點尚未對應可寫入的 Framer project，批准只會複製 ALT。'
+            }
+          >
+            {directFillEnabled ? <CheckCircle2 size={11} /> : <Ban size={11} />}
+            {directFillEnabled ? '此站已開通直接填寫 ALT' : '此站未開通直接填寫'}
+          </span>
 
           <Button
             type="button"
@@ -165,7 +187,7 @@ export function PageSummaryCard({
             className="h-8 gap-1.5 bg-white text-[12px]"
           >
             <ShieldCheck size={13} />
-            {verifying ? '驗證中…' : '驗證已填'}
+            {verifying ? '驗證中…' : '驗證填寫生效'}
           </Button>
           {coverage?.hasMore && onLoadMore ? (
             <Button

@@ -673,13 +673,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     siteTarget: effectiveSiteTarget,
     runMeta: run?.platform_meta ?? null,
   });
-  const approveLabel =
-    previewFillTarget.kind === 'shopify_admin'
-      ? '批准並開啟 Shopify'
-      : previewFillTarget.kind === 'framer_editor'
-        ? '填入 Framer'
-        : '批准並複製 ALT';
-
   const buildHandoffItem = (
     suggestion: AltSuggestionRow,
     altOverride?: string,
@@ -715,6 +708,15 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     Boolean(effectiveSiteTarget?.framer_project_id || effectiveSiteTarget?.framer_project_url) &&
     Boolean(effectiveSiteTarget?.sync_enabled) &&
     canManage;
+
+  const approveLabel =
+    previewFillTarget.kind === 'shopify_admin'
+      ? '批准並開啟 Shopify'
+      : previewFillTarget.kind === 'framer_editor'
+        ? canFillFramer
+          ? '填入 Framer'
+          : '批准並複製 ALT'
+        : '批准並複製 ALT';
 
   const fillFramerIds = async (ids: string[]) => {
     if (!run || !effectiveSiteTarget) {
@@ -1638,6 +1640,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
                   coverage={coverage}
                   onLoadMore={() => void handleLoadMore()}
                   loadingMore={loadingMore}
+                  directFillEnabled={canFillFramer}
                 />
 
                 <AltImageTable
@@ -1672,6 +1675,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
                   progress={progress}
                   bulkBusy={busyKey === 'bulk'}
                   busyForRow={busyForRow}
+                  directFillEnabled={canFillFramer}
                 />
 
                 <AltExportBar
@@ -1743,6 +1747,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
           onSaveAlt={handleSaveAlt}
           busy={detailBusy}
           approveLabel={approveLabel}
+          directFillEnabled={canFillFramer}
         />
 
         <AltFillHandoffDialog

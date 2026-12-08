@@ -34,6 +34,7 @@ export interface AltImageTableProps {
   progress: { done: number; total: number } | null;
   bulkBusy: boolean;
   busyForRow: (row: AltRow) => string | null;
+  directFillEnabled?: boolean;
 }
 
 export function AltImageTable({
@@ -57,6 +58,7 @@ export function AltImageTable({
   progress,
   bulkBusy,
   busyForRow,
+  directFillEnabled = false,
 }: AltImageTableProps) {
   const selectable = rows.filter(isSelectableRow);
   const selectedRows = selectable.filter((row) => selected.has(imageIdentity(row.image)));
@@ -172,6 +174,7 @@ export function AltImageTable({
                     onGenerateOne={() => onGenerateOne(row.image)}
                     onSaveAlt={(alt) => suggestion && onSaveAlt(suggestion.id, alt)}
                     onDraftChange={(alt) => suggestion && onDraftChange(suggestion.id, alt)}
+                    directFillEnabled={directFillEnabled}
                     busy={generating || bulkBusy || Boolean(busyForRow(row))}
                   />
                 );

@@ -44,7 +44,7 @@ export function FramerPasteGuide() {
         </li>
         <li>
           <span className="font-medium text-[#0d1a2d]">5. 回 ALT Pilot 按「重新分析」</span>
-          ，再按「驗證已填」比對線上 alt 是否已更新。
+          ，再按「驗證填寫生效」比對線上 alt 是否已更新。
         </li>
         <li>
           <span className="font-medium text-[#0d1a2d]">6. 若驗證仍是舊值</span>

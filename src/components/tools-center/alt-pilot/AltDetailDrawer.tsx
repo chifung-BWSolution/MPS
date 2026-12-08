@@ -44,6 +44,7 @@ export interface AltDetailDrawerProps {
   busy: boolean;
   /** 由外殼依平台提供，例如「批准並開啟 Shopify」。 */
   approveLabel?: string;
+  directFillEnabled?: boolean;
 }
 
 export function AltDetailDrawer({
@@ -59,6 +60,7 @@ export function AltDetailDrawer({
   onSaveAlt,
   busy,
   approveLabel = '填入',
+  directFillEnabled = false,
 }: AltDetailDrawerProps) {
   const [imageFailed, setImageFailed] = useState(false);
   const suggestion = row?.suggestion || null;
@@ -444,7 +446,11 @@ export function AltDetailDrawer({
                       <Button
                         type="button"
                         size="sm"
-                        className="gap-1.5 bg-[#0D9488] text-white hover:bg-[#0b8076]"
+                        className={`gap-1.5 ${
+                          directFillEnabled
+                            ? 'bg-[#0D9488] text-white hover:bg-[#0b8076]'
+                            : 'border border-slate-200 bg-slate-100 text-slate-500 hover:bg-slate-100'
+                        }`}
                         onClick={(event) => onApprove(suggestion.id, draftAlt || savedAlt, { openFill: !event.shiftKey })}
                         disabled={
                           busy ||

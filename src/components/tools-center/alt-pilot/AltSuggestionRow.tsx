@@ -37,6 +37,7 @@ export interface AltSuggestionRowProps {
   onSaveAlt: (alt: string) => void;
   onDraftChange: (alt: string) => void;
   busy: boolean;
+  directFillEnabled?: boolean;
 }
 
 function hasHardIssue(issues: AltRow['suggestion']): boolean {
@@ -47,11 +48,13 @@ function IconAction({
   label,
   onClick,
   disabled,
+  className,
   children,
 }: {
   label: string;
   onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   disabled?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   return (
@@ -61,7 +64,7 @@ function IconAction({
           type="button"
           variant="ghost"
           size="icon"
-          className="h-7 w-7 text-muted-foreground hover:text-white"
+          className={cn('h-7 w-7 text-muted-foreground hover:text-white', className)}
           onClick={onClick}
           disabled={disabled}
           aria-label={label}
@@ -88,6 +91,7 @@ export function AltSuggestionRow({
   onSaveAlt,
   onDraftChange,
   busy,
+  directFillEnabled = false,
 }: AltSuggestionRowProps) {
   const suggestion = row.suggestion;
   const failed = suggestion?.status === 'failed';
@@ -279,10 +283,13 @@ export function AltSuggestionRow({
                   : hasHardIssue(suggestion)
                     ? '有硬性品質問題，修正後才可批准'
                     : generated && (Boolean(draft.trim()) || Boolean(savedAlt) || Boolean(suggestion?.decorative))
-                      ? '填入（批准並開啟；ALT 會複製到剪貼簿。Shift+click 只批准）'
+                      ? directFillEnabled
+                        ? '填入：批准後直接寫入 Framer ALT'
+                        : '批准並複製 ALT（此站未開通直接填寫）'
                       : '尚未生成，不能批准'
               }
               onClick={(event) => onApprove(draft.trim() || savedAlt, { openFill: !event.shiftKey })}
+              className={directFillEnabled ? 'text-[#0D9488] hover:bg-[#0D9488]' : undefined}
               disabled={
                 busy ||
                 suggestion?.status === 'failed' ||

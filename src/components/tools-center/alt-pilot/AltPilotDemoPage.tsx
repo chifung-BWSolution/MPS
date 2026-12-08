@@ -375,7 +375,7 @@ export function AltPilotDemoPage({ onExit }: AltPilotDemoPageProps) {
         actual: '（示範模式未抓取真實頁面）',
       })),
     });
-    toast.info('示範模式不會抓取真實頁面；請在真實模式按「驗證已填」。');
+    toast.info('示範模式不會抓取真實頁面；請在真實模式按「驗證填寫生效」。');
   };
 
   return (
