@@ -22,12 +22,29 @@ import {
   type VoPromptInput,
   type VoPromptMeta,
 } from "../../../src/lib/voPrompt.ts";
+import {
+  StoryboardError,
+  buildStoryboardPromptMessages,
+  buildStoryboardRepairUserPrompt,
+  buildStoryboardShotRewriteMessages,
+  buildStoryboardShotRewriteRepairPrompt,
+  compileStoryboardFromRaw,
+  compileStoryboardShotRewriteFromRaw,
+  validateStoryboardInput,
+  validateStoryboardShotRewriteInput,
+  type StoryboardInput,
+  type StoryboardMeta,
+  type StoryboardShotRewriteInput,
+} from "../../../src/lib/storyboardPrompt.ts";
 
 export const VIDEO_PROMPT_FEATURE = "video-prompt-writer";
 export const TOTAL_BUDGET_MS = 110_000;
 const MIN_CALL_MS = 8_000;
 const MAX_CALL_MS = 50_000;
 const MAX_OUTPUT_TOKENS = 8_192;
+const REWRITE_OUTPUT_TOKENS = 1_500;
+
+type PromptOperation = "shots" | "vo" | "storyboard" | "storyboard_shot_rewrite";
 
 const NO_REPAIR = new Set([
   "rate_limited",
@@ -89,7 +106,7 @@ export interface LlmCall {
   maxOutputTokens: number;
   temperature: number;
   feature: string;
-  operation: "shots" | "vo";
+  operation: PromptOperation;
 }
 
 export interface LlmRaw {
@@ -150,8 +167,13 @@ export async function handleVideoPromptRequest(req: Request, deps: VideoPromptDe
   const record = asRecord(body);
   if (!record) return fail(400, "invalid_input", "請用 JSON 物件提交。");
   const operation = record.operation;
-  if (operation !== "shots" && operation !== "vo") {
-    return fail(400, "invalid_input", "operation 必須是 shots 或 vo。");
+  if (
+    operation !== "shots" &&
+    operation !== "vo" &&
+    operation !== "storyboard" &&
+    operation !== "storyboard_shot_rewrite"
+  ) {
+    return fail(400, "invalid_input", "operation 必須是 storyboard、storyboard_shot_rewrite、shots 或 vo。");
   }
 
   const now = deps.now ?? Date.now;
@@ -175,13 +197,45 @@ export async function handleVideoPromptRequest(req: Request, deps: VideoPromptDe
     });
   }
 
-  const validated = validateVoInput(record.input);
-  if (!validated.ok || !validated.input) {
-    return fail(400, "invalid_input", validated.issues[0]?.message || "輸入不正確");
+  if (operation === "vo") {
+    const validated = validateVoInput(record.input);
+    if (!validated.ok || !validated.input) {
+      return fail(400, "invalid_input", validated.issues[0]?.message || "輸入不正確");
+    }
+    return runJob({
+      operation,
+      input: validated.input,
+      deps,
+      now,
+      isoNow,
+      startedAt,
+      deadline,
+    });
+  }
+
+  if (operation === "storyboard") {
+    const validated = validateStoryboardInput(record.input);
+    if (!validated.ok || !validated.input) {
+      return fail(400, "invalid_input", validated.issues[0]?.message || "輸入不正確");
+    }
+    return runJob({
+      operation,
+      input: validated.input,
+      deps,
+      now,
+      isoNow,
+      startedAt,
+      deadline,
+    });
+  }
+
+  const rewritten = validateStoryboardShotRewriteInput(record.input);
+  if (!rewritten.ok || !rewritten.input) {
+    return fail(400, "invalid_input", rewritten.issues[0]?.message || "輸入不正確");
   }
   return runJob({
     operation,
-    input: validated.input,
+    input: rewritten.input,
     deps,
     now,
     isoNow,
@@ -191,8 +245,8 @@ export async function handleVideoPromptRequest(req: Request, deps: VideoPromptDe
 }
 
 async function runJob(options: {
-  operation: "shots" | "vo";
-  input: VideoPromptInput | VoPromptInput;
+  operation: PromptOperation;
+  input: VideoPromptInput | VoPromptInput | StoryboardInput | StoryboardShotRewriteInput;
   deps: VideoPromptDeps;
   now: () => number;
   isoNow: () => string;
@@ -200,15 +254,15 @@ async function runJob(options: {
   deadline: number;
 }): Promise<Response> {
   const configured = options.deps.configured();
-  const providers = (["gemini"] as const).filter((provider) => configured[provider]);
+  const providers = (["grok", "gemini"] as const).filter((provider) => configured[provider]);
   if (providers.length === 0) {
     return fail(503, "llm_not_configured", "系統未設定 AI，請聯絡管理員。");
   }
 
-  const messages = options.operation === "shots"
-    ? buildVideoPromptMessages(options.input as VideoPromptInput)
-    : buildVoPromptMessages(options.input as VoPromptInput);
+  const messages = messagesFor(options.operation, options.input);
   const failures: Failure[] = [];
+  const maxOutputTokens = options.operation === "storyboard_shot_rewrite" ? REWRITE_OUTPUT_TOKENS : MAX_OUTPUT_TOKENS;
+  const temperature = options.operation === "storyboard" ? 0.4 : 0.2;
 
   for (const provider of providers) {
     let userPrompt = messages.user;
@@ -227,8 +281,8 @@ async function runJob(options: {
           systemPrompt: messages.system,
           userPrompt,
           timeoutMs,
-          maxOutputTokens: MAX_OUTPUT_TOKENS,
-          temperature: 0.2,
+          maxOutputTokens,
+          temperature,
           feature: VIDEO_PROMPT_FEATURE,
           operation: options.operation,
         });
@@ -240,6 +294,7 @@ async function runJob(options: {
           continue;
         }
         failures.push(failure);
+        if (failure.code === "truncated") return failureResponse(failures);
         break;
       }
 
@@ -254,16 +309,18 @@ async function runJob(options: {
           generatedAt: options.isoNow(),
           finishReason: raw.finishReason,
         };
-        const result = options.operation === "shots"
-          ? compileVideoPromptFromRaw(options.input as VideoPromptInput, raw.rawText, meta as VideoPromptMeta)
-          : compileVoPromptFromRaw(options.input as VoPromptInput, raw.rawText, meta as VoPromptMeta);
+        const compiled = asCompiledObject(compileOperation(options.operation, options.input, raw.rawText, meta));
+        const result = options.operation === "storyboard_shot_rewrite"
+          ? { ...compiled, ...meta }
+          : compiled;
+        const warnings = Array.isArray(result.warnings) ? result.warnings.length : 0;
         console.log(JSON.stringify({
           event: "video_prompt.generate",
           operation: options.operation,
           provider,
           model: raw.model,
           latencyMs: meta.latencyMs,
-          warnings: result.warnings.length,
+          warnings,
         }));
         return ok(result);
       } catch (error) {
@@ -274,6 +331,7 @@ async function runJob(options: {
           continue;
         }
         failures.push(failure);
+        if (failure.code === "truncated") return failureResponse(failures);
         break;
       }
     }
@@ -287,10 +345,46 @@ async function runJob(options: {
   return failureResponse(failures);
 }
 
-function repairPrompt(operation: "shots" | "vo", userPrompt: string, message: string): string {
-  return operation === "shots"
-    ? buildVideoRepairUserPrompt(userPrompt, message)
-    : buildVoRepairUserPrompt(userPrompt, message);
+function asCompiledObject(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new StoryboardError("schema", "模型輸出必須是 JSON 物件。");
+  }
+  return value as Record<string, unknown>;
+}
+
+function messagesFor(
+  operation: PromptOperation,
+  input: VideoPromptInput | VoPromptInput | StoryboardInput | StoryboardShotRewriteInput,
+): { system: string; user: string } {
+  if (operation === "shots") return buildVideoPromptMessages(input as VideoPromptInput);
+  if (operation === "vo") return buildVoPromptMessages(input as VoPromptInput);
+  if (operation === "storyboard") return buildStoryboardPromptMessages(input as StoryboardInput);
+  return buildStoryboardShotRewriteMessages(input as StoryboardShotRewriteInput);
+}
+
+function compileOperation(
+  operation: PromptOperation,
+  input: VideoPromptInput | VoPromptInput | StoryboardInput | StoryboardShotRewriteInput,
+  rawText: string,
+  meta: { provider: "grok" | "gemini"; model: string; latencyMs: number; generatedAt: string; finishReason: string | null },
+): unknown {
+  if (operation === "shots") {
+    return compileVideoPromptFromRaw(input as VideoPromptInput, rawText, meta as VideoPromptMeta);
+  }
+  if (operation === "vo") {
+    return compileVoPromptFromRaw(input as VoPromptInput, rawText, meta as VoPromptMeta);
+  }
+  if (operation === "storyboard") {
+    return compileStoryboardFromRaw(input as StoryboardInput, rawText, meta as StoryboardMeta);
+  }
+  return compileStoryboardShotRewriteFromRaw(input as StoryboardShotRewriteInput, rawText, meta as StoryboardMeta);
+}
+
+function repairPrompt(operation: PromptOperation, userPrompt: string, message: string): string {
+  if (operation === "shots") return buildVideoRepairUserPrompt(userPrompt, message);
+  if (operation === "vo") return buildVoRepairUserPrompt(userPrompt, message);
+  if (operation === "storyboard") return buildStoryboardRepairUserPrompt(userPrompt, message);
+  return buildStoryboardShotRewriteRepairPrompt(userPrompt, message);
 }
 
 function canRepair(code: string): boolean {
@@ -302,7 +396,12 @@ function readFailure(error: unknown): Failure {
     ? error.code
     : "upstream_error";
   const message = error instanceof Error ? error.message : "AI 呼叫失敗";
-  if (error instanceof VideoPromptError || error instanceof VoPromptError || error instanceof PromptModelError) {
+  if (
+    error instanceof VideoPromptError ||
+    error instanceof VoPromptError ||
+    error instanceof StoryboardError ||
+    error instanceof PromptModelError
+  ) {
     return { code, message };
   }
   return { code, message };
@@ -332,7 +431,9 @@ function failureResponse(failures: Failure[]): Response {
       failure.code === "unknown_tag" ||
       failure.code === "duplicate_tag" ||
       failure.code === "unknown_segment" ||
-      failure.code === "duplicate_segment"
+      failure.code === "duplicate_segment" ||
+      failure.code === "jargon" ||
+      failure.code === "shot_count"
     )
   ) {
     return fail(502, "bad_json", `AI 輸出無法通過檢查（${detail}）`);

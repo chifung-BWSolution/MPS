@@ -1,7 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { isUuid } from '@/lib/crosspost';
 
-export type FilmPromptKind = 'video' | 'vo';
+export type FilmPromptKind = 'storyboard' | 'video' | 'vo';
 
 export interface FilmPromptRecord {
   id: string;
@@ -61,13 +61,19 @@ interface FilmPromptRow {
   created_at: string;
 }
 
+function defaultFilmPromptTitle(kind: FilmPromptKind): string {
+  if (kind === 'storyboard') return '未命名腳本分鏡';
+  if (kind === 'video') return '未命名分鏡';
+  return '未命名旁白';
+}
+
 function mapRow(row: FilmPromptRow): FilmPromptRecord | null {
-  if (row.kind !== 'video' && row.kind !== 'vo') return null;
+  if (row.kind !== 'storyboard' && row.kind !== 'video' && row.kind !== 'vo') return null;
   const provider = row.llm_provider === 'grok' || row.llm_provider === 'gemini' ? row.llm_provider : null;
   return {
     id: row.id,
     kind: row.kind,
-    title: row.title?.trim() || (row.kind === 'video' ? '未命名分鏡' : '未命名旁白'),
+    title: row.title?.trim() || defaultFilmPromptTitle(row.kind),
     input: row.input,
     result: row.result,
     provider,
@@ -90,7 +96,7 @@ export async function listFilmPromptGenerations(kind: FilmPromptKind, limit = 50
 }
 
 export async function saveFilmPromptGeneration(input: SaveFilmPromptInput): Promise<{ id: string; createdAt: string }> {
-  const title = input.title.trim() || (input.kind === 'video' ? '未命名分鏡' : '未命名旁白');
+  const title = input.title.trim() || defaultFilmPromptTitle(input.kind);
   const { data, error } = await supabase
     .from('film_prompt_generations')
     .insert({

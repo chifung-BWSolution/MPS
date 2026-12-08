@@ -49,6 +49,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { VideoPromptResultPage } from './VideoPromptResultPage';
+import {
+  consumeStoryboardHandoff,
+  peekRetainedStoryboardHandoff,
+  releaseRetainedStoryboardHandoff,
+} from '@/lib/storyboardHandoff';
+
+let appliedStoryboardHandoffId: string | null = null;
 
 const ASPECTS = ['16:9', '9:16', '1:1', '4:5'] as const;
 const LOCK_ELEMENTS = [
@@ -111,6 +118,7 @@ export function VideoPromptTool() {
   const [imageName, setImageName] = useState('');
   const [imageError, setImageError] = useState<string | null>(null);
   const [elementOpen, setElementOpen] = useState(false);
+  const [handoffNote, setHandoffNote] = useState<{ title: string; shotCount: number; durationSeconds: number } | null>(null);
   const [pendingElements, setPendingElements] = useState<string[]>([]);
   const abortRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
@@ -167,6 +175,34 @@ export function VideoPromptTool() {
     setResult(null);
     setResultRunId(route.runId);
   }, [route, result, resultRunId]);
+
+  useEffect(() => {
+    if (route.view !== 'compose') return;
+    const handoff = consumeStoryboardHandoff() ?? peekRetainedStoryboardHandoff();
+    if (!handoff) return;
+    const validated = validateVideoInput(handoff.draft);
+    if (!validated.ok || !validated.input) {
+      releaseRetainedStoryboardHandoff();
+      return;
+    }
+    setDraft(validated.draft);
+    setError(null);
+    setSaveError(null);
+    setCancelled(false);
+    setAttempted(false);
+    setResult(null);
+    setHandoffNote({
+      title: handoff.sourceTitle,
+      shotCount: handoff.shotCount,
+      durationSeconds: validated.input.durationSeconds,
+    });
+    if (appliedStoryboardHandoffId !== handoff.handoffId) {
+      appliedStoryboardHandoffId = handoff.handoffId;
+      toast.success('已自動複製分鏡並帶入拍攝設定！');
+    }
+    const timer = window.setTimeout(() => releaseRetainedStoryboardHandoff(), 80);
+    return () => window.clearTimeout(timer);
+  }, [route.view]);
 
   /** 結果網址一定配結果頁；上一頁／下一頁回到結果時，不會停在歷史清單。 */
   useEffect(() => {
@@ -471,6 +507,16 @@ export function VideoPromptTool() {
           </div>
 
           <div className="space-y-5 p-5">
+            {handoffNote ? (
+              <div className="flex items-start justify-between gap-3 rounded-md border border-teal-200 bg-teal-50 px-3 py-2 text-[12px] leading-relaxed text-teal-900">
+                <p>
+                  已自動帶入剛確認的《{handoffNote.title}》（共 {handoffNote.shotCount} 鏡 · {handoffNote.durationSeconds} 秒），核對無誤即可按下方「生成分鏡提示詞」。
+                </p>
+                <button type="button" onClick={() => setHandoffNote(null)} className="shrink-0 font-medium text-teal-800">
+                  關閉
+                </button>
+              </div>
+            ) : null}
             <div>
               <label htmlFor="video-script" className="text-[13px] font-medium">腳本</label>
               <Textarea

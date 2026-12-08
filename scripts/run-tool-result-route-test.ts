@@ -63,6 +63,7 @@ assert.deepEqual(
 );
 
 // 2. 分鏡／聲演包裝仍保持原有網址 ---------------------------------------------
+assert.equal(FILM_PROMPT_BASE_HASH.storyboard, '#tools-center/script-storyboard');
 assert.equal(FILM_PROMPT_BASE_HASH.video, '#tools-center/ai-video-prompt');
 assert.equal(FILM_PROMPT_BASE_HASH.vo, '#tools-center/cantonese-vo-prompt');
 assert.deepEqual(parseFilmPromptRoute('#tools-center/ai-video-prompt', 'video'), { view: 'compose', runId: null });
@@ -78,9 +79,14 @@ assert.deepEqual(
 );
 
 assert.equal(filmPromptRouteConfig('video').path, 'tools-center/ai-video-prompt');
+assert.equal(filmPromptKindForSubModule('script-storyboard'), 'storyboard');
 assert.equal(filmPromptKindForSubModule('ai-video-prompt'), 'video');
 assert.equal(filmPromptKindForSubModule('cantonese-vo-prompt'), 'vo');
 assert.equal(filmPromptKindForSubModule('crosspost'), null);
+assert.equal(buildFilmPromptHash('storyboard', filmRunId), `#tools-center/script-storyboard?result=${encodeURIComponent(filmRunId)}`);
+assert.deepEqual(parseFilmPromptRoute(buildFilmPromptHash('storyboard', filmRunId), 'storyboard'), { view: 'result', runId: filmRunId });
+assert.deepEqual(parseFilmPromptRoute('#tools-center/script-storyboard', 'storyboard'), { view: 'compose', runId: null });
+assert.equal(isFilmPromptResultView('script-storyboard', buildFilmPromptHash('storyboard', filmRunId)), true);
 assert.equal(isFilmPromptResultView('ai-video-prompt', buildFilmPromptHash('video', filmRunId)), true);
 assert.equal(isFilmPromptResultView('cantonese-vo-prompt', buildFilmPromptHash('video', filmRunId)), false);
 assert.equal(isFilmPromptResultView('ai-video-prompt', '#tools-center/ai-video-prompt'), false);

@@ -1,3 +1,5 @@
+import { moodLabel, narrativeLabel } from './storyboardPrompt.ts';
+
 export const FILM_PROMPT_HISTORY_NOTICE = '生成後自動存入歷史；字數超標只提示，不會自動裁剪。';
 
 export function promptHistoryTitle(primary: string, fallback: string): string {
@@ -23,6 +25,20 @@ export function videoHistoryDetail(input: {
 }): string {
   const style = input.visualStyle.trim();
   return `${input.durationSeconds} 秒 · ${input.aspectRatio}${style ? ` · ${style}` : ''}`;
+}
+
+export function storyboardHistoryTitle(title: string, brief: string): string {
+  const named = title.trim();
+  return promptHistoryTitle(named || brief, '未命名腳本分鏡');
+}
+
+export function storyboardHistoryDetail(input: {
+  durationSeconds: number;
+  aspectRatio: string;
+  narrativeType: string;
+  moodPreset: string;
+}): string {
+  return `${input.durationSeconds} 秒 · ${input.aspectRatio} · ${narrativeLabel(input.narrativeType)} · ${moodLabel(input.moodPreset)}`;
 }
 
 export function voHistoryTitle(source: string): string {

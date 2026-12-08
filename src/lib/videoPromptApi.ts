@@ -13,6 +13,18 @@ import {
   type VoPromptInput,
   type VoPromptResult,
 } from '@/lib/voPrompt';
+import {
+  compileStoryboardShotRewriteFromRaw,
+  revalidateStoryboardResult,
+  StoryboardError,
+  validateStoryboardInput,
+  validateStoryboardShotRewriteInput,
+  type StoryboardInput,
+  type StoryboardMeta,
+  type StoryboardResult,
+  type StoryboardShotRewrite,
+  type StoryboardShotRewriteInput,
+} from '@/lib/storyboardPrompt';
 
 export type VideoPromptServiceStatus = 'ready' | 'missing' | 'unknown';
 
@@ -80,9 +92,56 @@ export async function generateVoPrompt(
   }
 }
 
+export async function generateStoryboard(
+  input: StoryboardInput,
+  options: { signal?: AbortSignal } = {},
+): Promise<StoryboardResult> {
+  const validated = validateStoryboardInput(input);
+  if (!validated.ok || !validated.input) {
+    throw new VideoPromptRequestError('invalid_input', validated.issues[0]?.message || '輸入不正確');
+  }
+  const data = await postPrompt('storyboard', validated.input, options.signal);
+  try {
+    return revalidateStoryboardResult(data, validated.input);
+  } catch (error) {
+    throw new VideoPromptRequestError(
+      'bad_json',
+      error instanceof StoryboardError ? error.message : '回應無法通過檢查',
+    );
+  }
+}
+
+export async function rewriteStoryboardShot(
+  input: StoryboardShotRewriteInput,
+  options: { signal?: AbortSignal } = {},
+): Promise<StoryboardShotRewrite & StoryboardMeta> {
+  const validated = validateStoryboardShotRewriteInput(input);
+  if (!validated.ok || !validated.input) {
+    throw new VideoPromptRequestError('invalid_input', validated.issues[0]?.message || '輸入不正確');
+  }
+  const data = await postPrompt('storyboard_shot_rewrite', validated.input, options.signal);
+  const record = asDataRecord(data);
+  const meta: StoryboardMeta = {
+    provider: record?.provider === 'gemini' ? 'gemini' : 'grok',
+    model: typeof record?.model === 'string' ? record.model : '',
+    latencyMs: typeof record?.latencyMs === 'number' ? record.latencyMs : 0,
+    generatedAt: typeof record?.generatedAt === 'string' ? record.generatedAt : '',
+    finishReason: typeof record?.finishReason === 'string' || record?.finishReason === null ? record.finishReason as string | null : null,
+  };
+  try {
+    const rewritten = compileStoryboardShotRewriteFromRaw(validated.input, JSON.stringify(data), meta);
+    return { ...rewritten, ...meta };
+  } catch (error) {
+    throw new VideoPromptRequestError(
+      'bad_json',
+      error instanceof StoryboardError ? error.message : '回應無法通過檢查',
+    );
+  }
+}
+
 async function postPrompt(
-  operation: 'shots' | 'vo',
-  input: VideoPromptInput | VoPromptInput,
+  operation: 'shots' | 'vo' | 'storyboard' | 'storyboard_shot_rewrite',
+  input: VideoPromptInput | VoPromptInput | StoryboardInput | StoryboardShotRewriteInput,
   callerSignal?: AbortSignal,
 ): Promise<unknown> {
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
@@ -150,6 +209,11 @@ async function postPrompt(
     throw new VideoPromptRequestError(code, serverMessage || fallbackMessage(code));
   }
   return payload.data;
+}
+
+function asDataRecord(data: unknown): Record<string, unknown> | null {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  return data as Record<string, unknown>;
 }
 
 function fallbackMessage(code: string): string {

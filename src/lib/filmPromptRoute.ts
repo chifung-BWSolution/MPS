@@ -6,6 +6,8 @@
  *   #tools-center/ai-video-prompt?result=<runId>      → 獨立結果頁
  *   #tools-center/cantonese-vo-prompt                 → 輸入表單
  *   #tools-center/cantonese-vo-prompt?result=<runId>  → 獨立結果頁
+ *   #tools-center/script-storyboard                   → 輸入表單
+ *   #tools-center/script-storyboard?result=<runId>    → 獨立結果頁
  *
  * 結果只存在目前分頁的 sessionStorage；`runId` 用來找回同一份結果。
  * 解析與組裝沿用共用的 toolResultRoute。
@@ -21,21 +23,24 @@ import {
   type ToolResultView,
 } from './toolResultRoute.ts';
 
-export type FilmPromptKind = 'video' | 'vo';
+export type FilmPromptKind = 'storyboard' | 'video' | 'vo';
 export type FilmPromptView = ToolResultView;
 export type FilmPromptRoute = ToolResultRoute;
 
 export const FILM_PROMPT_BASE_HASH: Record<FilmPromptKind, string> = {
+  storyboard: '#tools-center/script-storyboard',
   video: '#tools-center/ai-video-prompt',
   vo: '#tools-center/cantonese-vo-prompt',
 };
 
 const CONFIG: Record<FilmPromptKind, ToolResultRouteConfig> = {
+  storyboard: { path: 'tools-center/script-storyboard', baseHash: FILM_PROMPT_BASE_HASH.storyboard },
   video: { path: 'tools-center/ai-video-prompt', baseHash: FILM_PROMPT_BASE_HASH.video },
   vo: { path: 'tools-center/cantonese-vo-prompt', baseHash: FILM_PROMPT_BASE_HASH.vo },
 };
 
 const SUB_MODULE_KIND: Record<string, FilmPromptKind> = {
+  'script-storyboard': 'storyboard',
   'ai-video-prompt': 'video',
   'cantonese-vo-prompt': 'vo',
 };
@@ -45,7 +50,7 @@ export function filmPromptRouteConfig(kind: FilmPromptKind): ToolResultRouteConf
 }
 
 export function isFilmPromptKind(value: unknown): value is FilmPromptKind {
-  return value === 'video' || value === 'vo';
+  return value === 'storyboard' || value === 'video' || value === 'vo';
 }
 
 /** 由工具中心的 subModule 找回對應工具；其他工具回 null。 */

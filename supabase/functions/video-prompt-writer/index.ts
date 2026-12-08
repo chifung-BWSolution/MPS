@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { bearerToken, requireActor, SUPABASE_ANON_KEY } from "../_shared/contentAuth.ts";
-import { callGeminiText, ContentLlmError } from "../_shared/contentLlm.ts";
-import { GEMINI_4_MODEL, resolveGeminiModel } from "../../../src/lib/llmProviderOrder.ts";
+import { callGeminiText, callGrokText, ContentLlmError } from "../_shared/contentLlm.ts";
+import { GEMINI_4_MODEL, resolveGeminiModel, resolveGrokModel } from "../../../src/lib/llmProviderOrder.ts";
 import {
   decideAccess,
   handleVideoPromptRequest,
@@ -20,6 +20,7 @@ import {
  */
 
 const DEFAULT_GEMINI_MODEL = GEMINI_4_MODEL;
+const DEFAULT_GROK_MODEL = "grok-4.5";
 
 function toPromptError(error: unknown): PromptModelError {
   if (error instanceof PromptModelError) return error;
@@ -48,7 +49,9 @@ async function callModel(call: LlmCall): Promise<LlmRaw> {
     rejectTruncation: true,
   };
   try {
-    const result = await callGeminiText({ ...shared, model: geminiModel });
+    const result = call.provider === "grok"
+      ? await callGrokText({ ...shared, model: resolveGrokModel(DEFAULT_GROK_MODEL) })
+      : await callGeminiText({ ...shared, model: geminiModel });
     return {
       rawText: result.rawText,
       finishReason: result.finishReason,
@@ -80,7 +83,7 @@ Deno.serve((req: Request) => handleVideoPromptRequest(req, {
     });
   },
   configured: () => ({
-    grok: false,
+    grok: Boolean((Deno.env.get("XAI_API_KEY") || Deno.env.get("GROK_API_KEY") || "").trim()),
     gemini: Boolean(
       (Deno.env.get("GEMINI_API_KEY") || Deno.env.get("GEMINI_SOCIAL_API_KEY") || "").trim(),
     ),

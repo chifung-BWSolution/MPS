@@ -7,6 +7,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { segmentScript, revalidateVideoResult } from '../src/lib/videoPrompt.ts';
+import {
+  computeRecommendedShotCount,
+  distributeShotSeconds,
+  type StoryboardInput,
+} from '../src/lib/storyboardPrompt.ts';
 import { revalidateVoResult, segmentVoSource } from '../src/lib/voPrompt.ts';
 import {
   VIDEO_PROMPT_FEATURE,
@@ -35,6 +40,7 @@ function post(body: unknown): Request {
 
 const allow: VideoPromptDeps['authorize'] = async () => ({ ok: true });
 const both = () => ({ grok: true, gemini: true });
+const geminiOnly = () => ({ grok: false, gemini: true });
 
 function shotsInput() {
   return {
@@ -140,7 +146,7 @@ function scripted(steps: Array<(call: LlmCall) => LlmRaw>) {
   };
 }
 
-function assertUsage(calls: LlmCall[], operation: 'shots' | 'vo'): void {
+function assertUsage(calls: LlmCall[], operation: LlmCall['operation']): void {
   assert.ok(calls.length > 0);
   for (const call of calls) {
     assert.equal(call.feature, VIDEO_PROMPT_FEATURE);
@@ -249,7 +255,7 @@ const repaired = await run({ authorize: allow, configured: both, callModel: repa
 });
 assert.equal(repaired.status, 200);
 assert.equal(repaired.payload.ok, true);
-assert.deepEqual(repair.calls.map((call) => call.provider), ['gemini', 'gemini']);
+assert.deepEqual(repair.calls.map((call) => call.provider), ['grok', 'grok']);
 assertUsage(repair.calls, 'shots');
 assert.equal(repair.calls[0].systemPrompt, repair.calls[1].systemPrompt);
 assert.equal(repair.calls[0].systemPrompt.includes('阿明'), false);
@@ -271,30 +277,30 @@ const truncatedResult = await run({ authorize: allow, configured: both, callMode
 });
 assert.equal(truncatedResult.payload.ok, false);
 assert.equal(truncatedResult.payload.data, undefined);
-assert.deepEqual(truncated.calls.map((call) => call.provider), ['gemini']);
+assert.deepEqual(truncated.calls.map((call) => call.provider), ['grok']);
 
-// 429、逾時、5xx 不改叫 Grok
+// Grok 429／逾時／5xx 自動改叫 Gemini，成功就採用備援結果
 for (const code of ['rate_limited', 'timeout', 'upstream_error'] as const) {
   const flow = scripted([
     () => {
-      throw new PromptModelError(code, code === 'upstream_error' ? 'Gemini 回應 502' : code);
+      throw new PromptModelError(code, code === 'upstream_error' ? 'Grok 回應 502' : code);
     },
-    () => success(voRaw(), 'gemini-test'),
+    () => success(voRaw(), 'gemini-4-hydrogen'),
   ]);
   const outcome = await run({ authorize: allow, configured: both, callModel: flow.callModel }, {
     operation: 'vo',
     input: { source: VO_SOURCE },
   });
-  assert.equal(outcome.payload.ok, false, code);
-  assert.equal(outcome.payload.data, undefined, code);
-  assert.deepEqual(flow.calls.map((call) => call.provider), ['gemini']);
+  assert.equal(outcome.payload.ok, true, code);
+  assert.equal((outcome.payload.data as { provider?: string }).provider, 'gemini', code);
+  assert.deepEqual(flow.calls.map((call) => call.provider), ['grok', 'gemini']);
 }
 
 // 全部失敗：具體錯誤，沒有假結果
 const limited = scripted([
   () => { throw new PromptModelError('rate_limited', 'Gemini 429'); },
 ]);
-const limitedResult = await run({ authorize: allow, configured: both, callModel: limited.callModel }, {
+const limitedResult = await run({ authorize: allow, configured: geminiOnly, callModel: limited.callModel }, {
   operation: 'shots',
   input: shotsInput(),
 });
@@ -307,7 +313,7 @@ assert.match(limitedResult.payload.error || '', /429/);
 const timedOut = scripted([
   () => { throw new PromptModelError('timeout', 'Gemini 逾時'); },
 ]);
-const timedOutResult = await run({ authorize: allow, configured: both, callModel: timedOut.callModel }, {
+const timedOutResult = await run({ authorize: allow, configured: geminiOnly, callModel: timedOut.callModel }, {
   operation: 'vo',
   input: { source: VO_SOURCE },
 });
@@ -318,7 +324,7 @@ assert.equal(timedOutResult.payload.data, undefined);
 const upstream = scripted([
   () => { throw new PromptModelError('upstream_error', 'Gemini 回應 502'); },
 ]);
-const upstreamResult = await run({ authorize: allow, configured: both, callModel: upstream.callModel }, {
+const upstreamResult = await run({ authorize: allow, configured: geminiOnly, callModel: upstream.callModel }, {
   operation: 'shots',
   input: shotsInput(),
 });
@@ -330,7 +336,7 @@ const badBoth = scripted([
   () => ({ rawText: 'nope', finishReason: 'stop', model: 'gemini-4-hydrogen' }),
   () => ({ rawText: 'still nope', finishReason: 'stop', model: 'gemini-4-hydrogen' }),
 ]);
-const badBothResult = await run({ authorize: allow, configured: both, callModel: badBoth.callModel }, {
+const badBothResult = await run({ authorize: allow, configured: geminiOnly, callModel: badBoth.callModel }, {
   operation: 'shots',
   input: shotsInput(),
 });
@@ -347,8 +353,12 @@ assert.match(indexSource, /rejectTruncation:\s*true/);
 assert.match(indexSource, /usageFeature:\s*call\.feature/);
 assert.match(indexSource, /usageOperation:\s*call\.operation/);
 assert.match(indexSource, /GEMINI_4_MODEL/);
-assert.equal(indexSource.includes('callGrokText'), false);
-assert.match(handlerSource, /\["gemini"\]/);
+assert.match(indexSource, /callGrokText/);
+assert.match(indexSource, /resolveGrokModel/);
+assert.match(indexSource, /XAI_API_KEY/);
+assert.match(indexSource, /call\.provider === "grok"/);
+assert.match(handlerSource, /\["grok", "gemini"\]/);
+assert.equal(handlerSource.includes('["gemini"]'), false);
 assert.equal(/higgsfield|elevenlabs\.io/i.test(indexSource), false);
 assert.equal(/higgsfield|elevenlabs\.io/i.test(handlerSource), false);
 assert.equal(indexSource.includes('localStorage'), false);
@@ -358,5 +368,171 @@ assert.equal(handlerSource.includes('.from('), false);
 const sectionStart = config.indexOf('[functions.video-prompt-writer]');
 assert.ok(sectionStart > 0);
 assert.match(config.slice(sectionStart, sectionStart + 240), /verify_jwt = false/);
+
+function storyboardInput(): StoryboardInput {
+  return {
+    brief: '幫中環新開的手工威士忌酒吧拍一條宣傳短片，放工白領推門入內後放鬆下來。',
+    extraRequirements: '',
+    narrativeType: 'commercial',
+    durationSeconds: 30,
+    aspectRatio: '9:16',
+    pacing: 'standard',
+    sceneCountMode: 'few',
+    characterMode: 'single',
+    moodPreset: 'hk_neon_night',
+  };
+}
+
+function storyboardRaw(): string {
+  const input = storyboardInput();
+  const count = computeRecommendedShotCount(input.durationSeconds, input.pacing);
+  const durations = distributeShotSeconds(input.durationSeconds, count);
+  const scenes = [
+    { name: '雨夜中環石板街', environmentAndLighting: '雨夜霓虹倒映在濕滑石板，色溫偏冷。' },
+    { name: '暖光木質吧台', environmentAndLighting: '暖黃燈光打在木質吧台與玻璃杯上。' },
+  ];
+  return JSON.stringify({
+    title: '放工後的微醺時刻',
+    logline: '白領推門進入酒吧，由疲憊轉為放鬆。',
+    characters: [{ name: '阿嵐', appearanceAndCostume: '三十歲男白領，深灰西裝，領帶鬆開。' }],
+    scenes,
+    shots: durations.map((durationSeconds, index) => ({
+      shotNumber: index + 1,
+      durationSeconds,
+      sceneName: scenes[index % scenes.length].name,
+      characterNames: ['阿嵐'],
+      shotSize: index === 0 ? '特寫' : '近景',
+      cameraMove: index % 2 === 0 ? '緩慢推近' : '固定鏡頭',
+      visualDescription: '雨夜中環石板街的霓虹倒映在濕地上，阿嵐推開透出暖黃燈光的木門。',
+    })),
+  });
+}
+
+function rewriteInput() {
+  const input = storyboardInput();
+  return {
+    ...input,
+    characters: [{ name: '阿嵐', appearanceAndCostume: '三十歲男白領，深灰西裝，領帶鬆開。' }],
+    scenes: [
+      { name: '雨夜中環石板街', environmentAndLighting: '雨夜霓虹倒映在濕滑石板，色溫偏冷。' },
+      { name: '暖光木質吧台', environmentAndLighting: '暖黃燈光打在木質吧台與玻璃杯上。' },
+    ],
+    previousShot: null,
+    currentShot: {
+      shotNumber: 2,
+      durationSeconds: 6,
+      sceneName: '暖光木質吧台',
+      characterNames: ['阿嵐'],
+      shotSize: '近景',
+      cameraMove: '固定鏡頭',
+      visualDescription: '阿嵐站在暖光木質吧台前，看著杯中的琥珀色酒液。',
+    },
+    nextShot: {
+      shotNumber: 3,
+      durationSeconds: 6,
+      sceneName: '暖光木質吧台',
+      characterNames: ['阿嵐'],
+      shotSize: '特寫',
+      cameraMove: '緩慢推近',
+      visualDescription: '阿嵐舉起酒杯，暖黃燈光落在他鬆開的領帶上。',
+    },
+    instruction: '改為特寫推門的手與門縫暖光',
+  };
+}
+
+const storyboardDeniedCalls: LlmCall[] = [];
+const storyboardDenied = await run({
+  authorize: async () => anon,
+  configured: both,
+  callModel: async (call) => {
+    storyboardDeniedCalls.push(call);
+    throw new PromptModelError('upstream_error', '不應呼叫模型');
+  },
+}, { operation: 'storyboard', input: storyboardInput() });
+assert.equal(storyboardDenied.status, 401);
+assert.equal(storyboardDeniedCalls.length, 0);
+
+let storyboardModelCalls = 0;
+const invalidStoryboard = await run({
+  authorize: allow,
+  configured: both,
+  callModel: async () => {
+    storyboardModelCalls += 1;
+    throw new PromptModelError('upstream_error', '不應呼叫模型');
+  },
+}, { operation: 'storyboard', input: { brief: '太短' } });
+assert.equal(invalidStoryboard.status, 400);
+assert.equal(storyboardModelCalls, 0);
+
+const storyboardOk = scripted([
+  () => success(storyboardRaw(), 'grok-4.5'),
+]);
+const storyboardResult = await run({ authorize: allow, configured: both, callModel: storyboardOk.callModel }, {
+  operation: 'storyboard',
+  input: storyboardInput(),
+});
+assert.equal(storyboardResult.status, 200);
+assert.equal(storyboardResult.payload.ok, true);
+assert.equal((storyboardResult.payload.data as { provider?: string; model?: string; shots?: unknown[] }).provider, 'grok');
+assert.equal((storyboardResult.payload.data as { model?: string }).model, 'grok-4.5');
+assert.equal((storyboardResult.payload.data as { shots?: unknown[] }).shots?.length, computeRecommendedShotCount(30, 'standard'));
+assert.deepEqual(storyboardOk.calls.map((call) => call.provider), ['grok']);
+assertUsage(storyboardOk.calls, 'storyboard');
+
+const storyboardRepair = scripted([
+  () => ({ rawText: 'not json', finishReason: 'stop', model: 'grok-4.5' }),
+  () => success(storyboardRaw(), 'grok-4.5'),
+]);
+const storyboardRepaired = await run({ authorize: allow, configured: both, callModel: storyboardRepair.callModel }, {
+  operation: 'storyboard',
+  input: storyboardInput(),
+});
+assert.equal(storyboardRepaired.status, 200);
+assert.deepEqual(storyboardRepair.calls.map((call) => call.provider), ['grok', 'grok']);
+assert.match(storyboardRepair.calls[1].userPrompt, /檢查失敗原因/);
+
+const storyboardFallback = scripted([
+  () => { throw new PromptModelError('rate_limited', 'Grok 429'); },
+  () => success(storyboardRaw(), 'gemini-4-hydrogen'),
+]);
+const storyboardFellBack = await run({ authorize: allow, configured: both, callModel: storyboardFallback.callModel }, {
+  operation: 'storyboard',
+  input: storyboardInput(),
+});
+assert.equal(storyboardFellBack.status, 200);
+assert.equal((storyboardFellBack.payload.data as { provider?: string }).provider, 'gemini');
+assert.deepEqual(storyboardFallback.calls.map((call) => call.provider), ['grok', 'gemini']);
+
+const rewriteRaw = JSON.stringify({
+  sceneName: '暖光木質吧台',
+  characterNames: ['阿嵐'],
+  shotSize: '特寫',
+  cameraMove: '緩慢推近',
+  visualDescription: '暖黃燈光下，阿嵐的手推開木門，門縫透出琥珀色反光。',
+});
+const rewriteOk = scripted([
+  () => success(rewriteRaw, 'grok-4.5'),
+]);
+const rewriteResult = await run({ authorize: allow, configured: both, callModel: rewriteOk.callModel }, {
+  operation: 'storyboard_shot_rewrite',
+  input: rewriteInput(),
+});
+assert.equal(rewriteResult.status, 200);
+assert.equal(rewriteOk.calls[0].maxOutputTokens, 1_500);
+assert.equal(rewriteOk.calls[0].operation, 'storyboard_shot_rewrite');
+assert.match(String((rewriteResult.payload.data as { visualDescription?: string }).visualDescription), /門縫/);
+assert.equal((rewriteResult.payload.data as { durationSeconds?: number }).durationSeconds, undefined);
+assertUsage(rewriteOk.calls, 'storyboard_shot_rewrite');
+
+const rewriteRepair = scripted([
+  () => ({ rawText: '{"sceneName":"不存在"}', finishReason: 'stop', model: 'grok-4.5' }),
+  () => success(rewriteRaw, 'grok-4.5'),
+]);
+const rewriteRepaired = await run({ authorize: allow, configured: both, callModel: rewriteRepair.callModel }, {
+  operation: 'storyboard_shot_rewrite',
+  input: rewriteInput(),
+});
+assert.equal(rewriteRepaired.status, 200);
+assert.deepEqual(rewriteRepair.calls.map((call) => call.provider), ['grok', 'grok']);
 
 console.log('video prompt contract tests passed');

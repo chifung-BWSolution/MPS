@@ -8,7 +8,7 @@ import {
   handleAppHrefClick,
   isModifiedClick,
   shouldOpenHrefInNewTab,
-} from '../src/lib/appNavigation';
+} from '../src/lib/appNavigation.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
@@ -78,12 +78,30 @@ assert.doesNotMatch(topNav, /onClick=\{\(\) => navigateTo\(menuItem\.id\)\}/);
 
 const sidebar = read('src/components/layout/Sidebar.tsx');
 assert.match(sidebar, /<AppLink/);
-assert.match(sidebar, /module=\{currentModule\}/);
-assert.match(sidebar, /subModule=\{subItem\.id\}/);
+assert.match(sidebar, /module=\{subItem\.linkTo\?\.module \?\? currentModule\}/);
+assert.match(sidebar, /subModule=\{subItem\.linkTo\?\.subModule \?\? subItem\.id\}/);
 
 const appContext = read('src/context/AppContext.tsx');
 assert.match(appContext, /installAppNavGestureListener/);
 assert.match(appContext, /applyLocationHash/);
+
+const videoBlock = appContext.slice(appContext.indexOf("id: 'video'"), appContext.indexOf("id: 'graphic-design'"));
+const videoIds = [...videoBlock.matchAll(/id: '([^']+)'/g)].map((match) => match[1]);
+assert.equal(new Set(videoIds).size, videoIds.length, '影片製作側欄 id 不可重複');
+for (const id of ['link-script-storyboard', 'link-ai-video-prompt', 'link-cantonese-vo-prompt']) {
+  assert.ok(videoIds.includes(id), id);
+}
+assert.match(videoBlock, /section: 'AI 創作工具'/);
+assert.match(videoBlock, /linkTo: \{ module: 'tools-center', subModule: 'script-storyboard' \}/);
+assert.match(videoBlock, /linkTo: \{ module: 'tools-center', subModule: 'ai-video-prompt' \}/);
+assert.match(videoBlock, /linkTo: \{ module: 'tools-center', subModule: 'cantonese-vo-prompt' \}/);
+
+const toolsBlock = appContext.slice(appContext.indexOf("id: 'tools-center'"), appContext.indexOf("id: 'finance'"));
+const toolIds = [...toolsBlock.matchAll(/id: '([^']+)'/g)].map((match) => match[1]);
+assert.equal(new Set(toolIds).size, toolIds.length, '工具中心 id 不可重複');
+assert.match(toolsBlock, /id: 'script-storyboard', label: '腳本分鏡生成', section: '影片製作'/);
+assert.ok(toolsBlock.indexOf("id: 'script-storyboard'") < toolsBlock.indexOf("id: 'ai-video-prompt'"));
+assert.ok(toolsBlock.indexOf("id: 'ai-video-prompt'") < toolsBlock.indexOf("id: 'cantonese-vo-prompt'"));
 
 const pitching = read('src/components/quotation/PitchingModule.tsx');
 assert.match(pitching, /appHrefClickProps\(buildQuotationProjectHref/);
