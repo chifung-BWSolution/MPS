@@ -1,28 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-<<<<<<< Updated upstream
-import {
-  AlertCircle,
-  ArrowLeft,
-  Bug,
-  Check,
-  Egg,
-  Flower2,
-  ImagePlus,
-  Inbox,
-  Lightbulb,
-  Loader2,
-  MapPin,
-  MessageCircle,
-  MessageSquare,
-  MousePointerClick,
-  Sparkles,
-  Star,
-  X,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
-=======
 import { AlertCircle, Loader2, X } from 'lucide-react';
->>>>>>> Stashed changes
 import { toast } from 'sonner';
 import { useApp } from '@/context/AppContext';
 import { useReaddyConversionJob } from '@/context/ReaddyConversionJobContext';
@@ -66,44 +43,22 @@ const STATUS_STYLES: Record<string, { badge: string; dot: string }> = {
 };
 
 const CATEGORY_META: Record<string, {
-<<<<<<< Updated upstream
-  icon: LucideIcon;
-=======
->>>>>>> Stashed changes
   prompt: string;
   placeholder: string;
 }> = {
   bug: {
-<<<<<<< Updated upstream
-    icon: Bug,
-=======
->>>>>>> Stashed changes
     prompt: '發生了什麼？',
     placeholder: '剛才點了哪個按鈕？出現什麼錯誤畫面或提示？',
   },
   ai_quality: {
-<<<<<<< Updated upstream
-    icon: Sparkles,
-=======
->>>>>>> Stashed changes
     prompt: '哪裡的產出不對？',
     placeholder: '哪一段產出不符合預期？你原本期待什麼結果？',
   },
   ux: {
-<<<<<<< Updated upstream
-    icon: MousePointerClick,
-=======
->>>>>>> Stashed changes
     prompt: '哪一步讓你卡住？',
     placeholder: '哪個功能難找、流程不順，或操作起來很費力？',
   },
   feature_wish: {
-<<<<<<< Updated upstream
-    icon: Lightbulb,
-    prompt: '你想增加什麼？',
-    placeholder: '想要什麼功能？它會幫你解決什麼問題？',
-  },
-=======
     prompt: '你想增加什麼？',
     placeholder: '想要什麼功能？它會幫你解決什麼問題？',
   },
@@ -116,7 +71,6 @@ const CATEGORY_EMOJI: Record<string, string> = {
   feature_wish: '💡',
   micro_rating: '👍',
   general: '💬',
->>>>>>> Stashed changes
 };
 
 export function FloatingFeedbackDock() {
@@ -372,10 +326,6 @@ function FeedbackDialog({
   const canSubmit = feedbackContentValid({ rating: null, sentiment, body }) && !pending && !compressing;
   const activeCategory = CATEGORY_META[category] ?? CATEGORY_META.bug;
   const heading = view === 'submit' ? '意見反饋' : '我的反饋';
-<<<<<<< Updated upstream
-  const HeaderIcon = view === 'submit' ? MessageSquare : Inbox;
-=======
->>>>>>> Stashed changes
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!pending) onOpenChange(next); }}>
@@ -386,13 +336,8 @@ function FeedbackDialog({
         <DialogHeader className="space-y-0">
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-start gap-3">
-<<<<<<< Updated upstream
-              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700 ring-1 ring-inset ring-teal-100">
-                <HeaderIcon size={17} aria-hidden="true" />
-=======
               <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-[20px] leading-none ring-1 ring-inset ring-teal-100" aria-hidden="true">
                 {view === 'submit' ? '💬' : '📬'}
->>>>>>> Stashed changes
               </span>
               <div className="min-w-0">
                 <DialogTitle className="text-[17px] font-semibold leading-6 tracking-[-0.01em] text-slate-900">
@@ -419,11 +364,7 @@ function FeedbackDialog({
                 else setView('submit');
               }}
             >
-<<<<<<< Updated upstream
-              {view === 'submit' ? <Inbox size={13} aria-hidden="true" /> : <ArrowLeft size={13} aria-hidden="true" />}
-=======
               <span className="text-[13px] leading-none" aria-hidden="true">{view === 'submit' ? '📥' : '↩️'}</span>
->>>>>>> Stashed changes
               <span>{view === 'submit' ? '我的紀錄' : '返回表單'}</span>
               {view === 'submit' && unread > 0 ? (
                 <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-600 px-1 text-[9px] font-semibold text-white">
@@ -437,11 +378,7 @@ function FeedbackDialog({
         {view === 'submit' ? (
           <form id="mps-feedback-dock-form" className="space-y-4 text-left" onSubmit={(event) => void submit(event)}>
             <div className="flex min-w-0 items-center gap-2 rounded-lg border border-slate-200/70 bg-slate-50/80 px-3 py-2">
-<<<<<<< Updated upstream
-              <MapPin size={14} className="shrink-0 text-teal-600" aria-hidden="true" />
-=======
               <span className="shrink-0 text-[13px] leading-none" aria-hidden="true">📍</span>
->>>>>>> Stashed changes
               <span className="shrink-0 text-[11px] text-slate-500">目前位置</span>
               <span className="h-3 w-px shrink-0 bg-slate-200" aria-hidden="true" />
               <span className="truncate text-xs font-medium text-slate-700" title={location.pageLabel}>
@@ -453,10 +390,6 @@ function FeedbackDialog({
               <legend className="text-sm font-semibold text-slate-900">這次想反映什麼？</legend>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 {categories.map((item) => {
-<<<<<<< Updated upstream
-                  const Icon = CATEGORY_META[item.id]?.icon ?? MessageSquare;
-=======
->>>>>>> Stashed changes
                   const selected = category === item.id;
                   return (
                     <button
@@ -477,18 +410,6 @@ function FeedbackDialog({
                     >
                       <span
                         className={cn(
-<<<<<<< Updated upstream
-                          'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors',
-                          selected
-                            ? 'bg-teal-600 text-white'
-                            : 'bg-slate-100 text-slate-500 group-hover:bg-teal-100 group-hover:text-teal-700',
-                        )}
-                      >
-                        <Icon size={14} aria-hidden="true" />
-                      </span>
-                      <span className="truncate">{item.label}</span>
-                      {selected ? <Check size={13} className="ml-auto shrink-0 text-teal-700" aria-hidden="true" /> : null}
-=======
                           'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[19px] leading-none transition-transform',
                           selected
                             ? 'scale-110 bg-white shadow-sm ring-1 ring-teal-200'
@@ -500,7 +421,6 @@ function FeedbackDialog({
                       </span>
                       <span className="truncate">{item.label}</span>
                       {selected ? <span className="ml-auto shrink-0 text-[12px] font-semibold text-teal-700" aria-hidden="true">✓</span> : null}
->>>>>>> Stashed changes
                     </button>
                   );
                 })}
@@ -551,11 +471,7 @@ function FeedbackDialog({
                 />
                 <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-3 py-1.5">
                   <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-slate-500">
-<<<<<<< Updated upstream
-                    <ImagePlus size={12} className="shrink-0" aria-hidden="true" />
-=======
                     <span className="shrink-0 text-[12px] leading-none" aria-hidden="true">📎</span>
->>>>>>> Stashed changes
                     <span className="truncate">可貼上或拖曳截圖</span>
                   </span>
                   <div className="flex shrink-0 items-center gap-2">
@@ -643,11 +559,7 @@ function FeedbackDialog({
                     setSentiment((current) => (current === 'up' ? null : 'up'));
                   }}
                 >
-<<<<<<< Updated upstream
-                  <Flower2 size={15} className={sentiment === 'up' ? 'text-teal-600' : 'text-slate-400'} aria-hidden="true" />
-=======
                   <span className="text-[17px] leading-none" aria-hidden="true">💐</span>
->>>>>>> Stashed changes
                   送鮮花
                 </button>
                 <button
@@ -665,11 +577,7 @@ function FeedbackDialog({
                     setSentiment((current) => (current === 'down' ? null : 'down'));
                   }}
                 >
-<<<<<<< Updated upstream
-                  <Egg size={15} className={sentiment === 'down' ? 'text-rose-500' : 'text-slate-400'} aria-hidden="true" />
-=======
                   <span className="text-[17px] leading-none" aria-hidden="true">🥚</span>
->>>>>>> Stashed changes
                   丟雞蛋
                 </button>
               </div>
@@ -703,11 +611,7 @@ function FeedbackDialog({
                         blocked ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-500',
                       )}
                     >
-<<<<<<< Updated upstream
-                      緊急
-=======
                       🚨 緊急
->>>>>>> Stashed changes
                     </span>
                   </span>
                   <span className="mt-0.5 block text-xs leading-5 text-slate-500">勾選後，我們會優先處理。</span>
@@ -739,13 +643,8 @@ function FeedbackDialog({
             ) : null}
             {!recordsLoading && records.length === 0 && !recordsError ? (
               <div className="flex flex-col items-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-6 py-8 text-center">
-<<<<<<< Updated upstream
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-slate-400 shadow-sm ring-1 ring-inset ring-slate-100">
-                  <Inbox size={18} aria-hidden="true" />
-=======
                 <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-[24px] leading-none shadow-sm ring-1 ring-inset ring-slate-100" aria-hidden="true">
                   📭
->>>>>>> Stashed changes
                 </span>
                 <p className="mt-3 text-sm font-medium text-slate-800">還沒有反饋紀錄</p>
                 <p className="mt-1 max-w-[260px] text-xs leading-5 text-slate-500">
@@ -757,12 +656,7 @@ function FeedbackDialog({
               </div>
             ) : null}
             {records.map((row) => {
-<<<<<<< Updated upstream
-              const meta = CATEGORY_META[row.category];
-              const CategoryIcon = meta?.icon ?? MessageSquare;
-=======
               const categoryEmoji = CATEGORY_EMOJI[row.category] ?? '💬';
->>>>>>> Stashed changes
               const statusStyle = STATUS_STYLES[row.status] ?? STATUS_STYLES.new;
               const rowUnread = isFeedbackUnread(row);
               return (
@@ -774,13 +668,8 @@ function FeedbackDialog({
                   )}
                 >
                   <div className="flex items-start gap-3">
-<<<<<<< Updated upstream
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
-                      <CategoryIcon size={15} aria-hidden="true" />
-=======
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-[20px] leading-none ring-1 ring-inset ring-slate-100" aria-hidden="true">
                       {categoryEmoji}
->>>>>>> Stashed changes
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -800,29 +689,17 @@ function FeedbackDialog({
                             <span className="text-slate-300" aria-hidden="true">·</span>
                             {row.sentiment === 'up' ? (
                               <span className="inline-flex items-center gap-0.5 text-teal-700">
-<<<<<<< Updated upstream
-                                <Flower2 size={10} aria-hidden="true" />
-=======
                                 <span className="text-[11px] leading-none" aria-hidden="true">💐</span>
->>>>>>> Stashed changes
                                 鮮花
                               </span>
                             ) : row.sentiment === 'down' ? (
                               <span className="inline-flex items-center gap-0.5 text-rose-700">
-<<<<<<< Updated upstream
-                                <Egg size={10} aria-hidden="true" />
-=======
                                 <span className="text-[11px] leading-none" aria-hidden="true">🥚</span>
->>>>>>> Stashed changes
                                 雞蛋
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-0.5 text-amber-700">
-<<<<<<< Updated upstream
-                                <Star size={10} className="fill-amber-400 text-amber-500" aria-hidden="true" />
-=======
                                 <span className="text-[11px] leading-none" aria-hidden="true">⭐</span>
->>>>>>> Stashed changes
                                 {row.rating}/5
                               </span>
                             )}
@@ -841,11 +718,7 @@ function FeedbackDialog({
                   {row.admin_reply ? (
                     <div className="mt-3 rounded-lg border border-teal-100 bg-teal-50/60 px-3 py-2.5">
                       <p className="flex items-center gap-1.5 text-[11px] font-semibold text-teal-800">
-<<<<<<< Updated upstream
-                        <MessageCircle size={12} aria-hidden="true" />
-=======
                         <span className="text-[12px] leading-none" aria-hidden="true">💬</span>
->>>>>>> Stashed changes
                         開發團隊回覆
                         {row.replied_at ? (
                           <span className="ml-auto font-normal text-teal-700/70">{formatTime(row.replied_at)}</span>
