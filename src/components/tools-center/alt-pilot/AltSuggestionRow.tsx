@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { TableCell, TableRow } from '@/components/ui/table';
 import {
   Tooltip,
@@ -111,9 +112,9 @@ export function AltSuggestionRow({
   const charCount = countChars(draft);
   const overLimit = charCount > 125;
   const keywordRoles = splitGrokbotKeywordRoles(suggestion?.keyword_candidates || []);
-  const visibleKeywords = keywordRoles.hotKeywords.slice(0, 4);
-  const hiddenKeywordCount = keywordRoles.hotKeywords.length - visibleKeywords.length;
+  const hotKeywords = keywordRoles.hotKeywords;
   const primaryKeyword = keywordRoles.primary;
+  const hasKeywordInfo = Boolean(primaryKeyword) || hotKeywords.length > 0;
 
   return (
     <TableRow className={cn(selected ? 'bg-[#f0fdfa]/60' : undefined)}>
@@ -218,60 +219,6 @@ export function AltSuggestionRow({
                 {charCount}/125
               </span>
             </div>
-            {primaryKeyword || visibleKeywords.length > 0 ? (
-              <div className="mt-1.5 space-y-1">
-                {primaryKeyword ? (
-                  <div className="flex flex-wrap items-center gap-1">
-                    <span className="text-[10px] text-muted-foreground">🎯 主優化詞</span>
-                    <span
-                      title={primaryKeyword.reason || primaryKeyword.keyword}
-                      className="rounded-full bg-teal-700 px-1.5 py-0.5 text-[10px] font-medium text-white"
-                    >
-                      {primaryKeyword.keyword}
-                    </span>
-                  </div>
-                ) : null}
-                {visibleKeywords.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1">
-                <span className="text-[10px] text-muted-foreground">🔍 同類圖熱搜詞</span>
-                {visibleKeywords.map((candidate) => {
-                  const used = (draft || savedAlt).includes(candidate.keyword);
-                  return (
-                    <button
-                      key={candidate.id}
-                      type="button"
-                      title={candidate.reason || candidate.keyword}
-                      disabled={busy || used}
-                      onClick={() => {
-                        const next = weaveKeywordIntoAlt(draft || savedAlt, candidate.keyword);
-                        setDraft(next);
-                        onDraftChange(next);
-                        onSaveAlt(next);
-                      }}
-                      className={
-                        used
-                          ? 'rounded-full border border-teal-200 bg-[#f0fdfa] px-1.5 py-0.5 text-[10px] text-teal-800'
-                          : 'rounded-full border border-border bg-white px-1.5 py-0.5 text-[10px] text-[#0d1a2d] hover:border-teal-300'
-                      }
-                    >
-                      {used ? '✓ ' : ''}
-                      {candidate.keyword}
-                    </button>
-                  );
-                })}
-                {hiddenKeywordCount > 0 ? (
-                  <button
-                    type="button"
-                    className="rounded-full border border-border bg-white px-1.5 py-0.5 text-[10px] text-muted-foreground hover:border-teal-300"
-                    onClick={onOpenDetail}
-                  >
-                    +{hiddenKeywordCount}
-                  </button>
-                ) : null}
-              </div>
-                ) : null}
-              </div>
-            ) : null}
           </div>
         ) : (
           <div className="flex items-center gap-2">
@@ -319,8 +266,69 @@ export function AltSuggestionRow({
         </div>
       </TableCell>
 
-      <TableCell className="w-[150px] pr-3">
+      <TableCell className="w-[176px] pr-3">
         <div className="flex items-center justify-end gap-0.5">
+          {hasKeywordInfo ? (
+            <HoverCard openDelay={80} closeDelay={180}>
+              <HoverCardTrigger asChild>
+                <button
+                  type="button"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#0d1a2d]/15 bg-white text-[12px] font-semibold italic leading-none text-[#0d1a2d] hover:border-teal-400 hover:text-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+                  aria-label="主優化詞與同類圖熱搜詞"
+                >
+                  i
+                </button>
+              </HoverCardTrigger>
+              <HoverCardContent
+                align="end"
+                side="top"
+                className="w-[280px] space-y-2 p-2.5"
+                onClick={(event) => event.stopPropagation()}
+              >
+                {primaryKeyword ? (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-[10px] text-muted-foreground">🎯 主優化詞</span>
+                    <span
+                      title={primaryKeyword.reason || primaryKeyword.keyword}
+                      className="rounded-full bg-teal-700 px-1.5 py-0.5 text-[10px] font-medium text-white"
+                    >
+                      {primaryKeyword.keyword}
+                    </span>
+                  </div>
+                ) : null}
+                {hotKeywords.length > 0 ? (
+                  <div className="flex max-h-36 flex-wrap items-center gap-1 overflow-y-auto">
+                    <span className="text-[10px] text-muted-foreground">🔍 同類圖熱搜詞</span>
+                    {hotKeywords.map((candidate) => {
+                      const used = (draft || savedAlt).includes(candidate.keyword);
+                      return (
+                        <button
+                          key={candidate.id}
+                          type="button"
+                          title={candidate.reason || candidate.keyword}
+                          disabled={busy || used}
+                          onClick={() => {
+                            const next = weaveKeywordIntoAlt(draft || savedAlt, candidate.keyword);
+                            setDraft(next);
+                            onDraftChange(next);
+                            onSaveAlt(next);
+                          }}
+                          className={
+                            used
+                              ? 'rounded-full border border-teal-200 bg-[#f0fdfa] px-1.5 py-0.5 text-[10px] text-teal-800'
+                              : 'rounded-full border border-border bg-white px-1.5 py-0.5 text-[10px] text-[#0d1a2d] hover:border-teal-300'
+                          }
+                        >
+                          {used ? '✓ ' : ''}
+                          {candidate.keyword}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </HoverCardContent>
+            </HoverCard>
+          ) : null}
           <IconAction label="詳情" onClick={onOpenDetail}>
             <Maximize2 size={13} />
           </IconAction>
