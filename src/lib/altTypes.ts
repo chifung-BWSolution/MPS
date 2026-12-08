@@ -840,6 +840,7 @@ export type AltGrokbotTaskStatus =
   | 'cancelled';
 
 export type AltGrokbotFillRoute =
+  | 'grok_bot_cloud'
   | 'framer_oauth_mcp'
   | 'shopify_oauth_api'
   | 'chrome_login_bridge'

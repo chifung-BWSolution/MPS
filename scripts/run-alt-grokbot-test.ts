@@ -12,7 +12,7 @@ import {
   isRowSelectedToGenerate,
   isRowUngenerated,
 } from '../src/lib/altActionState.ts';
-import { resolveGrokbotFillRoute } from '../src/lib/altFillTargets.ts';
+import { buildGrokBotCloudFillBody, resolveGrokbotFillRoute } from '../src/lib/altFillTargets.ts';
 import { deriveImageSeedQueries, normalizeSeedKey } from '../src/lib/altPrompt.ts';
 import { evaluateAlt } from '../src/lib/altQuality.ts';
 import {
@@ -570,7 +570,7 @@ try {
       shopifyCredentialConnected: false,
       workerOnline: false,
     }).route,
-    'framer_oauth_mcp',
+    'grok_bot_cloud',
   );
   assert.equal(
     resolveGrokbotFillRoute({
@@ -581,8 +581,26 @@ try {
       shopifyCredentialConnected: true,
       workerOnline: false,
     }).route,
-    'shopify_oauth_api',
+    'grok_bot_cloud',
   );
+  const cloudBody = buildGrokBotCloudFillBody({
+    platform: 'framer',
+    pageUrl: 'https://bwdesign-office.com/',
+    adminUrl: 'https://framer.com/projects/office',
+    siteUrl: 'https://bwdesign-office.com/',
+    publish: false,
+    items: [{
+      suggestion_id: 's1',
+      filename: 'desk.jpg',
+      image_url: 'https://cdn.example.com/desk.jpg',
+      before_alt: '舊',
+      after_alt: '新',
+      decorative: false,
+    }],
+  });
+  assert.equal(cloudBody.event, 'alt_fill');
+  assert.match(cloudBody.context, /雲端電腦/);
+  assert.equal(cloudBody.items[0]?.after_alt, '新');
   assert.equal(
     resolveGrokbotFillRoute({
       platform: 'wordpress',
@@ -594,16 +612,16 @@ try {
     }).route,
     'chrome_login_bridge',
   );
-  const oauthGuide = resolveGrokbotFillRoute({
-    platform: 'framer',
+  const cloudOffline = resolveGrokbotFillRoute({
+    platform: 'shopify',
     framerProjectConfigured: false,
     framerConnected: false,
     shopifyShopConfigured: false,
     shopifyCredentialConnected: false,
     workerOnline: false,
   });
-  assert.equal(oauthGuide.route, 'handoff_fallback');
-  assert.equal(oauthGuide.oauthProvider, 'framer');
+  assert.equal(cloudOffline.route, 'grok_bot_cloud');
+  assert.equal(cloudOffline.oauthProvider, null);
   const offlineApi = resolveGrokbotFillRoute({
     platform: 'wordpress',
     framerProjectConfigured: false,

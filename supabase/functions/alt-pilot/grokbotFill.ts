@@ -4,6 +4,7 @@
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
+  buildGrokBotCloudFillBody,
   inferAltFillPlatform,
   resolveAltFillTarget,
   resolveGrokbotFillRoute,
@@ -291,6 +292,147 @@ async function enqueueBridgeFillTask(params: {
   return { taskId, results };
 }
 
+async function dispatchCloudGrokBot(
+  admin: SupabaseClient,
+  params: {
+    run: AltRunRow;
+    platform: AltPlatform;
+    siteTarget: AltSiteTargetRow | null;
+    suggestions: AltSuggestionRow[];
+    publish: boolean;
+    appUserId: string | null;
+  },
+): Promise<AltGrokbotFillResponse> {
+  const { run, platform, siteTarget, suggestions, publish, appUserId } = params;
+  const adminTarget = resolveAltFillTarget({
+    platform,
+    pageUrl: run.page_url,
+    siteTarget,
+    runMeta: run.platform_meta ?? null,
+  });
+  const body = buildGrokBotCloudFillBody({
+    platform,
+    pageUrl: run.page_url,
+    adminUrl: adminTarget.url || run.page_url,
+    siteUrl: siteTarget?.canonical_url || run.page_url,
+    publish,
+    items: suggestions.map((suggestion) => ({
+      suggestion_id: suggestion.id,
+      filename: asString(suggestion.filename),
+      image_url: asString(suggestion.image_url),
+      before_alt: asString(suggestion.current_alt),
+      after_alt: targetAltOf(suggestion),
+      decorative: Boolean(suggestion.decorative),
+    })),
+  });
+  const webhookUrl = (Deno.env.get("GROK_BOT_FILL_WEBHOOK_URL") || "").trim();
+  const webhookToken = (Deno.env.get("GROK_BOT_FILL_WEBHOOK_TOKEN") || "").trim();
+  const results: AltGrokbotFillItemResult[] = suggestions.map((row) => ({
+    suggestion_id: row.id,
+    image_key: asString(row.image_key) || row.id,
+    status: "failed",
+    note: "雲端 Grok Bot 尚未接受這次填入",
+  }));
+  if (!webhookUrl || !webhookToken) {
+    return {
+      route: "grok_bot_cloud",
+      platform,
+      status: "failed",
+      task_id: null,
+      job_id: null,
+      oauth_provider: null,
+      oauth_url: null,
+      worker_online: false,
+      summary: { total: suggestions.length, synced: 0, queued: 0, conflict: 0, failed: suggestions.length },
+      results,
+      message: "雲端 Grok Bot 的 webhook 尚未設定（GROK_BOT_FILL_WEBHOOK_URL / GROK_BOT_FILL_WEBHOOK_TOKEN）。",
+    };
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(webhookUrl, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${webhookToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      route: "grok_bot_cloud",
+      platform,
+      status: "failed",
+      task_id: null,
+      job_id: null,
+      oauth_provider: null,
+      oauth_url: null,
+      worker_online: false,
+      summary: { total: suggestions.length, synced: 0, queued: 0, conflict: 0, failed: suggestions.length },
+      results,
+      message: `雲端 Grok Bot 沒有連上：${message.slice(0, 160)}`,
+    };
+  }
+
+  const accepted = response.status === 200;
+  const note = accepted ? "雲端 Grok Bot 已開始執行" : `雲端 Grok Bot 拒絕啟動（HTTP ${response.status}）`;
+  const queuedResults: AltGrokbotFillItemResult[] = suggestions.map((row) => ({
+    suggestion_id: row.id,
+    image_key: asString(row.image_key) || row.id,
+    status: accepted ? "queued" : "failed",
+    note,
+  }));
+  let taskId: string | null = null;
+  const { data: created } = await admin
+    .from("alt_grokbot_tasks")
+    .insert({
+      kind: "fill_alt",
+      run_id: run.id,
+      site_id: run.site_id,
+      site_target_id: siteTarget?.id ?? null,
+      platform,
+      page_url: run.page_url,
+      status: accepted ? "running" : "failed",
+      payload: { ...body, context: body.context.slice(0, 4000) },
+      progress: { done: 0, total: suggestions.length },
+      error: accepted ? null : note,
+      created_by: appUserId,
+    })
+    .select("id")
+    .maybeSingle();
+  taskId = asString(created?.id) || null;
+  if (accepted) {
+    await admin
+      .from("alt_suggestions")
+      .update({ sync_status: "pending" })
+      .in("id", suggestions.map((row) => row.id));
+  }
+  return {
+    route: "grok_bot_cloud",
+    platform,
+    status: accepted ? "queued" : "failed",
+    task_id: taskId,
+    job_id: null,
+    oauth_provider: null,
+    oauth_url: null,
+    worker_online: false,
+    summary: {
+      total: suggestions.length,
+      synced: 0,
+      queued: accepted ? suggestions.length : 0,
+      conflict: 0,
+      failed: accepted ? 0 : suggestions.length,
+    },
+    results: queuedResults,
+    message: accepted
+      ? `已交給雲端 Grok Bot 填入 ${suggestions.length} 張。它會用自己的登入工作階段執行，完成前不會標成已同步。`
+      : note,
+  };
+}
+
 export async function executeGrokbotFill(
   admin: SupabaseClient,
   params: {
@@ -368,6 +510,17 @@ export async function executeGrokbotFill(
     workerOnline: worker.online,
     enqueueOffline: params.enqueueOffline,
   });
+
+  if (decision.route === "grok_bot_cloud") {
+    return dispatchCloudGrokBot(admin, {
+      run,
+      platform,
+      siteTarget,
+      suggestions,
+      publish: Boolean(params.publish),
+      appUserId: params.appUserId,
+    });
+  }
 
   // Tier 1：Framer OAuth MCP / Shopify OAuth API 秒級直填
   if (decision.route === "framer_oauth_mcp" || decision.route === "shopify_oauth_api") {

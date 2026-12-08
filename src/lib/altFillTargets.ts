@@ -354,12 +354,60 @@ export interface GrokbotFillRouteDecision {
   reason: string;
 }
 
+export interface GrokBotCloudFillItem {
+  suggestion_id: string;
+  filename: string;
+  image_url: string;
+  before_alt: string;
+  after_alt: string;
+  decorative: boolean;
+}
+
+export interface GrokBotCloudFillBody {
+  context: string;
+  event: 'alt_fill';
+  platform: AltPlatform;
+  page_url: string;
+  admin_url: string;
+  site_url: string;
+  publish: boolean;
+  items: GrokBotCloudFillItem[];
+}
+
+/** 交給雲端 Grok Bot routine webhook 的正文。`context` 是它和 routine 指令一起讀到的話。 */
+export function buildGrokBotCloudFillBody(input: {
+  platform: AltPlatform;
+  pageUrl: string;
+  adminUrl: string;
+  siteUrl: string;
+  publish: boolean;
+  items: readonly GrokBotCloudFillItem[];
+}): GrokBotCloudFillBody {
+  const lines = input.items.map((item, index) => {
+    const alt = item.decorative ? '' : item.after_alt;
+    return `${index + 1}. ${item.filename || item.image_url} | before=${item.before_alt} | after=${alt} | id=${item.suggestion_id}`;
+  });
+  return {
+    event: 'alt_fill',
+    platform: input.platform,
+    page_url: input.pageUrl,
+    admin_url: input.adminUrl,
+    site_url: input.siteUrl,
+    publish: input.publish,
+    items: input.items.map((item) => ({ ...item })),
+    context: [
+      '用你雲端電腦上已經登入的同一個帳號，打開 admin_url，把這些圖片的 ALT 填進 Framer 或 Shopify。',
+      '不要改用別的帳號，也不要使用呼叫端的本機電腦。',
+      '寫入前核對畫面上的 ALT 與 before_alt 一致；不一致就跳過，不要覆蓋。',
+      'decorative 為 true 時把 ALT 留空。',
+      `publish=${input.publish ? 'true' : 'false'}。不要發布整個網站，除非 publish 為 true。`,
+      ...lines,
+    ].join('\n'),
+  };
+}
+
 /**
- * 決定「批准／填入」的最輕量執行路由：
- *   1) Framer OAuth MCP 直填（1–2 秒、0 瀏覽器 Token）
- *   2) Shopify OAuth / Admin API 直填（1–2 秒、0 瀏覽器 Token）
- *   3) 本機 Chrome "Login" Bridge 佇列（開一次後台批次填入）
- *   4) OAuth 授權引導 / 降級交接視窗
+ * Framer / Shopify 交給雲端 Grok Bot。其餘平台才用本機 Bridge 或手動交接。
  */
 export function resolveGrokbotFillRoute(input: {
   platform: AltPlatform;
@@ -370,53 +418,25 @@ export function resolveGrokbotFillRoute(input: {
   workerOnline: boolean;
   enqueueOffline?: boolean;
 }): GrokbotFillRouteDecision {
-  if (input.platform === 'framer' && input.framerProjectConfigured && input.framerConnected) {
+  if (input.platform === 'framer' || input.platform === 'shopify') {
     return {
-      route: 'framer_oauth_mcp',
+      route: 'grok_bot_cloud',
       oauthProvider: null,
-      reason: 'Framer OAuth 已連線，走雲端 MCP 秒級直填。',
-    };
-  }
-  if (input.platform === 'shopify' && input.shopifyShopConfigured && input.shopifyCredentialConnected) {
-    return {
-      route: 'shopify_oauth_api',
-      oauthProvider: null,
-      reason: 'Shopify Admin 憑證已就緒，走雲端 GraphQL API 秒級直填。',
+      reason: '已交給雲端 Grok Bot，用它自己的登入工作階段填入。',
     };
   }
   if (input.workerOnline || input.enqueueOffline) {
     return {
       route: 'chrome_login_bridge',
-      oauthProvider:
-        input.platform === 'framer' && !input.framerConnected
-          ? 'framer'
-          : input.platform === 'shopify' && !input.shopifyCredentialConnected
-            ? 'shopify'
-            : null,
+      oauthProvider: null,
       reason: input.workerOnline
-        ? '已派發至本機 Chrome "Login" Bridge 批次填入。'
-        : '已排入 GrokBot 佇列，等待本機 Chrome "Login" Bridge 認領。',
-    };
-  }
-  if (input.platform === 'framer') {
-    return {
-      route: 'handoff_fallback',
-      oauthProvider: 'framer',
-      reason: input.framerConnected
-        ? '站點尚未填寫 Framer project ID／URL，請先設定或啟動本機 Chrome Bridge。'
-        : '尚未完成 Framer OAuth 授權；請複製授權連結貼到本機 Chrome "Login" 一次授權。',
-    };
-  }
-  if (input.platform === 'shopify') {
-    return {
-      route: 'handoff_fallback',
-      oauthProvider: 'shopify',
-      reason: '尚未完成 Shopify 授權；請複製 Shopify OAuth 連結貼到本機 Chrome "Login" 授權，或啟動本機 Bridge。',
+        ? '已派發至本機 Chrome Bridge 批次填入。'
+        : '已排入佇列，等待本機 Chrome Bridge 認領。',
     };
   }
   return {
     route: 'handoff_fallback',
     oauthProvider: null,
-    reason: '本機 Chrome "Login" Bridge 目前離線；請執行 npm run grokbot:bridge 或使用手動交接複製。',
+    reason: '本機 Chrome Bridge 目前離線；請執行 npm run grokbot:bridge 或使用手動交接複製。',
   };
 }
