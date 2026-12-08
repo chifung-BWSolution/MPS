@@ -110,23 +110,28 @@ export function FloatingFeedbackDock() {
           >
             <ChevronLeft size={12} aria-hidden="true" />
             <MessageSquare size={14} aria-hidden="true" />
-            {unread > 0 ? <UnreadDot /> : null}
           </button>
         ) : (
-          <div className="relative flex h-9 items-stretch overflow-hidden rounded-full border border-slate-200/90 bg-white/95 text-[#0d1a2d] shadow-md backdrop-blur hover:border-teal-300">
+          <div className="group flex h-9 items-stretch overflow-hidden rounded-full border border-slate-200/90 bg-white/95 text-[#0d1a2d] shadow-md backdrop-blur transition-colors hover:border-teal-300 focus-within:border-teal-300">
             <button
               type="button"
-              className="inline-flex items-center gap-1.5 px-3 text-sm font-medium hover:text-teal-700"
+              className="inline-flex items-center text-sm font-medium hover:text-teal-700"
+              aria-label={unread > 0 ? hint : '意見反饋'}
               aria-haspopup="dialog"
               aria-expanded={open}
               onClick={() => setOpen(true)}
             >
-              <MessageSquare size={15} aria-hidden="true" />
-              意見反饋
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center">
+                <MessageSquare size={15} aria-hidden="true" />
+              </span>
+              <span aria-hidden="true" className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-200 group-hover:max-w-[4.75rem] group-hover:pr-3 group-hover:opacity-100 group-focus-within:max-w-[4.75rem] group-focus-within:pr-3 group-focus-within:opacity-100">
+                意見反饋
+              </span>
             </button>
             <button
               type="button"
-              className="inline-flex w-8 items-center justify-center border-l border-slate-200/90 hover:text-teal-700"
+              tabIndex={-1}
+              className="inline-flex w-0 items-center justify-center overflow-hidden border-l-0 opacity-0 pointer-events-none transition-all duration-200 hover:text-teal-700 group-hover:pointer-events-auto group-hover:w-8 group-hover:border-l group-hover:border-slate-200/90 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:w-8 group-focus-within:border-l group-focus-within:border-slate-200/90 group-focus-within:opacity-100"
               aria-label="收合意見反饋"
               onClick={() => {
                 setCollapsed(true);
@@ -135,9 +140,9 @@ export function FloatingFeedbackDock() {
             >
               <ChevronRight size={14} aria-hidden="true" />
             </button>
-            {unread > 0 ? <UnreadDot /> : null}
           </div>
         )}
+        {unread > 0 ? <UnreadDot /> : null}
       </div>
       <FeedbackDialog
         open={open}
