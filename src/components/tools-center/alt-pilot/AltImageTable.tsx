@@ -1,4 +1,15 @@
-import { Loader2, Sparkles } from 'lucide-react';
+import { useState } from 'react';
+import { Bot, Loader2, Sparkles } from 'lucide-react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Progress } from '@/components/ui/progress';
@@ -12,7 +23,6 @@ import {
 import {
   isRowSelectedApprovable,
   isRowSelectedToGenerate,
-  isRowUngenerated,
 } from '@/lib/altActionState.ts';
 import type { AltImageCandidate, AltRow } from '@/lib/altTypes.ts';
 import { AltSuggestionRow } from './AltSuggestionRow';
@@ -33,8 +43,6 @@ export interface AltImageTableProps {
   onSaveAlt: (id: string, alt: string) => void;
   onDraftChange: (id: string, alt: string) => void;
   onGenerateSelected: () => void;
-  onGenerateAll?: () => void;
-  hasMoreImages?: boolean;
   onApproveSelected: () => void;
   onRejectSelected: () => void;
   generating: boolean;
@@ -59,8 +67,6 @@ export function AltImageTable({
   onSaveAlt,
   onDraftChange,
   onGenerateSelected,
-  onGenerateAll,
-  hasMoreImages = false,
   onApproveSelected,
   onRejectSelected,
   generating,
@@ -75,7 +81,7 @@ export function AltImageTable({
   const someSelected = selectedRows.length > 0 && !allSelected;
   const selectedToGenerate = rows.filter((row) => isRowSelectedToGenerate(row, selected));
   const selectedApprovable = rows.filter((row) => isRowSelectedApprovable(row, selected));
-  const ungeneratedCount = rows.filter(isRowUngenerated).length;
+  const [fillConfirmOpen, setFillConfirmOpen] = useState(false);
 
   return (
     <div className="overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
@@ -104,27 +110,13 @@ export function AltImageTable({
             variant="outline"
             size="sm"
             className="h-8 gap-1.5 bg-white px-3 text-[12px]"
-            onClick={onApproveSelected}
+            onClick={() => setFillConfirmOpen(true)}
             disabled={generating || bulkBusy || selectedApprovable.length === 0}
-            title="只批准已有建議 ALT、且沒有硬性問題的圖片，再交由 GrokBot 填入"
+            title="先確認，再批准已有建議 ALT、且沒有硬性問題的圖片，並交由 GrokBot 填入"
           >
-            {bulkBusy ? <Loader2 size={13} className="animate-spin" /> : null}
-            GrokBot 填入選取（{selectedApprovable.length}）
+            {bulkBusy ? <Loader2 size={13} className="animate-spin" /> : <Bot size={13} />}
+            填入ALT
           </Button>
-          {onGenerateAll ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 gap-1.5 bg-white px-3 text-[12px]"
-              onClick={onGenerateAll}
-              disabled={generating || bulkBusy || (ungeneratedCount === 0 && !hasMoreImages)}
-              title={hasMoreImages ? '會先載入尚未展開的圖片，再為整頁尚未生成的圖片建立 ALT' : '為目前頁面尚未生成的圖片建立 ALT'}
-            >
-              {generating ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-              全部生成（{ungeneratedCount}{hasMoreImages ? '+' : ''}）
-            </Button>
-          ) : null}
           <Button
             type="button"
             size="sm"
@@ -152,6 +144,28 @@ export function AltImageTable({
           />
         </div>
       ) : null}
+
+      <AlertDialog open={fillConfirmOpen} onOpenChange={setFillConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>填入 ALT？</AlertDialogTitle>
+            <AlertDialogDescription className="text-[12px] leading-relaxed">
+              將批准 {selectedApprovable.length} 張已有建議、且沒有硬性問題的圖片，並交給 GrokBot 用已登入的編輯器填入。寫入前會核對原來的 ALT，不一致就跳過。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setFillConfirmOpen(false);
+                onApproveSelected();
+              }}
+            >
+              確認填入
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {rows.length === 0 ? (
         <div className="px-6 py-14 text-center text-[13px] text-muted-foreground">

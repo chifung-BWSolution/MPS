@@ -43,8 +43,12 @@ export interface PageSummaryCardProps {
   coverage?: AltCoverageInfo | null;
   onLoadMore?: () => void;
   loadingMore?: boolean;
-  /** 這個站點是否已開通「批准後直接寫入平台」。 */
-  directFillEnabled?: boolean;
+  /**
+   * null：還在向後端確認。
+   * true：雲端 GrokBot 或本機 Login Chrome 在線。
+   * false：兩邊都沒有，視為未登入。
+   */
+  grokbotLoggedIn?: boolean | null;
 }
 
 export function PageSummaryCard({
@@ -61,7 +65,7 @@ export function PageSummaryCard({
   coverage,
   onLoadMore,
   loadingMore,
-  directFillEnabled = false,
+  grokbotLoggedIn = false,
 }: PageSummaryCardProps) {
   const keywordValues = new Set(keywords.map((option) => option.keyword));
   const hasCurrentKeyword = keyword && !keywordValues.has(keyword);
@@ -153,18 +157,22 @@ export function PageSummaryCard({
 
           <span
             className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] ${
-              directFillEnabled
+              grokbotLoggedIn === true
                 ? 'border-teal-200 bg-[#f0fdfa] text-teal-700'
-                : 'border-slate-200 bg-slate-50 text-slate-500'
+                : grokbotLoggedIn === false
+                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                  : 'border-slate-200 bg-slate-50 text-slate-500'
             }`}
             title={
-              directFillEnabled
-                ? '此站 Framer 已可雲端直填。批准後仍由 GrokBot 選擇最輕量路徑。'
-                : '批准後由 GrokBot 填入；未授權時會引導 OAuth，或排入本機 Chrome Bridge。'
+              grokbotLoggedIn === true
+                ? '雲端 GrokBot 或本機 Login Chrome 在線，可以填入 ALT。'
+                : grokbotLoggedIn === false
+                  ? 'GrokBot 未登入。請讓雲端 GrokBot 保持登入，或啟動本機 Chrome Login Bridge。'
+                  : '正在確認 GrokBot 是否已登入。'
             }
           >
-            {directFillEnabled ? <CheckCircle2 size={11} /> : <Ban size={11} />}
-            {directFillEnabled ? 'Framer 已可雲端直填' : 'GrokBot 填入（未直連）'}
+            {grokbotLoggedIn === true ? <CheckCircle2 size={11} /> : <Ban size={11} />}
+            {grokbotLoggedIn === true ? '已可雲端直填' : grokbotLoggedIn === false ? 'GrokBot 未登入' : '檢測 GrokBot…'}
           </span>
 
           <Button

@@ -50,7 +50,6 @@ import {
 import {
   approvableIdentitiesAfterGenerate,
   isRowSelectedToGenerate,
-  isRowUngenerated,
 } from '@/lib/altActionState.ts';
 import { startFramerOAuth } from '@/lib/readdyFramerApi.ts';
 import { canManageAltPilot } from '@/lib/altPermissions.ts';
@@ -353,6 +352,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const [handoffOAuthProvider, setHandoffOAuthProvider] = useState<'framer' | 'shopify' | null>(null);
   const [handoffMessage, setHandoffMessage] = useState('');
   const [grokbotStatus, setGrokbotStatus] = useState<AltGrokbotStatusResponse | null>(null);
+  const [grokbotStatusLoaded, setGrokbotStatusLoaded] = useState(false);
   const [grokbotTask, setGrokbotTask] = useState<AltGrokbotTaskRow | null>(null);
   const canManage = canManageAltPilot(user.role);
 
@@ -629,18 +629,29 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   useEffect(() => {
     if (!siteId && !run?.id) {
       setGrokbotStatus(null);
+      setGrokbotStatusLoaded(true);
       return;
     }
     let cancelled = false;
-    void fetchGrokbotStatus({ site_id: siteId, run_id: run?.id })
-      .then((status) => {
-        if (!cancelled) setGrokbotStatus(status);
-      })
-      .catch(() => {
-        if (!cancelled) setGrokbotStatus(null);
-      });
+    setGrokbotStatusLoaded(false);
+    const load = () => {
+      void fetchGrokbotStatus({ site_id: siteId, run_id: run?.id })
+        .then((status) => {
+          if (cancelled) return;
+          setGrokbotStatus(status);
+          setGrokbotStatusLoaded(true);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setGrokbotStatus(null);
+          setGrokbotStatusLoaded(true);
+        });
+    };
+    load();
+    const timer = window.setInterval(load, 20_000);
     return () => {
       cancelled = true;
+      window.clearInterval(timer);
     };
   }, [siteId, run?.id]);
 
@@ -1105,51 +1116,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const handleGenerateOne = (image: AltImageCandidate) => {
     void generateImages([image]);
   };
-
-  const handleGenerateAll = useCallback(async () => {
-    if (!run) return;
-    let collected = images;
-    let covered = coverage?.covered ?? images.length;
-    let total = coverage?.total ?? images.length;
-    let hasMore = Boolean(coverage?.hasMore);
-    if (hasMore) {
-      setLoadingMore(true);
-      try {
-        while (hasMore) {
-          const data = await invokeAltFunction<AltAnalyzeResponse>('analyze', {
-            run_id: run.id,
-            site_id: run.site_id || siteId || undefined,
-            url: run.page_url,
-            image_offset: covered,
-            keyword: keyword || undefined,
-          });
-          const existing = new Set(collected.map(imageIdentity));
-          const appended = data.images.filter((image) => !existing.has(imageIdentity(image)));
-          collected = [...collected, ...appended];
-          covered += appended.length;
-          total = data.image_total ?? total;
-          hasMore = covered < total && appended.length > 0;
-        }
-        setImages(collected);
-        setCoverage({ covered, total, hasMore: false });
-      } catch (loadError) {
-        if (isAltSchemaMissing(loadError)) setSchemaMissing(true);
-        else setError(altErrorMessage(loadError));
-        toast.error(altErrorMessage(loadError));
-        return;
-      } finally {
-        setLoadingMore(false);
-      }
-    }
-    const suggestionMap = new Map(suggestions.map((suggestion) => [suggestionIdentity(suggestion), suggestion]));
-    const targets = collected.filter((image) =>
-      isRowUngenerated({
-        image,
-        suggestion: suggestionMap.get(imageIdentity(image)) || null,
-      }),
-    );
-    await generateImages(targets);
-  }, [run, images, coverage, siteId, keyword, suggestions, generateImages]);
 
   const handleDraftChange = (id: string, value: string) => {
     setDrafts((previous) => ({ ...previous, [id]: value }));
@@ -1748,7 +1714,11 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
                   coverage={coverage}
                   onLoadMore={() => void handleLoadMore()}
                   loadingMore={loadingMore}
-                  directFillEnabled={canFillFramer}
+                  grokbotLoggedIn={
+                    grokbotStatusLoaded
+                      ? Boolean(grokbotStatus?.worker_online || grokbotStatus?.cloud_configured)
+                      : null
+                  }
                 />
 
                 <AltImageTable
@@ -1771,8 +1741,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
                       .map((row) => row.image);
                     void generateImages(targets);
                   }}
-                  onGenerateAll={() => void handleGenerateAll()}
-                  hasMoreImages={Boolean(coverage?.hasMore)}
                   onApproveSelected={() => void handleApproveSelected()}
                   onRejectSelected={() => void handleRejectSelected()}
                   generating={generating}
