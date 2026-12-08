@@ -877,8 +877,6 @@ export interface AltGrokbotFillTaskPayload {
   page_url: string;
   publish: boolean;
   items: AltGrokbotFillItemPayload[];
-  /** 與人類交給 GrokBot 的同一份填入指令。 */
-  instruction?: string;
 }
 
 export interface AltGrokbotFillItemResult {

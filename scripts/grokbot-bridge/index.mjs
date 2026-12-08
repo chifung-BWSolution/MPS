@@ -5,15 +5,10 @@
  * 啟動方式見同目錄 README.md。
  */
 
-import { spawn, execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
-import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { decideChromeAttach, selectChromeProfile } from './chromeProfile.mjs';
-
-const execFileAsync = promisify(execFile);
 
 const HEARTBEAT_MS = 30_000;
 const POLL_MS = 2_500;
@@ -574,84 +569,10 @@ async function runTask(config, task) {
   }
 }
 
-async function cdpReady(cdpUrl) {
-  try {
-    const response = await fetch(`${cdpUrl}/json/version`);
-    return response.ok;
-  } catch {
-    return false;
-  }
-}
-
-async function chromeIsRunning() {
-  if (process.platform !== 'win32') return false;
-  try {
-    const { stdout } = await execFileAsync('tasklist', ['/FI', 'IMAGENAME eq chrome.exe', '/FO', 'CSV', '/NH']);
-    return /chrome\.exe/i.test(stdout);
-  } catch {
-    return false;
-  }
-}
-
-function chromeExecutable() {
-  return process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-}
-
-function readLoginProfile(profileName) {
-  const localStatePath = join(
-    process.env.LOCALAPPDATA || '',
-    'Google',
-    'Chrome',
-    'User Data',
-    'Local State',
-  );
-  const localState = JSON.parse(readFileSync(localStatePath, 'utf8'));
-  return selectChromeProfile(localState, profileName);
-}
-
-async function ensureLoginChrome(config) {
-  const profile = readLoginProfile(config.profileName);
-  const decision = decideChromeAttach({
-    portOpen: await cdpReady(config.cdpUrl),
-    chromeRunning: await chromeIsRunning(),
-    profile,
-  });
-  if (decision.action === 'fail') throw new Error(decision.reason);
-  if (decision.action === 'launch') {
-    const port = new URL(config.cdpUrl).port || '9222';
-    const child = spawn(
-      chromeExecutable(),
-      [
-        `--remote-debugging-port=${port}`,
-        `--profile-directory=${profile.directory}`,
-        '--remote-allow-origins=*',
-        '--no-first-run',
-        '--no-default-browser-check',
-        'about:blank',
-      ],
-      { detached: true, stdio: 'ignore' },
-    );
-    child.unref();
-    const deadline = Date.now() + 15_000;
-    while (Date.now() < deadline) {
-      if (await cdpReady(config.cdpUrl)) break;
-      await sleep(400);
-    }
-    if (!(await cdpReady(config.cdpUrl))) {
-      throw new Error(
-        `已嘗試開啟 Chrome 設定檔 ${profile.name}（目錄 ${profile.directory}），但 ${config.cdpUrl} 沒有聽候。`,
-      );
-    }
-  }
-  return profile;
-}
-
 export async function startBridge(config = readConfig()) {
-  const profile = await ensureLoginChrome(config);
   if (!config.supabaseUrl || !config.serviceKey) {
     throw new Error('缺少 SUPABASE_URL（或 VITE_SUPABASE_URL）或 SUPABASE_SERVICE_ROLE_KEY');
   }
-  config.profileName = `${profile.name} ${profile.directory}`;
   const workerId = workerIdFor(config.profileName);
   let stopped = false;
   let presence = 'online';
