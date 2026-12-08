@@ -54,7 +54,7 @@ export function AltEmptyState() {
       </div>
 
       <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-6 shadow-card">
-        <h3 className="text-[13px] font-semibold text-[#0d1a2d]">ALT Pilot 會檢查什麼</h3>
+        <h3 className="text-[13px] font-semibold text-[#0d1a2d]">ALT 助手會檢查什麼</h3>
         <ul className="mt-3 space-y-2 text-[12px] leading-relaxed text-muted-foreground">
           <li>· 是否具體描述畫面（物件、材質、顏色、動作、地點）</li>
           <li>· 是否自然呼應頁面主題，而不是硬塞關鍵字</li>

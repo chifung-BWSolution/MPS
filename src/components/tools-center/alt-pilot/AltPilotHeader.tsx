@@ -55,7 +55,7 @@ export function AltPilotHeader({
             <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#0D9488]/10 text-[#0D9488]">
               <ScanSearch size={16} />
             </span>
-            <h1 className="text-[32px] font-bold leading-none tracking-tight">ALT Pilot</h1>
+            <h1 className="text-[32px] font-bold leading-none tracking-tight">ALT 助手</h1>
           </div>
           <p className="mt-1 text-[14px] text-muted-foreground">
             用整頁文案與圖片畫面生成 ALT；批准後由 GrokBot 以最輕量方式填入平台。

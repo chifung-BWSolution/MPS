@@ -68,7 +68,7 @@ export function AltFramerPluginDialog({
             Framer 插件
           </DialogTitle>
           <DialogDescription className="text-[12px] leading-relaxed">
-            先在 Framer 開啟 ALT Pilot 插件；插件在線後，MPS 才可以把 ALT 送到面板讓你確認。
+            先在 Framer 開啟 ALT 助手插件；插件在線後，MPS 才可以把 ALT 送到面板讓你確認。
           </DialogDescription>
         </DialogHeader>
 

@@ -28,7 +28,7 @@ const featureLabels: Record<string, string> = {
   'ads-campaign-advisor': '廣告顧問',
   'ad-creative-writer': '廣告文案',
   'crosspost-writer': '跨平台文案',
-  'alt-pilot': 'ALT Pilot',
+  'alt-pilot': 'ALT 助手',
   'content-automation': '內容自動化',
   'readdy-framer': 'Readdy → Framer',
 };

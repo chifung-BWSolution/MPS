@@ -261,7 +261,7 @@ export const mainMenuItems: MainMenuItem[] = [
     defaultSub: 'social-automation',
     subMenus: [
       { id: 'readdy-framer', label: 'Readdy → Framer 轉換', section: '網站營運' },
-      { id: 'alt-pilot', label: 'ALT Pilot', section: '網站營運' },
+      { id: 'alt-pilot', label: 'ALT 助手', section: '網站營運' },
       {
         id: 'social-automation',
         label: '社媒自動化營運',

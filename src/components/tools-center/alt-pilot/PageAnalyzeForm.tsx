@@ -76,7 +76,7 @@ export function PageAnalyzeForm({
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !analyzing && !disabled) onAnalyze();
           }}
-          placeholder={disabled ? 'ALT Pilot 已停用' : 'https://www.example.com/page 或 /page'}
+          placeholder={disabled ? 'ALT 助手已停用' : 'https://www.example.com/page 或 /page'}
           className="h-9 bg-white pl-9"
           aria-label="頁面 URL"
           autoComplete="off"

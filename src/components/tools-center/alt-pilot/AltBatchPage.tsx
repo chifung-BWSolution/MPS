@@ -623,7 +623,7 @@ export function AltBatchPage({
 
       {settings && !settings.enabled ? (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-800">
-          ALT Pilot 目前已停用；盤點與分析暫停，請先開啟 `alt_settings.enabled`。
+          ALT 助手目前已停用；盤點與分析暫停，請先開啟 `alt_settings.enabled`。
         </div>
       ) : null}
 

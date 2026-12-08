@@ -147,7 +147,7 @@ function SchemaMissingNotice({
           <Database size={18} />
         </span>
         <div className="min-w-0">
-          <h2 className="text-[16px] font-semibold text-[#0d1a2d]">ALT Pilot 尚未啟用</h2>
+          <h2 className="text-[16px] font-semibold text-[#0d1a2d]">ALT 助手尚未啟用</h2>
           <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
             資料表還未建立。請先執行本機 migration，再按「重新檢查」。
           </p>
@@ -199,7 +199,7 @@ function AltPilotDisabledNotice({
           <Power size={18} />
         </span>
         <div className="min-w-0">
-          <h2 className="text-[16px] font-semibold text-[#0d1a2d]">ALT Pilot 目前已停用</h2>
+          <h2 className="text-[16px] font-semibold text-[#0d1a2d]">ALT 助手目前已停用</h2>
           <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
             <code className="rounded bg-[#f5f8fc] px-1">alt_settings.enabled = false</code>
             。歷史與已生成資料仍在；管理員確認後可用 SQL 開啟。
@@ -937,11 +937,11 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
 
   const handleAnalyze = () => {
     if (schemaMissing) {
-      toast.info('ALT Pilot 尚未啟用，請先執行 migration。');
+      toast.info('ALT 助手尚未啟用，請先執行 migration。');
       return;
     }
     if (settings && !settings.enabled) {
-      toast.info('ALT Pilot 目前已停用，請先由管理員開啟 alt_settings.enabled。');
+      toast.info('ALT 助手目前已停用，請先由管理員開啟 alt_settings.enabled。');
       return;
     }
     if (!url.trim()) {
@@ -960,7 +960,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     async (targets: AltImageCandidate[]) => {
       if (!run) return;
       if (settings && !settings.enabled) {
-        toast.info('ALT Pilot 目前已停用，無法生成 ALT。');
+        toast.info('ALT 助手目前已停用，無法生成 ALT。');
         return;
       }
       if (targets.length === 0) {
@@ -1468,7 +1468,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
           {bootstrapLoading ? (
             <>
               <div className="flex justify-end">{viewTabs}</div>
-              <LoadingCard label="正在載入 ALT Pilot…" />
+              <LoadingCard label="正在載入 ALT 助手…" />
             </>
           ) : schemaMissing ? (
             <>
@@ -1592,7 +1592,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
           />
         ) : (
           <>
-            {bootstrapLoading ? <LoadingCard label="正在載入 ALT Pilot…" /> : null}
+            {bootstrapLoading ? <LoadingCard label="正在載入 ALT 助手…" /> : null}
             {!bootstrapLoading && runLoading ? <LoadingCard label="正在載入分析紀錄…" /> : null}
             {!bootstrapLoading && !runLoading && analyzing && !run ? (
               <LoadingCard label="正在抓取頁面與圖片…" />

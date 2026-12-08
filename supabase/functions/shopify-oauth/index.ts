@@ -1,5 +1,5 @@
 /**
- * Shopify OAuth 授權服務（供 ALT Pilot 產生可複製到本機 Chrome "Login" 的一次授權連結）
+ * Shopify OAuth 授權服務（供 ALT 助手產生可複製到本機 Chrome "Login" 的一次授權連結）
  *
  * Actions (POST JSON):
  *   - status: 查詢全域 SHOPIFY_CLIENT_ID 是否已設定，以及指定 site_id 是否已綁定憑證
@@ -44,7 +44,7 @@ function htmlCallbackPage(ok: boolean, title: string, detail: string, origin: st
 <body style="font-family:system-ui,sans-serif;padding:40px;max-width:520px;margin:0 auto;color:#0d1a2d">
   <h2 style="color:${ok ? "#0D9488" : "#e11d48"}">${safeTitle}</h2>
   <p style="font-size:14px;line-height:1.6;color:#475569">${safeDetail}</p>
-  <p style="font-size:12px;color:#94a3b8">現在可以關閉此分頁並回到 ALT Pilot 直接點擊「批准／填入」。</p>
+  <p style="font-size:12px;color:#94a3b8">現在可以關閉此分頁並回到 ALT 助手直接點擊「批准／填入」。</p>
   <script>
     try {
       if (window.opener) {
@@ -219,7 +219,7 @@ Deno.serve(async (req: Request) => {
     }
     const verifiedState = await verifySignedState(stateRaw);
     if (!verifiedState || verifiedState.shop !== shop) {
-      return htmlCallbackPage(false, "Shopify OAuth 驗證失敗", "授權連結已過期或 shop 不符，請回 ALT Pilot 重新複製連結。", null);
+      return htmlCallbackPage(false, "Shopify OAuth 驗證失敗", "授權連結已過期或 shop 不符，請回 ALT 助手重新複製連結。", null);
     }
     const validHmac = await verifyShopifyQueryHmac(url);
     if (!validHmac) {

@@ -1,5 +1,5 @@
 /**
- * ALT Pilot · Edge Function（v2）
+ * ALT 助手 · Edge Function（v2）
  *
  * Actions:
  *   discover        抓 sitemap，列出頁面
@@ -310,7 +310,7 @@ async function authenticate(admin: DbClient, req: Request): Promise<{
 
   if (token === SUPABASE_ANON_KEY) {
     if (!ALLOW_ANON) {
-      throw new AltRequestError("unauthorized", "ALT Pilot 需要登入後才能使用", 401);
+      throw new AltRequestError("unauthorized", "ALT 助手需要登入後才能使用", 401);
     }
     return { authUserId: "", appUserId: null, appRoleTag: null };
   }
@@ -1433,7 +1433,7 @@ async function handleAnalyze(
 ): Promise<AltAnalyzeResponse> {
   const settings = await loadSettings(admin);
   if (!settings.enabled) {
-    throw new AltRequestError("disabled", "ALT Pilot 已停用，請聯絡管理員。", 503);
+    throw new AltRequestError("disabled", "ALT 助手已停用，請聯絡管理員。", 503);
   }
 
   const siteId = asString(body.site_id).trim();
@@ -1712,7 +1712,7 @@ async function handleAnalyze(
 async function handleGenerate(admin: DbClient, body: Record<string, unknown>) {
   const settings = await loadSettings(admin);
   if (!settings.enabled) {
-    throw new AltRequestError("disabled", "ALT Pilot 已停用，請聯絡管理員。", 503);
+    throw new AltRequestError("disabled", "ALT 助手已停用，請聯絡管理員。", 503);
   }
 
   const run = await loadRun(admin, asString(body.run_id));
@@ -1926,7 +1926,7 @@ function existingAlts(suggestions: AltSuggestionRow[], excludeKey: string): stri
 async function handleRegenerate(admin: DbClient, body: Record<string, unknown>) {
   const settings = await loadSettings(admin);
   if (!settings.enabled) {
-    throw new AltRequestError("disabled", "ALT Pilot 已停用，請聯絡管理員。", 503);
+    throw new AltRequestError("disabled", "ALT 助手已停用，請聯絡管理員。", 503);
   }
 
   const suggestionId = asString(body.suggestion_id);
@@ -2558,21 +2558,21 @@ Deno.serve(async (req: Request) => {
     if (isMissingTable(error)) {
       return errorResponse(
         "schema_missing",
-        `ALT Pilot 資料表尚未建立，請先執行 migration（20261125183000_alt_pilot.sql、${ALT_SYNC_MIGRATION_FILE}）。`,
+        `ALT 助手資料表尚未建立，請先執行 migration（20261125183000_alt_pilot.sql、${ALT_SYNC_MIGRATION_FILE}）。`,
         500,
       );
     }
     if (isMissingColumn(error)) {
       return errorResponse(
         "schema_missing",
-        `ALT Pilot v2 欄位尚未建立，請先執行 migration（${ALT_SYNC_MIGRATION_FILE}）。`,
+        `ALT 助手 v2 欄位尚未建立，請先執行 migration（${ALT_SYNC_MIGRATION_FILE}）。`,
         500,
       );
     }
     console.error("[alt-pilot] unexpected error", error);
     return errorResponse(
       "internal_error",
-      error instanceof Error ? error.message : "ALT Pilot 發生未預期錯誤",
+      error instanceof Error ? error.message : "ALT 助手發生未預期錯誤",
       500,
     );
   }

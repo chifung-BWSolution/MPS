@@ -199,7 +199,7 @@ export function App() {
     <main className="app">
       <header className="header">
         <div>
-          <p className="eyebrow">ALT Pilot</p>
+          <p className="eyebrow">ALT 助手</p>
           <h1>{projectName || 'Framer 專案'}</h1>
         </div>
         <span className={token ? 'dot dot-on' : 'dot dot-off'} title={token ? '已配對' : '未配對'} />

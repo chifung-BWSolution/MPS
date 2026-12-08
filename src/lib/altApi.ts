@@ -1,5 +1,5 @@
 /**
- * ALT Pilot · 前端 API 封裝
+ * ALT 助手 · 前端 API 封裝
  *
  * 兩條通道：
  *   1. supabase-js 直連（RLS）：runs / suggestions / settings / 關鍵字
@@ -103,7 +103,7 @@ export function toAltApiError(error: unknown): AltApiError {
     return new AltSchemaMissingError();
   }
   const shape = error as { message?: string; code?: string; status?: number };
-  return new AltApiError(shape?.code || 'unknown', shape?.message || 'ALT Pilot 暫時無法使用', shape?.status);
+  return new AltApiError(shape?.code || 'unknown', shape?.message || 'ALT 助手暫時無法使用', shape?.status);
 }
 
 export function altErrorMessage(error: unknown): string {
@@ -114,7 +114,7 @@ async function authHeaders(): Promise<Record<string, string>> {
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
   const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
   if (!supabaseUrl || !anonKey) {
-    throw new AltApiError('config_missing', '缺少 Supabase 環境設定，無法呼叫 ALT Pilot。');
+    throw new AltApiError('config_missing', '缺少 Supabase 環境設定，無法呼叫 ALT 助手。');
   }
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token || anonKey;
@@ -170,7 +170,7 @@ export async function invokeAltFunction<TResponse>(
   } catch (error) {
     throw new AltApiError(
       'network_error',
-      `無法連線 ALT Pilot：${error instanceof Error ? error.message : String(error)}`,
+      `無法連線 ALT 助手：${error instanceof Error ? error.message : String(error)}`,
     );
   }
 

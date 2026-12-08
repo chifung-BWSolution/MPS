@@ -433,8 +433,8 @@ assert.ok(
   'AI文案工坊 must sit under 市場營銷',
 );
 assert.ok(
-  appContext.includes("id: 'alt-pilot', label: 'ALT Pilot', section: '網站營運'"),
-  'ALT Pilot must sit under 網站營運',
+  appContext.includes("id: 'alt-pilot', label: 'ALT 助手', section: '網站營運'"),
+  'ALT 助手 must sit under 網站營運',
 );
 const toolsCenter = read('../src/components/tools-center/ToolsCenterModule.tsx');
 assert.ok(toolsCenter.includes('CopyStudioTool'), 'ToolsCenterModule must render CopyStudioTool');

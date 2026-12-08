@@ -1,5 +1,5 @@
 /**
- * ALT Pilot · 型別（DB row、Edge Function payload、UI view model）
+ * ALT 助手 · 型別（DB row、Edge Function payload、UI view model）
  *
  * 命名刻意跟 Postgres 欄位一致（snake_case），避免在 API 邊界來回轉換
  * 時漏欄位；顯示層的 camelCase 只出現在 `AltRow`。
@@ -674,9 +674,9 @@ export const ALT_FUNCTION_NAME = 'alt-pilot';
 export const ALT_MIGRATION_FILE = '20261125183000_alt_pilot.sql';
 export const ALT_SYNC_MIGRATION_FILE = '20261204190000_alt_pilot_v2_sync.sql';
 export const ALT_SCHEMA_MISSING_MESSAGE =
-  `ALT Pilot 功能尚未啟用，請先執行 migration（${ALT_MIGRATION_FILE}）。`;
+  `ALT 助手功能尚未啟用，請先執行 migration（${ALT_MIGRATION_FILE}）。`;
 export const ALT_SYNC_SCHEMA_MISSING_MESSAGE =
-  `ALT Pilot 同步功能尚未啟用，請先執行 migration（${ALT_SYNC_MIGRATION_FILE}）。`;
+  `ALT 助手同步功能尚未啟用，請先執行 migration（${ALT_SYNC_MIGRATION_FILE}）。`;
 
 export const ALT_RUN_STATUS_LABELS: Record<AltRunStatus, string> = {
   analyzed: '已分析',
