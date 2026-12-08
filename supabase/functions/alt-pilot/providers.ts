@@ -1,5 +1,6 @@
 import { fetchWithAiUsage } from "../_shared/ai-usage.ts";
 import { resolveGeminiModel } from "../../../src/lib/llmProviderOrder.ts";
+import { fetchImageBytes } from "./guard.ts";
 /**
  * ALT Pilot · LLM provider（Grok → Gemini）
  *
@@ -34,7 +35,6 @@ export interface BatchVisionRequest {
   imageUrls: string[];
   model: string;
   fallbackModel: string;
-  enableLiveSearch?: boolean;
 }
 
 export interface ProviderResult {
@@ -436,6 +436,39 @@ export async function generateVision(request: VisionRequest): Promise<ProviderRe
 }
 
 const BATCH_GROK_MAX_TOKENS = 1800;
+const GROK_IMAGE_DATA_URL_MAX_BYTES = 350_000;
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
+  }
+  return btoa(binary);
+}
+
+function imageHostBlocked(status: number, detail: string): boolean {
+  return (status === 400 || status === 403 || status === 422)
+    && /image|download|fetch/i.test(detail);
+}
+
+async function inlineImageDataUrls(urls: readonly string[]): Promise<string[]> {
+  const dataUrls: string[] = [];
+  for (const url of urls) {
+    if (!/^https:\/\//i.test(url)) continue;
+    try {
+      const fetched = await fetchImageBytes(url);
+      if (fetched.bytes.byteLength > GROK_IMAGE_DATA_URL_MAX_BYTES) continue;
+      dataUrls.push(`data:${fetched.mimeType};base64,${bytesToBase64(fetched.bytes)}`);
+    } catch (error) {
+      console.warn(
+        '[alt-pilot] GrokBot image inline skipped:',
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+  return dataUrls;
+}
 
 async function callGrokBatch(request: BatchVisionRequest): Promise<ProviderResult> {
   const apiKey = (Deno.env.get('XAI_API_KEY') || Deno.env.get('GROK_API_KEY') || '').trim();
@@ -448,37 +481,20 @@ async function callGrokBatch(request: BatchVisionRequest): Promise<ProviderResul
 
   const validUrls = (request.imageUrls || [])
     .map((url) => String(url || '').trim())
-    .filter((url) => /^https:\/\//i.test(url))
+    .filter((url) => /^https:\/\//i.test(url) || /^data:image\//i.test(url))
     .slice(0, 6);
 
-  const sendOnce = async (opts: { includeImages: boolean; includeSearch: boolean }): Promise<Response> => {
+  const sendOnce = async (imageUrlsForCall: readonly string[]): Promise<Response> => {
     const userContent =
-      opts.includeImages && validUrls.length > 0
+      imageUrlsForCall.length > 0
         ? [
             { type: 'text', text: request.user },
-            ...validUrls.map((url) => ({
+            ...imageUrlsForCall.map((url) => ({
               type: 'image_url',
               image_url: { url, detail: 'low' },
             })),
           ]
         : request.user;
-
-    const bodyPayload: Record<string, unknown> = {
-      model,
-      temperature: 0.25,
-      reasoning_effort: 'low',
-      max_tokens: BATCH_GROK_MAX_TOKENS,
-      messages: [
-        { role: 'system', content: request.system },
-        { role: 'user', content: userContent },
-      ],
-    };
-    if (opts.includeSearch) {
-      bodyPayload.search_parameters = {
-        mode: 'auto',
-        max_search_results: 5,
-      };
-    }
 
     return await fetchWithAiUsage(
       'https://api.x.ai/v1/chat/completions',
@@ -489,7 +505,16 @@ async function callGrokBatch(request: BatchVisionRequest): Promise<ProviderResul
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(bodyPayload),
+        body: JSON.stringify({
+          model,
+          temperature: 0.25,
+          reasoning_effort: 'low',
+          max_tokens: BATCH_GROK_MAX_TOKENS,
+          messages: [
+            { role: 'system', content: request.system },
+            { role: 'user', content: userContent },
+          ],
+        }),
       },
       { feature: 'alt-pilot', operation: 'grokbot_batch_generate', provider: 'grok', model },
     );
@@ -497,13 +522,14 @@ async function callGrokBatch(request: BatchVisionRequest): Promise<ProviderResul
 
   let response: Response;
   try {
-    response = await sendOnce({
-      includeImages: validUrls.length > 0,
-      includeSearch: Boolean(request.enableLiveSearch),
-    });
-    // 若外部圖片防盜鏈或特定模型不接受 search_parameters（HTTP 400/422），自動降級為純文字上下文重試一次
-    if (!response.ok && (response.status === 400 || response.status === 422) && (validUrls.length > 0 || request.enableLiveSearch)) {
-      response = await sendOnce({ includeImages: false, includeSearch: false });
+    response = await sendOnce(validUrls);
+    if (!response.ok && validUrls.some((url) => /^https:\/\//i.test(url))) {
+      const detail = await response.clone().text().catch(() => '');
+      // xAI 抓不到客戶圖片時，改由我們下載後以 data URL 再交給 GrokBot。
+      if (imageHostBlocked(response.status, detail)) {
+        const inlined = await inlineImageDataUrls(validUrls);
+        if (inlined.length > 0) response = await sendOnce(inlined);
+      }
     }
   } catch (error) {
     throw new AltProviderError(
@@ -543,127 +569,17 @@ async function callGrokBatch(request: BatchVisionRequest): Promise<ProviderResul
   };
 }
 
-async function callGeminiTextBatch(request: BatchVisionRequest): Promise<ProviderResult> {
-  const apiKey = (Deno.env.get('GEMINI_API_KEY') || '').trim();
-  if (!apiKey) throw new AltProviderError('provider_not_configured', 'GEMINI_API_KEY 未設定', 503);
-
-  const model = resolveGeminiModel(
-    (Deno.env.get('GEMINI_MODEL') || '').trim() ||
-      pickProviderModel('gemini', request.model, request.fallbackModel, DEFAULT_GEMINI_MODEL),
-  );
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
-  let response: Response;
-  try {
-    response = await fetchWithAiUsage(
-      endpoint,
-      {
-        method: 'POST',
-        signal: AbortSignal.timeout(60_000),
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: request.system }] },
-          contents: [{ role: 'user', parts: [{ text: request.user }] }],
-          generationConfig: {
-            temperature: 0.3,
-            maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
-            responseMimeType: 'application/json',
-            thinkingConfig: { thinkingBudget: 0 },
-          },
-        }),
-      },
-      { feature: 'alt-pilot', operation: 'grokbot_batch_generate', provider: 'gemini', model },
-    );
-  } catch (error) {
-    throw new AltProviderError(
-      'provider_error',
-      `Gemini 備援連線失敗：${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '');
-    throw new AltProviderError(
-      'provider_error',
-      `Gemini (${model}) HTTP ${response.status}${detail ? `：${detail.slice(0, 200)}` : ''}`,
-      response.status,
-    );
-  }
-
-  const payload = (await response.json().catch(() => null)) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>;
-    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
-  } | null;
-
-  const text = (payload?.candidates?.[0]?.content?.parts || [])
-    .map((part) => part.text || '')
-    .join('')
-    .trim();
-  if (!text) {
-    throw new AltProviderError('provider_empty', `Gemini (${model}) 回傳空白`);
-  }
-
-  const tokensIn = asNumber(payload?.usageMetadata?.promptTokenCount);
-  const tokensOut = asNumber(payload?.usageMetadata?.candidatesTokenCount);
-
-  return {
-    text,
-    provider: 'gemini',
-    model,
-    tokensIn,
-    tokensOut,
-    costUsd: estimateGeminiCost(model, tokensIn, tokensOut),
-  };
-}
-
 /**
- * GrokBot 批次多圖合成（Grok 優先 → Gemini 備援 → DeepSeek 備援）。
+ * GrokBot 批次多圖合成。生成結果只接受 Grok，不改由 Gemini 或 DeepSeek 完成。
  */
 export async function generateGrokbotBatch(request: BatchVisionRequest): Promise<ProviderResult> {
   const grokKey = (Deno.env.get('XAI_API_KEY') || Deno.env.get('GROK_API_KEY') || '').trim();
-  const geminiKey = (Deno.env.get('GEMINI_API_KEY') || '').trim();
-  const deepseekKey = (Deno.env.get('OPENCODE_GO_API_KEY') || Deno.env.get('OPENCODE_API_KEY') || '').trim();
-
-  if (!grokKey && !geminiKey && !deepseekKey) {
+  if (!grokKey) {
     throw new AltProviderError(
       'provider_not_configured',
-      '未設定 XAI_API_KEY（GrokBot）或備援 API key，無法生成 ALT。',
+      '未設定 XAI_API_KEY（GrokBot），無法生成 ALT。',
       503,
     );
   }
-
-  const errors: string[] = [];
-  if (grokKey) {
-    try {
-      return await callGrokBatch(request);
-    } catch (error) {
-      errors.push(`GrokBot 失敗：${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-  if (geminiKey) {
-    try {
-      return await callGeminiTextBatch(request);
-    } catch (error) {
-      errors.push(`Gemini 備援失敗：${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-  if (deepseekKey) {
-    try {
-      return await callDeepSeek({
-        system: request.system,
-        user: request.user,
-        mimeType: 'image/png',
-        base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-        model: request.model,
-        fallbackModel: request.fallbackModel,
-      });
-    } catch (error) {
-      errors.push(`DeepSeek 備援失敗：${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  throw new AltProviderError(
-    'provider_error',
-    errors.length > 0 ? errors.join('；') : '沒有可用的 GrokBot provider',
-  );
+  return await callGrokBatch(request);
 }

@@ -410,8 +410,10 @@ export async function runGrokbotSeoBatch(params: {
       imageUrls: activeImages.map((img) => img.url),
       model: settings.model,
       fallbackModel: settings.fallback_model,
-      enableLiveSearch: unseededKeys.size > 0,
     });
+    if (res.provider !== 'grokbot') {
+      throw new Error(`ALT 必須由 GrokBot 生成，實際為 ${res.provider}`);
+    }
     llmResults.push(res);
     return parseGrokbotBatchJson(res.text, activeImages, mergedCandidates);
   };

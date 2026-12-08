@@ -5,7 +5,7 @@
  *   discover        抓 sitemap，列出頁面
  *   diagnose_site   逐跳診斷：redirect 鏈、HTTP、DNS／TLS、bytes、renderer 需求
  *   analyze         抓頁 + 解析（可分頁窗口），寫 alt_runs / alt_suggestions
- *   generate        抓圖 + Gemini/Grok vision（引用頁面／局部證據與關鍵詞候選）
+ *   generate        GrokBot 批次生成 ALT（引用頁面／局部證據與關鍵詞候選）
  *   regenerate      單張重生成
  *   verify          重新抓頁，比對已批准 ALT 是否已寫回
  *   delete_run      刪除一次分析（管理員）
@@ -24,10 +24,8 @@ import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supa
 import { analyzePage, summarizeHtml } from "../../../src/lib/altPageParser.ts";
 import {
   AltModelParseError,
-  buildAltPrompt,
-  parseAltModelJson,
 } from "../../../src/lib/altPrompt.ts";
-import { combineIssues, evaluateAlt, normalizeModelIssues } from "../../../src/lib/altQuality.ts";
+import { combineIssues } from "../../../src/lib/altQuality.ts";
 import { hostMatches, hostOf, normalizeAssetUrl, normalizeHost, normalizePageUrl } from "../../../src/lib/altUrl.ts";
 import { isSitemapUrl, parseSitemap } from "../../../src/lib/altSitemap.ts";
 import { normalizeForCompare, normalizeWhitespace, truncateText } from "../../../src/lib/altText.ts";
@@ -75,17 +73,15 @@ import { extractPlatformMeta } from "../../../src/lib/altPlatformMeta.ts";
 import { normalizePlatform, normalizeSiteTarget, resolveSiteAllowedHosts } from "../../../src/lib/altSiteTargets.ts";
 import {
   AltFetchError,
-  bytesToBase64,
   diagnoseSite,
   extractBearerToken,
-  fetchImageBytes,
   fetchPageHtml,
   fetchSitemapText,
   resolveHtmlByteLimit,
   sha256Hex,
 } from "./guard.ts";
 import { rendererConfigured, renderPage } from "./renderer.ts";
-import { AltProviderError, generateVision, type ProviderResult } from "./providers.ts";
+import { AltProviderError, type ProviderResult } from "./providers.ts";
 import { runGrokbotSeoBatch } from "./grokbotSeo.ts";
 import { executeGrokbotFill, getGrokbotStatus, getGrokbotTask } from "./grokbotFill.ts";
 import { buildLocalEvidence, normalizeLocalEvidenceList } from "../../../src/lib/altEvidence.ts";
@@ -197,14 +193,6 @@ function asMappingStatus(value: unknown): AltPlatformMappingStatus {
     value === "not_found"
     ? value
     : "unmapped";
-}
-
-function riskRank(risk: AltRisk): number {
-  return risk === "high" ? 3 : risk === "medium" ? 2 : 1;
-}
-
-function maxRisk(a: AltRisk, b: AltRisk): AltRisk {
-  return riskRank(a) >= riskRank(b) ? a : b;
 }
 
 function hongKongDayStartIso(now = new Date()): string {
@@ -1003,109 +991,6 @@ interface GenerateContext {
   keyword: string;
 }
 
-async function generateForImage(params: {
-  admin: DbClient;
-  run: AltRunRow;
-  image: AltImageCandidate;
-  settings: AltSettingsRow;
-  context: GenerateContext;
-  existingAlts: string[];
-  usage: UsageState;
-  imageCache: Map<string, { mimeType: string; base64: string; hash: string }>;
-}): Promise<GeneratedImageResult> {
-  const { admin, run, image, settings, context, existingAlts, usage, imageCache } = params;
-
-  if (isAltQuotaExceeded(usage.calls, usage.limit)) {
-    throw new AltRequestError(
-      "quota_exceeded",
-      "今日 ALT 生成次數已達上限，請明天再試或請管理員調整 alt_settings.daily_call_limit。",
-      429,
-    );
-  }
-
-  // 同 URL 多實例共用 Vision 資產，但各自保留上下文與同步目標。
-  let asset = imageCache.get(image.url);
-  if (!asset) {
-    const fetched = await fetchImageBytes(image.url);
-    asset = {
-      mimeType: fetched.mimeType,
-      base64: bytesToBase64(fetched.bytes),
-      hash: fetched.hash,
-    };
-    imageCache.set(image.url, asset);
-  }
-
-  const page = pageFromRun(run);
-  const prompt = buildAltPrompt({
-    page,
-    image,
-    keyword: context.keyword,
-    keywordCandidates: context.keywordCandidates,
-    pageEvidence: context.pageEvidence,
-    localEvidence: image.localEvidence,
-    existingAlts,
-  });
-
-  const callProvider = async (user: string): Promise<{ draft: AltSuggestionDraft; result: ProviderResult }> => {
-    if (isAltQuotaExceeded(usage.calls, usage.limit)) {
-      throw new AltRequestError("quota_exceeded", "今日 ALT 生成次數已達上限。", 429);
-    }
-    usage.calls += 1;
-    const result = await generateVision({
-      system: prompt.system,
-      user,
-      mimeType: asset!.mimeType,
-      base64: asset!.base64,
-      model: settings.model,
-      fallbackModel: settings.fallback_model,
-    });
-    await recordUsage(admin, run.id, null, result);
-    return { draft: parseAltModelJson(result.text), result };
-  };
-
-  let attempt: { draft: AltSuggestionDraft; result: ProviderResult };
-  try {
-    attempt = await callProvider(prompt.user);
-  } catch (error) {
-    if (!(error instanceof AltModelParseError)) throw error;
-    attempt = await callProvider(
-      `${prompt.user}\n\n上一次的輸出不是有效 JSON。請只輸出一個 JSON 物件，不要 Markdown、不要解釋。`,
-    );
-  }
-
-  const quality = evaluateAlt({
-    alt: attempt.draft.alt,
-    page,
-    image,
-    keyword: context.keyword,
-    existingAlts,
-    decorative: attempt.draft.decorative,
-    keywordCandidates: context.keywordCandidates,
-    siteVocabulary: context.vocabulary,
-    pageEvidence: context.pageEvidence,
-    localEvidenceIds: image.localEvidenceIds,
-    draft: {
-      used_local_evidence_ids: attempt.draft.used_local_evidence_ids,
-      used_page_evidence: attempt.draft.used_page_evidence,
-      used_keyword_candidate_ids: attempt.draft.used_keyword_candidate_ids,
-      decorative_reason: attempt.draft.decorative_reason,
-    },
-  });
-  const issues = combineIssues(
-    quality.issues,
-    normalizeModelIssues(attempt.draft.issues),
-  );
-  const risk = maxRisk(quality.risk, attempt.draft.risk);
-
-  return {
-    draft: attempt.draft,
-    result: attempt.result,
-    imageHash: asset.hash,
-    issues,
-    risk,
-  };
-}
-
 function suggestionPatchFromGenerated(input: {
   image: AltImageCandidate;
   generated: GeneratedImageResult;
@@ -1754,7 +1639,6 @@ async function handleGenerate(admin: DbClient, body: Record<string, unknown>) {
   );
   const results: AltSuggestionRow[] = [];
   const errors: Array<{ image_url: string; image_key?: string; code: string; error: string }> = [];
-  const imageCache = new Map<string, { mimeType: string; base64: string; hash: string }>();
 
   const pendingImages: AltImageCandidate[] = [];
   for (const image of images) {
@@ -1783,39 +1667,40 @@ async function handleGenerate(admin: DbClient, body: Record<string, unknown>) {
         error: "今日 ALT 生成次數已達上限。",
       });
     } else {
-      try {
-        const page = pageFromRun(run);
-        const batchOutcome = await runGrokbotSeoBatch({
-          admin,
-          page,
-          images: pendingImages,
-          settings,
-          primaryKeyword: keyword,
-          baseKeywordCandidates: keywordCandidates,
-          siteVocabulary: context.vocabulary,
-          existingAlts: existing
-            .filter((row) => row.status !== "rejected")
-            .map((row) => normalizeWhitespace(row.final_alt || row.suggested_alt))
-            .filter(Boolean),
-        });
-
+      const page = pageFromRun(run);
+      const existingAltTexts = existing
+        .filter((row) => row.status !== "rejected")
+        .map((row) => normalizeWhitespace(row.final_alt || row.suggested_alt))
+        .filter(Boolean);
+      const applyGrokbotOutcome = async (
+        batchOutcome: Awaited<ReturnType<typeof runGrokbotSeoBatch>>,
+      ) => {
         for (const llmResult of batchOutcome.llmResults) {
+          if (llmResult.provider !== "grokbot") {
+            throw new AltProviderError("provider_error", "ALT 必須由 GrokBot 生成");
+          }
           usage.calls += 1;
           await recordUsage(admin, run.id, null, llmResult);
         }
 
         externalSeoSummary = {
-          cache_hits: batchOutcome.externalSeo.cacheHits,
-          live_searches: batchOutcome.externalSeo.liveSearches,
-          related_keywords: batchOutcome.externalSeo.relatedKeywords,
+          cache_hits: externalSeoSummary.cache_hits + batchOutcome.externalSeo.cacheHits,
+          live_searches: externalSeoSummary.live_searches + batchOutcome.externalSeo.liveSearches,
+          related_keywords: Array.from(new Set([
+            ...externalSeoSummary.related_keywords,
+            ...batchOutcome.externalSeo.relatedKeywords,
+          ])),
         };
 
         for (const item of batchOutcome.items) {
+          if (item.provider !== "grokbot") {
+            throw new AltProviderError("provider_error", "ALT 必須由 GrokBot 生成");
+          }
           const generated: GeneratedImageResult = {
             draft: item.draft,
             result: {
               text: "",
-              provider: item.provider as ProviderResult["provider"],
+              provider: "grokbot",
               model: item.model,
               tokensIn: 0,
               tokensOut: 0,
@@ -1836,10 +1721,24 @@ async function handleGenerate(admin: DbClient, body: Record<string, unknown>) {
           });
           results.push(suggestion);
         }
+      };
+
+      try {
+        await applyGrokbotOutcome(await runGrokbotSeoBatch({
+          admin,
+          page,
+          images: pendingImages,
+          settings,
+          primaryKeyword: keyword,
+          baseKeywordCandidates: keywordCandidates,
+          siteVocabulary: context.vocabulary,
+          existingAlts: existingAltTexts,
+        }));
       } catch (batchError) {
-        // 批次失敗時自動退回單張容錯重試，避免單張異常拖垮整批
+        // 整批失敗時改為逐張再請 GrokBot 生成，仍不改用其他模型。
+        console.warn("[alt-pilot] grokbot batch retry per image:", batchError instanceof Error ? batchError.message : batchError);
         for (const image of pendingImages) {
-          if (isAltQuotaExceeded(usage.calls, usage.limit)) {
+          if (!image.decorative && isAltQuotaExceeded(usage.calls, usage.limit)) {
             errors.push({
               image_url: image.url,
               image_key: image.imageKey,
@@ -1849,26 +1748,16 @@ async function handleGenerate(admin: DbClient, body: Record<string, unknown>) {
             break;
           }
           try {
-            const generated = await generateForImage({
+            await applyGrokbotOutcome(await runGrokbotSeoBatch({
               admin,
-              run,
-              image,
+              page,
+              images: [image],
               settings,
-              context,
-              existingAlts: existingAlts(existing, image.imageKey),
-              usage,
-              imageCache,
-            });
-            const suggestion = await upsertGeneratedSuggestion({
-              admin,
-              run,
-              image,
-              keyword,
-              keywordCandidates,
-              pageEvidence,
-              generated,
-            });
-            results.push(suggestion);
+              primaryKeyword: keyword,
+              baseKeywordCandidates: keywordCandidates,
+              siteVocabulary: context.vocabulary,
+              existingAlts: existingAltTexts,
+            }));
           } catch (error) {
             const code = error instanceof AltRequestError
               ? error.code
@@ -1897,7 +1786,6 @@ async function handleGenerate(admin: DbClient, body: Record<string, unknown>) {
             if (code === "quota_exceeded") break;
           }
         }
-        console.warn("[alt-pilot] grokbot batch fallback used:", batchError instanceof Error ? batchError.message : batchError);
       }
     }
   }
@@ -1998,8 +1886,6 @@ async function handleRegenerate(admin: DbClient, body: Record<string, unknown>) 
     platformHint: "",
   };
 
-  const imageCache = new Map<string, { mimeType: string; base64: string; hash: string }>();
-
   try {
     if (!image.decorative && isAltQuotaExceeded(usage.calls, usage.limit)) {
       throw new AltRequestError("quota_exceeded", "今日 ALT 生成次數已達上限。", 429);
@@ -2008,8 +1894,7 @@ async function handleRegenerate(admin: DbClient, body: Record<string, unknown>) 
     let generated: GeneratedImageResult;
     let effectiveCandidates = keywordCandidates;
 
-    try {
-      const batchOutcome = await runGrokbotSeoBatch({
+    const batchOutcome = await runGrokbotSeoBatch({
         admin,
         page: pageFromRun(run),
         images: [image],
@@ -2025,12 +1910,15 @@ async function handleRegenerate(admin: DbClient, body: Record<string, unknown>) 
       }
       const item = batchOutcome.items[0];
       if (!item) throw new AltModelParseError("GrokBot 未回傳重生成結果");
+      if (item.provider !== "grokbot") {
+        throw new AltProviderError("provider_error", "ALT 必須由 GrokBot 生成");
+      }
       effectiveCandidates = item.keywordCandidates;
       generated = {
         draft: item.draft,
         result: {
           text: "",
-          provider: item.provider as ProviderResult["provider"],
+          provider: "grokbot",
           model: item.model,
           tokensIn: 0,
           tokensOut: 0,
@@ -2040,21 +1928,6 @@ async function handleRegenerate(admin: DbClient, body: Record<string, unknown>) 
         issues: item.issues,
         risk: item.risk,
       };
-    } catch (grokError) {
-      if (grokError instanceof AltRequestError && grokError.code === "quota_exceeded") {
-        throw grokError;
-      }
-      generated = await generateForImage({
-        admin,
-        run,
-        image,
-        settings,
-        context,
-        existingAlts: existingAlts(existing, image.imageKey),
-        usage,
-        imageCache,
-      });
-    }
 
     const { data: updated, error: updateError } = await admin
       .from("alt_suggestions")

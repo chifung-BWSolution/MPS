@@ -165,15 +165,26 @@ function grokJson(images: readonly AltImageCandidate[]): string {
   });
 }
 
-function installFetch(handler: (url: string) => Response): { suggest: number; grok: number } {
+function installFetch(
+  handler: (url: string, init?: RequestInit) => Response,
+): { suggest: number; grok: number } {
   const counts = { suggest: 0, grok: 0 };
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes('suggestqueries.google.com')) counts.suggest += 1;
     if (url.includes('api.x.ai')) counts.grok += 1;
-    return handler(url);
+    return handler(url, init);
   }) as typeof fetch;
   return counts;
+}
+
+function assertGrokbotRequest(init?: RequestInit): void {
+  const body = JSON.parse(String(init?.body || '{}')) as {
+    model?: string;
+    search_parameters?: unknown;
+  };
+  if (body.search_parameters) throw new Error('GrokBot 不應再送已停用的 live search');
+  if (body.model !== 'grok-4.5') throw new Error(`GrokBot 模型應為 grok-4.5，實際 ${body.model}`);
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -382,11 +393,12 @@ try {
       expires_at: new Date(Date.now() + 86_400_000).toISOString(),
     },
   ]);
-  const hitCounts = installFetch((url) => {
+  const hitCounts = installFetch((url, init) => {
     if (url.includes('suggestqueries.google.com')) {
       throw new Error('快取命中不應再打 Google Suggest');
     }
     if (url.includes('api.x.ai')) {
+      assertGrokbotRequest(init);
       return jsonResponse({
         choices: [{ message: { content: grokJson([cachedImage]) } }],
         usage: { prompt_tokens: 12, completion_tokens: 24 },
@@ -410,6 +422,8 @@ try {
   assert.equal(cacheHit.externalSeo.liveSearches, 0);
   assert.equal(hitCounts.suggest, 0);
   assert.equal(hitCounts.grok, 1);
+  assert.equal(cacheHit.llmResults[0]?.provider, 'grokbot');
+  assert.equal(cacheHit.items[0]?.provider, 'grokbot');
   assert.equal(hitAdmin.upserts.length, 0);
   assert.equal(
     cacheHit.items[0]?.issues.some((issue) => issue.severity === 'hard'),
@@ -428,11 +442,12 @@ try {
     nearbyParagraph: '',
   });
   const missAdmin = memoryCache();
-  const missCounts = installFetch((url) => {
+  const missCounts = installFetch((url, init) => {
     if (url.includes('suggestqueries.google.com')) {
       return jsonResponse(['香港辦公室設計', ['香港辦公室設計', '開放式辦公室佈局']]);
     }
     if (url.includes('api.x.ai')) {
+      assertGrokbotRequest(init);
       return jsonResponse({
         choices: [{ message: { content: grokJson([missImage]) } }],
         usage: { prompt_tokens: 16, completion_tokens: 28 },
