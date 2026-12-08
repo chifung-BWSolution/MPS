@@ -12,6 +12,7 @@ import {
   framerEditorNodeUrl,
   inferAltFillPlatform,
   resolveAltFillTarget,
+  resolveGrokbotEditorUrl,
   siteTargetForRun,
   type AltFillHandoffItem,
 } from '../src/lib/altFillTargets.ts';
@@ -263,6 +264,52 @@ function framerTarget(patch: Partial<AltSiteTargetRow> = {}): AltSiteTargetRow {
   });
   assert.equal(result.kind, 'public_page');
   assert.equal(result.url, 'https://cafebbc.com/');
+}
+
+{
+  assert.equal(
+    resolveGrokbotEditorUrl({ platform: 'wordpress', pageUrl: 'https://www.bwdesign.com.hk/blog/a', siteTarget: null, runMeta: null }),
+    'https://www.bwdesign.com.hk/wp-admin/upload.php?mode=list',
+  );
+  assert.equal(
+    resolveGrokbotEditorUrl({ platform: 'webflow', pageUrl: 'https://cafebbc.com/about', siteTarget: null, runMeta: null }),
+    'https://webflow.com/dashboard',
+  );
+  assert.equal(
+    resolveGrokbotEditorUrl({ platform: 'readdy', pageUrl: 'https://cafebbc.com/', siteTarget: null, runMeta: null }),
+    'https://readdy.ai/',
+  );
+  assert.equal(
+    resolveGrokbotEditorUrl({ platform: 'framer', pageUrl: 'https://artdimensions.asia/', siteTarget: null, runMeta: null }),
+    'https://framer.com/projects',
+  );
+  assert.equal(
+    resolveGrokbotEditorUrl({ platform: 'shopify', pageUrl: 'https://www.bwteam.com/', siteTarget: null, runMeta: null }),
+    'https://www.bwteam.com/admin',
+  );
+  assert.equal(
+    resolveGrokbotEditorUrl({
+      platform: 'beauty100',
+      pageUrl: 'https://beauty100.example/',
+      siteTarget: null,
+      runMeta: null,
+      manualPublishUrl: 'https://editor.example/admin',
+    }),
+    'https://editor.example/admin',
+  );
+  assert.equal(
+    resolveGrokbotEditorUrl({
+      platform: 'next_custom',
+      pageUrl: 'https://studio.example/work',
+      siteTarget: { notes: 'https://studio.example/cms' } as AltSiteTargetRow,
+      runMeta: null,
+    }),
+    'https://studio.example/cms',
+  );
+  assert.equal(
+    resolveGrokbotEditorUrl({ platform: 'manual', pageUrl: 'https://studio.example/work', siteTarget: null, runMeta: null }),
+    'https://studio.example/work',
+  );
 }
 
 {

@@ -944,5 +944,7 @@ export interface AltGrokbotStatusResponse {
   shopify_oauth_configured: boolean;
   shopify_site_connected: boolean;
   shopify_shop_domain: string;
+  /** 雲端 GrokBot webhook 已設定，可以交給已登入的雲端電腦。 */
+  cloud_configured?: boolean;
 }
 

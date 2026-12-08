@@ -5,7 +5,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { fillAltItems } from './grokbot-bridge/index.mjs';
+import { editorLinkFromDocument, fillAltItems, fillWordpressMediaAlts, isAllowedEditorHop } from './grokbot-bridge/index.mjs';
 import {
   approvableIdentitiesAfterGenerate,
   isRowSelectedApprovable,
@@ -582,7 +582,7 @@ try {
   assert.equal(stuffed.issues.some((issue) => issue.id === 'keyword_stuffing'), true);
 
   // -------------------------------------------------------------------------
-  // 填入路由：Framer、Shopify、Bridge 在線、離線 OAuth、非 API 降級
+  // 填入路由：每種平台都交給雲端 Grok Bot
   // -------------------------------------------------------------------------
   assert.equal(
     resolveGrokbotFillRoute({
@@ -624,17 +624,31 @@ try {
   assert.equal(cloudBody.event, 'alt_fill');
   assert.match(cloudBody.context, /雲端電腦/);
   assert.equal(cloudBody.items[0]?.after_alt, '新');
-  assert.equal(
-    resolveGrokbotFillRoute({
-      platform: 'wordpress',
-      framerProjectConfigured: false,
-      framerConnected: false,
-      shopifyShopConfigured: false,
-      shopifyCredentialConnected: false,
-      workerOnline: true,
-    }).route,
-    'chrome_login_bridge',
-  );
+  for (const platform of [
+    'wordpress',
+    'webflow',
+    'readdy',
+    'beauty100',
+    'next_custom',
+    'manual',
+    'unknown',
+  ] as const) {
+    assert.equal(
+      resolveGrokbotFillRoute({
+        platform,
+        framerProjectConfigured: false,
+        framerConnected: false,
+        shopifyShopConfigured: false,
+        shopifyCredentialConnected: false,
+        workerOnline: false,
+      }).route,
+      'grok_bot_cloud',
+      platform,
+    );
+  }
+  assert.match(cloudBody.context, /平台：Framer/);
+  assert.match(cloudBody.context, /admin_url：https:\/\/framer.com\/projects\/office/);
+  assert.match(cloudBody.context, /Framer/);
   const cloudOffline = resolveGrokbotFillRoute({
     platform: 'shopify',
     framerProjectConfigured: false,
@@ -653,8 +667,59 @@ try {
     shopifyCredentialConnected: false,
     workerOnline: false,
   });
-  assert.equal(offlineApi.route, 'handoff_fallback');
+  assert.equal(offlineApi.route, 'grok_bot_cloud');
   assert.equal(offlineApi.oauthProvider, null);
+
+  const wpItems = [{
+    suggestion_id: 's1',
+    image_key: 'ik1',
+    filename: 'desk.jpg',
+    image_url: 'https://www.bwdesign.com.hk/wp-content/uploads/desk.jpg',
+    before_alt: '舊',
+    after_alt: '香港辦公室設計的白色桌',
+    decorative: false,
+  }];
+  const wpCalls = [];
+  const wpFilled = await fillWordpressMediaAlts(wpItems, {
+    nonce: 'nonce',
+    origin: 'https://www.bwdesign.com.hk',
+    fetchImpl: async (url, init) => {
+      wpCalls.push({ url, init });
+      if (String(url).includes('/wp/v2/media?')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [{ id: 9, source_url: 'https://www.bwdesign.com.hk/wp-content/uploads/desk.jpg', alt_text: '舊' }],
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ id: 9, alt_text: '香港辦公室設計的白色桌' }) };
+    },
+  });
+  assert.equal(wpFilled[0]?.status, 'synced');
+  assert.equal(wpCalls.length, 2);
+  assert.match(String(wpCalls[1]?.url), /\/wp\/v2\/media\/9$/);
+  assert.equal(JSON.parse(wpCalls[1]?.init.body).alt_text, '香港辦公室設計的白色桌');
+
+  const wpConflict = await fillWordpressMediaAlts(wpItems, {
+    nonce: 'nonce',
+    origin: 'https://www.bwdesign.com.hk',
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => [{ id: 9, source_url: 'https://www.bwdesign.com.hk/wp-content/uploads/desk.jpg', alt_text: '別人改過' }],
+    }),
+  });
+  assert.equal(wpConflict[0]?.status, 'conflict');
+
+  const publicDoc = {
+    location: { href: 'https://www.bwdesign.com.hk/blog/a' },
+    querySelectorAll: () => [{
+      href: 'https://www.bwdesign.com.hk/wp-admin/',
+      getAttribute: () => 'https://www.bwdesign.com.hk/wp-admin/',
+    }],
+  };
+  assert.equal(editorLinkFromDocument(publicDoc), 'https://www.bwdesign.com.hk/wp-admin/');
+  assert.equal(isAllowedEditorHop('https://www.bwdesign.com.hk/blog/a', 'https://evil.example/wp-admin/'), false);
 
   // -------------------------------------------------------------------------
   // Bridge DOM：寫入前核對 before_alt

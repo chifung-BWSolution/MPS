@@ -318,6 +318,235 @@ export function fillAltItems(doc, items) {
   });
 }
 
+function mediaFileName(url) {
+  try {
+    return decodeURIComponent(String(url || '').split('?')[0].split('/').pop() || '').toLowerCase();
+  } catch {
+    return String(url || '').split('?')[0].split('/').pop().toLowerCase();
+  }
+}
+
+function wordpressBasenameMatches(sourceUrl, filename) {
+  const base = mediaFileName(sourceUrl);
+  if (!base || !filename) return false;
+  if (base === filename) return true;
+  const unsized = base
+    .replace(/-\d+x\d+(?=\.[a-z0-9]+$)/, '')
+    .replace(/-scaled(?=\.[a-z0-9]+$)/, '');
+  return unsized === filename;
+}
+
+/**
+ * 在已登入的 WordPress 後台用 REST 寫 alt_text。
+ * nonce 來自頁面上的 wpApiSettings（wp_rest）。找不到 nonce 時回 null，改走 DOM。
+ */
+export async function fillWordpressMediaAlts(items, deps) {
+  const fetchImpl = deps && deps.fetchImpl;
+  const nonce = String((deps && deps.nonce) || '').trim();
+  const origin = String((deps && deps.origin) || '').replace(/\/+$/, '');
+  if (!nonce || !origin || typeof fetchImpl !== 'function') return null;
+  const list = Array.isArray(items) ? items : [];
+  const headers = { 'X-WP-Nonce': nonce, Accept: 'application/json' };
+  const results = [];
+  for (const item of list) {
+    const suggestionId = String(item.suggestion_id || '');
+    const imageKey = String(item.image_key || suggestionId);
+    const filename = filenameOf(item);
+    const before = String(item.before_alt || '').trim();
+    const after = item.decorative ? '' : String(item.after_alt || '').trim();
+    if (!filename) {
+      results.push({
+        suggestion_id: suggestionId,
+        image_key: imageKey,
+        status: 'failed',
+        note: '沒有檔名，無法在 WordPress 媒體庫搜尋',
+      });
+      continue;
+    }
+    const search = new URL('/wp-json/wp/v2/media', origin);
+    search.searchParams.set('search', filename);
+    search.searchParams.set('media_type', 'image');
+    search.searchParams.set('per_page', '20');
+    let response;
+    try {
+      response = await fetchImpl(search.href, { method: 'GET', headers, credentials: 'same-origin' });
+    } catch {
+      results.push({
+        suggestion_id: suggestionId,
+        image_key: imageKey,
+        status: 'failed',
+        note: 'WordPress 媒體庫連線失敗',
+      });
+      continue;
+    }
+    if (!response.ok) {
+      results.push({
+        suggestion_id: suggestionId,
+        image_key: imageKey,
+        status: 'failed',
+        note: `WordPress 媒體庫拒絕讀取（HTTP ${response.status}）`,
+      });
+      continue;
+    }
+    const rows = await response.json();
+    const matches = (Array.isArray(rows) ? rows : []).filter((row) =>
+      wordpressBasenameMatches(row && row.source_url, filename),
+    );
+    const row = matches.find((entry) => mediaFileName(entry.source_url) === filename) || matches[0];
+    if (!row || !row.id) {
+      results.push({
+        suggestion_id: suggestionId,
+        image_key: imageKey,
+        status: 'failed',
+        note: 'WordPress 媒體庫找不到這個檔名',
+      });
+      continue;
+    }
+    const current = String(row.alt_text || '').trim();
+    if (current === after) {
+      results.push({
+        suggestion_id: suggestionId,
+        image_key: imageKey,
+        status: 'synced',
+        note: 'WordPress ALT 已是目標值',
+      });
+      continue;
+    }
+    if (current !== before) {
+      results.push({
+        suggestion_id: suggestionId,
+        image_key: imageKey,
+        status: 'conflict',
+        note: '寫入前 ALT 與 before_alt 不一致，已跳過',
+      });
+      continue;
+    }
+    const update = new URL(`/wp-json/wp/v2/media/${encodeURIComponent(row.id)}`, origin);
+    let written;
+    try {
+      written = await fetchImpl(update.href, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ alt_text: after }),
+      });
+    } catch {
+      results.push({
+        suggestion_id: suggestionId,
+        image_key: imageKey,
+        status: 'failed',
+        note: 'WordPress 寫入 ALT 連線失敗',
+      });
+      continue;
+    }
+    if (!written.ok) {
+      results.push({
+        suggestion_id: suggestionId,
+        image_key: imageKey,
+        status: 'failed',
+        note: `WordPress 拒絕寫入 ALT（HTTP ${written.status}）`,
+      });
+      continue;
+    }
+    results.push({
+      suggestion_id: suggestionId,
+      image_key: imageKey,
+      status: 'synced',
+      note: '已透過 WordPress 媒體庫寫入 ALT',
+    });
+  }
+  return results;
+}
+
+function knownEditorHost(host) {
+  return /(^|\.)webflow\.com$|(^|\.)framer\.com$|(^|\.)readdy\.ai$|(^|\.)myshopify\.com$|(^|\.)shopify\.com$/.test(host);
+}
+
+/** 公開頁上的編輯入口。只接受同站後台，或 Framer／Shopify／Webflow／Readdy 的編輯網址。 */
+export function editorLinkFromDocument(doc) {
+  if (!doc || typeof doc.querySelectorAll !== 'function') return '';
+  const current = String(doc.location?.href || '');
+  let currentHost = '';
+  try {
+    currentHost = new URL(current).hostname.toLowerCase();
+  } catch {
+    currentHost = '';
+  }
+  const nodes = Array.from(doc.querySelectorAll('a[href]'));
+  for (const node of nodes) {
+    const raw = node.href || node.getAttribute?.('href') || '';
+    let url;
+    try {
+      url = new URL(raw, current || undefined);
+    } catch {
+      continue;
+    }
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') continue;
+    if (url.username || url.password) continue;
+    const host = url.hostname.toLowerCase();
+    const same = Boolean(
+      currentHost && (host === currentHost || host.endsWith(`.${currentHost}`) || currentHost.endsWith(`.${host}`)),
+    );
+    const editorPath = /\/wp-admin(?:\/|$)|\/admin(?:\/|$)|\/projects(?:\/|$)|\/dashboard(?:\/|$)|\/design(?:\/|$)/.test(url.pathname);
+    if ((same && editorPath) || (knownEditorHost(host) && editorPath)) {
+      if (url.href !== current) return url.href;
+    }
+  }
+  return '';
+}
+
+export function isAllowedEditorHop(fromUrl, toUrl) {
+  const next = editorLinkFromDocument({
+    location: { href: String(fromUrl || '') },
+    querySelectorAll: () => [{ href: String(toUrl || ''), getAttribute: () => String(toUrl || '') }],
+  });
+  return next === String(toUrl || '');
+}
+
+export function grokbotFillExpression(items) {
+  const helpers = [
+    isAltControl,
+    filenameOf,
+    readControlValue,
+    writeControlValue,
+    controlsIn,
+    ancestorsOf,
+    clickNode,
+    openMediaDetail,
+    clickSave,
+    locateAltField,
+    fillAltItems,
+    mediaFileName,
+    wordpressBasenameMatches,
+    fillWordpressMediaAlts,
+    knownEditorHost,
+    editorLinkFromDocument,
+  ].map((fn) => fn.toString()).join('\n');
+  const payload = JSON.stringify(items);
+  return `(() => {
+${helpers}
+  return (async () => {
+    const nonce = (typeof wpApiSettings !== 'undefined' && wpApiSettings && wpApiSettings.nonce) || '';
+    const onWpAdmin = /\\/wp-admin(?:\\/|$)/.test(location.pathname);
+    if (nonce && onWpAdmin) {
+      const viaRest = await fillWordpressMediaAlts(${payload}, {
+        fetchImpl: (url, init) => fetch(url, init),
+        nonce,
+        origin: location.origin,
+      });
+      if (viaRest) return { results: viaRest };
+    }
+    const results = fillAltItems(document, ${payload});
+    const allFailed = results.length > 0 && results.every((item) => item.status === 'failed');
+    if (allFailed) {
+      const next = editorLinkFromDocument(document);
+      if (next) return { navigate: next, results };
+    }
+    return { results };
+  })();
+})()`;
+}
+
 function taskStatusOf(results) {
   if (results.length === 0) return 'succeeded';
   const synced = results.filter((item) => item.status === 'synced').length;
@@ -420,35 +649,38 @@ async function fillTaskInChrome(config, payload) {
   const items = Array.isArray(payload?.items) ? payload.items : [];
   const cdp = await connectCdp(config.cdpUrl);
   try {
-    const created = await cdp.send('Target.createTarget', { url: adminUrl });
+    const created = await cdp.send('Target.createTarget', { url: 'about:blank' });
     const targetId = created.targetId;
     if (!targetId) throw new Error('Chrome 沒有建立新分頁');
     const attached = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
     const sessionId = attached.sessionId;
     await cdp.send('Page.enable', {}, sessionId);
     await cdp.send('Runtime.enable', {}, sessionId);
-    const ready = await cdp.send(
-      'Runtime.evaluate',
-      { expression: 'document.readyState', returnByValue: true },
-      sessionId,
-    );
-    if (ready.result?.value !== 'complete') {
+    const expression = grokbotFillExpression(items);
+    let url = adminUrl;
+    const seen = new Set();
+    let results = [];
+    for (let step = 0; step < 3; step += 1) {
+      if (seen.has(url)) break;
+      seen.add(url);
+      await cdp.send('Page.navigate', { url }, sessionId);
       await cdp.waitFor('Page.loadEventFired', sessionId, NAVIGATION_TIMEOUT_MS).catch(() => null);
+      const evaluated = await cdp.send(
+        'Runtime.evaluate',
+        { expression, awaitPromise: true, returnByValue: true },
+        sessionId,
+      );
+      if (evaluated.exceptionDetails) {
+        const text = evaluated.exceptionDetails.text || evaluated.exceptionDetails.exception?.description || '頁面腳本失敗';
+        throw new Error(text);
+      }
+      const value = evaluated.result?.value || {};
+      results = Array.isArray(value.results) ? value.results : [];
+      const next = String(value.navigate || '');
+      const allFailed = results.length > 0 && results.every((item) => item.status === 'failed');
+      if (!allFailed || !next || !isAllowedEditorHop(url, next)) break;
+      url = next;
     }
-    const expression = `(() => {
-      const fill = ${fillAltItems.toString()};
-      return fill(document, ${JSON.stringify(items)});
-    })()`;
-    const evaluated = await cdp.send(
-      'Runtime.evaluate',
-      { expression, returnByValue: true },
-      sessionId,
-    );
-    if (evaluated.exceptionDetails) {
-      const text = evaluated.exceptionDetails.text || evaluated.exceptionDetails.exception?.description || '頁面腳本失敗';
-      throw new Error(text);
-    }
-    const results = Array.isArray(evaluated.result?.value) ? evaluated.result.value : [];
     return { results, targetId };
   } finally {
     try {
@@ -505,7 +737,7 @@ async function upsertHeartbeat(config, workerId, status) {
     body: {
       worker_id: workerId,
       profile_name: config.profileName,
-      capabilities: ['wordpress', 'shopify', 'framer'],
+      capabilities: ['wordpress', 'shopify', 'framer', 'webflow', 'readdy', 'beauty100', 'next_custom', 'manual'],
       status,
       last_seen_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),

@@ -332,6 +332,72 @@ export function resolveAltFillTarget(input: {
   );
 }
 
+function siteOrigin(pageUrl: string): string {
+  const safe = safeHttpUrl(pageUrl);
+  if (!safe) return '';
+  try {
+    return new URL(safe).origin;
+  } catch {
+    return '';
+  }
+}
+
+/** 整個欄位本身就是一個 http(s) 網址才採用，避免從備註句子裡抽到無關連結。 */
+function exactHttpUrl(raw: unknown): string {
+  const value = String(raw ?? '').trim();
+  if (!value || /\s/.test(value)) return '';
+  return safeHttpUrl(value);
+}
+
+/**
+ * GrokBot 要打開的編輯器，不是給人看的公開頁。
+ * 已填的手動發佈網址或站點備註（整段就是網址）優先。
+ * 其餘用各平台固定入口：WordPress 媒體庫、Shopify Admin、Framer 專案、
+ * Webflow Dashboard、Readdy 已登入的專案首頁。
+ */
+export function resolveGrokbotEditorUrl(input: {
+  platform: AltPlatform;
+  pageUrl: string;
+  siteTarget?: AltSiteTargetRow | null;
+  runMeta?: AltPlatformMeta | null;
+  suggestion?: AltSuggestionRow | null;
+  syncItem?: AltSyncItemRow | null;
+  manualPublishUrl?: string | null;
+}): string {
+  const override = exactHttpUrl(input.manualPublishUrl) || exactHttpUrl(input.siteTarget?.notes);
+  if (override) return override;
+
+  const target = resolveAltFillTarget(input);
+  if (target.kind === 'shopify_admin' || target.kind === 'framer_editor') return target.url;
+
+  const origin = siteOrigin(input.pageUrl);
+  if (input.platform === 'wordpress' && origin) return `${origin}/wp-admin/upload.php?mode=list`;
+  if (input.platform === 'webflow') return 'https://webflow.com/dashboard';
+  if (input.platform === 'framer') return 'https://framer.com/projects';
+  if (input.platform === 'readdy') return 'https://readdy.ai/';
+  if (input.platform === 'shopify' && origin) return `${origin}/admin`;
+  return target.url;
+}
+
+function grokbotFillInstruction(platform: AltPlatform, adminUrl: string): string {
+  if (platform === 'wordpress' || /\/wp-admin(?:\/|$)/.test(adminUrl)) {
+    return '這是 WordPress 媒體庫。用目前已登入的 Cookie 呼叫 /wp-json/wp/v2/media?search=檔名，以 source_url 對上檔名後，核對 alt_text 與 before_alt，再 POST /wp-json/wp/v2/media/{id} 寫入 alt_text。也可以點開附件，填替代文字後按更新。';
+  }
+  if (platform === 'shopify' || /\/admin(?:\/|$)/.test(adminUrl)) {
+    return '這是 Shopify Admin。在媒體庫或對應文章／頁面用檔名找到圖片，核對目前 ALT 與 before_alt 後寫入 after。';
+  }
+  if (platform === 'framer' || /framer\.com\/projects/.test(adminUrl)) {
+    return '這是 Framer。打開與這個網站網域對應的專案，用檔名或頁面找到圖片，核對目前 Alt 與 before_alt 後寫入。';
+  }
+  if (platform === 'webflow' || /webflow\.com\/dashboard/.test(adminUrl)) {
+    return '這是 Webflow Dashboard。打開與這個網站網域對應的網站，到 Assets 用檔名找到圖片，核對目前 Alt 與 before_alt 後寫入。';
+  }
+  if (platform === 'readdy' || /readdy\.ai/.test(adminUrl)) {
+    return '這是 Readdy。在左側專案列表打開與這個網站網域對應的專案，用 Selector 選到該圖片。若有 Alt 或替代文字欄，核對 before_alt 後寫入；不要換成另一張圖。';
+  }
+  return '打開 admin_url。它若是後台，用檔名找到圖片並核對 before_alt 後寫入 ALT。它若是公開頁，先點頁面上的編輯或 wp-admin 入口，進入已登入的編輯器再填。';
+}
+
 /** 剪貼簿只放 ALT 本身，讓使用者可以直接貼上；裝飾圖回空字串（alt=""）。 */
 export function buildAltCopyText(alt: string | null | undefined, decorative = false): string {
   if (decorative) return '';
@@ -396,7 +462,10 @@ export function buildGrokBotCloudFillBody(input: {
     publish: input.publish,
     items: input.items.map((item) => ({ ...item })),
     context: [
-      '用你雲端電腦上已經登入的同一個帳號，打開 admin_url，把這些圖片的 ALT 填進 Framer 或 Shopify。',
+      `平台：${ALT_PLATFORM_LABELS[input.platform] || input.platform}。`,
+      '用你雲端電腦上已經登入的同一個帳號操作這個網站的編輯器，把這些圖片的 ALT 填進去。可以呼叫編輯器工具，也可以像人一樣點開欄位後輸入。',
+      `直接打開 admin_url：${input.adminUrl}`,
+      grokbotFillInstruction(input.platform, input.adminUrl),
       '不要改用別的帳號，也不要使用呼叫端的本機電腦。',
       '寫入前核對畫面上的 ALT 與 before_alt 一致；不一致就跳過，不要覆蓋。',
       'decorative 為 true 時把 ALT 留空。',
@@ -407,7 +476,8 @@ export function buildGrokBotCloudFillBody(input: {
 }
 
 /**
- * Framer / Shopify 交給雲端 Grok Bot。其餘平台才用本機 Bridge 或手動交接。
+ * 每一種已識別平台都交給雲端 Grok Bot。
+ * 它用自己已登入的工作階段操作編輯器；本機 Chrome 與手動複製不是這條路由。
  */
 export function resolveGrokbotFillRoute(input: {
   platform: AltPlatform;
@@ -418,25 +488,10 @@ export function resolveGrokbotFillRoute(input: {
   workerOnline: boolean;
   enqueueOffline?: boolean;
 }): GrokbotFillRouteDecision {
-  if (input.platform === 'framer' || input.platform === 'shopify') {
-    return {
-      route: 'grok_bot_cloud',
-      oauthProvider: null,
-      reason: '已交給雲端 Grok Bot，用它自己的登入工作階段填入。',
-    };
-  }
-  if (input.workerOnline || input.enqueueOffline) {
-    return {
-      route: 'chrome_login_bridge',
-      oauthProvider: null,
-      reason: input.workerOnline
-        ? '已派發至本機 Chrome Bridge 批次填入。'
-        : '已排入佇列，等待本機 Chrome Bridge 認領。',
-    };
-  }
+  const label = ALT_PLATFORM_LABELS[input.platform] || input.platform;
   return {
-    route: 'handoff_fallback',
+    route: 'grok_bot_cloud',
     oauthProvider: null,
-    reason: '本機 Chrome Bridge 目前離線；請執行 npm run grokbot:bridge 或使用手動交接複製。',
+    reason: `已交給雲端 Grok Bot，用已登入的工作階段在${label}編輯器填入 ALT。`,
   };
 }

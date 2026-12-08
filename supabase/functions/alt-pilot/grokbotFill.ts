@@ -1,5 +1,7 @@
 /**
- * ALT Pilot · GrokBot 統一自動填入引擎（Tier 1 OAuth 秒填 → Tier 2 本機 Chrome "Login" 佇列 → 降級引導）
+ * ALT Pilot · GrokBot 填入。
+ * 所有平台先交給雲端 Grok Bot，用它已登入的工作階段操作編輯器。
+ * webhook 沒有設定或連不上時，才改由本機 Chrome Bridge 模擬操作。
  */
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -7,6 +9,7 @@ import {
   buildGrokBotCloudFillBody,
   inferAltFillPlatform,
   resolveAltFillTarget,
+  resolveGrokbotEditorUrl,
   resolveGrokbotFillRoute,
 } from "../../../src/lib/altFillTargets.ts";
 import { buildSyncIdempotencyKey, stableHashHex } from "../../../src/lib/altHash.ts";
@@ -135,9 +138,14 @@ export async function getGrokbotStatus(
     (Deno.env.get("SHOPIFY_CLIENT_ID") || "").trim() &&
       (Deno.env.get("SHOPIFY_CLIENT_SECRET") || "").trim(),
   );
+  const cloudConfigured = Boolean(
+    (Deno.env.get("GROK_BOT_FILL_WEBHOOK_URL") || "").trim() &&
+      (Deno.env.get("GROK_BOT_FILL_WEBHOOK_TOKEN") || "").trim(),
+  );
 
   return {
     worker_online: worker.online,
+    cloud_configured: cloudConfigured,
     worker_id: worker.workerId,
     profile_name: worker.profileName,
     last_seen_at: worker.lastSeenAt,
@@ -189,6 +197,39 @@ async function ensureShopifyTargetEnabled(
   return data as AltSiteTargetRow;
 }
 
+async function loadManualPublishUrl(admin: SupabaseClient, siteId: string | null): Promise<string> {
+  const id = asString(siteId);
+  if (!id) return "";
+  const { data, error } = await admin
+    .from("content_sites")
+    .select("manual_publish_url")
+    .eq("website_profile_id", id)
+    .maybeSingle();
+  if (error) return "";
+  return asString((data as { manual_publish_url?: string } | null)?.manual_publish_url);
+}
+
+function editorUrlFor(params: {
+  platform: AltPlatform;
+  run: AltRunRow;
+  siteTarget: AltSiteTargetRow | null;
+  manualPublishUrl?: string | null;
+}): string {
+  const editor = resolveGrokbotEditorUrl({
+    platform: params.platform,
+    pageUrl: params.run.page_url,
+    siteTarget: params.siteTarget,
+    runMeta: params.run.platform_meta ?? null,
+    manualPublishUrl: params.manualPublishUrl,
+  });
+  return editor || resolveAltFillTarget({
+    platform: params.platform,
+    pageUrl: params.run.page_url,
+    siteTarget: params.siteTarget,
+    runMeta: params.run.platform_meta ?? null,
+  }).url;
+}
+
 async function enqueueBridgeFillTask(params: {
   admin: SupabaseClient;
   run: AltRunRow;
@@ -197,14 +238,10 @@ async function enqueueBridgeFillTask(params: {
   suggestions: AltSuggestionRow[];
   publish: boolean;
   appUserId: string | null;
+  manualPublishUrl?: string | null;
 }): Promise<{ taskId: string; results: AltGrokbotFillItemResult[] }> {
   const { admin, run, platform, siteTarget, suggestions, publish, appUserId } = params;
-  const adminTarget = resolveAltFillTarget({
-    platform,
-    pageUrl: run.page_url,
-    siteTarget,
-    runMeta: run.platform_meta ?? null,
-  });
+  const adminUrl = editorUrlFor(params);
 
   const items: AltGrokbotFillItemPayload[] = suggestions.map((suggestion) => {
     const afterAlt = targetAltOf(suggestion);
@@ -251,7 +288,7 @@ async function enqueueBridgeFillTask(params: {
       platform,
       site_id: run.site_id,
       site_url: siteTarget?.canonical_url || run.page_url,
-      admin_url: adminTarget.url || run.page_url,
+      admin_url: adminUrl || run.page_url,
       page_url: run.page_url,
       publish,
       items,
@@ -301,19 +338,15 @@ async function dispatchCloudGrokBot(
     suggestions: AltSuggestionRow[];
     publish: boolean;
     appUserId: string | null;
+    manualPublishUrl?: string | null;
   },
 ): Promise<AltGrokbotFillResponse> {
   const { run, platform, siteTarget, suggestions, publish, appUserId } = params;
-  const adminTarget = resolveAltFillTarget({
-    platform,
-    pageUrl: run.page_url,
-    siteTarget,
-    runMeta: run.platform_meta ?? null,
-  });
+  const adminUrl = editorUrlFor(params);
   const body = buildGrokBotCloudFillBody({
     platform,
     pageUrl: run.page_url,
-    adminUrl: adminTarget.url || run.page_url,
+    adminUrl: adminUrl || run.page_url,
     siteUrl: siteTarget?.canonical_url || run.page_url,
     publish,
     items: suggestions.map((suggestion) => ({
@@ -495,10 +528,11 @@ export async function executeGrokbotFill(
       asString(siteTarget?.framer_project_url).trim(),
   );
 
-  const [worker, framerConnected, shopifyCredentialConnected] = await Promise.all([
+  const [worker, framerConnected, shopifyCredentialConnected, manualPublishUrl] = await Promise.all([
     readWorkerHeartbeat(admin),
     isFramerOAuthConnected(admin),
     hasShopifyCredential(admin, run.site_id),
+    loadManualPublishUrl(admin, run.site_id),
   ]);
 
   const decision = resolveGrokbotFillRoute({
@@ -512,14 +546,41 @@ export async function executeGrokbotFill(
   });
 
   if (decision.route === "grok_bot_cloud") {
-    return dispatchCloudGrokBot(admin, {
+    const cloud = await dispatchCloudGrokBot(admin, {
       run,
       platform,
       siteTarget,
       suggestions,
       publish: Boolean(params.publish),
       appUserId: params.appUserId,
+      manualPublishUrl,
     });
+    if (cloud.status !== "failed" || (!worker.online && !params.enqueueOffline)) {
+      return cloud;
+    }
+    const queued = await enqueueBridgeFillTask({
+      admin,
+      run,
+      platform,
+      siteTarget,
+      suggestions,
+      publish: Boolean(params.publish),
+      appUserId: params.appUserId,
+      manualPublishUrl,
+    });
+    return {
+      route: "chrome_login_bridge",
+      platform,
+      status: "queued",
+      task_id: queued.taskId,
+      job_id: null,
+      oauth_provider: null,
+      oauth_url: null,
+      worker_online: worker.online,
+      summary: { total: suggestions.length, synced: 0, queued: suggestions.length, conflict: 0, failed: 0 },
+      results: queued.results,
+      message: `雲端 Grok Bot 未能啟動，已改由本機 Chrome Bridge 在已登入的編輯器填入（${suggestions.length} 張）。`,
+    };
   }
 
   // Tier 1：Framer OAuth MCP / Shopify OAuth API 秒級直填
@@ -604,6 +665,7 @@ export async function executeGrokbotFill(
           suggestions,
           publish: Boolean(params.publish),
           appUserId: params.appUserId,
+          manualPublishUrl,
         });
         return {
           route: "chrome_login_bridge",
@@ -648,6 +710,7 @@ export async function executeGrokbotFill(
           suggestions,
           publish: Boolean(params.publish),
           appUserId: params.appUserId,
+          manualPublishUrl,
         });
         return {
           route: "chrome_login_bridge",
@@ -677,6 +740,7 @@ export async function executeGrokbotFill(
       suggestions,
       publish: Boolean(params.publish),
       appUserId: params.appUserId,
+      manualPublishUrl,
     });
     return {
       route: "chrome_login_bridge",
