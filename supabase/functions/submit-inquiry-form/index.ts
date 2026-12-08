@@ -7,6 +7,7 @@ import {
   type InquiryEmailAnswer,
 } from "../../../src/lib/inquiryFormEmail.ts";
 import { defaultFromEmail, sendResendEmail } from "../_shared/resend.ts";
+import { inquiryPublicUrl } from "../../../src/lib/siteUrl.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_SERVICE_ROLE_KEY =
@@ -139,6 +140,16 @@ function fromWithName(name: string): string | undefined {
   const bracketed = configured.match(/<([^>]+)>/);
   const email = bracketed?.[1] || configured.match(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/)?.[0] || "";
   return validEmail(email) ? `${cleanName} <${email}>` : undefined;
+}
+
+function departmentFromAddress(senderName: string, emailDomain: string): string | undefined {
+  const domain = emailDomain.trim().toLowerCase();
+  const cleanName = senderName.replace(/[\r\n<>]/g, "").trim().slice(0, 100);
+  if (/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/.test(domain)) {
+    const email = `noreply@${domain}`;
+    return cleanName ? `${cleanName} <${email}>` : email;
+  }
+  return fromWithName(senderName);
 }
 
 function visitorIp(req: Request): string {
@@ -470,7 +481,18 @@ Deno.serve(async (req: Request) => {
       : link.webandsystem_list;
     const websiteName = cleanText(joinedWebsite?.website_name);
     const websiteDomain = cleanText(joinedWebsite?.domain_url);
-    const linkPath = cleanText(link.slug) ? `/inquiry/${cleanText(link.slug)}` : "";
+    const department = form.department === "FC" || form.department === "WP" || form.department === "BW"
+      ? form.department
+      : "BW";
+    const { data: hostRow } = await db
+      .from("inquiry_public_hosts")
+      .select("host, email_domain")
+      .eq("department", department)
+      .maybeSingle();
+    const publicHost = cleanText(hostRow?.host);
+    const emailDomain = cleanText(hostRow?.email_domain);
+    const slug = cleanText(link.slug);
+    const linkPath = slug && publicHost ? inquiryPublicUrl(slug, publicHost) : "";
     const submittedAt = new Date(submission.created_at).toLocaleString("zh-HK", {
       timeZone: "Asia/Hong_Kong",
       hour12: false,
@@ -517,6 +539,7 @@ Deno.serve(async (req: Request) => {
           subject: mail.subject,
           html: mail.html,
           text: mail.text,
+          from: departmentFromAddress(form.name, emailDomain),
           replyTo: validEmail(replyTo) ? replyTo : undefined,
           idempotencyKey: `inquiry-notification/${submission.id}`,
         });
@@ -544,7 +567,7 @@ Deno.serve(async (req: Request) => {
             subject: mail.subject,
             html: mail.html,
             text: mail.text,
-            from: fromWithName(form.autoresponder_sender_name),
+            from: departmentFromAddress(form.autoresponder_sender_name || form.name, emailDomain),
             replyTo: validEmail(form.autoresponder_reply_to) ? form.autoresponder_reply_to : undefined,
             idempotencyKey: `inquiry-autoresponder/${submission.id}`,
           });
@@ -587,6 +610,7 @@ Deno.serve(async (req: Request) => {
           taskNotes = [
             form.name,
             websiteName ? `網站：${websiteName}` : "",
+            linkPath ? `表格連結：${linkPath}` : "",
             `來源頁面：${referrer || "沒有"}`,
             `訪客 IP：${ip || "沒有"}`,
           ].filter(Boolean).concat(["", answerNotes]).join("\n");

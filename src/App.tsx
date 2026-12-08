@@ -14,6 +14,7 @@ import { SocialDeliveryPage } from "./components/tools-center/content/social/acc
 import { AltPilotDemoPage } from "./components/tools-center/alt-pilot/AltPilotDemoPage";
 import { InquiryPublicPage } from "./components/website/InquiryPublicPage";
 import { VersionUpdateBar } from "./components/layout/VersionUpdateBar";
+import { isInquiryPublicHost } from "./lib/siteUrl";
 
 const SHOW_ALT_PILOT_DEMO = import.meta.env.VITE_ALT_PILOT_DEMO === "1";
 
@@ -47,7 +48,26 @@ function AuthGuard({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function isPublicInquiryPath(): boolean {
+  const base = String(import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+  const path = window.location.pathname;
+  const rest = base && path.startsWith(base) ? path.slice(base.length) || '/' : path;
+  return rest.startsWith('/inquiry/');
+}
+
+function PublicFormHostNotice() {
+  return (
+    <div className="flex min-h-dvh items-center justify-center bg-[#f5f8fc] px-6">
+      <p className="max-w-md text-center text-[16px] leading-7 text-slate-800">這是表格網域。請使用發給你的表格連結。</p>
+    </div>
+  );
+}
+
 function App() {
+  if (typeof window !== 'undefined' && isInquiryPublicHost(window.location.hostname) && !isPublicInquiryPath()) {
+    return <PublicFormHostNotice />;
+  }
+
   return (
     <AuthProvider>
       <VersionUpdateBar />

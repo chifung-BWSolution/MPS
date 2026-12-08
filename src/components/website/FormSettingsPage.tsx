@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DragDropContext, Draggable, Droppable, type DropResult } from '@hello-pangea/dnd';
-import { ArrowLeft, Bell, ChevronDown, Code2, Copy, Download, FileText, GripVertical, Link2, ListTodo, Mail, Plus, Settings2, X } from 'lucide-react';
+import { ArrowLeft, Bell, ChevronDown, Code2, Copy, FileText, GripVertical, Link2, ListTodo, Plus, Settings2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
+import { isInquiryAppHost, normalizeInquiryEmailDomain, normalizeInquiryPublicHost } from '@/lib/siteUrl';
 import { useAuth } from '@/context/AuthContext';
 import { useWebsiteProfiles } from '@/hooks/useWebsiteProfiles';
 import { InquiryFormView } from '@/components/website/InquiryFormView';
@@ -44,6 +45,20 @@ type FieldDraft = {
 type FormDepartment = 'BW' | 'FC' | 'WP';
 
 const FORM_DEPARTMENTS: FormDepartment[] = ['BW', 'FC', 'WP'];
+
+type PublicHostDraft = Record<FormDepartment, { host: string; emailDomain: string }>;
+
+const EMPTY_PUBLIC_HOSTS: PublicHostDraft = {
+  BW: { host: '', emailDomain: '' },
+  FC: { host: '', emailDomain: '' },
+  WP: { host: '', emailDomain: '' },
+};
+
+const HOST_PLACEHOLDER: Record<FormDepartment, string> = {
+  BW: 'inquiry.your-domain.com',
+  FC: 'inquiry.food-channels.com',
+  WP: 'inquiry.winepassions.com',
+};
 
 const DEPT_BADGE: Record<FormDepartment, string> = {
   BW: 'bg-sky-100 text-sky-800',
@@ -187,30 +202,13 @@ type FieldRow = {
   sort_order: number;
 };
 
-type SubmissionRow = {
-  id: string;
-  form_id: string;
-  link_id: string;
-  answers: {
-    label?: string;
-    value?: string | string[];
-    files?: { name: string; path: string; size: number; type: string }[];
-  }[];
-  created_at: string;
-  referrer: string | null;
-  notification_error: string | null;
-  autoresponder_error: string | null;
-  asana_task_gid: string | null;
-  asana_error: string | null;
-};
-
 type AsanaPerson = { gid: string; name: string; email: string };
 type AsanaProject = { gid: string; name: string };
 
 const inputClass = 'w-full min-h-11 rounded-md border border-slate-300 bg-white px-3 text-[14px] text-slate-900 outline-none focus:border-sky-600';
 const fieldLabelClass = 'block text-[13px] font-medium text-slate-800';
 
-type FormPanel = 'build' | 'settings' | 'notifications' | 'asana' | 'links' | 'responses';
+type FormPanel = 'build' | 'settings' | 'notifications' | 'asana' | 'links';
 
 function templateChoices(form: FormDraft): Array<{ label: string; token: string }> {
   const fields = form.fields.filter((field) => field.label.trim() && field.fieldType !== 'section');
@@ -387,13 +385,18 @@ function websiteLabel(site: WebsiteProfileFull): string {
   return domain ? `${site.websiteName} · ${domain}` : site.websiteName;
 }
 
-function formLinkSummary(link: LinkDraft, sites: WebsiteProfileFull[]) {
+function departmentPublicHost(department: FormDepartment, hosts: PublicHostDraft): string {
+  return hosts[department]?.host || '';
+}
+
+function formLinkSummary(link: LinkDraft, sites: WebsiteProfileFull[], host = '') {
   const site = sites.find((item) => item.id === link.websiteId);
   const slug = link.savedSlug || (link.slugPrefix ? inquiryLinkSlug(link.slugPrefix, link.slugCode) : '');
   return {
     website: site ? websiteLabel(site) : '未揀網站',
-    url: slug ? inquiryPublicUrl(slug) : '',
+    url: slug && host ? inquiryPublicUrl(slug, host) : '',
     live: Boolean(link.savedSlug),
+    needsHost: Boolean(slug) && !host,
   };
 }
 
@@ -442,11 +445,6 @@ function prepareFields(fields: FieldDraft[]): { ok: true; fields: InquiryField[]
     });
   }
   return { ok: true, fields: kept };
-}
-
-function answerText(value: string | string[] | undefined): string {
-  if (Array.isArray(value)) return value.join('、');
-  return value || '—';
 }
 
 function fieldPayload(formId: string, fields: InquiryField[], now: string) {
@@ -900,14 +898,17 @@ export function FormSettingsPage() {
   const [departmentFilter, setDepartmentFilter] = useState<'all' | FormDepartment>('all');
   const [savingId, setSavingId] = useState<string | null>(null);
   const [expandedFieldId, setExpandedFieldId] = useState<string | null>(null);
-  const [downloadingPath, setDownloadingPath] = useState<string | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [submissions, setSubmissions] = useState<SubmissionRow[]>([]);
   const [panels, setPanels] = useState<Record<string, FormPanel>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [asanaPeople, setAsanaPeople] = useState<AsanaPerson[]>([]);
   const [asanaProjects, setAsanaProjects] = useState<AsanaProject[]>([]);
   const [asanaDirectoryError, setAsanaDirectoryError] = useState('');
+  const [publicHosts, setPublicHosts] = useState<PublicHostDraft>(EMPTY_PUBLIC_HOSTS);
+  const [hostDraft, setHostDraft] = useState<PublicHostDraft>(EMPTY_PUBLIC_HOSTS);
+  const [savingHosts, setSavingHosts] = useState(false);
+  const [hostError, setHostError] = useState('');
+  const [hostsOpen, setHostsOpen] = useState(false);
 
   const sites = useMemo(
     () => profiles
@@ -921,17 +922,34 @@ export function FormSettingsPage() {
     let cancelled = false;
     async function load() {
       setLoading(true);
-      const [formRes, linkRes, fieldRes, replyRes] = await Promise.all([
+      const [formRes, linkRes, fieldRes, hostRes] = await Promise.all([
         supabase.from('inquiry_forms').select('*').order('updated_at', { ascending: false }),
         supabase.from('inquiry_form_links').select('id, form_id, website_id, slug_prefix, slug_code, slug, sort_order').order('sort_order', { ascending: true }),
         supabase.from('inquiry_form_fields').select('id, form_id, label, field_type, required, placeholder, options, file_max_count, file_max_size_mb, file_accept, sort_order').order('sort_order', { ascending: true }),
-        supabase.from('inquiry_form_submissions').select('id, form_id, link_id, answers, created_at, referrer, notification_error, autoresponder_error, asana_task_gid, asana_error').order('created_at', { ascending: false }).limit(200),
+        supabase.from('inquiry_public_hosts').select('department, host, email_domain'),
       ]);
       if (cancelled) return;
-      if (formRes.error || linkRes.error || fieldRes.error || replyRes.error) {
-        setLoadError(formRes.error?.message || linkRes.error?.message || fieldRes.error?.message || replyRes.error?.message || '讀取失敗');
+      if (formRes.error || linkRes.error || fieldRes.error) {
+        setLoadError(formRes.error?.message || linkRes.error?.message || fieldRes.error?.message || '讀取失敗');
         setLoading(false);
         return;
+      }
+      if (hostRes.error) {
+        setHostError(hostRes.error.message);
+      } else {
+        const nextHosts: PublicHostDraft = {
+          BW: { host: '', emailDomain: '' },
+          FC: { host: '', emailDomain: '' },
+          WP: { host: '', emailDomain: '' },
+        };
+        for (const row of (hostRes.data || []) as { department: string; host: string | null; email_domain: string | null }[]) {
+          if (row.department === 'BW' || row.department === 'FC' || row.department === 'WP') {
+            nextHosts[row.department] = { host: row.host || '', emailDomain: row.email_domain || '' };
+          }
+        }
+        setPublicHosts(nextHosts);
+        setHostDraft(nextHosts);
+        setHostError('');
       }
       const linksByForm = new Map<string, LinkDraft[]>();
       for (const row of (linkRes.data || []) as LinkRow[]) {
@@ -963,7 +981,6 @@ export function FormSettingsPage() {
         });
         fieldsByForm.set(row.form_id, list);
       }
-      setSubmissions((replyRes.data || []) as SubmissionRow[]);
       setForms(((formRes.data || []) as FormRow[]).map((row) => ({
         id: row.id,
         name: row.name,
@@ -1109,25 +1126,6 @@ export function FormSettingsPage() {
         links: form.links.map((link) => (link.id === linkId ? { ...link, ...patch } : link)),
       };
     }));
-  }
-
-  async function downloadSubmissionFile(path: string, name: string) {
-    setDownloadingPath(path);
-    const { data, error } = await supabase.storage.from('inquiry-form-files').createSignedUrl(path, 60 * 60, {
-      download: name,
-    });
-    setDownloadingPath(null);
-    if (error || !data?.signedUrl) {
-      toast.error('未能下載檔案', { description: error?.message });
-      return;
-    }
-    const anchor = document.createElement('a');
-    anchor.href = data.signedUrl;
-    anchor.download = name;
-    anchor.rel = 'noopener';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
   }
 
   async function saveForm(form: FormDraft) {
@@ -1348,6 +1346,63 @@ export function FormSettingsPage() {
     setSelectedId((current) => (current === form.id ? null : current));
   }
 
+  async function savePublicHosts() {
+    const next: PublicHostDraft = {
+      BW: { host: '', emailDomain: '' },
+      FC: { host: '', emailDomain: '' },
+      WP: { host: '', emailDomain: '' },
+    };
+    for (const department of FORM_DEPARTMENTS) {
+      const host = normalizeInquiryPublicHost(hostDraft[department].host);
+      const emailDomain = normalizeInquiryEmailDomain(hostDraft[department].emailDomain);
+      if (host === null) {
+        setHostError(`${department} 公開網域只填主機名稱，例如 form.winepassions.com。`);
+        return;
+      }
+      if (emailDomain === null) {
+        setHostError(`${department} 回覆電郵網域只留 @ 後面，例如 form.winepassions.com。寫 noreply@form.winepassions.com 都會自動取走前面。`);
+        return;
+      }
+      if ((host && isInquiryAppHost(host)) || (emailDomain && isInquiryAppHost(emailDomain))) {
+        setHostError('唔好填 bwteam-marketing.com。BW、FC、WP 都要用自己的子網域。');
+        return;
+      }
+      next[department] = { host, emailDomain };
+    }
+    const seen = new Map<string, FormDepartment>();
+    for (const department of FORM_DEPARTMENTS) {
+      for (const value of [next[department].host, next[department].emailDomain]) {
+        if (!value) continue;
+        const owner = seen.get(value);
+        if (owner && owner !== department) {
+          setHostError('不同部門唔可以用同一個網域。');
+          return;
+        }
+        seen.set(value, department);
+      }
+    }
+    setSavingHosts(true);
+    setHostError('');
+    const now = new Date().toISOString();
+    const { error } = await supabase.from('inquiry_public_hosts').upsert(
+      FORM_DEPARTMENTS.map((department) => ({
+        department,
+        host: next[department].host,
+        email_domain: next[department].emailDomain,
+        updated_at: now,
+      })),
+      { onConflict: 'department' },
+    );
+    setSavingHosts(false);
+    if (error) {
+      setHostError(error.message);
+      return;
+    }
+    setPublicHosts(next);
+    setHostDraft(next);
+    toast.success('已儲存公開網域同回覆電郵網域');
+  }
+
   const selectedForm = forms.find((form) => form.id === selectedId) ?? null;
 
   return (
@@ -1373,7 +1428,6 @@ export function FormSettingsPage() {
         {(() => {
           const form = selectedForm;
           const panel = panels[form.id] || 'build';
-          const formReplies = submissions.filter((item) => item.form_id === form.id);
           const emailFields = form.fields.filter((field) => field.fieldType === 'email' && field.label.trim());
           return (
           <>
@@ -1438,7 +1492,6 @@ export function FormSettingsPage() {
                 ['notifications', '通知與回覆', Bell],
                 ['asana', 'Asana', ListTodo],
                 ['links', '發佈連結', Link2],
-                ['responses', `回覆 ${formReplies.length}`, Mail],
               ] as const).map(([id, label, Icon]) => (
                 <button
                   key={id}
@@ -1655,6 +1708,9 @@ export function FormSettingsPage() {
                       </select>
                     </label>
                     {emailFields.length === 0 && <p className="text-[13px] text-amber-800">先在「欄位」加入電郵欄位，才可以開自動回覆。</p>}
+                    <p className="text-[13px] leading-5 text-slate-700">
+                      寄件地址：{publicHosts[form.department].emailDomain ? `noreply@${publicHosts[form.department].emailDomain}` : '未設定這個部門的回覆電郵網域'}。全部這個部門的表格都用這個地址寄出。
+                    </p>
                     <div className="grid gap-3 md:grid-cols-2">
                       <label className={fieldLabelClass}>寄件人名稱<input className={`${inputClass} mt-1`} disabled={!form.autoresponderEnabled} value={form.autoresponderSenderName} placeholder="例如 Wine Passions" onChange={(event) => updateForm(form.id, { autoresponderSenderName: event.target.value })} /></label>
                       <label className={fieldLabelClass}>客人回覆到<input className={`${inputClass} mt-1`} type="email" disabled={!form.autoresponderEnabled} value={form.autoresponderReplyTo} placeholder="sales@example.com" onChange={(event) => updateForm(form.id, { autoresponderReplyTo: event.target.value })} /></label>
@@ -1787,13 +1843,13 @@ export function FormSettingsPage() {
             <div className="mt-4 space-y-3">
               {form.links.map((link, index) => {
                 const slug = inquiryLinkSlug(link.slugPrefix, link.slugCode);
-                const publicUrl = slug ? inquiryPublicUrl(slug) : '';
+                const linkHost = departmentPublicHost(form.department, publicHosts);
+                const publicUrl = slug && linkHost ? inquiryPublicUrl(slug, linkHost) : '';
                 const slugReady = Boolean(link.savedSlug) && link.savedSlug === slug;
-                const replies = submissions.filter((item) => item.link_id === link.id);
                 return (
                   <div key={link.id} className="rounded-md border border-slate-200 bg-slate-50 p-3">
                     <div className="mb-2 flex items-center justify-between gap-2">
-                      <p className="text-[13px] font-semibold text-slate-800">連結 {index + 1}{replies.length > 0 ? ` · 已收 ${replies.length} 份` : ''}</p>
+                      <p className="text-[13px] font-semibold text-slate-800">連結 {index + 1}</p>
                       <button
                         type="button"
                         className="inline-flex min-h-11 items-center rounded-md px-2 text-[13px] text-slate-700 hover:bg-white"
@@ -1829,7 +1885,7 @@ export function FormSettingsPage() {
                       </button>
                     </div>
                     <div className="mt-3 flex flex-wrap items-center gap-2">
-                      <p className="min-w-0 flex-1 break-all text-[13px] text-slate-700">{publicUrl ? `${publicUrl}${slugReady ? '' : '（儲存後才可以複製）'}` : '先寫網址前半，例如 wine-b2b_event-'}</p>
+                      <p className="min-w-0 flex-1 break-all text-[13px] text-slate-700">{publicUrl ? `${publicUrl}${slugReady ? '' : '（儲存後才可以複製）'}` : slug ? `未設定 ${form.department} 公開網域` : '先寫網址前半，例如 wine-b2b_event-'}</p>
                       {slugReady && (
                         <>
                         <button
@@ -1856,6 +1912,10 @@ export function FormSettingsPage() {
                         </>
                       )}
                     </div>
+                    <p className="mt-2 text-[13px] text-slate-600">
+                      {linkHost ? `地址欄用 ${linkHost}。` : `未設定 ${form.department} 公開網域。`}
+                      {publicHosts[form.department].emailDomain ? ` 回覆電郵由 noreply@${publicHosts[form.department].emailDomain} 寄出。` : ' 未設定回覆電郵網域。'}
+                    </p>
                   </div>
                 );
               })}
@@ -1871,51 +1931,6 @@ export function FormSettingsPage() {
               </button>
             </div>
             )}
-
-            {panel === 'responses' && (
-              <div className="mt-4">
-                {formReplies.length === 0 ? (
-                  <p className="rounded-md border border-slate-200 bg-slate-50 px-4 py-6 text-[14px] text-slate-700">未收到回覆。</p>
-                ) : (
-                  <div className="mt-2 space-y-2">
-                    {formReplies.slice(0, 50).map((item) => {
-                      const replyLink = form.links.find((entry) => entry.id === item.link_id);
-                      const replySite = sites.find((entry) => entry.id === replyLink?.websiteId);
-                      return (
-                      <div key={item.id} className="rounded-md border border-slate-200 px-3 py-2 text-[14px] text-slate-800">
-                        <p className="text-[12px] text-slate-500">{new Date(item.created_at).toLocaleString('zh-HK', { hour12: false })}</p>
-                        <p className="text-[13px] text-slate-700">網站：{replySite ? websiteLabel(replySite) : '未對上網站'}</p>
-                        <p className="text-[13px] text-slate-700">來源頁面：{item.referrer || '沒有。瀏覽器沒有提供。'}</p>
-                        {(item.answers || []).map((answer, answerIndex) => (
-                          <div key={`${item.id}-${answerIndex}`} className="mt-1">
-                            <p>{answer.label || '欄位'}：{answerText(answer.value)}</p>
-                            {(answer.files || []).map((file) => (
-                              <button
-                                key={file.path}
-                                type="button"
-                                disabled={downloadingPath === file.path}
-                                className="mt-1 inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-[13px] text-sky-900 hover:bg-sky-50 disabled:opacity-60"
-                                onClick={() => void downloadSubmissionFile(file.path, file.name)}
-                              >
-                                <Download size={14} />
-                                {downloadingPath === file.path ? '準備下載…' : `下載 ${file.name}`}
-                              </button>
-                            ))}
-                          </div>
-                        ))}
-                        {item.asana_task_gid && (
-                          <a href={`https://app.asana.com/0/0/${item.asana_task_gid}`} target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-9 items-center text-[13px] text-sky-900 underline">開啟 Asana task</a>
-                        )}
-                        {item.asana_error && <p className="mt-2 text-[13px] text-rose-800">Asana：{item.asana_error}</p>}
-                        {item.notification_error && <p className="mt-2 text-[13px] text-rose-800">通知電郵失敗：{item.notification_error}</p>}
-                        {item.autoresponder_error && <p className="mt-1 text-[13px] text-rose-800">自動回覆失敗：{item.autoresponder_error}</p>}
-                      </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
             </div>
           </article>
           <aside className="min-h-0 overflow-auto rounded-lg border border-slate-200 bg-[#eef3f8] p-3">
@@ -1928,6 +1943,73 @@ export function FormSettingsPage() {
       </div>
       ) : (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <section className="shrink-0 border-b border-slate-200 bg-slate-50">
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-slate-100"
+            aria-expanded={hostsOpen}
+            onClick={() => setHostsOpen((open) => !open)}
+          >
+            <ChevronDown size={16} className={`shrink-0 text-slate-600 ${hostsOpen ? '' : '-rotate-90'}`} />
+            <span className="shrink-0 text-[14px] font-semibold text-slate-950">BW / FC / WP 公開網域同回覆電郵</span>
+            {!hostsOpen && (
+              <span className="min-w-0 truncate text-[12px] text-slate-600">
+                {FORM_DEPARTMENTS.map((department) => `${department} ${hostDraft[department].host || '未設定'}`).join(' · ')}
+              </span>
+            )}
+          </button>
+          {hostsOpen && (
+          <div className="px-3 pb-3">
+          <p className="max-w-3xl text-[13px] leading-5 text-slate-600">公開網址會係 https://公開網域/inquiry/…。回覆電郵網域填 form.winepassions.com 就得，寫 noreply@form.winepassions.com 都會自動只留後面。信由 noreply@該網域 寄出，Resend 要已驗證該網域。唔好填主站本身，亦唔再用 bwteam-marketing.com。</p>
+          <div className="mt-3 grid gap-3 lg:grid-cols-3">
+            {FORM_DEPARTMENTS.map((department) => (
+              <div key={department} className="rounded-md border border-slate-200 bg-white p-3">
+                <p className="text-[14px] font-semibold text-slate-950">{department}</p>
+                <label className={`${fieldLabelClass} mt-2`}>
+                  公開網域
+                  <input
+                    className={`${inputClass} mt-1`}
+                    value={hostDraft[department].host}
+                    placeholder={HOST_PLACEHOLDER[department]}
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    aria-label={`${department} 公開網域`}
+                    onChange={(event) => setHostDraft((current) => ({
+                      ...current,
+                      [department]: { ...current[department], host: event.target.value },
+                    }))}
+                  />
+                </label>
+                <label className={`${fieldLabelClass} mt-3`}>
+                  回覆電郵網域
+                  <input
+                    className={`${inputClass} mt-1`}
+                    value={hostDraft[department].emailDomain}
+                    placeholder={HOST_PLACEHOLDER[department]}
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    aria-label={`${department} 回覆電郵網域`}
+                    onChange={(event) => setHostDraft((current) => ({
+                      ...current,
+                      [department]: { ...current[department], emailDomain: event.target.value },
+                    }))}
+                  />
+                </label>
+              </div>
+            ))}
+          </div>
+          {hostError && <p className="mt-2 text-[13px] text-rose-800" role="alert">{hostError}</p>}
+          <button
+            type="button"
+            className="mt-3 inline-flex min-h-11 items-center rounded-md bg-slate-900 px-4 text-[14px] font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+            disabled={savingHosts}
+            onClick={() => void savePublicHosts()}
+          >
+            {savingHosts ? '儲存中…' : '儲存網域'}
+          </button>
+          </div>
+          )}
+        </section>
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 p-3">
           <input
             className={`${inputClass} min-w-[220px] max-w-sm flex-1`}
@@ -1957,80 +2039,75 @@ export function FormSettingsPage() {
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
-          <table className="w-full min-w-[920px] border-separate border-spacing-0 text-left">
+          <table className="w-full min-w-[760px] table-fixed border-separate border-spacing-0 text-left">
             <thead className="sticky top-0 z-10 bg-slate-50">
               <tr className="text-[13px] font-semibold text-slate-700">
-                <th className="border-b border-slate-200 px-3 py-2">表格</th>
-                <th className="border-b border-slate-200 px-3 py-2">分類</th>
-                <th className="border-b border-slate-200 px-3 py-2">狀態</th>
+                <th className="w-[200px] border-b border-slate-200 px-3 py-2">表格</th>
+                <th className="w-14 border-b border-slate-200 px-3 py-2">分類</th>
+                <th className="w-20 whitespace-nowrap border-b border-slate-200 px-2 py-2">狀態</th>
                 <th className="border-b border-slate-200 px-3 py-2">網站連結</th>
-                <th className="border-b border-slate-200 px-3 py-2 text-right">欄位</th>
-                <th className="border-b border-slate-200 px-3 py-2 text-right">回覆</th>
-                <th className="border-b border-slate-200 px-3 py-2"><span className="sr-only">開啟</span></th>
+                <th className="w-[76px] whitespace-nowrap border-b border-slate-200 px-2 py-2"><span className="sr-only">開啟</span></th>
               </tr>
             </thead>
             <tbody>
               {loading && (
                 <tr>
-                  <td colSpan={7} className="px-3 py-6 text-[14px] text-slate-600">載入中…</td>
+                  <td colSpan={5} className="px-3 py-6 text-[14px] text-slate-600">載入中…</td>
                 </tr>
               )}
               {!loading && visibleForms.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-3 py-6 text-[14px] text-slate-600">未有表格</td>
+                  <td colSpan={5} className="px-3 py-6 text-[14px] text-slate-600">未有表格</td>
                 </tr>
               )}
               {visibleForms.map((item) => {
-                const replies = submissions.filter((submission) => submission.form_id === item.id).length;
-                const links = item.links.map((link) => formLinkSummary(link, sites));
+                const links = item.links.map((link) => formLinkSummary(link, sites, departmentPublicHost(item.department, publicHosts)));
                 return (
                   <tr
                     key={item.id}
                     className="cursor-pointer hover:bg-sky-50"
                     onClick={() => setSelectedId(item.id)}
                   >
-                    <td className="border-b border-slate-100 px-3 py-3 align-top">
-                      <p className="text-[15px] font-semibold text-slate-950">{item.name.trim() || '未命名表格'}</p>
-                      {item.description.trim() && <p className="mt-1 line-clamp-2 max-w-md text-[13px] leading-5 text-slate-600">{item.description.trim()}</p>}
+                    <td className="border-b border-slate-100 px-3 py-1.5 align-middle">
+                      <p className="line-clamp-2 text-[14px] font-semibold leading-5 text-slate-950" title={item.name.trim() || '未命名表格'}>{item.name.trim() || '未命名表格'}</p>
+                      {item.description.trim() && <p className="truncate text-[12px] leading-4 text-slate-500" title={item.description.trim()}>{item.description.trim()}</p>}
                     </td>
-                    <td className="border-b border-slate-100 px-3 py-3 align-top">
+                    <td className="whitespace-nowrap border-b border-slate-100 px-3 py-1.5 align-middle">
                       <span className={`inline-flex rounded px-1.5 py-0.5 text-[12px] font-bold ${DEPT_BADGE[item.department]}`}>{item.department}</span>
                     </td>
-                    <td className="border-b border-slate-100 px-3 py-3 align-top text-[13px] font-medium">
+                    <td className="whitespace-nowrap border-b border-slate-100 px-2 py-1.5 align-middle text-[13px] font-medium">
                       <p className={item.isNew ? 'text-amber-900' : item.published ? 'text-emerald-800' : 'text-slate-600'}>{item.isNew ? '未儲存' : item.published ? '啟用' : '停用'}</p>
                     </td>
-                    <td className="border-b border-slate-100 px-3 py-3 align-top">
+                    <td className="border-b border-slate-100 px-3 py-1.5 align-middle">
                       {links.length === 0 ? (
-                        <p className="text-[13px] text-slate-500">未有網站連結</p>
+                        <p className="text-[12px] text-slate-500">未有網站連結</p>
                       ) : (
-                        <ul className="space-y-2">
+                        <ul>
                           {links.map((link, linkIndex) => (
-                            <li key={`${item.id}-link-${linkIndex}`}>
-                              <p className="text-[13px] font-medium text-slate-900">{link.website}</p>
+                            <li key={`${item.id}-link-${linkIndex}`} className="flex min-w-0 items-baseline gap-2 leading-4">
+                              <span className="shrink-0 text-[12px] font-medium text-slate-900">{link.website}</span>
                               {link.url ? (
                                 <a
                                   href={link.url}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="inline-flex min-h-9 items-center break-all text-[13px] text-sky-900 underline"
+                                  className="min-w-0 truncate text-[12px] text-sky-900 underline"
                                   onClick={(event) => event.stopPropagation()}
                                 >
                                   {link.url}{link.live ? '' : '（未儲存）'}
                                 </a>
                               ) : (
-                                <p className="text-[13px] text-slate-500">網址未完成</p>
+                                <span className="text-[12px] text-slate-500">{link.needsHost ? '未設定公開網域' : '網址未完成'}</span>
                               )}
                             </li>
                           ))}
                         </ul>
                       )}
                     </td>
-                    <td className="border-b border-slate-100 px-3 py-3 text-right align-top text-[14px] tabular-nums text-slate-800">{item.fields.length}</td>
-                    <td className="border-b border-slate-100 px-3 py-3 text-right align-top text-[14px] tabular-nums text-slate-800">{replies}</td>
-                    <td className="border-b border-slate-100 px-3 py-3 align-top">
+                    <td className="whitespace-nowrap border-b border-slate-100 px-2 py-1.5 align-middle">
                       <button
                         type="button"
-                        className="inline-flex min-h-11 items-center rounded-md border border-slate-300 bg-white px-3 text-[14px] font-medium text-slate-900 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-700"
+                        className="inline-flex h-8 items-center whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 text-[13px] font-medium text-slate-900 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-700"
                         aria-label={`設定${item.name.trim() || '未命名表格'}`}
                         onClick={() => setSelectedId(item.id)}
                       >

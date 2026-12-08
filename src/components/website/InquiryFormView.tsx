@@ -1,7 +1,7 @@
 import { FormEvent, useState } from 'react';
 import { INQUIRY_FILE_TYPE_OPTIONS, type InquiryAnswerValue, type InquiryField } from '@/lib/inquiryForm';
 
-const controlClass = 'w-full min-h-11 rounded-md border border-slate-300 bg-white px-3 text-[14px] text-slate-900 outline-none focus:border-sky-600';
+const controlClass = 'w-full min-h-8 rounded-md border border-slate-300 bg-white px-2.5 text-[14px] text-slate-900 outline-none focus:border-sky-600';
 
 function optionDisplayUnits(option: string): number {
   let units = 0;
@@ -91,11 +91,11 @@ export function InquiryFormView({
   const horizontalLabels = labelAlignment === 'left' || labelAlignment === 'right';
 
   return (
-    <form className="space-y-5" onSubmit={(event) => void handleSubmit(event)}>
+    <form className="space-y-1" onSubmit={(event) => void handleSubmit(event)}>
       <div>
-        <h2 className="text-[22px] font-bold tracking-tight text-slate-950">{formName || '未命名表格'}</h2>
-        {websiteName && <p className="mt-1 text-[13px] text-slate-600">{websiteName}</p>}
-        {description && <p className="mt-2 whitespace-pre-wrap text-[14px] leading-6 text-slate-700">{description}</p>}
+        <h2 className="text-[16px] font-bold tracking-tight text-slate-950">{formName || '未命名表格'}</h2>
+        {websiteName && <p className="text-[12px] leading-4 text-slate-600">{websiteName}</p>}
+        {description && <p className="mt-0.5 whitespace-pre-wrap text-[13px] leading-4 text-slate-700">{description}</p>}
       </div>
       {fields.length === 0 && <p className="text-[14px] text-slate-600">未有欄位。</p>}
       {fields.map((field) => {
@@ -108,9 +108,9 @@ export function InquiryFormView({
         );
         if (field.fieldType === 'section') {
           return (
-            <div key={field.id} className="border-b border-slate-200 pb-2 pt-2">
-              <h3 className="text-[17px] font-semibold text-slate-950">{field.label}</h3>
-              {field.placeholder && <p className="mt-1 text-[13px] leading-5 text-slate-600">{field.placeholder}</p>}
+            <div key={field.id} className="border-b border-slate-200 pb-0.5 pt-0.5">
+              <h3 className="text-[15px] font-semibold leading-5 text-slate-950">{field.label}</h3>
+              {field.placeholder && <p className="text-[12px] leading-4 text-slate-600">{field.placeholder}</p>}
             </div>
           );
         }
@@ -118,17 +118,17 @@ export function InquiryFormView({
           return <input key={field.id} type="hidden" name={field.id} value={field.placeholder} />;
         }
         const rowClass = horizontalLabels
-          ? 'grid gap-2 md:grid-cols-[minmax(120px,32%)_1fr] md:items-start'
-          : 'block space-y-1';
+          ? 'grid gap-1 md:grid-cols-[minmax(108px,32%)_1fr] md:items-center'
+          : 'block space-y-0.5';
         const labelClass = horizontalLabels
-          ? labelAlignment === 'right' ? 'md:pt-3 md:text-right' : 'md:pt-3'
+          ? labelAlignment === 'right' ? 'md:text-right' : ''
           : '';
         if (field.fieldType === 'textarea' || field.fieldType === 'address') {
           return (
             <label key={field.id} className={rowClass}>
               <span className={labelClass}>{label}</span>
               <textarea
-                className={`${controlClass} min-h-24 py-2`}
+                className={`${controlClass} min-h-12 py-1`}
                 value={typeof value === 'string' ? value : ''}
                 placeholder={field.placeholder}
                 required={field.required}
@@ -164,14 +164,14 @@ export function InquiryFormView({
               <span className={labelClass}>{label}</span>
               <span>
                 <input
-                  className={`${controlClass} py-2 file:mr-3 file:rounded-md file:border-0 file:bg-sky-50 file:px-3 file:py-1 file:text-[13px] file:font-medium file:text-sky-900`}
+                  className={`${controlClass} py-1 file:mr-2 file:rounded-md file:border-0 file:bg-sky-50 file:px-2 file:py-0.5 file:text-[13px] file:font-medium file:text-sky-900`}
                   type="file"
                   multiple={field.fileMaxCount !== 1}
                   accept={accept}
                   required={field.required && picked.length === 0}
                   onChange={(event) => setValue(field.id, Array.from(event.target.files || []))}
                 />
-                <span className="mt-1 block text-[12px] leading-5 text-slate-600">
+                <span className="mt-0.5 block text-[12px] leading-4 text-slate-600">
                   {field.fileMaxCount > 0 ? `最多 ${field.fileMaxCount} 個` : '數量不限'}，每個不超過 {field.fileMaxSizeMb}MB；全部檔案合計不超過 20MB。
                 </span>
                 {picked.length > 0 && (
@@ -199,7 +199,7 @@ export function InquiryFormView({
                 {field.options.map((option) => (
                   <label
                     key={option}
-                    className="flex min-h-10 items-center gap-2 text-[14px] text-slate-900"
+                    className="flex min-h-7 items-center gap-1.5 text-[14px] leading-4 text-slate-900"
                     style={optionDisplayUnits(option) > 28 ? { gridColumn: '1 / -1' } : undefined}
                   >
                     <input
@@ -225,7 +225,7 @@ export function InquiryFormView({
         }
         if (field.fieldType === 'checkbox' || field.fieldType === 'terms') {
           return (
-            <label key={field.id} className="flex min-h-11 items-start gap-3 rounded-md border border-slate-200 px-3 py-2 text-[14px] leading-6 text-slate-900">
+            <label key={field.id} className="flex min-h-8 items-start gap-2 rounded-md border border-slate-200 px-2.5 py-1 text-[14px] leading-4 text-slate-900">
               <input
                 type="checkbox"
                 className="mt-1 h-4 w-4 shrink-0"
@@ -275,7 +275,7 @@ export function InquiryFormView({
         <div className={`flex ${alignClass}`}>
           <button
             type="submit"
-            className="inline-flex min-h-11 items-center rounded-md bg-sky-700 px-5 text-[14px] font-medium text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className="mt-1 inline-flex min-h-9 items-center rounded-md bg-sky-700 px-4 text-[14px] font-medium text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
             disabled={sending}
           >
             {sending ? '送出中…' : submitLabel}

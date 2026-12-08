@@ -29,7 +29,7 @@ import {
   buildInquirySubmissionEmail,
   type InquiryEmailAnswer,
 } from './inquiryFormEmail.ts';
-import { CANONICAL_SITE_URL } from './siteUrl.ts';
+import { CANONICAL_SITE_URL, inquiryPublicUrl } from './siteUrl.ts';
 import type { AdsClickTrendMetric } from '../types/adsCostTrend.ts';
 
 /** Fixed date so the documented preview does not change with the calendar. */
@@ -160,7 +160,7 @@ export function buildSystemNotificationCatalog(): SystemNotificationDoc[] {
       to: {
         addresses: [],
         summary: '每份表格「通知與回覆」內設定的收件人',
-        note: '每份表格有自己的 To 名單。Reply-to 可選用該表格其中一個電郵欄位。沒有 Cc、Bcc。主旨、是否包括空白欄位和訪客 IP 都由該表格設定。通知一定寫上連結所屬網站、表格連結，以及追蹤到的來源頁面；追蹤不到時來源頁面寫「沒有」。上載檔案以有效 7 日的私人下載連結附上。',
+        note: '每份表格有自己的 To 名單。Reply-to 可選用該表格其中一個電郵欄位。沒有 Cc、Bcc。主旨、是否包括空白欄位和訪客 IP 都由該表格設定。通知一定寫上連結所屬網站、完整表格連結，以及追蹤到的來源頁面；追蹤不到時來源頁面寫「沒有」。BW、FC、WP 的連結用表格設定入面該部門的公開網域。寄件地址用該部門的回覆電郵網域，格式係 noreply@該網域；未設定就用系統現有寄件地址。上載檔案以有效 7 日的私人下載連結附上。',
       },
       cc: [],
       bcc: [],
@@ -178,7 +178,7 @@ export function buildSystemNotificationCatalog(): SystemNotificationDoc[] {
       to: {
         addresses: [],
         summary: '表格內指定的客人電郵欄位',
-        note: '沒有固定收件人。每份表格可選擇一個電郵欄位作 To，並設定寄件人顯示名稱、Reply-to、主旨、內容及是否附上回覆副本。信內會寫明這是哪個網站的查詢。沒有 Cc、Bcc。副本內的檔案下載連結有效 7 日。',
+        note: '沒有固定收件人。每份表格可選擇一個電郵欄位作 To，並設定寄件人顯示名稱、Reply-to、主旨、內容及是否附上回覆副本。寄件地址用該表格部門在表格設定儲存的回覆電郵網域，格式係 noreply@該網域；未設定就用系統現有寄件地址。信內會寫明這是哪個網站的查詢。沒有 Cc、Bcc。副本內的檔案下載連結有效 7 日。',
       },
       cc: [],
       bcc: [],
@@ -439,7 +439,7 @@ function buildInquirySubmissionPreview(): { html: string; subject: string } {
     formName: '辦公室工程查詢',
     websiteName: 'Office Design 辦公室設計工程',
     websiteDomain: 'hkofficedesign.com',
-    linkPath: '/inquiry/office-quote-k4p7',
+    linkPath: inquiryPublicUrl('office-quote-k4p7', 'inquiry.example.com'),
     answers: SAMPLE_INQUIRY_ANSWERS,
     submittedAt: '2026/11/27 14:30:00',
     referrer: 'https://hkofficedesign.com/contact',

@@ -78,7 +78,9 @@ assert.match(inquirySubmission.frequency, /無固定排程/);
 assert.match(inquirySubmission.previewSubject, /新表格回覆 — 辦公室工程查詢/);
 assert.match(inquirySubmission.previewHtml, /陳大文/);
 assert.match(inquirySubmission.previewHtml, /連結所屬網站：Office Design 辦公室設計工程（hkofficedesign.com）/);
-assert.match(inquirySubmission.previewHtml, /表格連結：\/inquiry\/office-quote-k4p7/);
+assert.match(inquirySubmission.previewHtml, /表格連結：https:\/\/inquiry\.example\.com\/inquiry\/office-quote-k4p7/);
+assert.match(inquirySubmission.to.note, /公開網域/);
+assert.match(inquirySubmission.to.note, /回覆電郵網域/);
 assert.match(inquirySubmission.previewHtml, /追蹤來源頁面：https:\/\/hkofficedesign.com\/contact/);
 assert.match(inquirySubmission.previewHtml, /下載 office-plan\.pdf/);
 assert.match(inquirySubmission.to.note, /有效 7 日/);
@@ -94,6 +96,7 @@ assert.match(inquiryAutoresponder.previewHtml, /這是Office Design 辦公室設
 assert.match(inquiryAutoresponder.previewHtml, /你送出的資料/);
 assert.match(inquiryAutoresponder.previewHtml, /下載 office-plan\.pdf/);
 assert.match(inquiryAutoresponder.to.note, /有效 7 日/);
+assert.match(inquiryAutoresponder.to.note, /回覆電郵網域/);
 assert.deepEqual(inquiryAutoresponder.cc, []);
 assert.deepEqual(inquiryAutoresponder.bcc, []);
 

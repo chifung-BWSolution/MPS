@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import { getSiteOrigin } from '@/lib/siteUrl';
+export { inquiryPublicUrl } from '@/lib/siteUrl';
 
 export const INQUIRY_FIELD_TYPES = [
   { id: 'text', label: '單行文字' },
@@ -93,10 +93,6 @@ export function normalizeInquirySlugPrefix(value: string): string {
 
 export function inquiryLinkSlug(prefix: string, code: string): string {
   return `${normalizeInquirySlugPrefix(prefix)}${code.trim().toLowerCase()}`;
-}
-
-export function inquiryPublicUrl(slug: string): string {
-  return `${getSiteOrigin()}/inquiry/${encodeURIComponent(slug)}`;
 }
 
 export function splitFieldOptions(value: string): string[] {
