@@ -1,5 +1,24 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { MessageSquare, Star } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Bug,
+  Check,
+  Egg,
+  Flower2,
+  ImagePlus,
+  Inbox,
+  Lightbulb,
+  Loader2,
+  MapPin,
+  MessageCircle,
+  MessageSquare,
+  MousePointerClick,
+  Sparkles,
+  Star,
+  X,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { useApp } from '@/context/AppContext';
 import { useReaddyConversionJob } from '@/context/ReaddyConversionJobContext';
@@ -35,15 +54,42 @@ const submittedTime = new Intl.DateTimeFormat('zh-HK', {
   timeZone: 'Asia/Hong_Kong',
 });
 
-const statusColors: Record<string, string> = {
-  new: 'bg-slate-100 text-slate-700',
-  in_progress: 'bg-amber-50 text-amber-800',
-  resolved: 'bg-teal-50 text-teal-700',
-  closed: 'bg-slate-100 text-slate-600',
+const STATUS_STYLES: Record<string, { badge: string; dot: string }> = {
+  new: { badge: 'bg-slate-100 text-slate-700', dot: 'bg-slate-400' },
+  in_progress: { badge: 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200/70', dot: 'bg-amber-500' },
+  resolved: { badge: 'bg-teal-50 text-teal-700 ring-1 ring-inset ring-teal-200/70', dot: 'bg-teal-500' },
+  closed: { badge: 'bg-slate-100 text-slate-500', dot: 'bg-slate-300' },
+};
+
+const CATEGORY_META: Record<string, {
+  icon: LucideIcon;
+  prompt: string;
+  placeholder: string;
+}> = {
+  bug: {
+    icon: Bug,
+    prompt: '發生了什麼？',
+    placeholder: '剛才點了哪個按鈕？出現什麼錯誤畫面或提示？',
+  },
+  ai_quality: {
+    icon: Sparkles,
+    prompt: '哪裡的產出不對？',
+    placeholder: '哪一段產出不符合預期？你原本期待什麼結果？',
+  },
+  ux: {
+    icon: MousePointerClick,
+    prompt: '哪一步讓你卡住？',
+    placeholder: '哪個功能難找、流程不順，或操作起來很費力？',
+  },
+  feature_wish: {
+    icon: Lightbulb,
+    prompt: '你想增加什麼？',
+    placeholder: '想要什麼功能？它會幫你解決什麼問題？',
+  },
 };
 
 export function FloatingFeedbackDock() {
-  const { user, currentModule, currentSubModule } = useApp();
+  const { currentModule, currentSubModule } = useApp();
   const readdyPhase = useReaddyConversionJob().phase;
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
@@ -101,8 +147,6 @@ export function FloatingFeedbackDock() {
       <FeedbackDialog
         open={open}
         unread={unread}
-        userName={user.name}
-        userEmail={user.email}
         moduleId={currentModule}
         subModuleId={currentSubModule}
         onOpenChange={setOpen}
@@ -119,8 +163,6 @@ function UnreadDot() {
 function FeedbackDialog({
   open,
   unread,
-  userName,
-  userEmail,
   moduleId,
   subModuleId,
   onOpenChange,
@@ -128,17 +170,15 @@ function FeedbackDialog({
 }: {
   open: boolean;
   unread: number;
-  userName: string;
-  userEmail: string;
   moduleId: string;
   subModuleId: string;
   onOpenChange: (open: boolean) => void;
   onSeen: () => void;
 }) {
-  const [tab, setTab] = useState<'submit' | 'records'>('submit');
+  const [view, setView] = useState<'submit' | 'records'>('submit');
   const [location, setLocation] = useState<FeedbackLocation>(() => resolveFeedbackLocation(moduleId, subModuleId));
   const [category, setCategory] = useState<FeedbackFormCategory>('bug');
-  const [rating, setRating] = useState<number | null>(null);
+  const [sentiment, setSentiment] = useState<'up' | 'down' | null>(null);
   const [body, setBody] = useState('');
   const [blocked, setBlocked] = useState(false);
   const [images, setImages] = useState<Array<{ id: string; name: string; dataUrl: string }>>([]);
@@ -170,14 +210,14 @@ function FeedbackDialog({
     setCompressing(false);
     setLocation(nextLocation);
     setCategory(defaultFeedbackCategory(nextLocation));
-    setRating(null);
+    setSentiment(null);
     setBody('');
     setBlocked(false);
     setImages([]);
     setImageError('');
     setError('');
     setDragging(false);
-    setTab('submit');
+    setView('submit');
   }, []);
 
   useEffect(() => {
@@ -253,7 +293,7 @@ function FeedbackDialog({
   }, [open, addImages]);
 
   async function showRecords() {
-    setTab('records');
+    setView('records');
     try {
       await markMyFeedbackSeen();
       onSeen();
@@ -267,7 +307,7 @@ function FeedbackDialog({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (pending || compressing || !feedbackContentValid({ rating, sentiment: null, body })) return;
+    if (pending || compressing || !feedbackContentValid({ rating: null, sentiment, body })) return;
     requestId.current ??= crypto.randomUUID();
     pendingRef.current = true;
     setPending(true);
@@ -278,11 +318,11 @@ function FeedbackDialog({
         body,
         urgency: feedbackUrgency(category, blocked),
         pageLabel: location.pageLabel,
-        rating,
+        rating: null,
         moduleId: location.moduleId,
         subModuleId: location.subModuleId,
         category,
-        sentiment: null,
+        sentiment,
         contextMeta: null,
         images: images.map((image) => image.dataUrl),
       });
@@ -297,103 +337,280 @@ function FeedbackDialog({
   }
 
   const categories = visibleFeedbackCategories(location.moduleId);
-  const textRequired = rating == null;
-  const canSubmit = feedbackContentValid({ rating, sentiment: null, body }) && !pending && !compressing;
+  const textRequired = sentiment == null;
+  const canSubmit = feedbackContentValid({ rating: null, sentiment, body }) && !pending && !compressing;
+  const activeCategory = CATEGORY_META[category] ?? CATEGORY_META.bug;
+  const heading = view === 'submit' ? '意見反饋' : '我的反饋';
+  const HeaderIcon = view === 'submit' ? MessageSquare : Inbox;
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!pending) onOpenChange(next); }}>
-      <DialogContent aria-describedby={undefined} className="max-w-[500px]">
-        <DialogHeader>
-          <DialogTitle>意見反饋與紀錄</DialogTitle>
-        </DialogHeader>
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            className={cn('rounded-md border px-2 py-2 text-sm font-medium', tab === 'submit' ? 'border-teal-600 bg-teal-50 text-teal-800' : 'border-slate-200')}
-            onClick={() => setTab('submit')}
-          >
-            提交反饋
-          </button>
-          <button
-            type="button"
-            className={cn('rounded-md border px-2 py-2 text-sm font-medium', tab === 'records' ? 'border-teal-600 bg-teal-50 text-teal-800' : 'border-slate-200')}
-            onClick={() => void showRecords()}
-          >
-            我的紀錄{unread > 0 ? `（${unread} 則新更新）` : ''}
-            {unread > 0 ? <span aria-hidden="true" className="ml-1 inline-block h-2 w-2 rounded-full bg-teal-500" /> : null}
-          </button>
-        </div>
-
-        {tab === 'submit' ? (
-          <form id="mps-feedback-dock-form" className="grid gap-3 text-left" onSubmit={(event) => void submit(event)}>
-            <p className="text-sm text-[#0d1a2d]">📍 當前位置：{location.pageLabel}</p>
-            <p className="text-sm text-[#0d1a2d]">👤 提交同事：{userName}{userEmail ? ` (${userEmail})` : ''}</p>
-            <fieldset className="grid gap-2">
-              <legend className="text-sm font-semibold">反饋類型</legend>
-              <div className="flex flex-wrap gap-2">
-                {categories.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-pressed={category === item.id}
-                    disabled={pending}
-                    className={cn(
-                      'rounded-full border px-2.5 py-1 text-[13px]',
-                      category === item.id ? 'border-teal-600 bg-teal-50 text-teal-800' : 'border-slate-200',
-                    )}
-                    onClick={() => {
-                      requestId.current = null;
-                      setCategory(item.id);
-                    }}
-                  >
-                    {item.icon} {item.label}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-            <div>
-              <p className="text-sm font-semibold" id="mps-feedback-rating-label">工具整體評分（選填，僅供內部開發團隊參考）</p>
-              <div className="mt-1 flex gap-1" role="group" aria-labelledby="mps-feedback-rating-label">
-                {[1, 2, 3, 4, 5].map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-label={rating === value ? `取消 ${value} 星` : `${value} 星`}
-                    aria-pressed={rating === value}
-                    disabled={pending}
-                    className="rounded-md p-1 hover:bg-slate-100"
-                    onClick={() => {
-                      requestId.current = null;
-                      setRating((current) => (current === value ? null : value));
-                    }}
-                  >
-                    <Star size={20} className={rating != null && value <= rating ? 'fill-amber-400 text-amber-500' : 'text-slate-300'} />
-                  </button>
-                ))}
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[92vh] max-w-[560px] gap-0 overflow-hidden border-slate-200/80 shadow-[0_24px_80px_-24px_rgba(15,23,42,0.35)] sm:rounded-2xl"
+      >
+        <DialogHeader className="space-y-0">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700 ring-1 ring-inset ring-teal-100">
+                <HeaderIcon size={17} aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <DialogTitle className="text-[17px] font-semibold leading-6 tracking-[-0.01em] text-slate-900">
+                  {heading}
+                </DialogTitle>
+                <p className="mt-0.5 text-[12px] leading-5 text-slate-500">
+                  {view === 'submit'
+                    ? '遇到問題、卡住，或想許願，都可以直接說。'
+                    : '查看處理進度與團隊回覆。'}
+                </p>
               </div>
             </div>
-            <label htmlFor="mps-feedback-dock-body" className="text-sm font-semibold">
-              具體說明{textRequired ? '' : '（選填）'}
-            </label>
-            <textarea
-              id="mps-feedback-dock-body"
-              rows={4}
-              maxLength={4000}
-              required={textRequired}
-              disabled={pending}
-              value={body}
-              placeholder="請簡述剛才點了哪個按鈕、出現什麼錯誤畫面…"
-              className="w-full rounded-md border p-2 text-sm"
-              onChange={(event) => {
-                requestId.current = null;
-                setBody(event.target.value);
+            <button
+              type="button"
+              className={cn(
+                'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/30',
+                view === 'submit' && unread > 0
+                  ? 'border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100'
+                  : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900',
+              )}
+              aria-label={view === 'submit' ? '查看我的反饋紀錄' : '返回提交反饋'}
+              onClick={() => {
+                if (view === 'submit') void showRecords();
+                else setView('submit');
               }}
-            />
+            >
+              {view === 'submit' ? <Inbox size={13} aria-hidden="true" /> : <ArrowLeft size={13} aria-hidden="true" />}
+              <span>{view === 'submit' ? '我的紀錄' : '返回表單'}</span>
+              {view === 'submit' && unread > 0 ? (
+                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-600 px-1 text-[9px] font-semibold text-white">
+                  {unread > 9 ? '9+' : unread}
+                </span>
+              ) : null}
+            </button>
+          </div>
+        </DialogHeader>
+
+        {view === 'submit' ? (
+          <form id="mps-feedback-dock-form" className="space-y-4 text-left" onSubmit={(event) => void submit(event)}>
+            <div className="flex min-w-0 items-center gap-2 rounded-lg border border-slate-200/70 bg-slate-50/80 px-3 py-2">
+              <MapPin size={14} className="shrink-0 text-teal-600" aria-hidden="true" />
+              <span className="shrink-0 text-[11px] text-slate-500">目前位置</span>
+              <span className="h-3 w-px shrink-0 bg-slate-200" aria-hidden="true" />
+              <span className="truncate text-xs font-medium text-slate-700" title={location.pageLabel}>
+                {location.pageLabel}
+              </span>
+            </div>
+
+            <fieldset className="min-w-0">
+              <legend className="text-sm font-semibold text-slate-900">這次想反映什麼？</legend>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                {categories.map((item) => {
+                  const Icon = CATEGORY_META[item.id]?.icon ?? MessageSquare;
+                  const selected = category === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={selected}
+                      disabled={pending}
+                      className={cn(
+                        'group relative flex min-w-0 items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/30 disabled:cursor-not-allowed disabled:opacity-60',
+                        selected
+                          ? 'border-teal-600 bg-teal-50 text-teal-900'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-teal-300 hover:bg-teal-50/40',
+                      )}
+                      onClick={() => {
+                        requestId.current = null;
+                        setCategory(item.id);
+                      }}
+                    >
+                      <span
+                        className={cn(
+                          'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors',
+                          selected
+                            ? 'bg-teal-600 text-white'
+                            : 'bg-slate-100 text-slate-500 group-hover:bg-teal-100 group-hover:text-teal-700',
+                        )}
+                      >
+                        <Icon size={14} aria-hidden="true" />
+                      </span>
+                      <span className="truncate">{item.label}</span>
+                      {selected ? <Check size={13} className="ml-auto shrink-0 text-teal-700" aria-hidden="true" /> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+
+            <div
+              className={cn('rounded-xl transition-shadow', dragging && 'ring-2 ring-teal-400/70 ring-offset-2')}
+              onDragOver={(event) => {
+                event.preventDefault();
+                if (!pending && !compressing) setDragging(true);
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDragging(false);
+                const pasted = imageFilesFromClipboard(event.dataTransfer);
+                const files = pasted.length > 0
+                  ? pasted
+                  : Array.from(event.dataTransfer.files).filter((file) => file.type.startsWith('image/'));
+                void addImages(files);
+              }}
+            >
+              <div className="mb-2 flex items-baseline justify-between gap-2">
+                <label htmlFor="mps-feedback-dock-body" className="text-sm font-semibold text-slate-900">
+                  {activeCategory.prompt}
+                </label>
+                <span className={cn('text-[11px]', textRequired ? 'text-slate-500' : 'text-slate-400')}>
+                  {textRequired ? '必填' : '可選'}
+                </span>
+              </div>
+              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white transition-colors focus-within:border-teal-500 focus-within:ring-4 focus-within:ring-teal-500/10">
+                <textarea
+                  id="mps-feedback-dock-body"
+                  rows={4}
+                  maxLength={4000}
+                  required={textRequired}
+                  disabled={pending}
+                  value={body}
+                  placeholder={activeCategory.placeholder}
+                  className="block min-h-[104px] w-full resize-none border-0 bg-transparent px-3.5 py-3 text-sm leading-6 text-slate-900 placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                  onChange={(event) => {
+                    requestId.current = null;
+                    setBody(event.target.value);
+                  }}
+                />
+                <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-3 py-1.5">
+                  <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-slate-500">
+                    <ImagePlus size={12} className="shrink-0" aria-hidden="true" />
+                    <span className="truncate">可貼上或拖曳截圖</span>
+                  </span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <kbd className="hidden rounded border border-slate-200 bg-white px-1.5 py-0.5 font-sans text-[10px] text-slate-400 sm:inline">
+                      Ctrl V
+                    </kbd>
+                    <button
+                      type="button"
+                      className="rounded-md px-1 py-0.5 text-[11px] font-medium text-teal-700 transition-colors hover:bg-teal-50 hover:text-teal-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/30 disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={pending || compressing}
+                      onClick={() => fileInput.current?.click()}
+                    >
+                      {compressing ? (
+                        <span className="inline-flex items-center gap-1">
+                          <Loader2 size={11} className="animate-spin" aria-hidden="true" />
+                          處理中
+                        </span>
+                      ) : '加入圖片'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {images.length > 0 ? (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  {images.map((image) => (
+                    <div key={image.id} className="group relative h-14 w-14 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+                      <img src={image.dataUrl} alt={image.name} className="h-full w-full object-cover" />
+                      <button
+                        type="button"
+                        className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-slate-900/75 text-white opacity-0 transition-opacity hover:bg-slate-900 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white group-hover:opacity-100"
+                        aria-label={`移除圖片 ${image.name}`}
+                        disabled={pending}
+                        onClick={() => {
+                          requestId.current = null;
+                          setImages((current) => current.filter((item) => item.id !== image.id));
+                        }}
+                      >
+                        <X size={11} aria-hidden="true" />
+                      </button>
+                    </div>
+                  ))}
+                  <span className="text-[11px] text-slate-400">{images.length}/{FEEDBACK_IMAGE_LIMIT}</span>
+                </div>
+              ) : null}
+              {imageError ? (
+                <p role="alert" className="mt-2 flex items-start gap-1.5 text-xs text-rose-700">
+                  <AlertCircle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  {imageError}
+                </p>
+              ) : null}
+              <input
+                ref={fileInput}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                multiple
+                hidden
+                disabled={pending || compressing}
+                onChange={(event) => {
+                  const list = event.currentTarget.files;
+                  if (list) void addImages(Array.from(list));
+                  event.currentTarget.value = '';
+                }}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-900" id="mps-feedback-reaction-label">這次體驗如何？</p>
+                <p className="mt-0.5 text-[11px] text-slate-500">可選，不影響提交</p>
+              </div>
+              <div className="flex items-center gap-2" role="group" aria-labelledby="mps-feedback-reaction-label">
+                <button
+                  type="button"
+                  aria-pressed={sentiment === 'up'}
+                  disabled={pending}
+                  className={cn(
+                    'inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/30 disabled:cursor-not-allowed disabled:opacity-60',
+                    sentiment === 'up'
+                      ? 'border-teal-600 bg-teal-50 text-teal-800'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:bg-teal-50/40',
+                  )}
+                  onClick={() => {
+                    requestId.current = null;
+                    setSentiment((current) => (current === 'up' ? null : 'up'));
+                  }}
+                >
+                  <Flower2 size={15} className={sentiment === 'up' ? 'text-teal-600' : 'text-slate-400'} aria-hidden="true" />
+                  送鮮花
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={sentiment === 'down'}
+                  disabled={pending}
+                  className={cn(
+                    'inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/30 disabled:cursor-not-allowed disabled:opacity-60',
+                    sentiment === 'down'
+                      ? 'border-rose-300 bg-rose-50 text-rose-800'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-rose-200 hover:bg-rose-50/40',
+                  )}
+                  onClick={() => {
+                    requestId.current = null;
+                    setSentiment((current) => (current === 'down' ? null : 'down'));
+                  }}
+                >
+                  <Egg size={15} className={sentiment === 'down' ? 'text-rose-500' : 'text-slate-400'} aria-hidden="true" />
+                  丟雞蛋
+                </button>
+              </div>
+            </div>
+
             {category === 'bug' ? (
-              <label className="flex items-start gap-2 text-sm">
+              <label
+                className={cn(
+                  'flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors',
+                  blocked
+                    ? 'border-rose-200 bg-rose-50/60'
+                    : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60',
+                )}
+              >
                 <input
                   type="checkbox"
-                  className="mt-1"
+                  className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-rose-600 disabled:cursor-not-allowed"
                   checked={blocked}
                   disabled={pending}
                   onChange={(event) => {
@@ -401,115 +618,180 @@ function FeedbackDialog({
                     setBlocked(event.target.checked);
                   }}
                 />
-                此問題完全卡住我目前的工作（標為緊急）
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-800">
+                    這件事完全卡住我的工作
+                    <span
+                      className={cn(
+                        'rounded-full px-1.5 py-0.5 text-[10px] font-semibold',
+                        blocked ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-500',
+                      )}
+                    >
+                      緊急
+                    </span>
+                  </span>
+                  <span className="mt-0.5 block text-xs leading-5 text-slate-500">勾選後，我們會優先處理。</span>
+                </span>
               </label>
             ) : null}
-            <div>
-              <p className="text-sm font-semibold">畫面截圖（選填）</p>
-              <p className="text-xs text-muted-foreground">支援直接按 Ctrl+V 貼上截圖、拖放或點擊上傳。最多 3 張。</p>
-            </div>
-            <input
-              ref={fileInput}
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              multiple
-              hidden
-              disabled={pending || compressing}
-              onChange={(event) => {
-                const list = event.currentTarget.files;
-                if (list) void addImages(Array.from(list));
-                event.currentTarget.value = '';
-              }}
-            />
-            <div className="flex flex-wrap gap-2">
-              {images.map((image) => (
-                <div key={image.id} className="relative h-16 w-16 overflow-hidden rounded-md border">
-                  <img src={image.dataUrl} alt={image.name} className="h-full w-full object-cover" />
-                  <button
-                    type="button"
-                    className="absolute right-0.5 top-0.5 rounded bg-white/90 px-1 text-xs"
-                    aria-label={`移除圖片 ${image.name}`}
-                    disabled={pending}
-                    onClick={() => {
-                      requestId.current = null;
-                      setImages((current) => current.filter((item) => item.id !== image.id));
-                    }}
-                  >
-                    ✕
-                  </button>
-                </div>
-              ))}
-              {images.length < FEEDBACK_IMAGE_LIMIT ? (
-                <button
-                  type="button"
-                  disabled={pending || compressing}
-                  className={cn(
-                    'flex h-16 min-w-36 items-center justify-center rounded-md border border-dashed px-3 text-xs',
-                    dragging && 'border-teal-600 bg-teal-50',
-                  )}
-                  onClick={() => fileInput.current?.click()}
-                  onDragOver={(event) => {
-                    event.preventDefault();
-                    if (!pending && !compressing) setDragging(true);
-                  }}
-                  onDragLeave={() => setDragging(false)}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    setDragging(false);
-                    const pasted = imageFilesFromClipboard(event.dataTransfer);
-                    const files = pasted.length > 0
-                      ? pasted
-                      : Array.from(event.dataTransfer.files).filter((file) => file.type.startsWith('image/'));
-                    void addImages(files);
-                  }}
-                >
-                  {compressing ? '正在壓縮圖片…' : `+ 貼上 / 新增圖片 (${images.length}/${FEEDBACK_IMAGE_LIMIT})`}
-                </button>
-              ) : null}
-            </div>
-            {imageError ? <p role="alert" className="text-sm text-rose-700">{imageError}</p> : null}
-            {error ? <p role="alert" className="text-sm text-rose-700">{error}</p> : null}
+
+            {error ? (
+              <p role="alert" className="flex items-start gap-1.5 rounded-lg bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-700">
+                <AlertCircle size={13} className="mt-1 shrink-0" aria-hidden="true" />
+                {error}
+              </p>
+            ) : null}
           </form>
         ) : (
           <div className="space-y-3 text-left">
-            {recordsLoading ? <p className="text-sm text-muted-foreground">載入紀錄中…</p> : null}
-            {recordsError ? <p role="alert" className="text-sm text-rose-700">{recordsError}</p> : null}
-            {!recordsLoading && records.length === 0 && !recordsError ? (
-              <p className="text-sm text-muted-foreground">你還沒有提交過反饋。</p>
+            {recordsLoading ? (
+              <div className="space-y-2" aria-label="載入紀錄中">
+                {[0, 1].map((item) => (
+                  <div key={item} className="h-28 animate-pulse rounded-xl border border-slate-100 bg-slate-50/80" />
+                ))}
+              </div>
             ) : null}
-            {records.map((row) => (
-              <article key={row.id} className="rounded-lg border border-slate-200 p-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-sm font-medium text-[#0d1a2d]">{feedbackToolLabel(row)}</p>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">{FEEDBACK_CATEGORY_LABELS[row.category] ?? row.category}</span>
-                  {row.rating != null ? <span className="text-xs text-amber-700">★ {row.rating}/5</span> : null}
-                  <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', statusColors[row.status] ?? 'bg-slate-100')}>
-                    {FEEDBACK_STATUS_LABELS[row.status] ?? row.status}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">{formatTime(row.created_at)}</p>
-                {row.body ? <p className="mt-2 whitespace-pre-wrap break-words text-sm">{row.body}</p> : null}
-                {row.admin_reply ? (
-                  <div className="mt-2 rounded-md bg-teal-50 px-3 py-2 text-sm text-teal-900">
-                    💬 開發團隊回覆：{row.admin_reply}
-                    {row.replied_at ? `（${formatTime(row.replied_at)}）` : ''}
+            {recordsError ? (
+              <p role="alert" className="flex items-start gap-1.5 rounded-lg bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-700">
+                <AlertCircle size={13} className="mt-1 shrink-0" aria-hidden="true" />
+                {recordsError}
+              </p>
+            ) : null}
+            {!recordsLoading && records.length === 0 && !recordsError ? (
+              <div className="flex flex-col items-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-6 py-8 text-center">
+                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-slate-400 shadow-sm ring-1 ring-inset ring-slate-100">
+                  <Inbox size={18} aria-hidden="true" />
+                </span>
+                <p className="mt-3 text-sm font-medium text-slate-800">還沒有反饋紀錄</p>
+                <p className="mt-1 max-w-[260px] text-xs leading-5 text-slate-500">
+                  提交後，處理進度與團隊回覆會出現在這裡。
+                </p>
+                <Button type="button" size="sm" className="mt-4" onClick={() => setView('submit')}>
+                  寫一則反饋
+                </Button>
+              </div>
+            ) : null}
+            {records.map((row) => {
+              const meta = CATEGORY_META[row.category];
+              const CategoryIcon = meta?.icon ?? MessageSquare;
+              const statusStyle = STATUS_STYLES[row.status] ?? STATUS_STYLES.new;
+              const rowUnread = isFeedbackUnread(row);
+              return (
+                <article
+                  key={row.id}
+                  className={cn(
+                    'rounded-xl border bg-white p-3.5',
+                    rowUnread ? 'border-teal-200 shadow-[0_1px_2px_rgba(13,148,136,0.06)]' : 'border-slate-200',
+                  )}
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
+                      <CategoryIcon size={15} aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <p className="min-w-0 truncate text-sm font-medium text-slate-900">{feedbackToolLabel(row)}</p>
+                        {rowUnread ? (
+                          <span className="shrink-0 rounded-full bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 ring-1 ring-inset ring-teal-200/70">
+                            新動態
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500">
+                        <span>{FEEDBACK_CATEGORY_LABELS[row.category] ?? row.category}</span>
+                        <span className="text-slate-300" aria-hidden="true">·</span>
+                        <time dateTime={row.created_at}>{formatTime(row.created_at)}</time>
+                        {row.sentiment != null || row.rating != null ? (
+                          <>
+                            <span className="text-slate-300" aria-hidden="true">·</span>
+                            {row.sentiment === 'up' ? (
+                              <span className="inline-flex items-center gap-0.5 text-teal-700">
+                                <Flower2 size={10} aria-hidden="true" />
+                                鮮花
+                              </span>
+                            ) : row.sentiment === 'down' ? (
+                              <span className="inline-flex items-center gap-0.5 text-rose-700">
+                                <Egg size={10} aria-hidden="true" />
+                                雞蛋
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-0.5 text-amber-700">
+                                <Star size={10} className="fill-amber-400 text-amber-500" aria-hidden="true" />
+                                {row.rating}/5
+                              </span>
+                            )}
+                          </>
+                        ) : null}
+                      </div>
+                    </div>
+                    <span className={cn('inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium', statusStyle.badge)}>
+                      <span className={cn('h-1.5 w-1.5 rounded-full', statusStyle.dot)} aria-hidden="true" />
+                      {FEEDBACK_STATUS_LABELS[row.status] ?? row.status}
+                    </span>
                   </div>
-                ) : null}
-              </article>
-            ))}
+                  {row.body ? (
+                    <p className="mt-3 whitespace-pre-wrap break-words text-[13px] leading-6 text-slate-700">{row.body}</p>
+                  ) : null}
+                  {row.admin_reply ? (
+                    <div className="mt-3 rounded-lg border border-teal-100 bg-teal-50/60 px-3 py-2.5">
+                      <p className="flex items-center gap-1.5 text-[11px] font-semibold text-teal-800">
+                        <MessageCircle size={12} aria-hidden="true" />
+                        開發團隊回覆
+                        {row.replied_at ? (
+                          <span className="ml-auto font-normal text-teal-700/70">{formatTime(row.replied_at)}</span>
+                        ) : null}
+                      </p>
+                      <p className="mt-1 whitespace-pre-wrap break-words text-[13px] leading-6 text-teal-900">{row.admin_reply}</p>
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
           </div>
         )}
 
-        {tab === 'submit' ? (
-          <DialogFooter className="gap-3 sm:space-x-0">
-            <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)}>取消</Button>
-            <Button type="submit" form="mps-feedback-dock-form" disabled={!canSubmit}>
-              {pending ? '提交中…' : '提交反饋'}
-            </Button>
+        {view === 'submit' ? (
+          <DialogFooter className="gap-3 sm:flex-row sm:items-center sm:justify-between sm:space-x-0">
+            <p className="hidden text-[11px] leading-5 text-slate-500 sm:block">
+              {compressing
+                ? '正在處理圖片…'
+                : !canSubmit
+                  ? '填寫說明或給個反應即可提交'
+                  : '提交後可在「我的紀錄」查看進度'}
+            </p>
+            <div className="flex w-full gap-2 sm:w-auto">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                className="h-10 flex-1 border-slate-200 px-4 sm:flex-none"
+                onClick={() => onOpenChange(false)}
+              >
+                取消
+              </Button>
+              <Button
+                type="submit"
+                form="mps-feedback-dock-form"
+                disabled={!canSubmit}
+                className="h-10 min-w-[112px] flex-1 gap-2 px-5 shadow-sm sm:flex-none"
+              >
+                {pending ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                    提交中…
+                  </>
+                ) : '提交反饋'}
+              </Button>
+            </div>
           </DialogFooter>
         ) : (
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>關閉</Button>
+          <DialogFooter className="gap-3 sm:flex-row sm:items-center sm:justify-between sm:space-x-0">
+            <p className="hidden text-[11px] text-slate-500 sm:block">
+              {records.length > 0 ? `共 ${records.length} 筆紀錄` : ''}
+            </p>
+            <Button type="button" variant="outline" className="h-10 border-slate-200 px-5" onClick={() => onOpenChange(false)}>
+              關閉
+            </Button>
           </DialogFooter>
         )}
       </DialogContent>
