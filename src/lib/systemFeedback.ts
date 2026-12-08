@@ -1,7 +1,6 @@
 import { mainMenuItems } from '@/context/AppContext';
 import { supabase } from '@/lib/supabase';
 
-export const FEEDBACK_DOCK_STORAGE_KEY = 'mps.feedback.dock-collapsed';
 export const FEEDBACK_IMAGE_LIMIT = 3;
 export const FEEDBACK_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
 export const FEEDBACK_IMAGE_TARGET_BYTES = Math.floor(1.8 * 1024 * 1024);

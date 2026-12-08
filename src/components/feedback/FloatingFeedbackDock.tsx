@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, MessageSquare, Star } from 'lucide-react';
+import { MessageSquare, Star } from 'lucide-react';
 import { toast } from 'sonner';
 import { useApp } from '@/context/AppContext';
 import { useReaddyConversionJob } from '@/context/ReaddyConversionJobContext';
@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   FEEDBACK_CATEGORY_LABELS,
-  FEEDBACK_DOCK_STORAGE_KEY,
   FEEDBACK_IMAGE_LIMIT,
   FEEDBACK_STATUS_LABELS,
   countMyFeedbackUpdates,
@@ -43,26 +42,9 @@ const statusColors: Record<string, string> = {
   closed: 'bg-slate-100 text-slate-600',
 };
 
-function readCollapsed(): boolean {
-  try {
-    return localStorage.getItem(FEEDBACK_DOCK_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function writeCollapsed(collapsed: boolean) {
-  try {
-    localStorage.setItem(FEEDBACK_DOCK_STORAGE_KEY, collapsed ? '1' : '0');
-  } catch {
-    // The dock still works for this visit when storage is blocked.
-  }
-}
-
 export function FloatingFeedbackDock() {
   const { user, currentModule, currentSubModule } = useApp();
   const readdyPhase = useReaddyConversionJob().phase;
-  const [collapsed, setCollapsed] = useState(readCollapsed);
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
   const lifted = readdyPhase !== 'idle';
@@ -92,56 +74,28 @@ export function FloatingFeedbackDock() {
     <>
       <div
         className={cn(
-          'fixed z-[65] transition-[bottom] duration-200',
+          'fixed right-4 z-[65] transition-[bottom] duration-200',
           lifted ? 'bottom-[68px]' : 'bottom-4',
-          collapsed ? 'right-0' : 'right-4',
         )}
         title={hint}
       >
-        {collapsed ? (
+        <div className="group flex h-9 items-stretch overflow-hidden rounded-full border border-slate-200/90 bg-white/95 text-[#0d1a2d] shadow-md backdrop-blur transition-colors hover:border-teal-300 focus-within:border-teal-300">
           <button
             type="button"
-            className="relative flex h-9 w-8 items-center justify-center rounded-l-md border border-slate-200/90 bg-white/95 text-[#0d1a2d] shadow-md backdrop-blur hover:border-teal-300 hover:text-teal-700"
-            aria-label={unread > 0 ? `展開意見反饋，${hint}` : '展開意見反饋'}
-            onClick={() => {
-              setCollapsed(false);
-              writeCollapsed(false);
-            }}
+            className="inline-flex items-center text-sm font-medium hover:text-teal-700"
+            aria-label={unread > 0 ? hint : '意見反饋'}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            onClick={() => setOpen(true)}
           >
-            <ChevronLeft size={12} aria-hidden="true" />
-            <MessageSquare size={14} aria-hidden="true" />
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center">
+              <MessageSquare size={15} aria-hidden="true" />
+            </span>
+            <span aria-hidden="true" className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-200 group-hover:max-w-[4.75rem] group-hover:pr-3 group-hover:opacity-100 group-focus-within:max-w-[4.75rem] group-focus-within:pr-3 group-focus-within:opacity-100">
+              意見反饋
+            </span>
           </button>
-        ) : (
-          <div className="group flex h-9 items-stretch overflow-hidden rounded-full border border-slate-200/90 bg-white/95 text-[#0d1a2d] shadow-md backdrop-blur transition-colors hover:border-teal-300 focus-within:border-teal-300">
-            <button
-              type="button"
-              className="inline-flex items-center text-sm font-medium hover:text-teal-700"
-              aria-label={unread > 0 ? hint : '意見反饋'}
-              aria-haspopup="dialog"
-              aria-expanded={open}
-              onClick={() => setOpen(true)}
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center">
-                <MessageSquare size={15} aria-hidden="true" />
-              </span>
-              <span aria-hidden="true" className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-200 group-hover:max-w-[4.75rem] group-hover:pr-3 group-hover:opacity-100 group-focus-within:max-w-[4.75rem] group-focus-within:pr-3 group-focus-within:opacity-100">
-                意見反饋
-              </span>
-            </button>
-            <button
-              type="button"
-              tabIndex={-1}
-              className="inline-flex w-0 items-center justify-center overflow-hidden border-l-0 opacity-0 pointer-events-none transition-all duration-200 hover:text-teal-700 group-hover:pointer-events-auto group-hover:w-8 group-hover:border-l group-hover:border-slate-200/90 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:w-8 group-focus-within:border-l group-focus-within:border-slate-200/90 group-focus-within:opacity-100"
-              aria-label="收合意見反饋"
-              onClick={() => {
-                setCollapsed(true);
-                writeCollapsed(true);
-              }}
-            >
-              <ChevronRight size={14} aria-hidden="true" />
-            </button>
-          </div>
-        )}
+        </div>
         {unread > 0 ? <UnreadDot /> : null}
       </div>
       <FeedbackDialog
