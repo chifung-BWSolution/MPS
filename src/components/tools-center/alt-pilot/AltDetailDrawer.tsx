@@ -9,7 +9,11 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import type { AltImageCandidate, AltRow } from '@/lib/altTypes.ts';
-import { ALT_MAPPING_STATUS_LABELS, ALT_SYNC_STATUS_LABELS } from '@/lib/altTypes.ts';
+import {
+  ALT_GROKBOT_KEYWORD_SOURCE,
+  ALT_MAPPING_STATUS_LABELS,
+  ALT_SYNC_STATUS_LABELS,
+} from '@/lib/altTypes.ts';
 import { cn } from '@/lib/utils';
 import { AltIssueHint, AltLocationBadge, AltRiskBadge, AltStatusPill } from './AltBadges';
 import { displayAlt, formatDateTime, formatPercent, hasGeneratedAlt } from './AltPilotUtils';
@@ -75,6 +79,12 @@ export function AltDetailDrawer({
   const draftAlt = suggestion?.suggested_alt || '';
   const pageEvidence = suggestion?.page_evidence ?? null;
   const candidateKeywords = suggestion?.keyword_candidates ?? [];
+  const externalSeoKeywords = candidateKeywords.filter(
+    (item) => item.source === ALT_GROKBOT_KEYWORD_SOURCE,
+  );
+  const internalKeywords = candidateKeywords.filter(
+    (item) => item.source !== ALT_GROKBOT_KEYWORD_SOURCE,
+  );
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -279,11 +289,66 @@ export function AltDetailDrawer({
                 </section>
               ) : null}
 
-              {candidateKeywords.length > 0 ? (
+              {externalSeoKeywords.length > 0 ? (
                 <section className="space-y-2">
-                  <h3 className="text-[12px] font-semibold text-[#0d1a2d]">關鍵詞候選與來源</h3>
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[12px] font-semibold text-[#0d1a2d]">
+                      GrokBot 外部 SEO · Google「其他人也在搜」
+                    </h3>
+                    <span className="rounded-full border border-teal-200 bg-[#f0fdfa] px-2 py-0.5 text-[10px] font-medium text-teal-800">
+                      共 {externalSeoKeywords.length} 個外部熱搜詞
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {externalSeoKeywords.map((candidate) => {
+                      const used =
+                        suggestion?.used_keyword_candidate_ids.includes(candidate.id) ||
+                        draftAlt.toLowerCase().includes(candidate.keyword.toLowerCase());
+                      return (
+                        <button
+                          key={candidate.id}
+                          type="button"
+                          disabled={!suggestion || busy}
+                          onClick={() => {
+                            if (!suggestion) return;
+                            if (draftAlt.includes(candidate.keyword)) {
+                              onCopy(candidate.keyword);
+                              return;
+                            }
+                            const blended = draftAlt
+                              ? `${candidate.keyword}・${draftAlt}`.slice(0, 120)
+                              : candidate.keyword;
+                            onSaveAlt(suggestion.id, blended);
+                          }}
+                          title={
+                            draftAlt.includes(candidate.keyword)
+                              ? '建議 ALT 已包含此詞（點擊複製關鍵詞）'
+                              : `${candidate.reason}（點擊加入建議 ALT）`
+                          }
+                          className={cn(
+                            'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition-colors',
+                            used
+                              ? 'border-teal-300 bg-[#f0fdfa] font-medium text-teal-900'
+                              : 'border-border bg-white text-[#0d1a2d] hover:border-teal-300 hover:bg-[#f0fdfa]',
+                          )}
+                        >
+                          <span>{candidate.keyword}</span>
+                          {used ? <span className="text-[9px] text-teal-700">✓ 已採用</span> : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[10px] text-muted-foreground">
+                    綠底代表建議 ALT 已融入該外部熱搜詞；點擊未採用的標籤可快速前置套用（或點擊已採用標籤複製）。
+                  </p>
+                </section>
+              ) : null}
+
+              {internalKeywords.length > 0 ? (
+                <section className="space-y-2">
+                  <h3 className="text-[12px] font-semibold text-[#0d1a2d]">站內關鍵詞候選與來源</h3>
                   <ul className="space-y-1.5">
-                    {candidateKeywords.map((candidate) => {
+                    {internalKeywords.map((candidate) => {
                       const used = suggestion?.used_keyword_candidate_ids.includes(candidate.id);
                       return (
                         <li

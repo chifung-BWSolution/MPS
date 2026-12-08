@@ -1,4 +1,4 @@
-import { CheckCircle2, Copy, ExternalLink, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Copy, ExternalLink, KeyRound, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,6 +18,10 @@ export interface AltFillHandoffDialogProps {
   items: AltFillHandoffItem[];
   canFillFramer?: boolean;
   onFillFramer?: (suggestionIds: string[]) => void;
+  oauthProvider?: 'framer' | 'shopify' | null;
+  oauthMessage?: string;
+  onCopyOAuthLink?: (provider: 'framer' | 'shopify') => void;
+  onQueueForBridge?: (suggestionIds: string[]) => void;
 }
 
 function platformLabel(item: AltFillHandoffItem): string {
@@ -36,8 +40,13 @@ export function AltFillHandoffDialog({
   items,
   canFillFramer = false,
   onFillFramer,
+  oauthProvider = null,
+  oauthMessage = '',
+  onCopyOAuthLink,
+  onQueueForBridge,
 }: AltFillHandoffDialogProps) {
   const openable = items.filter((item) => Boolean(item.target.url));
+  const oauthLabel = oauthProvider === 'framer' ? 'Framer' : oauthProvider === 'shopify' ? 'Shopify' : '';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -48,10 +57,32 @@ export function AltFillHandoffDialog({
             已批准，前往平台填寫
           </DialogTitle>
           <DialogDescription className="text-[12px] leading-relaxed">
-            批准已完成；先按「複製」取得 ALT，再按「開啟」到平台後台貼上。
-            這裡不會自動寫入平台。
+            {oauthMessage ||
+              '批准已完成；可先完成 OAuth 一次授權（複製連結貼到本機 Chrome "Login" 點確認）讓 GrokBot 自動秒填，或直接複製手動貼上。'}
           </DialogDescription>
         </DialogHeader>
+
+        {oauthProvider && onCopyOAuthLink ? (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal-200 bg-[#f0fdfa] px-3 py-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="text-[12px] font-medium text-teal-900">
+                一鍵啟用 {oauthLabel} 自動秒填（推薦）
+              </p>
+              <p className="mt-0.5 text-[11px] text-teal-800">
+                點擊右側按鈕複製 OAuth 連結，貼到本機已登入「Login」帳號的 Chrome 完成一次授權，之後批准即由 GrokBot 秒級寫入。
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 shrink-0 gap-1.5 bg-[#0D9488] px-3 text-[11px] text-white hover:bg-[#0b8076]"
+              onClick={() => onCopyOAuthLink(oauthProvider)}
+            >
+              <KeyRound size={12} />
+              複製 {oauthLabel} OAuth 連結
+            </Button>
+          </div>
+        ) : null}
 
         <div className="mt-3 max-h-[52vh] space-y-2 overflow-y-auto pr-1">
           {items.map((item) => {
@@ -122,7 +153,20 @@ export function AltFillHandoffDialog({
             共 {items.length} 張；可開啟 {openable.length} 張。
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
-            {canFillFramer && onFillFramer ? (
+            {onQueueForBridge ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5 border-teal-200 bg-[#f0fdfa] text-[11px] text-teal-800 hover:bg-teal-50"
+                onClick={() => onQueueForBridge(items.map((item) => item.id))}
+                disabled={items.length === 0}
+                title="排入 GrokBot 任務佇列，待本機 Chrome Login Bridge 啟動後自動批次填入"
+              >
+                <ShieldCheck size={12} />
+                排入 GrokBot 佇列
+              </Button>
+            ) : canFillFramer && onFillFramer ? (
               <Button
                 type="button"
                 variant="outline"

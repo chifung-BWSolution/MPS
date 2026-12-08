@@ -56,6 +56,7 @@ const TSCONFIG = {
   },
   include: [
     '../supabase/functions/alt-pilot/**/*.ts',
+    '../supabase/functions/shopify-oauth/**/*.ts',
     '../supabase/functions/_shared/framer-exec.ts',
     '../supabase/functions/_shared/framer-mcp.ts',
     '../supabase/functions/_shared/contentVault.ts',

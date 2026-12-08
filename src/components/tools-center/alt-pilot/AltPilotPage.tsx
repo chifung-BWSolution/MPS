@@ -18,12 +18,13 @@ import {
   isAltSchemaMissing,
   isAltSyncSchemaMissing,
   listAltRuns,
+  executeGrokbotFill,
+  fetchGrokbotStatus,
   markAltRunExported,
   normalizeAltRun,
-  preflightAltSync,
   rejectAltSuggestions,
   resetAltSuggestion,
-  runAltSync,
+  startShopifyOAuth,
   updateAltSuggestion,
   updateAltRunKeyword,
 } from '@/lib/altApi.ts';
@@ -45,10 +46,11 @@ import {
   siteTargetForRun,
   type AltFillHandoffItem,
 } from '@/lib/altFillTargets.ts';
+import { startFramerOAuth } from '@/lib/readdyFramerApi.ts';
 import { canManageAltPilot } from '@/lib/altPermissions.ts';
 import { evaluateAlt } from '@/lib/altQuality.ts';
 import { truncateText } from '@/lib/altText.ts';
-import { hostMatches, hostOf, normalizePageUrl, sameHost } from '@/lib/altUrl.ts';
+import { normalizePageUrl } from '@/lib/altUrl.ts';
 import type {
   AltAnalyzeResponse,
   AltGenerateResponse,
@@ -57,6 +59,7 @@ import type {
   AltPageContext,
   AltRegenerateResponse,
   AltRow,
+  AltGrokbotStatusResponse,
   AltRunRow,
   AltSettingsRow,
   AltSiteTargetRow,
@@ -87,7 +90,7 @@ import {
   replaceRunHash,
   suggestionIdentity,
 } from './AltPilotUtils';
-import { findSiteForUrl } from '@/lib/altSiteTargets.ts';
+import { findSiteForUrl, resolveUrlOnSiteChange, runMatchesSiteRecord } from '@/lib/altSiteTargets.ts';
 import { AltRunHistory } from './AltRunHistory';
 import { FramerPasteGuide } from './FramerPasteGuide';
 import { PageSummaryCard } from './PageSummaryCard';
@@ -105,40 +108,9 @@ function canonicalPageUrl(raw: string): string {
 function runMatchesSite(
   run: Pick<AltRunRow, 'site_id' | 'page_host' | 'page_url'>,
   site: { id: string; domainUrl?: string },
+  requireDomainMatch = false,
 ): boolean {
-  if (run.site_id && run.site_id === site.id) return true;
-  if (!site.domainUrl) return false;
-  const host = run.page_host || hostOf(run.page_url);
-  return hostMatches(host, hostOf(site.domainUrl));
-}
-
-/**
- * 在使用者點擊的同步階段先開空白分頁，等批准完成後再導航。
- * 若直接等 await 後才 window.open，會被瀏覽器當成 popup 攔截。
- */
-function openAltFillTab(): Window | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const tab = window.open('about:blank', '_blank');
-    if (!tab) return null;
-    try {
-      tab.opener = null;
-    } catch {
-      // 部分瀏覽器不允許改 opener；不影響後續導航。
-    }
-    try {
-      tab.document.write(
-        '<!doctype html><html lang="zh-HK"><head><meta charset="utf-8"><title>ALT Pilot</title></head>' +
-          '<body style="margin:0;padding:24px;font-family:system-ui,sans-serif;color:#0d1a2d">正在開啟平台…</body></html>',
-      );
-      tab.document.close();
-    } catch {
-      // 空白分頁仍可導航，忽略寫入失敗。
-    }
-    return tab;
-  } catch {
-    return null;
-  }
+  return runMatchesSiteRecord(run, site, { requireDomainMatch });
 }
 
 function ErrorBanner({ message, onRetry }: { message: string; onRetry: () => void }) {
@@ -366,6 +338,9 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const [syncPanelOpen, setSyncPanelOpen] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [handoffItems, setHandoffItems] = useState<AltFillHandoffItem[]>([]);
+  const [handoffOAuthProvider, setHandoffOAuthProvider] = useState<'framer' | 'shopify' | null>(null);
+  const [handoffMessage, setHandoffMessage] = useState('');
+  const [grokbotStatus, setGrokbotStatus] = useState<AltGrokbotStatusResponse | null>(null);
   const canManage = canManageAltPilot(user.role);
 
   const runIdRef = useRef<string | null>(null);
@@ -560,14 +535,16 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const latestRequestRef = useRef(0);
 
   const showLatestRunForSite = useCallback(
-    async (targetSiteId: string) => {
+    async (targetSiteId: string, options?: { requireDomainMatch?: boolean }) => {
       const site = sites.find((item) => item.id === targetSiteId);
       if (!site) return;
       const requestId = ++latestRequestRef.current;
       try {
         const rows = await listAltRuns(100);
         if (requestId !== latestRequestRef.current) return;
-        const matched = rows.filter((row) => runMatchesSite(row, site));
+        const matched = rows.filter((row) =>
+          runMatchesSite(row, site, Boolean(options?.requireDomainMatch)),
+        );
         const latest = matched.find((row) => row.generated_count > 0) || matched[0];
         if (latest) {
           if (latest.id !== runIdRef.current) await loadRun(latest.id);
@@ -591,8 +568,9 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     if (!first) return;
     openedForSiteRef.current = true;
     setSiteId(first.id);
-    if (first.domainUrl) setUrl(first.domainUrl);
-    void showLatestRunForSite(first.id);
+    const defaultUrl = resolveUrlOnSiteChange(first);
+    if (defaultUrl) setUrl(defaultUrl);
+    void showLatestRunForSite(first.id, { requireDomainMatch: true });
   }, [bootstrapLoading, sitesLoading, schemaMissing, sites, showLatestRunForSite]);
 
   useEffect(() => {
@@ -600,7 +578,8 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     const first = sites.find((site) => site.domainUrl) || sites[0];
     if (!first) return;
     setSiteId(first.id);
-    if (!url.trim() && first.domainUrl) setUrl(first.domainUrl);
+    const defaultUrl = resolveUrlOnSiteChange(first);
+    if (!url.trim() && defaultUrl) setUrl(defaultUrl);
   }, [sites, siteId, url]);
 
   useEffect(() => {
@@ -629,6 +608,24 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       cancelled = true;
     };
   }, [siteId, loadSiteTarget]);
+
+  useEffect(() => {
+    if (!siteId && !run?.id) {
+      setGrokbotStatus(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchGrokbotStatus({ site_id: siteId, run_id: run?.id })
+      .then((status) => {
+        if (!cancelled) setGrokbotStatus(status);
+      })
+      .catch(() => {
+        if (!cancelled) setGrokbotStatus(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [siteId, run?.id]);
 
   const mergeSuggestions = useCallback((incoming: AltSuggestionRow[]) => {
     if (incoming.length === 0) return;
@@ -667,12 +664,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     runMeta: run?.platform_meta ?? null,
     runPlatform: run?.platform ?? null,
   });
-  const previewFillTarget = resolveAltFillTarget({
-    platform: fillPlatform,
-    pageUrl: run?.page_url || '',
-    siteTarget: effectiveSiteTarget,
-    runMeta: run?.platform_meta ?? null,
-  });
   const buildHandoffItem = (
     suggestion: AltSuggestionRow,
     altOverride?: string,
@@ -709,50 +700,87 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     Boolean(effectiveSiteTarget?.sync_enabled) &&
     canManage;
 
-  const approveLabel =
-    previewFillTarget.kind === 'shopify_admin'
-      ? '批准並開啟 Shopify'
-      : previewFillTarget.kind === 'framer_editor'
-        ? canFillFramer
-          ? '填入 Framer'
-          : '批准並複製 ALT'
-        : '批准並複製 ALT';
+  const approveLabel = '批准並由 GrokBot 填入';
 
-  const fillFramerIds = async (ids: string[]) => {
-    if (!run || !effectiveSiteTarget) {
-      throw new Error('找不到 Framer 站點設定。');
+  const openHandoff = (
+    rowsToShow: AltSuggestionRow[],
+    provider: 'framer' | 'shopify' | null,
+    message: string,
+  ) => {
+    setHandoffItems(rowsToShow.map((row) => buildHandoffItem(row)));
+    setHandoffOAuthProvider(provider);
+    setHandoffMessage(message);
+    setHandoffOpen(true);
+  };
+
+  const runGrokbotFillIds = async (
+    ids: string[],
+    approvedRows: AltSuggestionRow[],
+    options?: { enqueueOffline?: boolean },
+  ) => {
+    if (!run || ids.length === 0) return;
+    const rowsForDialog =
+      approvedRows.length > 0
+        ? approvedRows
+        : suggestions.filter((row) => ids.includes(row.id));
+    try {
+      const res = await executeGrokbotFill({
+        run_id: run.id,
+        suggestion_ids: ids,
+        site_target_id: effectiveSiteTarget?.id,
+        publish: false,
+        enqueue_offline: options?.enqueueOffline,
+      });
+      if (res.status === 'succeeded' || res.status === 'queued') {
+        toast.success(res.message);
+        await refreshRun(run.id);
+        return;
+      }
+      if (res.status === 'partial') {
+        toast.warning(res.message);
+        await refreshRun(run.id);
+        return;
+      }
+      openHandoff(rowsForDialog, res.oauth_provider, res.message);
+      toast.info(res.message);
+    } catch (fillError) {
+      toast.error(altErrorMessage(fillError));
     }
-    const preflight = await preflightAltSync({
-      run_id: run.id,
-      site_target_id: effectiveSiteTarget.id,
-      suggestion_ids: ids,
-    });
-    if (!preflight.can_sync) {
-      throw new Error(preflight.blockers[0] || '沒有可寫入的 Framer 圖層。');
+  };
+
+  const handleCopyOAuthLink = async (provider: 'framer' | 'shopify') => {
+    try {
+      if (provider === 'framer') {
+        const started = await startFramerOAuth();
+        const copied = await copyTextToClipboard(started.authorization_url);
+        if (copied) toast.success('已複製 Framer OAuth 連結，請貼到本機 Chrome「Login」完成一次授權');
+        else toast.warning('已取得 Framer OAuth 連結，但剪貼簿被拒，請再試一次。');
+        return;
+      }
+      const shopDomain = (
+        effectiveSiteTarget?.shopify_shop_domain ||
+        run?.platform_meta?.shopify_shop_domain ||
+        grokbotStatus?.shopify_shop_domain ||
+        ''
+      ).trim();
+      if (!siteId || !shopDomain) {
+        toast.error('尚未設定 Shopify shop domain，無法產生 OAuth 連結。');
+        return;
+      }
+      const started = await startShopifyOAuth({ site_id: siteId, shop_domain: shopDomain });
+      const copied = await copyTextToClipboard(started.authorization_url);
+      if (copied) toast.success('已複製 Shopify OAuth 連結，請貼到本機 Chrome「Login」完成一次授權');
+      else toast.warning('已取得 Shopify OAuth 連結，但剪貼簿被拒，請再試一次。');
+    } catch (oauthError) {
+      toast.error(altErrorMessage(oauthError));
     }
-    const result = await runAltSync({
-      job_id: preflight.job_id,
-      confirm: true,
-      publish: false,
-    });
-    await refreshRun(run.id);
-    return result;
   };
 
   const openFramerFill = async (ids: string[]) => {
     if (ids.length === 0) return;
     setHandoffOpen(false);
-    try {
-      toast.info('正在填入 Framer…');
-      const result = await fillFramerIds(ids);
-      if (result.status === 'succeeded') {
-        toast.success(`已填入 ${result.summary.succeeded} 張 Framer ALT。`);
-      } else {
-        toast.warning(`Framer 填入 ${result.summary.succeeded}/${result.summary.total} 張，請檢查。`);
-      }
-    } catch (fillError) {
-      toast.error(altErrorMessage(fillError));
-    }
+    const matched = suggestions.filter((row) => ids.includes(row.id));
+    await runGrokbotFillIds(ids, matched);
   };
 
   const openInventoryRun = useCallback(
@@ -788,18 +816,24 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       setSiteId(nextSiteId);
       return;
     }
-    const previous = sites.find((site) => site.id === siteId);
     const next = sites.find((site) => site.id === nextSiteId);
     setSiteId(nextSiteId);
     setKeyword('');
-    if (next?.domainUrl && (!url.trim() || (previous?.domainUrl && sameHost(url, previous.domainUrl)))) {
-      setUrl(next.domainUrl);
-    }
-    void showLatestRunForSite(nextSiteId);
+    setError(null);
+    setVerifyResult(null);
+    setUrl(resolveUrlOnSiteChange(next));
+    clearDisplayedRun();
+    void showLatestRunForSite(nextSiteId, { requireDomainMatch: true });
   };
+
+  const handleUrlChange = useCallback((nextUrl: string) => {
+    latestRequestRef.current += 1;
+    setUrl(nextUrl);
+  }, []);
 
   const analyzeUrl = useCallback(
     async (rawUrl: string, siteOverride?: string) => {
+      latestRequestRef.current += 1;
       setAnalyzing(true);
       setError(null);
       setVerifyResult(null);
@@ -1059,81 +1093,24 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     if (!suggestion) return;
     const shouldOpen = options?.openFill !== false;
 
-    const useDirectFill = shouldOpen && canFillFramer;
-
-    // 先同步解析目標、複製 ALT、開空白分頁；這些都要在使用者點擊的
-    // user activation 內完成，否則 popup／clipboard 會被瀏覽器攔截。
-    const handoffItem = buildHandoffItem(suggestion, alt);
-    const copyPromise = copyTextToClipboard(handoffItem.alt);
-    const tab = shouldOpen && !useDirectFill && handoffItem.target.url ? openAltFillTab() : null;
-
     setBusyKey(id);
     try {
       const saved = await saveInlineAlt(id, alt);
-      if (!saved) {
-        tab?.close();
-        return;
-      }
+      if (!saved) return;
       const updated = await approveAltSuggestions([id], reviewerId);
       mergeSuggestions(updated);
       await refreshRun(suggestion.run_id);
 
       const approved = updated.find((row) => row.id === id) || saved;
-      const finalItem = buildHandoffItem(approved, alt);
-
       if (!shouldOpen) {
-        const copied = await copyPromise.catch(() => false);
+        const copied = await copyTextToClipboard(
+          buildAltCopyText(alt, approved.decorative),
+        ).catch(() => false);
         toast.success(copied ? '已批准並複製 ALT' : '已批准');
         return;
       }
-
-      if (useDirectFill) {
-        try {
-          toast.info('已批准；正在填入 Framer…');
-          const result = await fillFramerIds([id]);
-          if (result.status === 'succeeded') {
-            toast.success(`已批准並填入 ${result.summary.succeeded} 張 Framer ALT。`);
-          } else {
-            toast.warning(
-              `已批准；Framer 填入 ${result.summary.succeeded}/${result.summary.total} 張，請檢查。`,
-            );
-          }
-        } catch (fillError) {
-          toast.error(`已批准，但 Framer 填入失敗：${altErrorMessage(fillError)}`);
-        }
-        return;
-      }
-
-      if (tab && !tab.closed && finalItem.target.url) {
-        let navigated = false;
-        try {
-          tab.location.replace(finalItem.target.url);
-          navigated = true;
-        } catch {
-          // fall through to the handoff dialog
-        }
-        if (navigated) {
-          const copied = await copyPromise.catch(() => false);
-          toast.success(
-            copied
-              ? `已批准並複製 ALT；已開啟${finalItem.target.label}`
-              : `已批准並開啟${finalItem.target.label}；剪貼簿被拒，請手動複製`,
-          );
-          return;
-        }
-      }
-
-      tab?.close();
-      setHandoffItems([finalItem]);
-      setHandoffOpen(true);
-      const copied = await copyPromise.catch(() => false);
-      toast.success(
-        copied
-          ? '已批准並複製 ALT；請在交接視窗選擇要開啟的平台'
-          : '已批准；剪貼簿被拒，請在交接視窗手動複製',
-      );
+      await runGrokbotFillIds([id], [approved]);
     } catch (approveError) {
-      tab?.close();
       toast.error(altErrorMessage(approveError));
     } finally {
       setBusyKey(null);
@@ -1231,17 +1208,13 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       mergeSuggestions(updated);
       await refreshRun(targets[0].suggestion!.run_id);
       setSelected(new Set());
-      const handoff = updated.map((row) => buildHandoffItem(row));
-      if (handoff.length > 0) {
-        setHandoffItems(handoff);
-        setHandoffOpen(true);
+      if (updated.length > 0) {
+        await runGrokbotFillIds(approvedIds, updated);
       }
       if (skipped.length > 0) {
         toast.warning(
-          `已批准 ${updated.length} 張；${skipped.length} 張有硬性品質問題未批准：${skipped[0]}。請在交接視窗前往平台。`,
+          `已批准 ${updated.length} 張；${skipped.length} 張有硬性品質問題未批准：${skipped[0]}`,
         );
-      } else {
-        toast.success(`已批准 ${updated.length} 張；請在交接視窗前往平台貼上 ALT。`);
       }
     } catch (approveError) {
       toast.error(altErrorMessage(approveError));
@@ -1562,7 +1535,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
           siteId={siteId}
           onSiteIdChange={handleSiteChange}
           url={url}
-          onUrlChange={setUrl}
+          onUrlChange={handleUrlChange}
           onAnalyze={handleAnalyze}
           analyzing={analyzing}
           usage={usage}
@@ -1574,6 +1547,8 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
           }}
           disabled={Boolean(schemaMissing || (settings && !settings.enabled))}
           viewSwitch={viewTabs}
+          grokbotStatus={grokbotStatus}
+          onCopyOAuthLink={(provider) => void handleCopyOAuthLink(provider)}
         />
 
         <AltDiagnosticsPanel
@@ -1709,6 +1684,8 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
                     approvedSuggestionIds={approvedSuggestionIds}
                     canFillFramer={canFillFramer}
                     onFillFramer={openFramerFill}
+                    grokbotStatus={grokbotStatus}
+                    onCopyOAuthLink={(provider) => void handleCopyOAuthLink(provider)}
                     onSynced={() => {
                       if (run) void refreshRun(run.id);
                     }}
@@ -1756,6 +1733,16 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
           items={handoffItems}
           canFillFramer={canFillFramer}
           onFillFramer={openFramerFill}
+          oauthProvider={handoffOAuthProvider}
+          oauthMessage={handoffMessage}
+          onCopyOAuthLink={(provider) => void handleCopyOAuthLink(provider)}
+          onQueueForBridge={(ids) =>
+            void runGrokbotFillIds(
+              ids,
+              suggestions.filter((row) => ids.includes(row.id)),
+              { enqueueOffline: true },
+            )
+          }
         />
       </div>
     </TooltipProvider>

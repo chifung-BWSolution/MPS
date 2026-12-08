@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
-import { Activity, History, ScanSearch } from 'lucide-react';
+import { Activity, History, KeyRound, ScanSearch } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ModelUsagePill } from '@/components/tools-center/ModelUsagePill';
 import type { AltModelUsagePoint } from '@/lib/altModels.ts';
-import type { AltSettingsRow, AltUsageSummary } from '@/lib/altTypes.ts';
+import type { AltGrokbotStatusResponse, AltSettingsRow, AltUsageSummary } from '@/lib/altTypes.ts';
 import { formatAltQuota } from '@/lib/altQuota.ts';
 import type { WebsiteProfileFull } from '@/types/app';
 import { PageAnalyzeForm } from './PageAnalyzeForm';
@@ -25,6 +25,8 @@ export interface AltPilotHeaderProps {
   disabled?: boolean;
   /** 頁首右側最末的視圖切換，位置對齊熱點雷達的「立即抓取」 */
   viewSwitch?: ReactNode;
+  grokbotStatus?: AltGrokbotStatusResponse | null;
+  onCopyOAuthLink?: (provider: 'framer' | 'shopify') => void;
 }
 
 export function AltPilotHeader({
@@ -42,6 +44,8 @@ export function AltPilotHeader({
   onHistory,
   disabled = false,
   viewSwitch,
+  grokbotStatus = null,
+  onCopyOAuthLink,
 }: AltPilotHeaderProps) {
   return (
     <div className="sticky top-[48px] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 border-b border-[rgba(13,26,45,0.06)] bg-[#f5f8fc]/95 backdrop-blur-sm">
@@ -54,8 +58,64 @@ export function AltPilotHeader({
             <h1 className="text-[32px] font-bold leading-none tracking-tight">ALT Pilot</h1>
           </div>
           <p className="mt-1 text-[14px] text-muted-foreground">
-            用整頁文案與圖片畫面生成 ALT；批准後開平台填寫頁並自動複製 ALT。
+            用整頁文案與圖片畫面生成 ALT；批准後由 GrokBot 以最輕量方式填入平台。
           </p>
+          {grokbotStatus ? (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span
+                className={
+                  grokbotStatus.framer_connected
+                    ? 'inline-flex items-center rounded-full border border-teal-200 bg-white px-2 py-0.5 text-[10px] font-medium text-teal-700'
+                    : 'inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800'
+                }
+              >
+                Framer OAuth {grokbotStatus.framer_connected ? '已連線' : '未授權'}
+              </span>
+              <span
+                className={
+                  grokbotStatus.shopify_site_connected
+                    ? 'inline-flex items-center rounded-full border border-teal-200 bg-white px-2 py-0.5 text-[10px] font-medium text-teal-700'
+                    : 'inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800'
+                }
+              >
+                Shopify {grokbotStatus.shopify_site_connected ? '已連線' : '未授權'}
+              </span>
+              <span
+                className={
+                  grokbotStatus.worker_online
+                    ? 'inline-flex items-center rounded-full border border-teal-200 bg-white px-2 py-0.5 text-[10px] font-medium text-teal-700'
+                    : 'inline-flex items-center rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600'
+                }
+                title={grokbotStatus.profile_name ? `Chrome「${grokbotStatus.profile_name}」` : undefined}
+              >
+                本機 Chrome Bridge {grokbotStatus.worker_online ? '在線' : '離線'}
+              </span>
+              {onCopyOAuthLink && !grokbotStatus.framer_connected ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-6 gap-1 bg-white px-2 text-[10px]"
+                  onClick={() => onCopyOAuthLink('framer')}
+                >
+                  <KeyRound size={11} />
+                  複製 Framer OAuth
+                </Button>
+              ) : null}
+              {onCopyOAuthLink && !grokbotStatus.shopify_site_connected ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-6 gap-1 bg-white px-2 text-[10px]"
+                  onClick={() => onCopyOAuthLink('shopify')}
+                >
+                  <KeyRound size={11} />
+                  複製 Shopify OAuth
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

@@ -281,12 +281,24 @@ export function evaluateAlt(input: AltQualityInput): AltQualityResult {
         break;
       }
     }
-    if (keywordHits.size >= 3) {
+    const matchedKeywords = Array.from(keywordHits.keys());
+    const distinctKeywordHits = matchedKeywords.filter((kw) => {
+      const kwLower = kw.toLowerCase();
+      const kwHits = keywordHits.get(kw) || 0;
+      return !matchedKeywords.some((other) => {
+        if (other === kw) return false;
+        const otherLower = other.toLowerCase();
+        if (otherLower.length <= kwLower.length || !otherLower.includes(kwLower)) return false;
+        const otherHits = keywordHits.get(other) || 0;
+        return kwHits <= otherHits;
+      });
+    });
+    if (distinctKeywordHits.length >= 3) {
       addIssue(
         issues,
         'keyword_stuffing',
         'hard',
-        `ALT 塞入 ${keywordHits.size} 個不同候選關鍵字（${Array.from(keywordHits.keys()).join('、')}），屬於堆砌。`,
+        `ALT 塞入 ${distinctKeywordHits.length} 個不同候選關鍵字（${distinctKeywordHits.join('、')}），屬於堆砌。`,
       );
     }
 

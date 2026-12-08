@@ -142,18 +142,96 @@ function framerProjectOf(target: AltSiteTargetRow): { projectId: string; project
   };
 }
 
+async function resolveShopifySecret(
+  rawSecret: string,
+  fallbackShopDomain: string,
+): Promise<ShopifyAltConfig> {
+  const trimmed = rawSecret.trim();
+  if (!trimmed) {
+    throw new AltSyncRequestError("shopify_credential_missing", "Shopify Admin 憑證為空。", 400);
+  }
+  if (!trimmed.startsWith("{")) {
+    if (!fallbackShopDomain) {
+      throw new AltSyncRequestError(
+        "shopify_shop_missing",
+        "站點尚未設定 Shopify shop domain，無法同步。",
+        400,
+      );
+    }
+    return { shopDomain: fallbackShopDomain, token: trimmed };
+  }
+
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(trimmed) as Record<string, unknown>;
+  } catch (error) {
+    throw new AltSyncRequestError(
+      "shopify_credential_unreadable",
+      `Shopify 憑證 JSON 無法解析：${error instanceof Error ? error.message : String(error)}`,
+      400,
+    );
+  }
+
+  const storedShop = asString(parsed.shop)
+    .trim()
+    .replace(/^https?:\/\//i, "")
+    .replace(/\/+$/, "")
+    .split("/")[0] || "";
+  const shopDomain = fallbackShopDomain || storedShop;
+  if (!shopDomain) {
+    throw new AltSyncRequestError(
+      "shopify_shop_missing",
+      "站點與憑證皆缺少 Shopify shop domain（xxx.myshopify.com），無法同步。",
+      400,
+    );
+  }
+
+  const directToken = asString(parsed.token).trim();
+  if (directToken) {
+    return { shopDomain, token: directToken };
+  }
+
+  const clientId = asString(parsed.client_id).trim();
+  const clientSecret = asString(parsed.client_secret).trim();
+  if (!clientId || !clientSecret) {
+    throw new AltSyncRequestError(
+      "shopify_credential_missing",
+      "Shopify 憑證缺少 token 或 client_id／client_secret。",
+      400,
+    );
+  }
+
+  const body = new URLSearchParams({
+    grant_type: "client_credentials",
+    client_id: clientId,
+    client_secret: clientSecret,
+  });
+  const response = await fetch(`https://${shopDomain}/admin/oauth/access_token`, {
+    method: "POST",
+    signal: AbortSignal.timeout(15_000),
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Accept: "application/json",
+    },
+    body: body.toString(),
+  });
+  const payload = (await response.json().catch(() => ({}))) as { access_token?: string };
+  const exchangedToken = asString(payload?.access_token).trim();
+  if (!response.ok || !exchangedToken) {
+    throw new AltSyncRequestError(
+      "shopify_token_exchange_failed",
+      `Shopify client_credentials 換取權杖失敗（HTTP ${response.status}）。`,
+      400,
+    );
+  }
+  return { shopDomain, token: exchangedToken };
+}
+
 async function loadShopifyConfig(
   admin: SupabaseClient,
   target: AltSiteTargetRow,
 ): Promise<ShopifyAltConfig> {
-  const shopDomain = asString(target.shopify_shop_domain).trim();
-  if (!shopDomain) {
-    throw new AltSyncRequestError(
-      "shopify_shop_missing",
-      "站點尚未設定 Shopify shop domain，無法同步。",
-      400,
-    );
-  }
+  const targetShopDomain = asString(target.shopify_shop_domain).trim();
   if (!target.site_id) {
     throw new AltSyncRequestError(
       "shopify_site_missing",
@@ -171,7 +249,7 @@ async function loadShopifyConfig(
     if (isMissingTable(error)) {
       throw new AltSyncRequestError(
         "shopify_credential_missing",
-        "找不到 content_site_credentials，請先在站點設定 Shopify Admin token。",
+        "找不到 content_site_credentials，請先完成 Shopify OAuth 授權或設定憑證。",
         400,
       );
     }
@@ -181,13 +259,13 @@ async function loadShopifyConfig(
   if (!ciphertext) {
     throw new AltSyncRequestError(
       "shopify_credential_missing",
-      "尚未儲存 Shopify Admin token（content_site_credentials.kind = shopify_admin）。",
+      "尚未儲存 Shopify Admin 憑證，請複製 Shopify OAuth 授權連結到本機 Chrome 授權。",
       400,
     );
   }
+  let rawSecret = "";
   try {
-    const token = await unsealCredential(ciphertext);
-    return { shopDomain, token };
+    rawSecret = await unsealCredential(ciphertext);
   } catch (error) {
     throw new AltSyncRequestError(
       "shopify_credential_unreadable",
@@ -195,6 +273,7 @@ async function loadShopifyConfig(
       400,
     );
   }
+  return await resolveShopifySecret(rawSecret, targetShopDomain);
 }
 
 async function withFramerProject<T>(

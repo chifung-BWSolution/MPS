@@ -159,12 +159,12 @@ export function PageSummaryCard({
             }`}
             title={
               directFillEnabled
-                ? '批准後會直接寫入這個站點的 ALT，不需要另外貼上。'
-                : '這個站點尚未對應可寫入的 Framer project，批准只會複製 ALT。'
+                ? '此站 Framer 已可雲端直填。批准後仍由 GrokBot 選擇最輕量路徑。'
+                : '批准後由 GrokBot 填入；未授權時會引導 OAuth，或排入本機 Chrome Bridge。'
             }
           >
             {directFillEnabled ? <CheckCircle2 size={11} /> : <Ban size={11} />}
-            {directFillEnabled ? '此站已開通直接填寫 ALT' : '此站未開通直接填寫'}
+            {directFillEnabled ? 'Framer 已可雲端直填' : 'GrokBot 填入（未直連）'}
           </span>
 
           <Button

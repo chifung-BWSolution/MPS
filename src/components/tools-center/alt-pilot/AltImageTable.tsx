@@ -74,8 +74,8 @@ export function AltImageTable({
         <div>
           <h2 className="text-[15px] font-semibold text-[#0d1a2d]">圖片與 ALT</h2>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
-            批准時會複製 ALT 並開平台填寫頁；裝飾圖會建議{' '}
-            <code className="rounded bg-[#f5f8fc] px-1">alt=""</code>。也可逐張複製或匯出。
+            生成時由 GrokBot 分析圖片主題並採集 Google「其他人也在搜」外部關鍵詞融入建議 ALT；批准時由 GrokBot 自動執行最輕量填入（裝飾圖建議{' '}
+            <code className="rounded bg-[#f5f8fc] px-1">alt=""</code>）。
           </p>
         </div>
 
@@ -97,10 +97,10 @@ export function AltImageTable({
             className="h-8 gap-1.5 bg-white px-3 text-[12px]"
             onClick={onApproveSelected}
             disabled={generating || bulkBusy || generatableSelected.length === 0}
-            title="批准後會複製 ALT 並開啟平台填寫頁；批次批准只開一個交接視窗"
+            title="批次批准後交由 GrokBot 一次執行最輕量填入（OAuth API 優先，其餘走本機 Chrome Bridge）"
           >
             {bulkBusy ? <Loader2 size={13} className="animate-spin" /> : null}
-            填入選取（{generatableSelected.length}）
+            GrokBot 填入選取（{generatableSelected.length}）
           </Button>
           <Button
             type="button"
@@ -118,7 +118,7 @@ export function AltImageTable({
       {generating ? (
         <div className="border-b border-border bg-[#f0fdfa] px-4 py-2">
           <div className="mb-1 flex items-center justify-between text-[11px] text-teal-800">
-            <span>正在生成 ALT，已完成的圖片會即時出現。</span>
+            <span>GrokBot 正在採集 Google「其他人也在搜」關鍵詞並批次生成建議 ALT…</span>
             <span>
               {progress ? `${progress.done}/${progress.total}` : '準備中…'}
             </span>

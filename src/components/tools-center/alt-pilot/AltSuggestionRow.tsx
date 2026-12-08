@@ -284,8 +284,8 @@ export function AltSuggestionRow({
                     ? '有硬性品質問題，修正後才可批准'
                     : generated && (Boolean(draft.trim()) || Boolean(savedAlt) || Boolean(suggestion?.decorative))
                       ? directFillEnabled
-                        ? '填入：批准後直接寫入 Framer ALT'
-                        : '批准並複製 ALT（此站未開通直接填寫）'
+                        ? 'GrokBot 批准並自動填入（Shift+點擊僅批准）'
+                        : '批准並由 GrokBot 填入（若未授權將顯示 OAuth 連結）'
                       : '尚未生成，不能批准'
               }
               onClick={(event) => onApprove(draft.trim() || savedAlt, { openFill: !event.shiftKey })}

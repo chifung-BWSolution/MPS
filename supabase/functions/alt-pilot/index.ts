@@ -86,6 +86,8 @@ import {
 } from "./guard.ts";
 import { rendererConfigured, renderPage } from "./renderer.ts";
 import { AltProviderError, generateVision, type ProviderResult } from "./providers.ts";
+import { runGrokbotSeoBatch } from "./grokbotSeo.ts";
+import { executeGrokbotFill, getGrokbotStatus, getGrokbotTask } from "./grokbotFill.ts";
 import { buildLocalEvidence, normalizeLocalEvidenceList } from "../../../src/lib/altEvidence.ts";
 import {
   AltSyncRequestError,
@@ -1754,70 +1756,149 @@ async function handleGenerate(admin: DbClient, body: Record<string, unknown>) {
   const errors: Array<{ image_url: string; image_key?: string; code: string; error: string }> = [];
   const imageCache = new Map<string, { mimeType: string; base64: string; hash: string }>();
 
+  const pendingImages: AltImageCandidate[] = [];
   for (const image of images) {
     const previous = existingByKey.get(image.imageKey);
     if (previous?.status === "approved") {
       results.push(previous);
       continue;
     }
+    pendingImages.push(image);
+  }
 
-    if (isAltQuotaExceeded(usage.calls, usage.limit)) {
+  let externalSeoSummary: {
+    cache_hits: number;
+    live_searches: number;
+    related_keywords: string[];
+  } = { cache_hits: 0, live_searches: 0, related_keywords: [] };
+
+  if (pendingImages.length > 0) {
+    const hasNonDecorative = pendingImages.some((img) => !img.decorative);
+    if (hasNonDecorative && isAltQuotaExceeded(usage.calls, usage.limit)) {
+      const firstBlocked = pendingImages.find((img) => !img.decorative) || pendingImages[0]!;
       errors.push({
-        image_url: image.url,
-        image_key: image.imageKey,
+        image_url: firstBlocked.url,
+        image_key: firstBlocked.imageKey,
         code: "quota_exceeded",
         error: "今日 ALT 生成次數已達上限。",
       });
-      break;
-    }
-
-    try {
-      const generated = await generateForImage({
-        admin,
-        run,
-        image,
-        settings,
-        context,
-        existingAlts: existingAlts(existing, image.imageKey),
-        usage,
-        imageCache,
-      });
-      const suggestion = await upsertGeneratedSuggestion({
-        admin,
-        run,
-        image,
-        keyword,
-        keywordCandidates,
-        pageEvidence,
-        generated,
-      });
-      results.push(suggestion);
-    } catch (error) {
-      const code = error instanceof AltRequestError
-        ? error.code
-        : error instanceof AltFetchError
-          ? error.code
-          : error instanceof AltProviderError
-            ? error.code
-            : error instanceof AltModelParseError
-              ? error.code
-              : "generate_failed";
-      const message = error instanceof Error ? error.message : String(error);
+    } else {
       try {
-        const failed = await upsertFailedSuggestion({
+        const page = pageFromRun(run);
+        const batchOutcome = await runGrokbotSeoBatch({
           admin,
-          run,
-          image,
-          keyword,
-          code,
-          message,
+          page,
+          images: pendingImages,
+          settings,
+          primaryKeyword: keyword,
+          baseKeywordCandidates: keywordCandidates,
+          siteVocabulary: context.vocabulary,
+          existingAlts: existing
+            .filter((row) => row.status !== "rejected")
+            .map((row) => normalizeWhitespace(row.final_alt || row.suggested_alt))
+            .filter(Boolean),
         });
-        results.push(failed);
-      } catch (insertError) {
-        console.error("[alt-pilot] failed suggestion insert", insertError);
+
+        for (const llmResult of batchOutcome.llmResults) {
+          usage.calls += 1;
+          await recordUsage(admin, run.id, null, llmResult);
+        }
+
+        externalSeoSummary = {
+          cache_hits: batchOutcome.externalSeo.cacheHits,
+          live_searches: batchOutcome.externalSeo.liveSearches,
+          related_keywords: batchOutcome.externalSeo.relatedKeywords,
+        };
+
+        for (const item of batchOutcome.items) {
+          const generated: GeneratedImageResult = {
+            draft: item.draft,
+            result: {
+              text: "",
+              provider: item.provider as ProviderResult["provider"],
+              model: item.model,
+              tokensIn: 0,
+              tokensOut: 0,
+              costUsd: 0,
+            },
+            imageHash: "",
+            issues: item.issues,
+            risk: item.risk,
+          };
+          const suggestion = await upsertGeneratedSuggestion({
+            admin,
+            run,
+            image: item.image,
+            keyword,
+            keywordCandidates: item.keywordCandidates,
+            pageEvidence,
+            generated,
+          });
+          results.push(suggestion);
+        }
+      } catch (batchError) {
+        // 批次失敗時自動退回單張容錯重試，避免單張異常拖垮整批
+        for (const image of pendingImages) {
+          if (isAltQuotaExceeded(usage.calls, usage.limit)) {
+            errors.push({
+              image_url: image.url,
+              image_key: image.imageKey,
+              code: "quota_exceeded",
+              error: "今日 ALT 生成次數已達上限。",
+            });
+            break;
+          }
+          try {
+            const generated = await generateForImage({
+              admin,
+              run,
+              image,
+              settings,
+              context,
+              existingAlts: existingAlts(existing, image.imageKey),
+              usage,
+              imageCache,
+            });
+            const suggestion = await upsertGeneratedSuggestion({
+              admin,
+              run,
+              image,
+              keyword,
+              keywordCandidates,
+              pageEvidence,
+              generated,
+            });
+            results.push(suggestion);
+          } catch (error) {
+            const code = error instanceof AltRequestError
+              ? error.code
+              : error instanceof AltFetchError
+                ? error.code
+                : error instanceof AltProviderError
+                  ? error.code
+                  : error instanceof AltModelParseError
+                    ? error.code
+                    : "generate_failed";
+            const message = error instanceof Error ? error.message : String(error);
+            try {
+              const failed = await upsertFailedSuggestion({
+                admin,
+                run,
+                image,
+                keyword,
+                code,
+                message,
+              });
+              results.push(failed);
+            } catch (insertError) {
+              console.error("[alt-pilot] failed suggestion insert", insertError);
+            }
+            errors.push({ image_url: image.url, image_key: image.imageKey, code, error: message });
+            if (code === "quota_exceeded") break;
+          }
+        }
+        console.warn("[alt-pilot] grokbot batch fallback used:", batchError instanceof Error ? batchError.message : batchError);
       }
-      errors.push({ image_url: image.url, image_key: image.imageKey, code, error: message });
-      if (code === "quota_exceeded") break;
     }
   }
 
@@ -1827,6 +1908,7 @@ async function handleGenerate(admin: DbClient, body: Record<string, unknown>) {
     suggestions: results,
     errors,
     usage: await usageSummary(admin, settings),
+    external_seo: externalSeoSummary,
   };
 }
 
@@ -1919,16 +2001,60 @@ async function handleRegenerate(admin: DbClient, body: Record<string, unknown>) 
   const imageCache = new Map<string, { mimeType: string; base64: string; hash: string }>();
 
   try {
-    const generated = await generateForImage({
-      admin,
-      run,
-      image,
-      settings,
-      context,
-      existingAlts: existingAlts(existing, image.imageKey),
-      usage,
-      imageCache,
-    });
+    if (!image.decorative && isAltQuotaExceeded(usage.calls, usage.limit)) {
+      throw new AltRequestError("quota_exceeded", "今日 ALT 生成次數已達上限。", 429);
+    }
+
+    let generated: GeneratedImageResult;
+    let effectiveCandidates = keywordCandidates;
+
+    try {
+      const batchOutcome = await runGrokbotSeoBatch({
+        admin,
+        page: pageFromRun(run),
+        images: [image],
+        settings,
+        primaryKeyword: keyword,
+        baseKeywordCandidates: keywordCandidates,
+        siteVocabulary: context.vocabulary,
+        existingAlts: existingAlts(existing, image.imageKey),
+      });
+      for (const llmResult of batchOutcome.llmResults) {
+        usage.calls += 1;
+        await recordUsage(admin, run.id, suggestionId, llmResult);
+      }
+      const item = batchOutcome.items[0];
+      if (!item) throw new AltModelParseError("GrokBot 未回傳重生成結果");
+      effectiveCandidates = item.keywordCandidates;
+      generated = {
+        draft: item.draft,
+        result: {
+          text: "",
+          provider: item.provider as ProviderResult["provider"],
+          model: item.model,
+          tokensIn: 0,
+          tokensOut: 0,
+          costUsd: 0,
+        },
+        imageHash: "",
+        issues: item.issues,
+        risk: item.risk,
+      };
+    } catch (grokError) {
+      if (grokError instanceof AltRequestError && grokError.code === "quota_exceeded") {
+        throw grokError;
+      }
+      generated = await generateForImage({
+        admin,
+        run,
+        image,
+        settings,
+        context,
+        existingAlts: existingAlts(existing, image.imageKey),
+        usage,
+        imageCache,
+      });
+    }
 
     const { data: updated, error: updateError } = await admin
       .from("alt_suggestions")
@@ -1937,7 +2063,7 @@ async function handleRegenerate(admin: DbClient, body: Record<string, unknown>) 
           image,
           generated,
           keyword,
-          keywordCandidates,
+          keywordCandidates: effectiveCandidates,
           pageEvidence,
         }),
       )
@@ -2377,6 +2503,38 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({
         ok: true,
         data: await handlePluginCreateTask(admin, body, auth.appUserId, auth.appRoleTag),
+      });
+    }
+    if (action === "grokbot_status") {
+      return jsonResponse({
+        ok: true,
+        data: await getGrokbotStatus(admin, {
+          siteId: asString(body.site_id) || null,
+          runId: asString(body.run_id) || null,
+        }),
+      });
+    }
+    if (action === "grokbot_fill") {
+      const suggestionIds = Array.isArray(body.suggestion_ids)
+        ? body.suggestion_ids.map((id) => asString(id)).filter(Boolean)
+        : [];
+      return jsonResponse({
+        ok: true,
+        data: await executeGrokbotFill(admin, {
+          runId: asString(body.run_id).trim(),
+          suggestionIds,
+          siteTargetId: asString(body.site_target_id).trim() || undefined,
+          publish: body.publish === true,
+          enqueueOffline: body.enqueue_offline === true,
+          appUserId: auth.appUserId,
+          roleTag: auth.appRoleTag,
+        }),
+      });
+    }
+    if (action === "grokbot_task") {
+      return jsonResponse({
+        ok: true,
+        data: { task: await getGrokbotTask(admin, asString(body.task_id).trim()) },
       });
     }
 

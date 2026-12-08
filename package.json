@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc ; vite build",
-    "build-no-errors": "tsc ; vite build",
+    "build": "node scripts/run-app-build.mjs",
+    "build-no-errors": "node scripts/run-app-build.mjs",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview",
     "types:supabase": "npx supabase gen types typescript --project-id kwcevjcmdjadhrygjyfp > src/types/supabase.ts",
@@ -26,7 +26,9 @@
     "radar:test": "node scripts/run-seo-radar-test.ts",
     "hotspot:test": "node scripts/run-hotspot-radar-test.ts",
     "tool-result-route:test": "node scripts/run-tool-result-route-test.ts",
-    "alt-fill-target:test": "node scripts/run-alt-fill-target-test.ts"
+    "alt-fill-target:test": "node scripts/run-alt-fill-target-test.ts",
+    "alt-grokbot:test": "node scripts/run-alt-grokbot-test.ts",
+    "grokbot:bridge": "node scripts/grokbot-bridge/index.mjs"
   },
   "dependencies": {
     "@hello-pangea/dnd": "^18.0.1",

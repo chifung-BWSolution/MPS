@@ -11,6 +11,7 @@
  */
 
 import type {
+  AltGrokbotFillRoute,
   AltPlatform,
   AltPlatformMeta,
   AltRunRow,
@@ -345,4 +346,77 @@ export function buildAltHandoffTsv(items: readonly AltFillHandoffItem[]): string
         `${item.filename.replace(/[\t\r\n]+/g, ' ')}\t${item.alt.replace(/[\t\r\n]+/g, ' ')}`,
     )
     .join('\n');
+}
+
+export interface GrokbotFillRouteDecision {
+  route: AltGrokbotFillRoute;
+  oauthProvider: 'framer' | 'shopify' | null;
+  reason: string;
+}
+
+/**
+ * 決定「批准／填入」的最輕量執行路由：
+ *   1) Framer OAuth MCP 直填（1–2 秒、0 瀏覽器 Token）
+ *   2) Shopify OAuth / Admin API 直填（1–2 秒、0 瀏覽器 Token）
+ *   3) 本機 Chrome "Login" Bridge 佇列（開一次後台批次填入）
+ *   4) OAuth 授權引導 / 降級交接視窗
+ */
+export function resolveGrokbotFillRoute(input: {
+  platform: AltPlatform;
+  framerProjectConfigured: boolean;
+  framerConnected: boolean;
+  shopifyShopConfigured: boolean;
+  shopifyCredentialConnected: boolean;
+  workerOnline: boolean;
+  enqueueOffline?: boolean;
+}): GrokbotFillRouteDecision {
+  if (input.platform === 'framer' && input.framerProjectConfigured && input.framerConnected) {
+    return {
+      route: 'framer_oauth_mcp',
+      oauthProvider: null,
+      reason: 'Framer OAuth 已連線，走雲端 MCP 秒級直填。',
+    };
+  }
+  if (input.platform === 'shopify' && input.shopifyShopConfigured && input.shopifyCredentialConnected) {
+    return {
+      route: 'shopify_oauth_api',
+      oauthProvider: null,
+      reason: 'Shopify Admin 憑證已就緒，走雲端 GraphQL API 秒級直填。',
+    };
+  }
+  if (input.workerOnline || input.enqueueOffline) {
+    return {
+      route: 'chrome_login_bridge',
+      oauthProvider:
+        input.platform === 'framer' && !input.framerConnected
+          ? 'framer'
+          : input.platform === 'shopify' && !input.shopifyCredentialConnected
+            ? 'shopify'
+            : null,
+      reason: input.workerOnline
+        ? '已派發至本機 Chrome "Login" Bridge 批次填入。'
+        : '已排入 GrokBot 佇列，等待本機 Chrome "Login" Bridge 認領。',
+    };
+  }
+  if (input.platform === 'framer') {
+    return {
+      route: 'handoff_fallback',
+      oauthProvider: 'framer',
+      reason: input.framerConnected
+        ? '站點尚未填寫 Framer project ID／URL，請先設定或啟動本機 Chrome Bridge。'
+        : '尚未完成 Framer OAuth 授權；請複製授權連結貼到本機 Chrome "Login" 一次授權。',
+    };
+  }
+  if (input.platform === 'shopify') {
+    return {
+      route: 'handoff_fallback',
+      oauthProvider: 'shopify',
+      reason: '尚未完成 Shopify 授權；請複製 Shopify OAuth 連結貼到本機 Chrome "Login" 授權，或啟動本機 Bridge。',
+    };
+  }
+  return {
+    route: 'handoff_fallback',
+    oauthProvider: null,
+    reason: '本機 Chrome "Login" Bridge 目前離線；請執行 npm run grokbot:bridge 或使用手動交接複製。',
+  };
 }

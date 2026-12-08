@@ -418,6 +418,12 @@ export interface AltGenerateResponse {
   suggestions: AltSuggestionRow[];
   errors: Array<{ image_url: string; image_key?: string; code: string; error: string }>;
   usage: AltUsageSummary;
+  /** GrokBot 外部搜尋摘要（命中快取數、新搜尋數、發現的外部關鍵詞）。 */
+  external_seo?: {
+    cache_hits: number;
+    live_searches: number;
+    related_keywords: string[];
+  };
 }
 
 export interface AltAnalyzeResponse {
@@ -816,3 +822,121 @@ export function emptyAltImageCandidate(overrides: Partial<AltImageCandidate> = {
     ...overrides,
   };
 }
+
+// ---------------------------------------------------------------------------
+// GrokBot（外部 Google「其他人也在搜」SEO 關鍵詞 + 統一輕量自動填入）
+// ---------------------------------------------------------------------------
+
+export const ALT_GROKBOT_KEYWORD_SOURCE = 'grokbot_google_related';
+export const ALT_GROKBOT_MIGRATION_FILE = '20261208143000_alt_grokbot.sql';
+
+export type AltGrokbotTaskKind = 'generate_alt' | 'fill_alt';
+export type AltGrokbotTaskStatus =
+  | 'pending'
+  | 'running'
+  | 'succeeded'
+  | 'partial'
+  | 'failed'
+  | 'cancelled';
+
+export type AltGrokbotFillRoute =
+  | 'framer_oauth_mcp'
+  | 'shopify_oauth_api'
+  | 'chrome_login_bridge'
+  | 'handoff_fallback';
+
+export interface AltKeywordResearchCacheRow {
+  normalized_seed: string;
+  lang: string;
+  region: string;
+  seed_query: string;
+  related_keywords: string[];
+  source: string;
+  created_at: string;
+  updated_at: string;
+  expires_at: string;
+}
+
+export interface AltGrokbotFillItemPayload {
+  suggestion_id: string;
+  image_key: string;
+  image_url: string;
+  filename: string;
+  dom_path: string;
+  before_alt: string;
+  after_alt: string;
+  decorative: boolean;
+  idempotency_key: string;
+}
+
+export interface AltGrokbotFillTaskPayload {
+  platform: AltPlatform;
+  site_id: string | null;
+  site_url: string;
+  admin_url: string;
+  page_url: string;
+  publish: boolean;
+  items: AltGrokbotFillItemPayload[];
+}
+
+export interface AltGrokbotFillItemResult {
+  suggestion_id: string;
+  image_key: string;
+  status: 'synced' | 'queued' | 'conflict' | 'failed';
+  note: string;
+  external_object_id?: string;
+}
+
+export interface AltGrokbotFillResponse {
+  route: AltGrokbotFillRoute;
+  platform: AltPlatform;
+  status: 'succeeded' | 'partial' | 'queued' | 'oauth_required' | 'failed';
+  task_id: string | null;
+  job_id: string | null;
+  oauth_provider: 'framer' | 'shopify' | null;
+  oauth_url: string | null;
+  worker_online: boolean;
+  summary: {
+    total: number;
+    synced: number;
+    queued: number;
+    conflict: number;
+    failed: number;
+  };
+  results: AltGrokbotFillItemResult[];
+  message: string;
+}
+
+export interface AltGrokbotTaskRow {
+  id: string;
+  kind: AltGrokbotTaskKind;
+  run_id: string | null;
+  site_id: string | null;
+  site_target_id: string | null;
+  platform: AltPlatform;
+  page_url: string;
+  status: AltGrokbotTaskStatus;
+  idempotency_key: string;
+  payload: Record<string, unknown>;
+  result: Record<string, unknown> | null;
+  progress: { done: number; total: number };
+  error: string | null;
+  worker_id: string | null;
+  created_by: string | null;
+  claimed_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AltGrokbotStatusResponse {
+  worker_online: boolean;
+  worker_id: string;
+  profile_name: string;
+  last_seen_at: string;
+  framer_connected: boolean;
+  shopify_oauth_configured: boolean;
+  shopify_site_connected: boolean;
+  shopify_shop_domain: string;
+}
+

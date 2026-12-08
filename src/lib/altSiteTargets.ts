@@ -16,6 +16,53 @@ export interface AltSiteLike {
 }
 
 /**
+ * 將站點主檔的 `domainUrl` 正規化為可直接填入網址框的預設 URL（補齊 https://）。
+ */
+export function formatSiteDefaultUrl(rawDomainUrl?: string | null): string {
+  const trimmed = String(rawDomainUrl || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return '';
+  return `https://${trimmed.replace(/^\/+/, '')}`;
+}
+
+/**
+ * 下拉選單主動切換站點時，右側網址框應無條件同步為新站點的預設網址（不再受舊網址網域限制）。
+ */
+export function resolveUrlOnSiteChange(nextSite?: Pick<AltSiteLike, 'domainUrl'> | null): string {
+  return formatSiteDefaultUrl(nextSite?.domainUrl);
+}
+
+/**
+ * 判斷歷史分析紀錄是否屬於指定站點：
+ * - 若紀錄已明確綁定其他 `site_id`，絕不跨站誤配
+ * - 若設定 `requireDomainMatch`，歷史紀錄的網域也必須屬於該站點（防止舊髒資料反覆覆蓋新站點網址）
+ */
+export function runMatchesSiteRecord(
+  run: { site_id?: string | null; page_host?: string | null; page_url: string },
+  site: { id: string; domainUrl?: string },
+  options?: { requireDomainMatch?: boolean; allowedHosts?: readonly string[] },
+): boolean {
+  if (run.site_id && run.site_id !== site.id) return false;
+
+  const siteHost = hostOf(site.domainUrl || '');
+  const runHost = normalizeHost(run.page_host || '') || hostOf(run.page_url);
+  const extraHosts = normalizeHostList(options?.allowedHosts || []);
+  const candidateHosts = siteHost ? [siteHost, ...extraHosts] : extraHosts;
+  const domainMatched =
+    candidateHosts.length > 0 &&
+    Boolean(runHost) &&
+    candidateHosts.some((allowed) => hostMatches(runHost, allowed));
+
+  if (options?.requireDomainMatch && candidateHosts.length > 0) {
+    return domainMatched;
+  }
+
+  if (run.site_id && run.site_id === site.id) return true;
+  return domainMatched;
+}
+
+/**
  * 由頁面 URL 找對應站點（取最長網域）。下拉選單可能停在上一個站點，
  * 但分析／批次都應以 URL 為準，避免「貼了 A 站 URL 卻被 B 站白名單擋住」。
  */

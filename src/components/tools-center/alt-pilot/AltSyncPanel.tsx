@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   CloudUpload,
+  KeyRound,
   Loader2,
   RefreshCw,
   ShieldCheck,
@@ -24,6 +25,7 @@ import {
   ALT_PUBLIC_VERIFY_LABELS,
   ALT_READBACK_STATUS_LABELS,
   ALT_SYNC_STATUS_LABELS,
+  type AltGrokbotStatusResponse,
   type AltPlatform,
   type AltPreflightResult,
   type AltRunRow,
@@ -52,6 +54,8 @@ export interface AltSyncPanelProps {
   approvedSuggestionIds?: string[];
   canFillFramer?: boolean;
   onFillFramer?: (suggestionIds: string[]) => void;
+  grokbotStatus?: AltGrokbotStatusResponse | null;
+  onCopyOAuthLink?: (provider: 'framer' | 'shopify') => void;
   /** 同步或驗證後重新載入 suggestions，讓 Drawer 的 sync_status 保持最新。 */
   onSynced?: () => void;
 }
@@ -89,6 +93,8 @@ export function AltSyncPanel({
   approvedSuggestionIds = [],
   canFillFramer = false,
   onFillFramer,
+  grokbotStatus = null,
+  onCopyOAuthLink,
   onSynced,
 }: AltSyncPanelProps) {
   const [preflight, setPreflight] = useState<AltPreflightResult | null>(null);
@@ -282,26 +288,26 @@ export function AltSyncPanel({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {canFillFramer && onFillFramer ? (
+          {onFillFramer ? (
             <Button
               type="button"
               variant="outline"
               size="sm"
               className="h-8 gap-1.5 border-teal-200 bg-[#f0fdfa] text-[12px] text-teal-800 hover:bg-teal-50"
               onClick={() => onFillFramer(approvedSuggestionIds)}
-              disabled={!canManage || approvedSuggestionIds.length === 0 || !targetReady || Boolean(busy)}
+              disabled={!canManage || approvedSuggestionIds.length === 0 || Boolean(busy)}
               title={
                 !canManage
-                  ? '只有管理人員可以寫入 Framer'
-                  : !targetReady
-                    ? readiness.reasons[0] || '站點尚未開啟填入'
-                    : approvedSuggestionIds.length === 0
-                      ? '先批准至少一張 ALT'
-                      : '寫入 Framer 專案；完成後請在 Framer 檢查'
+                  ? '只有管理人員可以交給 GrokBot 寫入'
+                  : approvedSuggestionIds.length === 0
+                    ? '先批准至少一張 ALT'
+                    : canFillFramer
+                      ? 'Framer 專案已設定，GrokBot 會優先走雲端直填'
+                      : '已授權走雲端秒填；其餘排入本機 Chrome Login Bridge 或引導 OAuth'
               }
             >
               <ShieldCheck size={13} />
-              填入 Framer
+              GrokBot 填入
             </Button>
           ) : null}
           <Button
@@ -351,6 +357,39 @@ export function AltSyncPanel({
       </div>
 
       <div className="space-y-3 px-4 py-3">
+        {grokbotStatus ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-muted-foreground">GrokBot</span>
+            <StatusBadge ok={grokbotStatus.framer_connected} label={grokbotStatus.framer_connected ? 'Framer 已連線' : 'Framer 未授權'} />
+            <StatusBadge ok={grokbotStatus.shopify_site_connected} label={grokbotStatus.shopify_site_connected ? 'Shopify 已連線' : 'Shopify 未授權'} />
+            <StatusBadge ok={grokbotStatus.worker_online} label={grokbotStatus.worker_online ? 'Chrome Bridge 在線' : 'Chrome Bridge 離線'} />
+            {onCopyOAuthLink && !grokbotStatus.framer_connected ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1 bg-white px-2 text-[11px]"
+                onClick={() => onCopyOAuthLink('framer')}
+              >
+                <KeyRound size={11} />
+                複製 Framer OAuth
+              </Button>
+            ) : null}
+            {onCopyOAuthLink && !grokbotStatus.shopify_site_connected ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1 bg-white px-2 text-[11px]"
+                onClick={() => onCopyOAuthLink('shopify')}
+              >
+                <KeyRound size={11} />
+                複製 Shopify OAuth
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+
         {!schemaReady ? (
           <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
             同步資料表尚未建立；請先執行 migration 20261204190000_alt_pilot_v2_sync.sql（未經批准不會自動執行）。

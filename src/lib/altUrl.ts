@@ -14,8 +14,15 @@ export function normalizeHost(host: string): string {
 }
 
 export function hostOf(rawUrl: string): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed || /\s/.test(trimmed) || trimmed.startsWith('/')) return '';
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed);
+  if (hasScheme && !/^https?:\/\//i.test(trimmed)) return '';
+  const candidate = hasScheme ? trimmed : `https://${trimmed.replace(/^\/+/, '')}`;
   try {
-    return normalizeHost(new URL(rawUrl).hostname);
+    const hostname = normalizeHost(new URL(candidate).hostname);
+    if (!hasScheme && !hostname.includes('.') && hostname !== 'localhost') return '';
+    return hostname;
   } catch {
     return '';
   }

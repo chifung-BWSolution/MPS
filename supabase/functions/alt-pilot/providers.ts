@@ -28,9 +28,18 @@ export interface VisionRequest {
   fallbackModel: string;
 }
 
+export interface BatchVisionRequest {
+  system: string;
+  user: string;
+  imageUrls: string[];
+  model: string;
+  fallbackModel: string;
+  enableLiveSearch?: boolean;
+}
+
 export interface ProviderResult {
   text: string;
-  provider: 'gemini' | 'grok' | 'deepseek';
+  provider: 'grokbot' | 'gemini' | 'grok' | 'deepseek';
   model: string;
   tokensIn: number;
   tokensOut: number;
@@ -423,5 +432,238 @@ export async function generateVision(request: VisionRequest): Promise<ProviderRe
   throw new AltProviderError(
     'provider_error',
     errors.length > 0 ? errors.join('；') : '沒有可用的 LLM provider',
+  );
+}
+
+const BATCH_GROK_MAX_TOKENS = 1800;
+
+async function callGrokBatch(request: BatchVisionRequest): Promise<ProviderResult> {
+  const apiKey = (Deno.env.get('XAI_API_KEY') || Deno.env.get('GROK_API_KEY') || '').trim();
+  if (!apiKey) throw new AltProviderError('provider_not_configured', 'XAI_API_KEY 未設定', 503);
+
+  const model = resolveAltGrokModel(
+    (Deno.env.get('GROK_MODEL') || '').trim() ||
+      pickProviderModel('grok', request.model, request.fallbackModel, DEFAULT_GROK_MODEL),
+  );
+
+  const validUrls = (request.imageUrls || [])
+    .map((url) => String(url || '').trim())
+    .filter((url) => /^https:\/\//i.test(url))
+    .slice(0, 6);
+
+  const sendOnce = async (opts: { includeImages: boolean; includeSearch: boolean }): Promise<Response> => {
+    const userContent =
+      opts.includeImages && validUrls.length > 0
+        ? [
+            { type: 'text', text: request.user },
+            ...validUrls.map((url) => ({
+              type: 'image_url',
+              image_url: { url, detail: 'low' },
+            })),
+          ]
+        : request.user;
+
+    const bodyPayload: Record<string, unknown> = {
+      model,
+      temperature: 0.25,
+      reasoning_effort: 'low',
+      max_tokens: BATCH_GROK_MAX_TOKENS,
+      messages: [
+        { role: 'system', content: request.system },
+        { role: 'user', content: userContent },
+      ],
+    };
+    if (opts.includeSearch) {
+      bodyPayload.search_parameters = {
+        mode: 'auto',
+        max_search_results: 5,
+      };
+    }
+
+    return await fetchWithAiUsage(
+      'https://api.x.ai/v1/chat/completions',
+      {
+        method: 'POST',
+        signal: AbortSignal.timeout(60_000),
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(bodyPayload),
+      },
+      { feature: 'alt-pilot', operation: 'grokbot_batch_generate', provider: 'grok', model },
+    );
+  };
+
+  let response: Response;
+  try {
+    response = await sendOnce({
+      includeImages: validUrls.length > 0,
+      includeSearch: Boolean(request.enableLiveSearch),
+    });
+    // 若外部圖片防盜鏈或特定模型不接受 search_parameters（HTTP 400/422），自動降級為純文字上下文重試一次
+    if (!response.ok && (response.status === 400 || response.status === 422) && (validUrls.length > 0 || request.enableLiveSearch)) {
+      response = await sendOnce({ includeImages: false, includeSearch: false });
+    }
+  } catch (error) {
+    throw new AltProviderError(
+      'provider_error',
+      `GrokBot 連線失敗：${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new AltProviderError(
+      'provider_error',
+      `GrokBot (${model}) HTTP ${response.status}${detail ? `：${detail.slice(0, 200)}` : ''}`,
+      response.status,
+    );
+  }
+
+  const payload = (await response.json().catch(() => null)) as {
+    choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  } | null;
+
+  const rawContent = payload?.choices?.[0]?.message?.content;
+  const text = Array.isArray(rawContent)
+    ? rawContent.map((part) => part.text || '').join('').trim()
+    : String(rawContent || '').trim();
+
+  if (!text) throw new AltProviderError('provider_empty', `GrokBot (${model}) 回傳空白`);
+
+  return {
+    text,
+    provider: 'grokbot',
+    model,
+    tokensIn: asNumber(payload?.usage?.prompt_tokens),
+    tokensOut: asNumber(payload?.usage?.completion_tokens),
+    costUsd: 0,
+  };
+}
+
+async function callGeminiTextBatch(request: BatchVisionRequest): Promise<ProviderResult> {
+  const apiKey = (Deno.env.get('GEMINI_API_KEY') || '').trim();
+  if (!apiKey) throw new AltProviderError('provider_not_configured', 'GEMINI_API_KEY 未設定', 503);
+
+  const model = resolveGeminiModel(
+    (Deno.env.get('GEMINI_MODEL') || '').trim() ||
+      pickProviderModel('gemini', request.model, request.fallbackModel, DEFAULT_GEMINI_MODEL),
+  );
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  let response: Response;
+  try {
+    response = await fetchWithAiUsage(
+      endpoint,
+      {
+        method: 'POST',
+        signal: AbortSignal.timeout(60_000),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: request.system }] },
+          contents: [{ role: 'user', parts: [{ text: request.user }] }],
+          generationConfig: {
+            temperature: 0.3,
+            maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
+            responseMimeType: 'application/json',
+            thinkingConfig: { thinkingBudget: 0 },
+          },
+        }),
+      },
+      { feature: 'alt-pilot', operation: 'grokbot_batch_generate', provider: 'gemini', model },
+    );
+  } catch (error) {
+    throw new AltProviderError(
+      'provider_error',
+      `Gemini 備援連線失敗：${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new AltProviderError(
+      'provider_error',
+      `Gemini (${model}) HTTP ${response.status}${detail ? `：${detail.slice(0, 200)}` : ''}`,
+      response.status,
+    );
+  }
+
+  const payload = (await response.json().catch(() => null)) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>;
+    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+  } | null;
+
+  const text = (payload?.candidates?.[0]?.content?.parts || [])
+    .map((part) => part.text || '')
+    .join('')
+    .trim();
+  if (!text) {
+    throw new AltProviderError('provider_empty', `Gemini (${model}) 回傳空白`);
+  }
+
+  const tokensIn = asNumber(payload?.usageMetadata?.promptTokenCount);
+  const tokensOut = asNumber(payload?.usageMetadata?.candidatesTokenCount);
+
+  return {
+    text,
+    provider: 'gemini',
+    model,
+    tokensIn,
+    tokensOut,
+    costUsd: estimateGeminiCost(model, tokensIn, tokensOut),
+  };
+}
+
+/**
+ * GrokBot 批次多圖合成（Grok 優先 → Gemini 備援 → DeepSeek 備援）。
+ */
+export async function generateGrokbotBatch(request: BatchVisionRequest): Promise<ProviderResult> {
+  const grokKey = (Deno.env.get('XAI_API_KEY') || Deno.env.get('GROK_API_KEY') || '').trim();
+  const geminiKey = (Deno.env.get('GEMINI_API_KEY') || '').trim();
+  const deepseekKey = (Deno.env.get('OPENCODE_GO_API_KEY') || Deno.env.get('OPENCODE_API_KEY') || '').trim();
+
+  if (!grokKey && !geminiKey && !deepseekKey) {
+    throw new AltProviderError(
+      'provider_not_configured',
+      '未設定 XAI_API_KEY（GrokBot）或備援 API key，無法生成 ALT。',
+      503,
+    );
+  }
+
+  const errors: string[] = [];
+  if (grokKey) {
+    try {
+      return await callGrokBatch(request);
+    } catch (error) {
+      errors.push(`GrokBot 失敗：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (geminiKey) {
+    try {
+      return await callGeminiTextBatch(request);
+    } catch (error) {
+      errors.push(`Gemini 備援失敗：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (deepseekKey) {
+    try {
+      return await callDeepSeek({
+        system: request.system,
+        user: request.user,
+        mimeType: 'image/png',
+        base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        model: request.model,
+        fallbackModel: request.fallbackModel,
+      });
+    } catch (error) {
+      errors.push(`DeepSeek 備援失敗：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  throw new AltProviderError(
+    'provider_error',
+    errors.length > 0 ? errors.join('；') : '沒有可用的 GrokBot provider',
   );
 }

@@ -17,6 +17,9 @@ import {
   ALT_SYNC_SCHEMA_MISSING_MESSAGE,
   DEFAULT_ALT_SETTINGS,
   type AltDiagnoseResult,
+  type AltGrokbotFillResponse,
+  type AltGrokbotStatusResponse,
+  type AltGrokbotTaskRow,
   type AltImageLocation,
   type AltKeywordCandidate,
   type AltKeywordOption,
@@ -139,7 +142,10 @@ export type AltFunctionAction =
   | 'sync_job'
   | 'plugin_create_pairing'
   | 'plugin_presence'
-  | 'plugin_create_task';
+  | 'plugin_create_task'
+  | 'grokbot_status'
+  | 'grokbot_fill'
+  | 'grokbot_task';
 
 /** 呼叫 Edge Function `alt-pilot`；契約：`{ ok:true, data }` 或 `{ ok:false, code, error }`。 */
 export async function invokeAltFunction<TResponse>(
@@ -859,6 +865,80 @@ export async function listAltSiteTargetsForSite(siteId: string): Promise<AltSite
     throw toAltApiError(error);
   }
   return data ? normalizeSiteTarget(data as Partial<AltSiteTargetRow>) : null;
+}
+
+export async function fetchGrokbotStatus(params: {
+  site_id?: string | null;
+  run_id?: string | null;
+}): Promise<AltGrokbotStatusResponse> {
+  return invokeAltFunction<AltGrokbotStatusResponse>('grokbot_status', {
+    site_id: params.site_id || undefined,
+    run_id: params.run_id || undefined,
+  });
+}
+
+export async function executeGrokbotFill(params: {
+  run_id: string;
+  suggestion_ids: string[];
+  site_target_id?: string | null;
+  publish?: boolean;
+  enqueue_offline?: boolean;
+}): Promise<AltGrokbotFillResponse> {
+  return invokeAltFunction<AltGrokbotFillResponse>('grokbot_fill', {
+    run_id: params.run_id,
+    suggestion_ids: params.suggestion_ids,
+    site_target_id: params.site_target_id || undefined,
+    publish: params.publish === true,
+    enqueue_offline: params.enqueue_offline === true,
+  });
+}
+
+export async function fetchGrokbotTask(taskId: string): Promise<AltGrokbotTaskRow | null> {
+  const result = await invokeAltFunction<{ task: AltGrokbotTaskRow | null }>('grokbot_task', {
+    task_id: taskId,
+  });
+  return result?.task ?? null;
+}
+
+export async function startShopifyOAuth(params: {
+  site_id: string;
+  shop_domain: string;
+}): Promise<{ authorization_url: string; redirect_uri: string; shop_domain: string }> {
+  const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
+  const headers = await authHeaders();
+  let response: Response;
+  try {
+    response = await fetch(`${supabaseUrl}/functions/v1/shopify-oauth`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        action: 'start',
+        site_id: params.site_id,
+        shop_domain: params.shop_domain,
+        return_origin: typeof window !== 'undefined' ? window.location.origin : undefined,
+      }),
+    });
+  } catch (error) {
+    throw new AltApiError(
+      'network_error',
+      `無法連線 Shopify OAuth：${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  const body = (await response.json().catch(() => null)) as
+    | { ok?: boolean; authorization_url?: string; redirect_uri?: string; shop_domain?: string; code?: string; error?: string }
+    | null;
+  if (!response.ok || body?.ok === false || !body?.authorization_url) {
+    throw new AltApiError(
+      body?.code || `http_${response.status}`,
+      body?.error || '無法取得 Shopify OAuth 授權連結',
+      response.status,
+    );
+  }
+  return {
+    authorization_url: body.authorization_url,
+    redirect_uri: body.redirect_uri || '',
+    shop_domain: body.shop_domain || params.shop_domain,
+  };
 }
 
 export type { AltPlatform, AltPlatformMappingStatus };

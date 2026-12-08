@@ -92,7 +92,7 @@ export function PageAnalyzeForm({
         className="h-9 gap-2 bg-[#0D9488] px-4 text-white hover:bg-[#0b8076]"
       >
         {analyzing ? <Loader2 size={15} className="animate-spin" /> : <ScanSearch size={15} />}
-        {disabled ? '已停用' : analyzing ? '分析中…' : '分析頁面'}
+        {disabled ? '已停用' : analyzing ? '分析中…' : '開始分析'}
       </Button>
     </div>
   );

@@ -45,7 +45,8 @@ import { fetchAltRunBundle, invokeAltFunction, listAltRuns } from '@/lib/altApi.
 import { auditAltImages } from '@/lib/altAudit.ts';
 import { downloadTextFile, toBatchReportCsv } from '@/lib/altCsv.ts';
 import { normalizeForCompare } from '@/lib/altText.ts';
-import { hostMatches, hostOf } from '@/lib/altUrl.ts';
+import { hostOf } from '@/lib/altUrl.ts';
+import { runMatchesSiteRecord } from '@/lib/altSiteTargets.ts';
 import type {
   AltAnalyzeResponse,
   AltDiscoverResult,
@@ -89,9 +90,7 @@ function runMatchesSite(
   run: Pick<AltRunRow, 'site_id' | 'page_host' | 'page_url'>,
   site: { id: string; domainUrl?: string },
 ): boolean {
-  if (run.site_id && run.site_id === site.id) return true;
-  if (!site.domainUrl) return false;
-  return hostMatches(run.page_host || hostOf(run.page_url), hostOf(site.domainUrl));
+  return runMatchesSiteRecord(run, site, { requireDomainMatch: true });
 }
 
 function resultFromBundle(run: AltRunRow, suggestions: AltSuggestionRow[]): BatchPageResult {
@@ -851,7 +850,7 @@ export function AltBatchPage({
       {generatingBatch && generateProgress ? (
         <div className="rounded-lg border border-teal-200 bg-white px-4 py-3 shadow-card">
           <div className="mb-1 flex items-center justify-between text-[11px] text-teal-800">
-            <span>正在批次生成缺 ALT（會呼叫 Grok）</span>
+            <span>GrokBot 正在採集外部搜尋關鍵詞並批次生成缺 ALT…</span>
             <span>{generateProgress.done}/{generateProgress.total}</span>
           </div>
           <Progress
@@ -868,7 +867,7 @@ export function AltBatchPage({
             <AlertDialogDescription className="space-y-2 text-[12px] leading-relaxed">
               <span className="block">
                 這次會處理最多 <strong>{batchTargetCount}</strong> 張「目前沒有 ALT」的圖片，
-                每張通常呼叫 Grok 1 次；失敗可能重試。生成結果只會寫入建議，不會自動貼上網站。
+                GrokBot 會先按主題採集 Google「其他人也在搜」外部關鍵詞（命中 14 天快取不重搜），再以每批 6 張合併生成建議 ALT。生成結果只會寫入建議，待審批後才由 GrokBot 填入網站。
               </span>
               {settings?.daily_call_limit === 0 ? (
                 <span className="block rounded border border-amber-200 bg-amber-50 p-2 text-amber-800">

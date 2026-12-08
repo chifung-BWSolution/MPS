@@ -19,14 +19,17 @@ import {
   formatLocalEvidenceForPrompt,
   formatPageEvidenceForPrompt,
 } from './altEvidence.ts';
-import type {
-  AltImageCandidate,
-  AltKeywordCandidate,
-  AltLocalEvidence,
-  AltPageContext,
-  AltPageEvidence,
-  AltRisk,
-  AltSuggestionDraft,
+import { stableHashHex } from './altHash.ts';
+import {
+  ALT_GROKBOT_KEYWORD_SOURCE,
+  type AltGrokbotFillTaskPayload,
+  type AltImageCandidate,
+  type AltKeywordCandidate,
+  type AltLocalEvidence,
+  type AltPageContext,
+  type AltPageEvidence,
+  type AltRisk,
+  type AltSuggestionDraft,
 } from './altTypes.ts';
 
 export class AltModelParseError extends Error {
@@ -279,4 +282,357 @@ export const ALT_ALT_MIN_CHARS_EN = 25;
 
 export function altCharCount(value: string): number {
   return countChars(value);
+}
+
+// ---------------------------------------------------------------------------
+// GrokBot 批次外部 SEO 關鍵詞（「其他人也在搜」）Prompt A / B 與解析器
+// ---------------------------------------------------------------------------
+
+export function normalizeSeedKey(seed: string): string {
+  return normalizeWhitespace(String(seed || ''))
+    .toLowerCase()
+    .replace(/[|｜·•—–\-_,，、。！？!?()（）[\]【】"']/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+}
+
+function cleanFilenamePhrase(filename: string): string {
+  const withoutExt = String(filename || '')
+    .trim()
+    .replace(/\.[a-z0-9]{2,5}$/i, '')
+    .replace(/[_-]+/g, ' ')
+    .trim();
+  if (!withoutExt) return '';
+  // 過濾純流水號、UUID、雜湊檔名（例如 IMG_1234、a8f3b2c1d9e0、framer_asset_01）
+  if (/^(img|dsc|image|photo|pic|screenshot|asset|frame|untitled)\s*\d*$/i.test(withoutExt)) {
+    return '';
+  }
+  if (/^[a-f0-9\s]{10,}$/i.test(withoutExt) || /^\d+$/.test(withoutExt)) {
+    return '';
+  }
+  const tokens = withoutExt
+    .split(/\s+/)
+    .filter((token) => token.length >= 2 && !/^[a-f0-9]{8,}$/i.test(token) && !/^\d{3,}$/.test(token));
+  return truncateText(tokens.slice(0, 4).join(' '), 28);
+}
+
+function cleanSeedTopic(raw: string): string {
+  const firstSegment = normalizeWhitespace(String(raw || ''))
+    .split(/[|｜·•—–\-:：/]/)[0]
+    ?.trim() || '';
+  return truncateText(firstSegment, 26);
+}
+
+export interface DerivedSeedQueries {
+  seeds: string[];
+  /** imageKey（或 url）→ 對應的 seed query */
+  imageSeedMap: Record<string, string>;
+}
+
+/**
+ * Layer 1 零 Token 主題聚類：把同批非裝飾圖片收斂成 1–3 個高辨識度 Seed Query，
+ * 避免 20 張圖重複搜 20 次 Google。
+ */
+export function deriveImageSeedQueries(input: {
+  page: Pick<AltPageContext, 'title' | 'h1' | 'h2s' | 'lang'>;
+  images: readonly AltImageCandidate[];
+  primaryKeyword?: string;
+  maxSeeds?: number;
+}): DerivedSeedQueries {
+  const maxSeeds = Math.max(1, Math.min(input.maxSeeds ?? 3, 5));
+  const baseTopic =
+    cleanSeedTopic(input.primaryKeyword || '') ||
+    cleanSeedTopic(input.page.h1 || '') ||
+    cleanSeedTopic(input.page.title || '') ||
+    cleanSeedTopic(input.page.h2s?.[0] || '');
+
+  const seeds: string[] = [];
+  const seenKeys = new Set<string>();
+  const keyToCanonicalSeed = new Map<string, string>();
+  const imageSeedMap: Record<string, string> = {};
+
+  const registerSeed = (candidate: string): string => {
+    const clean = truncateText(normalizeWhitespace(candidate), 42);
+    const key = normalizeSeedKey(clean);
+    if (!key) return baseTopic || 'website';
+    const existing = keyToCanonicalSeed.get(key);
+    if (existing) return existing;
+    if (seeds.length >= maxSeeds) {
+      return seeds[0] || clean;
+    }
+    seenKeys.add(key);
+    keyToCanonicalSeed.set(key, clean);
+    seeds.push(clean);
+    return clean;
+  };
+
+  if (baseTopic) registerSeed(baseTopic);
+
+  for (const image of input.images) {
+    const id = image.imageKey || image.url;
+    if (image.decorative) continue;
+    const sectionHint =
+      cleanSeedTopic(image.nearbyHeading || '') ||
+      cleanSeedTopic(image.nearbyCaption || '') ||
+      cleanFilenamePhrase(image.filename || '');
+
+    let combined = baseTopic;
+    if (sectionHint) {
+      const baseKey = normalizeSeedKey(baseTopic);
+      const hintKey = normalizeSeedKey(sectionHint);
+      if (!baseKey) {
+        combined = sectionHint;
+      } else if (hintKey && !baseKey.includes(hintKey) && !hintKey.includes(baseKey)) {
+        combined = `${baseTopic} ${sectionHint}`;
+      } else if (hintKey.length > baseKey.length) {
+        combined = sectionHint;
+      }
+    }
+
+    imageSeedMap[id] = registerSeed(combined || sectionHint || '香港商業設計');
+  }
+
+  return { seeds, imageSeedMap };
+}
+
+/**
+ * 將外部 Google「其他人也在搜」關鍵詞池轉成標準 `AltKeywordCandidate[]`，
+ * 與既有站內關鍵詞去重合併，供品質規則（`evaluateAlt`）與詳情面板共用。
+ */
+export function mergeExternalKeywordCandidates(
+  relatedPool: Record<string, readonly string[]>,
+  existingCandidates: readonly AltKeywordCandidate[] = [],
+): AltKeywordCandidate[] {
+  const merged: AltKeywordCandidate[] = [...existingCandidates];
+  const seen = new Set(existingCandidates.map((item) => normalizeSeedKey(item.keyword)).filter(Boolean));
+
+  for (const [seed, terms] of Object.entries(relatedPool)) {
+    for (const rawTerm of terms || []) {
+      const keyword = truncateText(normalizeWhitespace(rawTerm), 48);
+      const key = normalizeSeedKey(keyword);
+      if (!key || Array.from(keyword).length < 2 || seen.has(key)) continue;
+      seen.add(key);
+      merged.push({
+        id: `kw_ext_${stableHashHex(key).slice(0, 8)}`,
+        keyword,
+        level: 'level_2',
+        search_volume: null,
+        impressions: null,
+        target_page: null,
+        source: ALT_GROKBOT_KEYWORD_SOURCE,
+        match: 'site_related',
+        score: 78,
+        reason: `Google 其他人也在搜（種子詞：${truncateText(seed, 24)}）`,
+      });
+      if (merged.length >= 24) return merged;
+    }
+  }
+
+  return merged;
+}
+
+export interface BuildGrokbotBatchPromptInput {
+  page: AltPageContext;
+  images: readonly AltImageCandidate[];
+  relatedKeywordsBySeed: Record<string, readonly string[]>;
+  imageSeedMap: Record<string, string>;
+  unseededKeys?: ReadonlySet<string>;
+  existingAlts?: readonly string[];
+  primaryKeyword?: string;
+}
+
+/**
+ * Prompt A（方案 A）：單次批次多圖 SEO ALT 生成 Prompt（精簡 JSON I/O，省 70–85% Token）。
+ */
+export function buildGrokbotBatchPrompt(input: BuildGrokbotBatchPromptInput): {
+  system: string;
+  user: string;
+} {
+  const lang = input.page.lang || 'zh-HK';
+  const langRule = /^en/i.test(lang)
+    ? 'English, 40–110 characters (hard max 125)'
+    : '繁體中文（香港語境優先），20–55 個字（硬上限 125 字元）';
+
+  const system = [
+    '你是資深 SEO 與無障礙（WCAG）圖片 ALT 編輯（GrokBot）。',
+    '任務：結合頁面主題、每張圖片的畫面／局部上下文，以及從 Google「其他人也在搜（People Also Search For）」收集到的外部關鍵詞，為這批圖片生成高轉化、自然的建議 ALT。',
+    '',
+    '嚴格規則：',
+    `1. 語言與長度：${langRule}。`,
+    '2. 方案 A（自然融入外部詞）：每張圖從外部關鍵詞池挑選最貼合畫面與頁面主題的 1–2 個高意圖詞，自然融入具體畫面描述（需包含至少 1 個具體視覺元素如物件、材質、空間、動作、圖表）；禁止關鍵詞堆砌、禁止逗號詞串、禁止每張圖塞同一個詞。',
+    '3. 格式禁令：不可用「圖片／照片／圖像／相片／image／photo／picture」開頭；不可含 emoji、引號或句末句號；不可與「同頁已有 ALT」重複。',
+    '4. 裝飾圖：純背景、漸變、分隔線或無資訊裝飾圖示設 decorative=true 且 alt=""。',
+    '5. 外部搜尋補充：若外部關鍵詞池已有詞，直接使用不再重複搜尋；僅當 need_search=true 時補充最多 6 個「其他人也在搜」短詞填入 discovered_keywords。',
+    '6. 只輸出單一壓縮 JSON 物件，不要 Markdown 圍欄、不要前言或解釋。',
+    '',
+    'Output Schema:',
+    '{"discovered_keywords":{"seed":["外部詞1","外部詞2"]},"items":[{"image_key":"","picked_keywords":["外部詞1"],"alt":"","short_alt":"","alternatives":["備選1"],"decorative":false,"confidence":0.88,"rationale":"<=25字說明用了哪個外部詞與畫面細節"}]}',
+  ].join('\n');
+
+  const compactExisting = (input.existingAlts || [])
+    .map((alt) => truncateText(normalizeWhitespace(alt), 70))
+    .filter(Boolean)
+    .slice(0, 16);
+
+  const compactPool: Record<string, string[]> = {};
+  for (const [seed, list] of Object.entries(input.relatedKeywordsBySeed)) {
+    const trimmed = (list || [])
+      .map((kw) => truncateText(normalizeWhitespace(kw), 36))
+      .filter(Boolean)
+      .slice(0, 8);
+    if (trimmed.length > 0) compactPool[seed] = trimmed;
+  }
+
+  const compactImages = input.images.map((image) => {
+    const key = image.imageKey || image.url;
+    const ctx = truncateText(
+      normalizeWhitespace([image.nearbyParagraph, image.contextBefore, image.contextAfter].filter(Boolean).join(' ')),
+      80,
+    );
+    const seed = input.imageSeedMap[key] || input.primaryKeyword || '';
+    const needSearch = Boolean(
+      input.unseededKeys?.has(key) || (seed && (!compactPool[seed] || compactPool[seed].length === 0)),
+    );
+    return {
+      image_key: key,
+      url: image.url,
+      file: truncateText(image.filename || '', 40),
+      loc: image.location,
+      seed,
+      heading: truncateText(image.nearbyHeading || '', 36),
+      caption: truncateText(image.nearbyCaption || '', 40),
+      ctx,
+      cur_alt: truncateText(image.currentAlt || '', 40),
+      need_search: needSearch,
+    };
+  });
+
+  const user = [
+    `Page: ${truncateText(input.page.title || '', 80)} | H1: ${truncateText(input.page.h1 || '', 60)} | URL: ${input.page.url}`,
+    input.primaryKeyword ? `Focus Keyword: ${input.primaryKeyword}` : '',
+    compactExisting.length > 0 ? `Existing ALTs (avoid duplicates): ${JSON.stringify(compactExisting)}` : '',
+    `External Google "People Also Search For" Pool: ${JSON.stringify(compactPool)}`,
+    `Images (${compactImages.length}):`,
+    JSON.stringify(compactImages),
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return { system, user };
+}
+
+export interface ParsedGrokbotBatchItem {
+  imageKey: string;
+  pickedKeywords: string[];
+  draft: AltSuggestionDraft;
+}
+
+export interface ParsedGrokbotBatchResult {
+  discoveredKeywords: Record<string, string[]>;
+  itemsByKey: Map<string, ParsedGrokbotBatchItem>;
+}
+
+/**
+ * 解析 GrokBot 批次 JSON 回應，映射回每張圖的 `AltSuggestionDraft` 與選用外部關鍵詞。
+ */
+export function parseGrokbotBatchJson(
+  raw: string,
+  images: readonly AltImageCandidate[],
+  candidatePool: readonly AltKeywordCandidate[] = [],
+): ParsedGrokbotBatchResult {
+  const parsed = extractJsonObject(raw);
+  const root =
+    parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  if (!root) {
+    throw new AltModelParseError('GrokBot 回傳的 JSON 不是物件');
+  }
+
+  const discoveredKeywords: Record<string, string[]> = {};
+  if (root.discovered_keywords && typeof root.discovered_keywords === 'object' && !Array.isArray(root.discovered_keywords)) {
+    for (const [seed, list] of Object.entries(root.discovered_keywords as Record<string, unknown>)) {
+      const cleanSeed = truncateText(normalizeWhitespace(seed), 48);
+      const terms = asStringArray(list, 8);
+      if (cleanSeed && terms.length > 0) discoveredKeywords[cleanSeed] = terms;
+    }
+  }
+
+  const rawItems = Array.isArray(root.items)
+    ? root.items
+    : typeof root.alt === 'string' && images.length === 1
+      ? [root]
+      : [];
+  if (rawItems.length === 0) {
+    throw new AltModelParseError('GrokBot 回傳缺少 items 陣列');
+  }
+
+  const candidateIdByKey = new Map<string, string>();
+  for (const candidate of candidatePool) {
+    const key = normalizeSeedKey(candidate.keyword);
+    if (key && candidate.id) candidateIdByKey.set(key, candidate.id);
+  }
+
+  const itemsByKey = new Map<string, ParsedGrokbotBatchItem>();
+  rawItems.forEach((entry, index) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return;
+    const record = entry as Record<string, unknown>;
+    const fallbackImage = images[index];
+    const rawKey = String(record.image_key ?? '').trim();
+    const matchedImage =
+      images.find((img) => (img.imageKey || img.url) === rawKey || img.url === rawKey) ||
+      (rawItems.length === images.length ? fallbackImage : undefined);
+    if (!matchedImage) return;
+
+    const imageKey = matchedImage.imageKey || matchedImage.url;
+    const pickedKeywords = asStringArray(record.picked_keywords, 4);
+    const matchedIds: string[] = [];
+    for (const kw of pickedKeywords) {
+      const id = candidateIdByKey.get(normalizeSeedKey(kw));
+      if (id && !matchedIds.includes(id)) matchedIds.push(id);
+    }
+
+    const baseDraft = normalizeAltDraft({
+      ...record,
+      risk: record.risk || 'low',
+      used_keyword_candidate_ids:
+        matchedIds.length > 0 ? matchedIds : record.used_keyword_candidate_ids,
+    });
+    const cleanAlt = baseDraft.alt.replace(/[。.!！]+$/, '').replace(/^["'「『]|["'」』]$/g, '').trim();
+    const draft: AltSuggestionDraft = {
+      ...baseDraft,
+      alt: baseDraft.decorative ? '' : cleanAlt,
+      short_alt: baseDraft.decorative ? '' : truncateText(baseDraft.short_alt || cleanAlt, 60),
+      rationale:
+        baseDraft.rationale ||
+        (pickedKeywords.length > 0 ? `結合外部熱搜詞：${pickedKeywords.join('、')}` : '依頁面脈絡與畫面生成'),
+    };
+
+    itemsByKey.set(imageKey, {
+      imageKey,
+      pickedKeywords,
+      draft,
+    });
+  });
+
+  return { discoveredKeywords, itemsByKey };
+}
+
+/**
+ * Prompt B：給本機 Chrome "Login" Bridge / GrokBot 的超輕量批次填入指令。
+ */
+export function buildGrokbotFillPrompt(payload: AltGrokbotFillTaskPayload): string {
+  return [
+    'Task: Fill approved ALT texts into target website admin in ONE Chrome "Login" session (do NOT reopen per image).',
+    'Rules:',
+    '1. Match each image by filename, image_url, or dom_path.',
+    '2. Verify current ALT == before_alt; if changed and non-empty, skip and return status="conflict".',
+    '3. Fill exact after_alt (if decorative=true, set "").',
+    `4. Save changes (publish=${payload.publish ? 'true' : 'false'}).`,
+    '5. Return ONLY minified JSON: {"results":[{"suggestion_id":"","status":"synced|conflict|failed","note":"<=25字"}]}',
+    '',
+    'Payload:',
+    JSON.stringify(payload),
+  ].join('\n');
 }

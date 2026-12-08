@@ -13,6 +13,7 @@ import {
   toTsv,
 } from '@/lib/altCsv.ts';
 import { truncateText } from '@/lib/altText.ts';
+import { resolveUrlOnSiteChange } from '@/lib/altSiteTargets.ts';
 import type {
   AltImageCandidate,
   AltRow,
@@ -407,7 +408,11 @@ export function AltPilotDemoPage({ onExit }: AltPilotDemoPageProps) {
           sites={DEMO_SITES}
           sitesLoading={false}
           siteId={siteId}
-          onSiteIdChange={setSiteId}
+          onSiteIdChange={(nextId) => {
+            setSiteId(nextId);
+            const nextSite = DEMO_SITES.find((site) => site.id === nextId);
+            setUrl(resolveUrlOnSiteChange(nextSite));
+          }}
           url={url}
           onUrlChange={setUrl}
           onAnalyze={() => toast.info('示範模式不會抓取真實頁面；請在真實模式分析。')}
