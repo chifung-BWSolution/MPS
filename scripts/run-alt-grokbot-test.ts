@@ -727,6 +727,11 @@ try {
       <a href="/search?q=%E9%A6%99%E6%AA%B3%E7%A5%9D%E9%85%92%E5%84%80%E5%BC%8F"><span>香檳祝酒儀式</span></a>
     </div>`;
   assert.deepEqual(parseGoogleSerpRelatedHtml(serpHtml, '企業酒會'), ['企業酒會場地', '香檳祝酒儀式']);
+  const chromeHtml = `
+    <a href="/search?q=%E4%BC%81%E6%A5%AD%E9%85%92%E6%9C%83&udm=39">短片</a>
+    <a href="/search?q=%E4%BC%81%E6%A5%AD%E9%85%92%E6%9C%83">登入</a>
+    <a href="/search?q=%E4%BC%81%E6%A5%AD%E9%85%92%E6%9C%83%E5%A0%B4%E5%9C%B0">企業酒會場地</a>`;
+  assert.deepEqual(parseGoogleSerpRelatedHtml(chromeHtml, '企業酒會'), ['企業酒會場地']);
 
   const imageHtml = `
     <div>類似圖片</div>

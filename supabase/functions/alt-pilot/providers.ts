@@ -656,11 +656,11 @@ function termsFromResponseText(chunks: readonly string[]): string[] {
 /**
  * xAI `/v1/responses` 的 web_search 備援。回應裡沒有 `web_search_call` 就整段丟棄。
  */
-export async function searchViaXaiResponsesWebSearch(query: string, model = 'grok-4.5'): Promise<string[]> {
-  const apiKey = (Deno.env.get('XAI_API_KEY') || Deno.env.get('GROK_API_KEY') || '').trim();
-  const cleanQuery = query.trim();
-  if (!apiKey || !cleanQuery) return [];
-
+async function searchViaXaiResponsesOnce(
+  query: string,
+  model: string,
+  apiKey: string,
+): Promise<{ terms: string[]; status: number; note: string }> {
   let response: Response;
   try {
     response = await fetch('https://api.x.ai/v1/responses', {
@@ -672,17 +672,50 @@ export async function searchViaXaiResponsesWebSearch(query: string, model = 'gro
       },
       body: JSON.stringify({
         model,
-        input: `搜尋 Google 香港（hl=zh-HK, gl=hk）短詞「${cleanQuery}」的「其他人也搜尋了以下項目」與圖片搜尋類似主題。只回傳 JSON：{"terms":["真實相關搜尋詞"]}`,
+        input: [{
+          role: 'user',
+          content: `用網路搜尋找出 Google 香港使用者在搜尋「${query}」後，還會搜尋的短詞。只回傳 JSON：{"terms":["短詞"]}`,
+        }],
         tools: [{ type: 'web_search' }],
       }),
     });
-  } catch {
-    return [];
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { terms: [], status: 0, note: message.slice(0, 120) };
   }
-  if (!response.ok) return [];
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    let note = `http_${response.status}`;
+    try {
+      const parsed = JSON.parse(detail) as { error?: { message?: string } | string };
+      const message = typeof parsed.error === 'string' ? parsed.error : parsed.error?.message;
+      if (message) note = String(message).replace(/[A-Za-z0-9_\-]{16,}/g, '').slice(0, 140);
+    } catch {
+      note = `http_${response.status}`;
+    }
+    return { terms: [], status: response.status, note: `${model}: ${note}` };
+  }
   const payload = await response.json().catch(() => null);
-  if (!payloadIncludesWebSearchCall(payload)) return [];
+  if (!payloadIncludesWebSearchCall(payload)) {
+    return { terms: [], status: response.status, note: `${model}: missing_web_search_call` };
+  }
   const chunks: string[] = [];
   collectResponseText(payload, chunks);
-  return termsFromResponseText(chunks);
+  return { terms: termsFromResponseText(chunks), status: response.status, note: model };
+}
+
+export async function searchViaXaiResponsesWebSearch(
+  query: string,
+  model = 'grok-4.5',
+): Promise<{ terms: string[]; status: number; note: string }> {
+  const apiKey = (Deno.env.get('XAI_API_KEY') || Deno.env.get('GROK_API_KEY') || '').trim();
+  const cleanQuery = query.trim();
+  if (!apiKey || !cleanQuery) return { terms: [], status: 0, note: 'unset' };
+  const models = [...new Set([model, 'grok-4.5', 'grok-4.3'].filter(Boolean))];
+  let last: { terms: string[]; status: number; note: string } = { terms: [], status: 0, note: 'unset' };
+  for (const candidate of models) {
+    last = await searchViaXaiResponsesOnce(cleanQuery, candidate, apiKey);
+    if (last.status !== 404) return last;
+  }
+  return last;
 }

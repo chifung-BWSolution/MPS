@@ -24,17 +24,31 @@ const NAV_TERMS = new Set([
   '圖片',
   '新聞',
   '影片',
+  '短片',
   '地圖',
   '購物',
+  '航班',
+  '書籍',
+  '財經',
   '全部',
   '搜尋',
+  '網頁',
+  '工具',
+  '設定',
+  '登入',
   '相關搜尋',
   '其他人也搜尋了以下項目',
+  '跳至主內容',
+  '無障礙功能說明',
+  '無障礙功能',
+  'ai 模式',
   'images',
   'news',
   'videos',
   'maps',
   'shopping',
+  'flights',
+  'books',
   'all',
   'web',
   'search',
@@ -119,6 +133,17 @@ function uniqueTerms(seed: string, rawTerms: readonly string[], limit = 8): stri
   return clean;
 }
 
+/** 只收「另一個搜尋詞」的 /search?q= 連結，丟掉同一詞的分頁標籤與頁首導覽。 */
+function harvestSearchLinks(html: string, seed: string, limit = 8): string[] {
+  const raw: string[] = [];
+  for (const anchor of anchorsIn(html)) {
+    if (!/\/search/i.test(anchor.attrs)) continue;
+    const query = acceptTerm(seed, anchor.query);
+    if (query) raw.push(query);
+  }
+  return uniqueTerms(seed, raw, limit);
+}
+
 function sectionAfter(html: string, heading: RegExp): string {
   const match = heading.exec(html);
   if (!match) return '';
@@ -135,12 +160,9 @@ export function parseGoogleSerpRelatedHtml(html: string, seed: string): string[]
     source,
     /其他人也搜尋了以下項目|其他人也在搜尋|相關搜尋|People also search for|People also searched for|Related searches/i,
   );
-  const scoped = headed || source;
-  const classScoped = headed
-    ? scoped
-    : (source.match(/<(?:div|a)\b[^>]*(?:k8XOCe|s75CSd|y6Uyqe|brs_col|AJLUJb)[^>]*>[\s\S]{0,9000}/i) || [''])[0];
-  const pool = anchorsIn(classScoped || scoped).flatMap((anchor) => [anchor.text, anchor.query]);
-  return uniqueTerms(seed, pool, 8);
+  const fromHeading = headed ? harvestSearchLinks(headed, seed) : [];
+  if (fromHeading.length > 0) return fromHeading;
+  return harvestSearchLinks(source, seed);
 }
 
 /**
@@ -149,37 +171,47 @@ export function parseGoogleSerpRelatedHtml(html: string, seed: string): string[]
 export function parseGoogleImagesRelatedHtml(html: string, seed: string): string[] {
   const source = String(html || '');
   if (!source || looksLikeGoogleBlock(source)) return [];
-  const chips = anchorsIn(source).filter((anchor) => {
-    const blob = `${anchor.attrs} ${anchor.text}`.toLowerCase();
-    return /udm=2|nzmxze|t3fojb|r1qtmb|pkhmud|mgabyb|chip/.test(blob);
-  });
-  const raw = chips.flatMap((anchor) => [anchor.text, anchor.query]);
   const headed = sectionAfter(source, /類似圖片|相關圖片|related images/i);
-  if (headed) raw.push(...anchorsIn(headed).flatMap((anchor) => [anchor.text, anchor.query]));
-  return uniqueTerms(seed, raw, 8);
+  const fromHeading = headed ? harvestSearchLinks(headed, seed) : [];
+  if (fromHeading.length > 0) return fromHeading;
+  const chips = anchorsIn(source).filter((anchor) => /udm=2|nzmxze|t3fojb|r1qtmb/i.test(anchor.attrs));
+  const fromChips = harvestSearchLinks(chips.map((anchor) => `<a ${anchor.attrs}>${anchor.text}</a>`).join(''), seed);
+  if (fromChips.length > 0) return fromChips;
+  return harvestSearchLinks(source, seed);
 }
 
-async function fetchBrowserlessHtml(pageUrl: string, fetchFn: typeof fetch): Promise<string> {
+async function fetchBrowserlessHtml(
+  pageUrl: string,
+  fetchFn: typeof fetch,
+  wait: 'short' | 'long' = 'short',
+): Promise<{ html: string; status: number | null; note: string }> {
   const token = envValue('BROWSERLESS_TOKEN');
-  if (!token) return '';
+  if (!token) return { html: '', status: null, note: 'unset' };
   const endpoint = new URL(BROWSERLESS_HOST);
   endpoint.searchParams.set('token', token);
+  const goto = wait === 'long'
+    ? { waitUntil: 'networkidle2', timeout: 15_000 }
+    : { waitUntil: 'domcontentloaded', timeout: 8_000 };
   try {
     const response = await fetchFn(endpoint, {
       method: 'POST',
-      signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(wait === 'long' ? 18_000 : 10_000),
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         url: pageUrl,
-        gotoOptions: { waitUntil: 'domcontentloaded', timeout: 7_000 },
-        waitForTimeout: 400,
+        gotoOptions: goto,
+        waitForTimeout: wait === 'long' ? 1200 : 300,
       }),
     });
     const html = await response.text();
-    if (!response.ok || looksLikeGoogleBlock(html, response.status)) return '';
-    return html;
-  } catch {
-    return '';
+    if (!response.ok) return { html: '', status: response.status, note: `http_${response.status}` };
+    if (looksLikeGoogleBlock(html, response.status)) {
+      return { html: '', status: response.status, note: 'captcha' };
+    }
+    return { html, status: response.status, note: 'ok' };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { html: '', status: null, note: message.slice(0, 80) };
   }
 }
 
@@ -262,44 +294,106 @@ function pushTerms(
  * 多通道採集。Serper → Browserless SERP + 圖片搜尋 → 詞數不足才用 xAI web_search → 短詞 Suggest 補充。
  * 通道失敗或遇到驗證碼時放棄該通道，不把模型腦補詞補進去。
  */
-export async function fetchRealGoogleRelatedKeywords(input: {
+export interface RelatedKeywordChannelNote {
+  name: string;
+  status: number | null;
+  count: number;
+  note: string;
+}
+
+export async function collectRealGoogleRelatedKeywords(input: {
   seed: string;
   lang?: string;
   region?: string;
   fetchFn?: typeof fetch;
-}): Promise<RealRelatedKeyword[]> {
+}): Promise<{ terms: RealRelatedKeyword[]; channels: RelatedKeywordChannelNote[] }> {
   const seed = normalizeWhitespace(input.seed);
-  if (!seed || normalizeSeedKey(seed) === 'seed') return [];
+  const channels: RelatedKeywordChannelNote[] = [];
+  if (!seed || normalizeSeedKey(seed) === 'seed') {
+    return { terms: [], channels };
+  }
   const lang = input.lang || 'zh-HK';
   const region = (input.region || 'HK').toUpperCase();
   const fetchFn = input.fetchFn || globalThis.fetch;
   const found: RealRelatedKeyword[] = [];
   const seen = new Set<string>();
 
+  const beforeSerper = found.length;
   const serper = await fetchSerperTerms(seed, lang, region, fetchFn);
   pushTerms(found, seen, seed, serper.pasf, 'google_pasf');
   pushTerms(found, seen, seed, serper.images, 'google_images');
+  if (envValue('SERPER_API_KEY')) {
+    channels.push({
+      name: 'serper',
+      status: 200,
+      count: found.length - beforeSerper,
+      note: found.length > beforeSerper ? 'ok' : 'empty',
+    });
+  }
 
   if (envValue('BROWSERLESS_TOKEN')) {
     const query = encodeURIComponent(seed);
-    const serpUrl = `https://www.google.com.hk/search?q=${query}&hl=zh-HK&gl=hk`;
-    const imageUrl = `https://www.google.com.hk/search?q=${query}&udm=2&hl=zh-HK&gl=hk`;
-    const [serpHtml, imageHtml] = await Promise.all([
-      fetchBrowserlessHtml(serpUrl, fetchFn),
-      fetchBrowserlessHtml(imageUrl, fetchFn),
+    const serpUrl = `https://www.google.com.hk/search?q=${query}&hl=zh-HK&gl=hk&gbv=1&pws=0&nfpr=1`;
+    const imageUrl = `https://www.google.com.hk/search?tbm=isch&q=${query}&hl=zh-HK&gl=hk&gbv=1`;
+    const [serp, images] = await Promise.all([
+      fetchBrowserlessHtml(serpUrl, fetchFn, 'short'),
+      fetchBrowserlessHtml(imageUrl, fetchFn, 'short'),
     ]);
-    pushTerms(found, seen, seed, parseGoogleSerpRelatedHtml(serpHtml, seed), 'google_pasf');
-    pushTerms(found, seen, seed, parseGoogleImagesRelatedHtml(imageHtml, seed), 'google_images');
+    const pasf = parseGoogleSerpRelatedHtml(serp.html, seed);
+    const imageTerms = parseGoogleImagesRelatedHtml(images.html, seed);
+    const before = found.length;
+    pushTerms(found, seen, seed, pasf, 'google_pasf');
+    pushTerms(found, seen, seed, imageTerms, 'google_images');
+    channels.push({
+      name: 'browserless_serp',
+      status: serp.status,
+      count: pasf.length,
+      note: serp.note,
+    });
+    channels.push({
+      name: 'browserless_images',
+      status: images.status,
+      count: imageTerms.length,
+      note: images.note,
+    });
+    if (found.length === before && serp.html) {
+      channels.push({
+        name: 'browserless_parse',
+        status: serp.status,
+        count: 0,
+        note: /其他人也搜尋了以下項目|People also search for|相關搜尋/i.test(serp.html) ? 'heading_present' : 'heading_missing',
+      });
+    }
   }
 
   if (found.length < 3 && envValue('XAI_API_KEY')) {
-    const webTerms = await searchViaXaiResponsesWebSearch(seed);
-    pushTerms(found, seen, seed, uniqueTerms(seed, webTerms), 'xai_web_search');
+    const web = await searchViaXaiResponsesWebSearch(seed);
+    const clean = uniqueTerms(seed, web.terms);
+    pushTerms(found, seen, seed, clean, 'xai_web_search');
+    channels.push({ name: 'xai_web_search', status: web.status, count: clean.length, note: web.note });
   }
 
   if (found.length < 8) {
-    pushTerms(found, seen, seed, await fetchSuggestTerms(seed, lang, region, fetchFn), 'google_suggest');
+    const before = found.length;
+    const suggest = await fetchSuggestTerms(seed, lang, region, fetchFn);
+    pushTerms(found, seen, seed, suggest, 'google_suggest');
+    channels.push({
+      name: 'google_suggest',
+      status: 200,
+      count: found.length - before,
+      note: suggest.length > 0 ? 'ok' : 'empty',
+    });
   }
 
-  return found.slice(0, 8);
+  return { terms: found.slice(0, 8), channels };
+}
+
+export async function fetchRealGoogleRelatedKeywords(input: {
+  seed: string;
+  lang?: string;
+  region?: string;
+  fetchFn?: typeof fetch;
+}): Promise<RealRelatedKeyword[]> {
+  const report = await collectRealGoogleRelatedKeywords(input);
+  return report.terms;
 }
