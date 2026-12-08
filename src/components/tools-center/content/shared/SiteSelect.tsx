@@ -148,22 +148,25 @@ function SiteSelectView({
             role="combobox"
             aria-expanded={open}
             disabled={disabled}
-            title={selected ? selected.profile?.website_name : placeholder}
-            className="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-white px-3 text-left text-[13px] shadow-sm transition-colors hover:bg-slate-50 focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+            title={selected ? selected.profile?.website_name || selected.website_profile_id : undefined}
+            className="flex h-9 w-full items-center justify-between gap-2 overflow-hidden rounded-md border border-input bg-white px-3 text-[13px] shadow-sm transition-colors hover:bg-slate-50 focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <span className="flex min-w-0 items-center gap-1.5">
+            <span className="flex min-w-0 flex-1 items-center justify-center gap-1.5 overflow-hidden">
               {showAll ? (
-                <span className="truncate text-[#0d1a2d]">全部站點</span>
+                <span className="block w-max max-w-full truncate text-[#0d1a2d]">全部站點</span>
               ) : selected ? (
                 <>
                   <TierBadge tier={tierOf(selected)} />
                   <HealthDot health={selected.health} />
-                  <span className="truncate text-[#0d1a2d]">
+                  <span
+                    className="block w-max max-w-full min-w-0 truncate text-[#0d1a2d]"
+                    title={selected.profile?.website_name || selected.website_profile_id}
+                  >
                     {selected.profile?.website_name || selected.website_profile_id}
                   </span>
                 </>
               ) : (
-                <span className="truncate text-muted-foreground">{placeholder}</span>
+                <span className="block w-max max-w-full truncate text-muted-foreground">{placeholder}</span>
               )}
             </span>
             <ChevronsUpDown size={14} className="shrink-0 opacity-50" />
@@ -241,13 +244,17 @@ function SiteSelectView({
                         </span>
                         <TierBadge tier={tierOf(site)} />
                         <HealthDot health={site.health} />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13px] leading-tight text-[#0d1a2d]">
-                            {name}
+                        <span className="min-w-0 flex-1 overflow-hidden">
+                          <span className="flex min-w-0 justify-center overflow-hidden">
+                            <span className="block w-max max-w-full truncate text-[13px] leading-tight text-[#0d1a2d]" title={name}>
+                              {name}
+                            </span>
                           </span>
                           {domain && (
-                            <span className="block truncate text-[11px] leading-tight text-muted-foreground">
-                              {domain}
+                            <span className="flex min-w-0 justify-center overflow-hidden">
+                              <span className="block w-max max-w-full truncate text-[11px] leading-tight text-muted-foreground" title={domain}>
+                                {domain}
+                              </span>
                             </span>
                           )}
                         </span>

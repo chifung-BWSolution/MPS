@@ -27,6 +27,7 @@ import {
   type ContentKeywordDbRow,
 } from '@/hooks/useContentKeywords';
 import { cn } from '@/lib/utils';
+import { SingleLineValue } from '@/components/ui/single-line-value';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
@@ -157,15 +158,16 @@ export function KeywordSelect({
           aria-expanded={open}
           aria-label="選擇關鍵字"
           disabled={disabled || !siteId}
+          title={siteId && selected ? triggerLabel : undefined}
           className={cn(
-            'h-9 w-full justify-between gap-2 bg-white px-3 text-[13px] font-normal',
+            'h-9 w-full justify-between gap-2 overflow-hidden bg-white px-3 text-[13px] font-normal',
             !selected && 'text-muted-foreground',
             className,
           )}
         >
-          <span className="min-w-0 flex-1 truncate text-left">
+          <SingleLineValue title={siteId && selected ? triggerLabel : undefined}>
             {siteId ? triggerLabel : '請先選擇站點'}
-          </span>
+          </SingleLineValue>
           {loading ? (
             <Loader2 size={13} className="shrink-0 animate-spin opacity-60" />
           ) : (
@@ -207,7 +209,7 @@ export function KeywordSelect({
                     ]
                       .filter(Boolean)
                       .join(' ')}
-                    className="gap-2 text-[13px]"
+                    className="h-8 gap-2 overflow-hidden text-[13px]"
                     onSelect={() => {
                       onChange(item.id);
                       setOpen(false);
@@ -220,7 +222,7 @@ export function KeywordSelect({
                         value === item.id ? 'opacity-100' : 'opacity-0',
                       )}
                     />
-                    <span className="min-w-0 flex-1 truncate">{item.keyword}</span>
+                    <SingleLineValue title={item.keyword}>{item.keyword}</SingleLineValue>
                     <span className="shrink-0 text-[10px] font-medium text-slate-400">
                       {keywordPriorityLabel(item.priority)} · {keywordSourceLabel(item.source)}
                     </span>

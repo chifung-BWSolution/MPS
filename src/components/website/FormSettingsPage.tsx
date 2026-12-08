@@ -7,6 +7,7 @@ import { isInquiryAppHost, normalizeInquiryEmailDomain, normalizeInquiryPublicHo
 import { useAuth } from '@/context/AuthContext';
 import { useWebsiteProfiles } from '@/hooks/useWebsiteProfiles';
 import { InquiryFormView } from '@/components/website/InquiryFormView';
+import { SingleLineValue } from '@/components/ui/single-line-value';
 import { applyInquiryEmailTokens } from '@/lib/inquiryFormEmail';
 import {
   INQUIRY_FILE_TYPE_OPTIONS,
@@ -588,8 +589,10 @@ function WebsiteSearch({
   return (
     <div>
       {selected ? (
-        <div className="mb-2 flex min-h-11 items-center justify-between gap-2 rounded-md border border-sky-200 bg-sky-50 px-3">
-          <p className="text-[14px] font-medium text-slate-900">{websiteLabel(selected)}</p>
+        <div className="mb-2 flex h-11 items-center justify-between gap-2 overflow-hidden rounded-md border border-sky-200 bg-sky-50 px-3">
+          <SingleLineValue title={websiteLabel(selected)} textClassName="text-[14px] font-medium text-slate-900">
+            {websiteLabel(selected)}
+          </SingleLineValue>
           <button
             type="button"
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-600 hover:bg-sky-100"
@@ -623,7 +626,8 @@ function WebsiteSearch({
               <button
                 key={site.id}
                 type="button"
-                className="block w-full px-3 py-2 text-left text-[14px] text-slate-900 hover:bg-sky-50"
+                title={websiteLabel(site)}
+                className="flex h-9 w-full items-center overflow-hidden px-3 text-[14px] text-slate-900 hover:bg-sky-50"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => {
                   onPick(site);
@@ -631,7 +635,7 @@ function WebsiteSearch({
                   setOpen(false);
                 }}
               >
-                {websiteLabel(site)}
+                <SingleLineValue title={websiteLabel(site)}>{websiteLabel(site)}</SingleLineValue>
               </button>
             ))}
           </div>

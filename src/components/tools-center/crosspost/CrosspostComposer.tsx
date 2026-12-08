@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Loader2, Sparkles } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { SingleLineValue } from '@/components/ui/single-line-value';
 import { useBrands } from '@/hooks/useBrands';
 import {
   AUDIENCE_AGE_OPTIONS,
@@ -63,7 +64,7 @@ function counterClass(over: boolean, near: boolean): string {
 }
 
 const controlClass =
-  'w-full rounded-md border border-border bg-white px-3 py-2 text-[13px] outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100';
+  'h-9 w-full overflow-hidden rounded-md border border-border bg-white px-3 text-[13px] outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100';
 
 function readAudience(audience: string): { pick: AudienceSelection; legacy: string | null } {
   const parsed = parseAudienceSelection(audience);
@@ -191,11 +192,15 @@ function AudienceFields({
                 id="crosspost-audience-interest"
                 type="button"
                 aria-expanded={interestOpen}
-                className={cn(controlClass, 'flex items-center justify-between gap-2 text-left')}
+                className={cn(controlClass, 'flex items-center justify-between gap-2')}
+                title={selectedLabels.length > 0 ? selectedLabels.join('、') : undefined}
               >
-                <span className={cn('min-w-0 truncate', selectedLabels.length === 0 && 'text-muted-foreground')}>
+                <SingleLineValue
+                  title={selectedLabels.length > 0 ? selectedLabels.join('、') : undefined}
+                  textClassName={selectedLabels.length === 0 ? 'text-muted-foreground' : undefined}
+                >
                   {selectedLabels.length > 0 ? selectedLabels.join('、') : '請選擇關注'}
-                </span>
+                </SingleLineValue>
                 <ChevronDown size={14} className="shrink-0 text-muted-foreground" />
               </button>
             </PopoverTrigger>
@@ -215,13 +220,13 @@ function AudienceFields({
                         <label
                           key={option.id}
                           className={cn(
-                            'flex items-start gap-2 rounded px-2 py-1.5 text-[13px]',
+                            'flex h-8 items-center gap-2 overflow-hidden rounded px-2 text-[13px]',
                             disabled ? 'cursor-not-allowed text-muted-foreground' : 'cursor-pointer hover:bg-muted/40',
                           )}
                         >
                           <input
                             type="checkbox"
-                            className="mt-0.5"
+                            className="shrink-0"
                             checked={selected}
                             disabled={disabled}
                             onChange={() => {
@@ -230,7 +235,7 @@ function AudienceFields({
                               commit({ ...pick, interestIds: toggled.interestIds });
                             }}
                           />
-                          <span>{option.label}</span>
+                          <SingleLineValue title={option.label}>{option.label}</SingleLineValue>
                         </label>
                       );
                     })}
@@ -361,11 +366,15 @@ function CtaField({ cta, onCta }: { cta: string; onCta: (next: string) => void }
             type="button"
             aria-expanded={menuOpen}
             aria-haspopup="menu"
-            className={cn(controlClass, 'flex items-center justify-between gap-2 text-left')}
+            className={cn(controlClass, 'flex items-center justify-between gap-2')}
+            title={closedLabel || undefined}
           >
-            <span className={cn('min-w-0 truncate', !closedLabel && 'text-muted-foreground')}>
+            <SingleLineValue
+              title={closedLabel || undefined}
+              textClassName={!closedLabel ? 'text-muted-foreground' : undefined}
+            >
               {closedLabel || '請選擇'}
-            </span>
+            </SingleLineValue>
             <ChevronDown size={14} className="shrink-0 text-muted-foreground" />
           </button>
         </PopoverTrigger>
@@ -392,12 +401,13 @@ function CtaField({ cta, onCta }: { cta: string; onCta: (next: string) => void }
                     selectChoice(option.id);
                     setMenuOpen(false);
                   }}
+                  title={option.label}
                   className={cn(
-                    'block w-full rounded px-2 py-1.5 text-left text-[13px] hover:bg-muted/50',
+                    'flex h-8 w-full items-center overflow-hidden rounded px-2 text-[13px] hover:bg-muted/50',
                     selected && 'bg-teal-50 font-medium text-teal-800',
                   )}
                 >
-                  {option.label}
+                  <SingleLineValue title={option.label}>{option.label}</SingleLineValue>
                 </button>
               );
             })}

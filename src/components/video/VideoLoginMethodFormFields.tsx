@@ -16,6 +16,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { SingleLineValue } from '@/components/ui/single-line-value';
 
 export function LoginMethodKindMultiSelect({
   value,
@@ -34,13 +35,16 @@ export function LoginMethodKindMultiSelect({
           type="button"
           variant="outline"
           className={cn(
-            'h-9 w-full justify-between px-3 text-[13px] font-normal',
+            'h-9 w-full justify-between overflow-hidden px-3 text-[13px] font-normal',
             triggerClassName,
           )}
         >
-          <span className={cn('truncate text-left', selected.length === 0 && 'text-muted-foreground')}>
+          <SingleLineValue
+            title={selected.length > 0 ? selected.map(videoLoginMethodLabel).join('、') : undefined}
+            textClassName={selected.length === 0 ? 'text-muted-foreground' : undefined}
+          >
             {selected.length > 0 ? selected.map(videoLoginMethodLabel).join('、') : '登入方式'}
-          </span>
+          </SingleLineValue>
           <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
@@ -51,7 +55,7 @@ export function LoginMethodKindMultiSelect({
             return (
               <label
                 key={option.id}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-muted/40"
+                className="flex h-8 cursor-pointer items-center gap-2 overflow-hidden rounded-md px-2 text-[13px] hover:bg-muted/40"
               >
                 <Checkbox
                   checked={checked}
@@ -62,7 +66,7 @@ export function LoginMethodKindMultiSelect({
                     onChange(normalizeLoginMethods(values));
                   }}
                 />
-                {option.label}
+                <SingleLineValue title={option.label}>{option.label}</SingleLineValue>
               </label>
             );
           })}
@@ -184,7 +188,7 @@ export function VideoLoginMethodFormFields({
               <label
                 key={option.id}
                 className={cn(
-                  'flex items-center gap-2 rounded-md border px-3 py-2 text-[13px] cursor-pointer',
+                  'flex h-9 items-center gap-2 overflow-hidden rounded-md border px-3 text-[13px] cursor-pointer',
                   checked ? 'border-teal-200 bg-teal-50' : 'border-border hover:bg-muted/30',
                 )}
               >
@@ -192,7 +196,7 @@ export function VideoLoginMethodFormFields({
                   checked={checked}
                   onCheckedChange={value => toggleTwoFa(option.id, value === true)}
                 />
-                {option.label}
+                <SingleLineValue title={option.label}>{option.label}</SingleLineValue>
               </label>
             );
           })}

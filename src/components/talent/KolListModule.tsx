@@ -36,6 +36,7 @@ import {
   CommandList,
 } from '@/components/ui/command';
 import { cn } from '@/lib/utils';
+import { SingleLineValue } from '@/components/ui/single-line-value';
 import {
   formatInstagramDisplay,
   instagramProfileUrl,
@@ -683,12 +684,14 @@ function FilterSearchableSelect({
           aria-expanded={open}
           title={value ? `${label}：${value}` : label}
           className={cn(
-            'flex h-8 w-full min-w-0 items-center justify-between gap-1 rounded-md border border-input bg-white px-1.5 text-[11px] shadow-xs',
+            'flex h-8 w-full min-w-0 items-center justify-between gap-1 overflow-hidden rounded-md border border-input bg-white px-1.5 text-[11px] shadow-xs',
             value ? 'border-teal-400 text-teal-800' : 'text-muted-foreground',
             className
           )}
         >
-          <span className="truncate text-left">{value || placeholder}</span>
+          <SingleLineValue title={value || undefined} textClassName="text-[11px]">
+            {value || placeholder}
+          </SingleLineValue>
           <ChevronsUpDown className="h-3 w-3 shrink-0 opacity-50" />
         </button>
       </PopoverTrigger>
@@ -712,13 +715,14 @@ function FilterSearchableSelect({
                 <CommandItem
                   key={opt}
                   value={opt}
-                  className="text-[11px]"
+                  title={opt}
+                  className="h-8 overflow-hidden text-[11px]"
                   onSelect={() => {
                     onChange(opt);
                     setOpen(false);
                   }}
                 >
-                  <span className="truncate">{opt}</span>
+                  <SingleLineValue title={opt} textClassName="text-[11px]">{opt}</SingleLineValue>
                 </CommandItem>
               ))}
             </CommandGroup>

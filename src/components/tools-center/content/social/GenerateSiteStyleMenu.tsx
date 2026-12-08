@@ -7,6 +7,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Loader2 } from 'lucide-react';
 import { Button, type ButtonProps } from '@/components/ui/button';
+import { SingleLineValue } from '@/components/ui/single-line-value';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -142,7 +143,7 @@ export function GenerateSiteStyleMenu({
               className="gap-1.5 text-[12.5px] font-semibold"
               onSelect={() => onSelect(site.id)}
             >
-              <span className="min-w-0 flex-1 truncate">{site.label}</span>
+              <SingleLineValue title={site.label}>{site.label}</SingleLineValue>
               {site.primaryTag ? (
                 <span className="shrink-0 rounded-full border border-teal-200 bg-teal-50 px-1.5 py-[1px] text-[10.5px] font-semibold text-teal-700">
                   🔒 {site.primaryTag}

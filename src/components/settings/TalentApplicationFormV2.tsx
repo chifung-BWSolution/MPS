@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Check, FileText, RotateCcw, Send } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SingleLineValue } from '@/components/ui/single-line-value';
 import { submitArtistApplyV2 } from '@/lib/artist-apply-api';
 import { SignaturePad } from './SignaturePad';
 
@@ -342,7 +343,8 @@ function SelectInput({
         value={value}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
-        className="h-10 w-full rounded-md border border-border bg-white px-3 text-[13px] outline-none transition-colors focus:border-teal-500 focus:ring-2 focus:ring-teal-500/10 disabled:cursor-not-allowed disabled:bg-muted/40"
+        title={options.find((option) => option.value === value)?.label || undefined}
+        className="h-10 w-full overflow-hidden rounded-md border border-border bg-white px-3 text-[13px] outline-none transition-colors focus:border-teal-500 focus:ring-2 focus:ring-teal-500/10 disabled:cursor-not-allowed disabled:bg-muted/40"
       >
         <option value="">{placeholder}</option>
         {options.map((option) => (
@@ -419,8 +421,9 @@ function CheckboxGroup({
               type="button"
               disabled={disabled}
               onClick={() => toggle(option.value)}
+              title={option.label}
               className={cn(
-                'flex min-h-10 items-center gap-2 rounded-md border px-3 py-2 text-left text-[13px] transition-all',
+                'flex h-10 items-center gap-2 overflow-hidden rounded-md border px-3 text-[13px] transition-all',
                 checked
                   ? 'border-teal-500 bg-teal-50 text-teal-800'
                   : 'border-border bg-white text-[#0d1a2d] hover:border-teal-300 hover:bg-teal-50/30',
@@ -435,7 +438,7 @@ function CheckboxGroup({
               >
                 <Check size={11} strokeWidth={3} />
               </span>
-              {option.label}
+              <SingleLineValue title={option.label}>{option.label}</SingleLineValue>
             </button>
           );
         })}
@@ -469,15 +472,16 @@ function RadioGroup({
               type="button"
               disabled={disabled}
               onClick={() => onChange(selected ? '' : option.value)}
+              title={option.label}
               className={cn(
-                'rounded-md border px-3 py-2 text-[13px] transition-all',
+                'flex h-10 max-w-full items-center overflow-hidden rounded-md border px-3 text-[13px] transition-all',
                 selected
                   ? 'border-teal-500 bg-teal-50 text-teal-800'
                   : 'border-border bg-white text-[#0d1a2d] hover:border-teal-300 hover:bg-teal-50/30',
                 disabled && 'cursor-not-allowed opacity-70'
               )}
             >
-              {option.label}
+              <SingleLineValue title={option.label}>{option.label}</SingleLineValue>
             </button>
           );
         })}

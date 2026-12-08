@@ -483,9 +483,10 @@ export function SourceConfigPanel({
                     role="combobox"
                     aria-expanded={repoPopoverOpen}
                     disabled={githubReposLoading && githubRepos.length === 0}
-                    className="sm:col-span-2 w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:border-slate-300 text-[12px] text-[#101B2D] outline-none focus:border-[#0BB59B] transition-colors text-left min-w-0 disabled:opacity-60"
+                    title={selectedRepo?.full_name || undefined}
+                    className="flex h-9 w-full min-w-0 items-center justify-between gap-2 overflow-hidden rounded-lg border border-slate-200 bg-white px-3 text-[12px] text-[#101B2D] outline-none transition-colors hover:border-slate-300 focus:border-[#0BB59B] disabled:opacity-60 sm:col-span-2"
                   >
-                    <span className="flex items-center gap-1.5 min-w-0 truncate">
+                    <span className="flex min-w-0 flex-1 items-center justify-center gap-1.5 overflow-hidden">
                       {githubReposLoading && githubRepos.length === 0 ? (
                         <>
                           <Loader2 size={12} className="animate-spin text-[#0BB59B] shrink-0" />
@@ -496,7 +497,7 @@ export function SourceConfigPanel({
                           {selectedRepo.is_private && (
                             <Lock size={11} className="text-amber-600 shrink-0" />
                           )}
-                          <span className="truncate font-mono" title={selectedRepo.full_name}>
+                          <span className="min-w-0 truncate font-mono" title={selectedRepo.full_name}>
                             {selectedRepo.name}
                           </span>
                         </>

@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, ChevronRight, Mail, Plus, RefreshCw, Save, S
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { inquiryOriginClass, inquiryOriginLabel } from '@/lib/asanaInquiryOrigin';
+import { SingleLineValue } from '@/components/ui/single-line-value';
 
 type Settings = {
   code: string;
@@ -191,7 +192,8 @@ function NameSearch<T extends { gid: string }>({
             <button
               key={item.gid}
               type="button"
-              className="block min-h-11 w-full px-3 py-2 text-left text-[14px] text-slate-900 hover:bg-slate-50"
+              title={labelOf(item)}
+              className="flex h-9 w-full items-center overflow-hidden px-3 text-[14px] text-slate-900 hover:bg-slate-50"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 onPick(item);
@@ -199,7 +201,7 @@ function NameSearch<T extends { gid: string }>({
                 setOpen(false);
               }}
             >
-              {labelOf(item)}
+              <SingleLineValue title={labelOf(item)}>{labelOf(item)}</SingleLineValue>
             </button>
           ))}
           {matches.length === 0 && <p className="px-3 py-2 text-[14px] text-slate-600">{emptyText}</p>}

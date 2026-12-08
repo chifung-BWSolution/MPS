@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, ChevronsUpDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SingleLineValue } from '@/components/ui/single-line-value';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
@@ -53,13 +54,14 @@ export function SearchableSelect({
           role="combobox"
           aria-expanded={open}
           disabled={disabled}
+          title={selected ? selectedLabel : undefined}
           className={cn(
-            'w-full justify-between h-9 text-[13px] font-normal px-3 bg-white',
+            'h-9 w-full justify-between overflow-hidden bg-white px-3 text-[13px] font-normal',
             !selected && 'text-muted-foreground',
             className,
           )}
         >
-          <span className="truncate text-left">{selectedLabel}</span>
+          <SingleLineValue title={selected ? selectedLabel : undefined}>{selectedLabel}</SingleLineValue>
           <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
@@ -79,7 +81,8 @@ export function SearchableSelect({
                   <CommandItem
                     key={option.value}
                     value={[option.value, itemLabel, option.keywords].filter(Boolean).join(' ')}
-                    className="text-[13px]"
+                    title={itemLabel}
+                    className="h-8 overflow-hidden text-[13px]"
                     onSelect={() => {
                       onValueChange(option.value);
                       setOpen(false);
@@ -91,7 +94,7 @@ export function SearchableSelect({
                         value === option.value ? 'opacity-100' : 'opacity-0',
                       )}
                     />
-                    <span className="truncate">{itemLabel}</span>
+                    <SingleLineValue title={itemLabel}>{itemLabel}</SingleLineValue>
                   </CommandItem>
                 );
               })}

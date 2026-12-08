@@ -212,12 +212,13 @@ export function FramerProjectField({
               role="combobox"
               aria-expanded={open}
               disabled={!mcpConnected}
+              title={selected?.title || (framerProjectUrl.trim() || undefined)}
               className={cn(
-                'w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border bg-white text-[12px] text-left min-w-0 transition-colors disabled:opacity-60',
+                'flex h-9 w-full min-w-0 items-center justify-between gap-2 overflow-hidden rounded-lg border bg-white px-3 text-[12px] transition-colors disabled:opacity-60',
                 urlValid ? 'border-slate-200 hover:border-slate-300 focus:border-[#0BB59B]' : 'border-amber-300',
               )}
             >
-              <span className="flex items-center gap-1.5 min-w-0 truncate">
+              <span className="flex min-w-0 flex-1 items-center justify-center gap-1.5 overflow-hidden">
                 {loading && projects.length === 0 ? (
                   <>
                     <Loader2 size={12} className="animate-spin text-[#0BB59B] shrink-0" />
@@ -226,7 +227,7 @@ export function FramerProjectField({
                 ) : selected ? (
                   <>
                     <FolderKanban size={12} className="text-[#0BB59B] shrink-0" />
-                    <span className="truncate font-medium text-[#101B2D]">{selected.title}</span>
+                    <span className="min-w-0 truncate font-medium text-[#101B2D]" title={selected.title}>{selected.title}</span>
                   </>
                 ) : framerProjectUrl.trim() ? (
                   <span className="truncate font-mono text-[#101B2D]">{framerProjectUrl.trim()}</span>

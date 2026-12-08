@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Search, X, ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SingleLineValue } from '@/components/ui/single-line-value';
 import type { AsanaCaseClosedFilter, AsanaImportFilter } from '@/lib/asanaPendingFilters';
 import {
   asanaPitchingProjectFilters,
@@ -145,17 +146,21 @@ export function SearchableProjectSelect({
       <button
         type="button"
         onClick={() => (isOpen ? closeDropdown() : setIsOpen(true))}
+        title={selectedItem?.name || undefined}
         className={cn(
-          'w-full px-2.5 py-2 border rounded-md text-[13px] text-left flex items-center gap-1.5 transition-all',
+          'flex h-9 w-full items-center gap-1.5 overflow-hidden rounded-md border px-2.5 text-[13px] transition-all',
           isOpen
             ? 'border-teal-400 ring-2 ring-teal-200 bg-white'
             : 'border-border bg-white hover:border-teal-300',
           className
         )}
       >
-        <span className={cn('flex-1 truncate', !selectedItem && 'text-muted-foreground')}>
+        <SingleLineValue
+          title={selectedItem ? selectedItem.name : undefined}
+          textClassName={!selectedItem ? 'text-muted-foreground' : undefined}
+        >
           {selectedItem ? selectedItem.name : placeholder}
-        </span>
+        </SingleLineValue>
         {value && (
           <X
             size={12}
@@ -291,12 +296,13 @@ export function SearchableProjectSelect({
                   key={item.id}
                   type="button"
                   onClick={() => handleSelect(item)}
+                  title={item.name}
                   className={cn(
-                    'w-full px-3 py-2 text-left text-[12px] hover:bg-teal-50 transition-colors flex items-center gap-2',
+                    'flex h-9 w-full items-center gap-2 overflow-hidden px-3 text-[12px] transition-colors hover:bg-teal-50',
                     (item.id === value || (!!item.relatedId && item.relatedId === value)) && 'bg-teal-50 text-teal-700 font-medium'
                   )}
                 >
-                  <span className="flex-1 truncate">{item.name}</span>
+                  <SingleLineValue title={item.name}>{item.name}</SingleLineValue>
                   {item.kind && (
                     <KindBadge type={item.kind} />
                   )}

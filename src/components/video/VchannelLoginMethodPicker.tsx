@@ -21,6 +21,7 @@ import {
   CommandList,
 } from '@/components/ui/command';
 import { cn } from '@/lib/utils';
+import { SingleLineValue } from '@/components/ui/single-line-value';
 import { LoginMethodKindMultiSelect } from './VideoLoginMethodFormFields';
 
 type QuickCreateForm = {
@@ -144,11 +145,11 @@ export function VchannelLoginMethodPicker({
             variant="outline"
             role="combobox"
             aria-expanded={open}
-            className="w-full justify-between h-9 text-[13px] font-normal px-3 bg-white"
+            className="h-9 w-full justify-between overflow-hidden bg-white px-3 text-[13px] font-normal"
           >
-            <span className={cn('truncate text-left', selectedItems.length === 0 && 'text-muted-foreground')}>
+            <SingleLineValue textClassName={selectedItems.length === 0 ? 'text-muted-foreground' : undefined}>
               {selectedItems.length > 0 ? `已選 ${selectedItems.length} 項` : '搜尋並選擇登入方式'}
-            </span>
+            </SingleLineValue>
             <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
           </Button>
         </PopoverTrigger>
@@ -183,12 +184,15 @@ export function VchannelLoginMethodPicker({
                     <CommandItem
                       key={item.id}
                       value={[item.displayName, videoLoginMethodLabel(item.loginMethod), item.accountName, item.email, item.phoneNumber, item.id].filter(Boolean).join(' ')}
-                      className="text-[13px]"
+                      title={item.displayName}
+                      className="overflow-hidden text-[13px]"
                       onSelect={() => toggle(item.id)}
                     >
                       <Check className={cn('h-4 w-4 shrink-0', checked ? 'opacity-100' : 'opacity-0')} />
-                      <div className="min-w-0 flex-1">
-                        <div className={cn('truncate', !item.isActive && 'opacity-60')}>{item.displayName}</div>
+                      <div className="min-w-0 flex-1 overflow-hidden">
+                        <div className={cn('flex min-w-0 justify-center overflow-hidden', !item.isActive && 'opacity-60')}>
+                          <span className="block w-max max-w-full truncate" title={item.displayName}>{item.displayName}</span>
+                        </div>
                         <div className="text-[11px] text-muted-foreground truncate">
                           {videoLoginMethodLabel(item.loginMethod)}
                           {item.email ? ` · ${item.email}` : item.accountName ? ` · ${item.accountName}` : ''}

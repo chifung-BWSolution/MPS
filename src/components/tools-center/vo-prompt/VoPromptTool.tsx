@@ -6,6 +6,7 @@ import { ModelUsagePill } from '@/components/tools-center/ModelUsagePill';
 import { ToolHeaderActions } from '@/components/tools-center/ToolHeaderActions';
 import { isAdminRole } from '@/lib/adminPermissions.ts';
 import { Button } from '@/components/ui/button';
+import { SingleLineValue } from '@/components/ui/single-line-value';
 import { FilmPromptHistoryView } from '@/components/tools-center/film-prompt/FilmPromptHistoryView';
 import { useApp } from '@/context/AppContext';
 import { useFilmPromptHistory } from '@/hooks/useFilmPromptHistory';
@@ -81,11 +82,15 @@ function VoDirectionPicker({
             type="button"
             disabled={disabled}
             aria-labelledby={`${id}-label`}
-            className="mt-1 flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-white px-3 text-left text-[13px] disabled:opacity-50"
+            title={current?.label}
+            className="mt-1 flex h-9 w-full items-center justify-between gap-2 overflow-hidden rounded-md border border-input bg-white px-3 text-[13px] disabled:opacity-50"
           >
-            <span className={`truncate ${current ? '' : 'text-muted-foreground'}`}>
+            <SingleLineValue
+              title={current?.label}
+              textClassName={current ? undefined : 'text-muted-foreground'}
+            >
               {current?.label ?? placeholder}
-            </span>
+            </SingleLineValue>
             <span className="shrink-0 text-[11px] text-muted-foreground">
               {current ? 1 : 0}/{options.length}
             </span>

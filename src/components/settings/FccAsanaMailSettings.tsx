@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, ChevronRight, Mail, RefreshCw, Save, X, XCir
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { inquiryOriginClass, inquiryOriginLabel } from '@/lib/asanaInquiryOrigin';
+import { SingleLineValue } from '@/components/ui/single-line-value';
 
 type MailRule = {
   code: string;
@@ -186,7 +187,8 @@ function NameSearch<T extends { gid: string }>({
             <button
               key={item.gid}
               type="button"
-              className="block w-full px-3 py-2 text-left text-[13px] text-foreground hover:bg-muted/40"
+              title={labelOf(item)}
+              className="flex h-9 w-full items-center overflow-hidden px-3 text-[13px] text-foreground hover:bg-muted/40"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 onPick(item);
@@ -194,7 +196,7 @@ function NameSearch<T extends { gid: string }>({
                 setOpen(false);
               }}
             >
-              {labelOf(item)}
+              <SingleLineValue title={labelOf(item)}>{labelOf(item)}</SingleLineValue>
             </button>
           ))}
           {matches.length === 0 && (
