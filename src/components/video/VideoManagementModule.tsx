@@ -325,8 +325,12 @@ export function VideoManagementModule() {
 
   const handleSavePublish = async (input: Partial<VideoOutputInput>) => {
     if (!publishingVideo) return new Error('未選擇影片');
-    const err = await updateVideo(publishingVideo.id, input);
-    if (err) return err instanceof Error ? err : new Error('更新發佈失敗');
+    const err = await updateWorkflowVideo(publishingVideo.id, {
+      platformPublish: input.platformPublish,
+      publishedDate: input.publishedDate,
+    });
+    if (err) return new Error(err);
+    await fetchVideos({ silent: true });
     return null;
   };
 

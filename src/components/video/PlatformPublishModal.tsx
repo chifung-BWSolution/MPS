@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Loader2, Plus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { VideoOutput, VideoOutputInput } from '@/types/videoOutput';
@@ -21,7 +21,25 @@ type Props = {
   onSave: (input: Partial<VideoOutputInput>) => Promise<Error | null>;
 };
 
+const PUBLISH_SAVE_TIMEOUT_MS = 20_000;
+
 type PlatformUrlDraft = Record<PlatformPublishKey, string[]>;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('儲存逾時，請再試一次')), ms);
+    promise.then(
+      value => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      error => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 function emptyUrlMap(): PlatformUrlDraft {
   return Object.fromEntries(MEDIA_PLATFORM_PUBLISH_KEYS.map(k => [k, ['']])) as PlatformUrlDraft;
@@ -47,6 +65,14 @@ export function PlatformPublishModal({ video, onClose, onSave }: Props) {
   );
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const aliveRef = useRef(true);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
 
   const previewPublish = useMemo(
     () => mergePlatformUrls(video.platformPublish, urls),
@@ -92,7 +118,11 @@ export function PlatformPublishModal({ video, onClose, onSave }: Props) {
       const platformPublish = mergePlatformUrls(video.platformPublish, urls);
       const resolvedPublishedDate = publishedDate.trim();
 
-      const err = await onSave({ platformPublish, publishedDate: resolvedPublishedDate });
+      const err = await withTimeout(
+        onSave({ platformPublish, publishedDate: resolvedPublishedDate }),
+        PUBLISH_SAVE_TIMEOUT_MS,
+      );
+      if (!aliveRef.current) return;
       if (err) {
         setFormError(err.message || '儲存失敗');
         return;
@@ -100,9 +130,10 @@ export function PlatformPublishModal({ video, onClose, onSave }: Props) {
 
       onClose();
     } catch (e) {
+      if (!aliveRef.current) return;
       setFormError(e instanceof Error ? e.message : '儲存失敗');
     } finally {
-      setSaving(false);
+      if (aliveRef.current) setSaving(false);
     }
   };
 
@@ -212,7 +243,7 @@ export function PlatformPublishModal({ video, onClose, onSave }: Props) {
         </div>
 
         <div className="flex justify-end gap-2 pt-2">
-          <Button variant="outline" size="sm" onClick={onClose} disabled={saving}>取消</Button>
+          <Button variant="outline" size="sm" onClick={onClose}>取消</Button>
           <Button
             size="sm"
             className="bg-teal-600 hover:bg-teal-700 text-white"
