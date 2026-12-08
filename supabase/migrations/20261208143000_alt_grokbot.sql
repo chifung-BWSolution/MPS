@@ -82,3 +82,14 @@ create policy alt_grokbot_workers_authenticated_read
   for select
   to authenticated
   using (true);
+
+-- New public tables inherit broad default grants. Keep writes on the service role.
+-- Authenticated users may only read the task queue and worker heartbeat.
+revoke all on table public.alt_keyword_research_cache from anon, authenticated;
+revoke all on table public.alt_grokbot_tasks from anon, authenticated;
+revoke all on table public.alt_grokbot_workers from anon, authenticated;
+grant select, insert, update, delete on table public.alt_keyword_research_cache to service_role;
+grant select, insert, update, delete on table public.alt_grokbot_tasks to service_role;
+grant select, insert, update, delete on table public.alt_grokbot_workers to service_role;
+grant select on table public.alt_grokbot_tasks to authenticated;
+grant select on table public.alt_grokbot_workers to authenticated;

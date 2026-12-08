@@ -175,3 +175,13 @@ verify_jwt = false
 # an anon key as a logged-in user.
 [functions.video-prompt-writer]
 verify_jwt = false
+
+# ALT Pilot checks the user JWT inside the function (ES256). The gateway only
+# verifies HS256, so leaving verify_jwt on would reject real logins.
+[functions.alt-pilot]
+verify_jwt = false
+
+# Shopify OAuth callback is a browser redirect from Shopify and has no user JWT.
+# The start action still checks the logged-in manager inside the function.
+[functions.shopify-oauth]
+verify_jwt = false
