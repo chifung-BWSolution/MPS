@@ -297,6 +297,30 @@ export function normalizeSeedKey(seed: string): string {
     .slice(0, 80);
 }
 
+const BLOCKED_VISUAL_SEED = /^(seed|keyword|keywords|image|photo|picture|圖片|照片|圖像)$/i;
+const BRAND_VISUAL_SEED = /bw\s*design|bw\s*event|bwevent|event\s*360/i;
+
+/** 香港用戶會打進搜尋框的短詞：中文 2–6 字，英文 2–4 個詞。 */
+export function isShortSearchSeed(seed: string): boolean {
+  const text = normalizeWhitespace(seed);
+  const key = normalizeSeedKey(text);
+  if (!key || BLOCKED_VISUAL_SEED.test(key) || BRAND_VISUAL_SEED.test(text)) return false;
+  const cjk = text.match(/[\u4e00-\u9fff]/g) || [];
+  if (cjk.length > 0) return cjk.length >= 2 && cjk.length <= 6;
+  const words = text.split(/\s+/).filter(Boolean);
+  return words.length >= 2 && words.length <= 4 && text.length <= 48;
+}
+
+export type ExternalKeywordSource = 'google_pasf' | 'google_images' | 'google_suggest' | 'xai_web_search';
+
+export function externalKeywordReason(source: ExternalKeywordSource, seed: string): string {
+  const topic = truncateText(normalizeWhitespace(seed), 24);
+  if (source === 'google_images') return `Google 類似圖片熱搜（圖片主題：${topic}）`;
+  if (source === 'google_suggest') return `Google 熱搜建議（圖片主題：${topic}）`;
+  if (source === 'xai_web_search') return `Google 其他人也在搜（連網核實，圖片主題：${topic}）`;
+  return `Google 其他人也在搜（圖片主題：${topic}）`;
+}
+
 function cleanFilenamePhrase(filename: string): string {
   const withoutExt = String(filename || '')
     .trim()
@@ -403,6 +427,7 @@ export function deriveImageSeedQueries(input: {
 export function mergeExternalKeywordCandidates(
   relatedPool: Record<string, readonly string[]>,
   existingCandidates: readonly AltKeywordCandidate[] = [],
+  reasonsByTerm: Readonly<Record<string, string>> = {},
 ): AltKeywordCandidate[] {
   const merged: AltKeywordCandidate[] = [...existingCandidates];
   const seen = new Set(existingCandidates.map((item) => normalizeSeedKey(item.keyword)).filter(Boolean));
@@ -411,7 +436,7 @@ export function mergeExternalKeywordCandidates(
     for (const rawTerm of terms || []) {
       const keyword = truncateText(normalizeWhitespace(rawTerm), 48);
       const key = normalizeSeedKey(keyword);
-      if (!key || Array.from(keyword).length < 2 || seen.has(key)) continue;
+      if (!key || key === 'seed' || Array.from(keyword).length < 2 || seen.has(key)) continue;
       seen.add(key);
       merged.push({
         id: `kw_ext_${stableHashHex(key).slice(0, 8)}`,
@@ -423,13 +448,138 @@ export function mergeExternalKeywordCandidates(
         source: ALT_GROKBOT_KEYWORD_SOURCE,
         match: 'site_related',
         score: 78,
-        reason: `Google 其他人也在搜（種子詞：${truncateText(seed, 24)}）`,
+        reason: reasonsByTerm[key] || externalKeywordReason('google_pasf', seed),
       });
       if (merged.length >= 24) return merged;
     }
   }
 
   return merged;
+}
+
+export interface BuildGrokbotVisualSeedPromptInput {
+  page: AltPageContext;
+  images: readonly AltImageCandidate[];
+  primaryKeyword?: string;
+}
+
+/**
+ * Prompt A-1：批次看圖，只抽出畫面描述與 2–6 字短搜尋詞。
+ */
+export function buildGrokbotVisualSeedPrompt(input: BuildGrokbotVisualSeedPromptInput): {
+  system: string;
+  user: string;
+} {
+  const lang = input.page.lang || 'zh-HK';
+  const seedRule = /^en/i.test(lang)
+    ? '英文頁請輸出 2–4 個英文詞'
+    : '繁體中文頁請輸出 2–6 個中文字';
+  const system = [
+    '你是香港 SEO 視覺分析師（GrokBot）。請依序觀察提供的圖片與局部上下文，為每張圖抽出「畫面具體描述」與「香港用戶在 Google 找類似圖片時會輸入的 1 個核心短搜尋詞」。',
+    '',
+    '規則：',
+    `1. 搜尋詞必須去品牌名（不可含公司名/網址）、${seedRule}、必須具體對應畫面（例如：「企業酒會佈置」「寫字樓會議室設計」「訂造辦公桌」）。`,
+    '2. 同批畫面主題相近的圖片請共用同一個 seed，整批最多不超過 3 個不同 seed。',
+    '3. 只輸出單一壓縮 JSON，不要 Markdown 圍欄或解釋：',
+    '{"items":[{"image_key":"","visual":"<=22字畫面具體物件與場景","seed":"2-6字短搜尋詞","decorative":false}]}',
+  ].join('\n');
+
+  const compactImages = input.images.map((image) => {
+    const key = image.imageKey || image.url;
+    const ctx = truncateText(
+      normalizeWhitespace([image.nearbyParagraph, image.contextBefore, image.contextAfter].filter(Boolean).join(' ')),
+      80,
+    );
+    return {
+      image_key: key,
+      file: truncateText(image.filename || '', 40),
+      heading: truncateText(image.nearbyHeading || '', 36),
+      caption: truncateText(image.nearbyCaption || '', 40),
+      ctx,
+    };
+  });
+
+  const user = [
+    `Page: ${truncateText(input.page.title || '', 80)} | H1: ${truncateText(input.page.h1 || '', 60)}`,
+    input.primaryKeyword ? `Page topic (do not copy as seed if it is a brand or longer than 6 Chinese characters): ${truncateText(input.primaryKeyword, 40)}` : '',
+    `Images (${compactImages.length}):`,
+    JSON.stringify(compactImages),
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return { system, user };
+}
+
+export interface ParsedGrokbotVisualSeeds {
+  seeds: string[];
+  imageSeedMap: Record<string, string>;
+  visuals: Record<string, string>;
+}
+
+/**
+ * 解析 Prompt A-1。過長、品牌詞與範例鍵名 `seed` 一律丟棄，整批最多保留 3 個短詞。
+ */
+export function parseGrokbotVisualSeedJson(
+  raw: string,
+  images: readonly AltImageCandidate[],
+): ParsedGrokbotVisualSeeds {
+  const parsed = extractJsonObject(raw);
+  const root =
+    parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  const rawItems = root && Array.isArray(root.items) ? root.items : [];
+  if (rawItems.length === 0) {
+    throw new AltModelParseError('GrokBot 看圖結果缺少 items');
+  }
+
+  const counts = new Map<string, { label: string; count: number }>();
+  const assigned = new Map<string, string>();
+  const visuals: Record<string, string> = {};
+
+  rawItems.forEach((entry, index) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return;
+    const record = entry as Record<string, unknown>;
+    const rawKey = String(record.image_key ?? '').trim();
+    const matched =
+      images.find((image) => (image.imageKey || image.url) === rawKey || image.url === rawKey) ||
+      (rawItems.length === images.length ? images[index] : undefined);
+    if (!matched) return;
+    const imageKey = matched.imageKey || matched.url;
+    const visual = truncateText(normalizeWhitespace(String(record.visual || '')), 22);
+    if (visual) visuals[imageKey] = visual;
+    const seed = truncateText(normalizeWhitespace(String(record.seed || '')), 24);
+    if (!isShortSearchSeed(seed)) return;
+    const key = normalizeSeedKey(seed);
+    const existing = counts.get(key);
+    if (existing) existing.count += 1;
+    else counts.set(key, { label: seed, count: 1 });
+    assigned.set(imageKey, seed);
+  });
+
+  const kept = Array.from(counts.entries())
+    .sort((left, right) => right[1].count - left[1].count || left[1].label.localeCompare(right[1].label, 'zh-HK'))
+    .slice(0, 3);
+  if (kept.length === 0) {
+    throw new AltModelParseError('GrokBot 看圖結果沒有可用的 2–6 字短搜尋詞');
+  }
+  const keptKeys = new Set(kept.map(([key]) => key));
+  const fallback = kept[0][1].label;
+  const imageSeedMap: Record<string, string> = {};
+  for (const image of images) {
+    if (image.decorative) continue;
+    const imageKey = image.imageKey || image.url;
+    const chosen = assigned.get(imageKey);
+    const chosenKey = chosen ? normalizeSeedKey(chosen) : '';
+    imageSeedMap[imageKey] = chosen && keptKeys.has(chosenKey) ? chosen : fallback;
+  }
+
+  return {
+    seeds: kept.map(([, value]) => value.label),
+    imageSeedMap,
+    visuals,
+  };
 }
 
 export interface BuildGrokbotBatchPromptInput {
@@ -440,6 +590,7 @@ export interface BuildGrokbotBatchPromptInput {
   unseededKeys?: ReadonlySet<string>;
   existingAlts?: readonly string[];
   primaryKeyword?: string;
+  visualByImageKey?: Record<string, string>;
 }
 
 /**
@@ -456,18 +607,15 @@ export function buildGrokbotBatchPrompt(input: BuildGrokbotBatchPromptInput): {
 
   const system = [
     '你是資深 SEO 與無障礙（WCAG）圖片 ALT 編輯（GrokBot）。',
-    '任務：結合頁面主題、每張圖片的畫面／局部上下文，以及從 Google「其他人也在搜（People Also Search For）」收集到的外部關鍵詞，為這批圖片生成高轉化、自然的建議 ALT。',
+    '任務：將每張圖已辨識的「畫面具體描述（visual）」與下方真實從 Google「其他人也搜尋了以下項目／類似圖片」抓回的外部關鍵詞池自然結合，生成建議 ALT。',
     '',
     '嚴格規則：',
     `1. 語言與長度：${langRule}。`,
-    '2. 方案 A（自然融入外部詞）：每張圖從外部關鍵詞池挑選最貼合畫面與頁面主題的 1–2 個高意圖詞，自然融入具體畫面描述（需包含至少 1 個具體視覺元素如物件、材質、空間、動作、圖表）；禁止關鍵詞堆砌、禁止逗號詞串、禁止每張圖塞同一個詞。',
-    '3. 格式禁令：不可用「圖片／照片／圖像／相片／image／photo／picture」開頭；不可含 emoji、引號或句末句號；不可與「同頁已有 ALT」重複。',
+    '2. 方案 A（自然融入真實外部詞）：每張圖從對應 seed 的外部關鍵詞池中，挑選 1–2 個最貼合畫面的真實熱搜詞，自然寫入具體畫面描述句中；picked_keywords 只能填下方外部關鍵詞池實際存在的詞（若池中無合適詞則填 []，嚴禁自行編造外部詞）。',
+    '3. 格式禁令：禁止關鍵詞堆砌或逗號詞串；不可用「圖片／照片／圖像／相片／image／photo」開頭；不可含 emoji、引號或句末句號；不可與同頁已有 ALT 重複。',
     '4. 裝飾圖：純背景、漸變、分隔線或無資訊裝飾圖示設 decorative=true 且 alt=""。',
-    '5. 外部搜尋補充：若外部關鍵詞池已有詞，直接使用不再重複搜尋；僅當 need_search=true 時補充最多 6 個「其他人也在搜」短詞填入 discovered_keywords。',
-    '6. 只輸出單一壓縮 JSON 物件，不要 Markdown 圍欄、不要前言或解釋。',
-    '',
-    'Output Schema:',
-    '{"discovered_keywords":{"seed":["外部詞1","外部詞2"]},"items":[{"image_key":"","picked_keywords":["外部詞1"],"alt":"","short_alt":"","alternatives":["備選1"],"decorative":false,"confidence":0.88,"rationale":"<=25字說明用了哪個外部詞與畫面細節"}]}',
+    '5. 只輸出單一壓縮 JSON，不要 Markdown 圍欄或解釋：',
+    '{"items":[{"image_key":"","picked_keywords":["池中真實詞1"],"alt":"","short_alt":"","alternatives":["備選1"],"decorative":false,"confidence":0.9,"rationale":"<=25字說明融入哪個Google熱搜詞與畫面細節"}]}',
   ].join('\n');
 
   const compactExisting = (input.existingAlts || [])
@@ -491,20 +639,17 @@ export function buildGrokbotBatchPrompt(input: BuildGrokbotBatchPromptInput): {
       80,
     );
     const seed = input.imageSeedMap[key] || input.primaryKeyword || '';
-    const needSearch = Boolean(
-      input.unseededKeys?.has(key) || (seed && (!compactPool[seed] || compactPool[seed].length === 0)),
-    );
     return {
       image_key: key,
       url: image.url,
       file: truncateText(image.filename || '', 40),
       loc: image.location,
       seed,
+      visual: truncateText(input.visualByImageKey?.[key] || '', 22),
       heading: truncateText(image.nearbyHeading || '', 36),
       caption: truncateText(image.nearbyCaption || '', 40),
       ctx,
       cur_alt: truncateText(image.currentAlt || '', 40),
-      need_search: needSearch,
     };
   });
 
@@ -550,14 +695,8 @@ export function parseGrokbotBatchJson(
     throw new AltModelParseError('GrokBot 回傳的 JSON 不是物件');
   }
 
+  // 離線自造詞不得進入外部關鍵詞池或快取。即使模型仍回傳 discovered_keywords 也直接丟棄。
   const discoveredKeywords: Record<string, string[]> = {};
-  if (root.discovered_keywords && typeof root.discovered_keywords === 'object' && !Array.isArray(root.discovered_keywords)) {
-    for (const [seed, list] of Object.entries(root.discovered_keywords as Record<string, unknown>)) {
-      const cleanSeed = truncateText(normalizeWhitespace(seed), 48);
-      const terms = asStringArray(list, 8);
-      if (cleanSeed && terms.length > 0) discoveredKeywords[cleanSeed] = terms;
-    }
-  }
 
   const rawItems = Array.isArray(root.items)
     ? root.items

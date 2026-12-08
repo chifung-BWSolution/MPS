@@ -63,6 +63,37 @@ export function runMatchesSiteRecord(
 }
 
 /**
+ * 站點一切換就改用新站預設關鍵詞。舊站非空 keyword 不能因為「先前有值」被留住。
+ */
+export function nextKeywordForSite(input: {
+  previousKeyword: string;
+  previousSiteId: string;
+  nextSiteId: string;
+  siteKeywords: readonly { keyword: string; level?: string }[];
+}): string {
+  const siteChanged = input.previousSiteId !== input.nextSiteId;
+  if (!siteChanged && input.previousKeyword.trim()) return input.previousKeyword.trim();
+  const preferred =
+    input.siteKeywords.find((item) => item.level === 'level_1') || input.siteKeywords[0] || null;
+  return preferred?.keyword?.trim() || '';
+}
+
+/**
+ * 貼上另一個已登記站點的 URL 時，分析請求不可帶上目前畫面上的舊站關鍵詞。
+ */
+export function keywordPayloadForAnalyze(input: {
+  keyword: string;
+  selectedSiteId: string;
+  matchedSiteId?: string | null;
+}): string | undefined {
+  if (input.matchedSiteId && input.selectedSiteId && input.matchedSiteId !== input.selectedSiteId) {
+    return undefined;
+  }
+  const trimmed = input.keyword.trim();
+  return trimmed || undefined;
+}
+
+/**
  * 由頁面 URL 找對應站點（取最長網域）。下拉選單可能停在上一個站點，
  * 但分析／批次都應以 URL 為準，避免「貼了 A 站 URL 卻被 B 站白名單擋住」。
  */

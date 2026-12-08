@@ -26,6 +26,7 @@ import {
   ALT_READBACK_STATUS_LABELS,
   ALT_SYNC_STATUS_LABELS,
   type AltGrokbotStatusResponse,
+  type AltGrokbotTaskRow,
   type AltPlatform,
   type AltPreflightResult,
   type AltRunRow,
@@ -41,6 +42,7 @@ import {
   retryButtonState,
   syncButtonState,
 } from '@/lib/altSync.ts';
+import { shopifyOAuthButtonVisible } from '@/lib/altActionState.ts';
 import { siteTargetSyncReadiness } from '@/lib/altSiteTargets.ts';
 import { cn } from '@/lib/utils';
 
@@ -55,6 +57,8 @@ export interface AltSyncPanelProps {
   canFillFramer?: boolean;
   onFillFramer?: (suggestionIds: string[]) => void;
   grokbotStatus?: AltGrokbotStatusResponse | null;
+  grokbotTask?: AltGrokbotTaskRow | null;
+  onRetryGrokbotTask?: () => void;
   onCopyOAuthLink?: (provider: 'framer' | 'shopify') => void;
   /** 同步或驗證後重新載入 suggestions，讓 Drawer 的 sync_status 保持最新。 */
   onSynced?: () => void;
@@ -94,6 +98,8 @@ export function AltSyncPanel({
   canFillFramer = false,
   onFillFramer,
   grokbotStatus = null,
+  grokbotTask = null,
+  onRetryGrokbotTask,
   onCopyOAuthLink,
   onSynced,
 }: AltSyncPanelProps) {
@@ -361,7 +367,16 @@ export function AltSyncPanel({
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] text-muted-foreground">GrokBot</span>
             <StatusBadge ok={grokbotStatus.framer_connected} label={grokbotStatus.framer_connected ? 'Framer 已連線' : 'Framer 未授權'} />
-            <StatusBadge ok={grokbotStatus.shopify_site_connected} label={grokbotStatus.shopify_site_connected ? 'Shopify 已連線' : 'Shopify 未授權'} />
+            <StatusBadge
+              ok={grokbotStatus.shopify_site_connected}
+              label={
+                grokbotStatus.shopify_site_connected
+                  ? 'Shopify 已連線'
+                  : shopifyOAuthButtonVisible(grokbotStatus)
+                    ? 'Shopify 未授權'
+                    : 'Shopify 未綁定 API 憑證 · 可走本機 Chrome Bridge'
+              }
+            />
             <StatusBadge ok={grokbotStatus.worker_online} label={grokbotStatus.worker_online ? 'Chrome Bridge 在線' : 'Chrome Bridge 離線'} />
             {onCopyOAuthLink && !grokbotStatus.framer_connected ? (
               <Button
@@ -375,7 +390,7 @@ export function AltSyncPanel({
                 複製 Framer OAuth
               </Button>
             ) : null}
-            {onCopyOAuthLink && !grokbotStatus.shopify_site_connected ? (
+            {onCopyOAuthLink && shopifyOAuthButtonVisible(grokbotStatus) && !grokbotStatus.shopify_site_connected ? (
               <Button
                 type="button"
                 variant="outline"
@@ -386,6 +401,40 @@ export function AltSyncPanel({
                 <KeyRound size={11} />
                 複製 Shopify OAuth
               </Button>
+            ) : null}
+          </div>
+        ) : null}
+
+        {grokbotTask ? (
+          <div className="rounded-md border border-border bg-[#f8fafc] px-3 py-2 text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-medium text-[#0d1a2d]">
+                GrokBot 填入佇列 · {grokbotTask.status} · {grokbotTask.progress?.done ?? 0}/{grokbotTask.progress?.total ?? 0}
+              </p>
+              {onRetryGrokbotTask ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 bg-white px-2 text-[11px]"
+                  onClick={onRetryGrokbotTask}
+                >
+                  重新派發失敗項
+                </Button>
+              ) : null}
+            </div>
+            {grokbotTask.error ? <p className="mt-1 text-rose-700">{grokbotTask.error}</p> : null}
+            {Array.isArray(grokbotTask.result?.results) ? (
+              <ul className="mt-1 space-y-0.5 text-muted-foreground">
+                {(grokbotTask.result.results as Array<{ suggestion_id?: string; status?: string; note?: string }>)
+                  .slice(0, 8)
+                  .map((item) => (
+                    <li key={`${item.suggestion_id || 'item'}-${item.status || ''}`}>
+                      {item.status || 'unknown'}
+                      {item.note ? ` · ${item.note}` : ''}
+                    </li>
+                  ))}
+              </ul>
             ) : null}
           </div>
         ) : null}

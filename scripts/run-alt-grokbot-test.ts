@@ -6,10 +6,25 @@
 
 import assert from 'node:assert/strict';
 import { fillAltItems } from './grokbot-bridge/index.mjs';
+import {
+  approvableIdentitiesAfterGenerate,
+  isRowSelectedApprovable,
+  isRowSelectedToGenerate,
+  isRowUngenerated,
+} from '../src/lib/altActionState.ts';
 import { resolveGrokbotFillRoute } from '../src/lib/altFillTargets.ts';
 import { deriveImageSeedQueries, normalizeSeedKey } from '../src/lib/altPrompt.ts';
 import { evaluateAlt } from '../src/lib/altQuality.ts';
-import { resolveUrlOnSiteChange, runMatchesSiteRecord } from '../src/lib/altSiteTargets.ts';
+import {
+  keywordPayloadForAnalyze,
+  nextKeywordForSite,
+  resolveUrlOnSiteChange,
+  runMatchesSiteRecord,
+} from '../src/lib/altSiteTargets.ts';
+import {
+  parseGoogleImagesRelatedHtml,
+  parseGoogleSerpRelatedHtml,
+} from '../supabase/functions/alt-pilot/googleRelatedSearch.ts';
 import { hostOf } from '../src/lib/altUrl.ts';
 import {
   emptyAltImageCandidate,
@@ -167,15 +182,45 @@ function grokJson(images: readonly AltImageCandidate[]): string {
 
 function installFetch(
   handler: (url: string, init?: RequestInit) => Response,
-): { suggest: number; grok: number } {
-  const counts = { suggest: 0, grok: 0 };
+): { suggest: number; grok: number; responses: number } {
+  const counts = { suggest: 0, grok: 0, responses: 0 };
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes('suggestqueries.google.com')) counts.suggest += 1;
-    if (url.includes('api.x.ai')) counts.grok += 1;
+    if (url.includes('/v1/responses')) counts.responses += 1;
+    else if (url.includes('api.x.ai')) counts.grok += 1;
     return handler(url, init);
   }) as typeof fetch;
   return counts;
+}
+
+function visualSeedResponse(imageKey: string): Response {
+  return jsonResponse({
+    choices: [{
+      message: {
+        content: JSON.stringify({
+          items: [{ image_key: imageKey, visual: '白色桌椅與玻璃窗', seed: '辦公室設計', decorative: false }],
+        }),
+      },
+    }],
+    usage: { prompt_tokens: 8, completion_tokens: 12 },
+    model: 'grok-4.5',
+  });
+}
+
+function isVisualSeedRequest(init?: RequestInit): boolean {
+  const body = JSON.parse(String(init?.body || '{}')) as {
+    messages?: Array<{ content?: unknown }>;
+  };
+  const system = body.messages?.[0]?.content;
+  return typeof system === 'string' && system.includes('視覺分析師');
+}
+
+function storedTerms(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((item) => (
+    typeof item === 'string' ? item : String((item as { term?: string }).term || '')
+  )).filter(Boolean);
 }
 
 function assertGrokbotRequest(init?: RequestInit): void {
@@ -215,8 +260,11 @@ function matches(node: FakeNode, selector: string): boolean {
   return selector.split(',').some((part) => {
     const token = part.trim();
     if (token === 'img') return node.tagName === 'IMG';
+    if (token === 'button') return node.tagName === 'BUTTON';
+    if (token === 'a') return node.tagName === 'A';
     if (token === 'input') return node.tagName === 'INPUT';
     if (token === 'textarea') return node.tagName === 'TEXTAREA';
+    if (token === '[role="button"]') return node.getAttribute('role') === 'button';
     if (token === '[contenteditable="true"]') return node.getAttribute('contenteditable') === 'true';
     if (token.startsWith('#')) return node.id === token.slice(1);
     return false;
@@ -378,15 +426,9 @@ try {
     nearbyCaption: '',
     nearbyParagraph: '',
   });
-  const cachedSeed = deriveImageSeedQueries({
-    page: page(),
-    images: [cachedImage],
-    primaryKeyword: '香港辦公室設計',
-  }).seeds[0];
-  assert.ok(cachedSeed);
   const hitAdmin = memoryCache([
     {
-      normalized_seed: normalizeSeedKey(cachedSeed),
+      normalized_seed: normalizeSeedKey('辦公室設計'),
       lang: 'zh-HK',
       region: 'HK',
       related_keywords: ['香港辦公室設計', '開放式辦公室佈局'],
@@ -394,11 +436,12 @@ try {
     },
   ]);
   const hitCounts = installFetch((url, init) => {
-    if (url.includes('suggestqueries.google.com')) {
-      throw new Error('快取命中不應再打 Google Suggest');
+    if (url.includes('suggestqueries.google.com') || url.includes('/v1/responses') || url.includes('browserless')) {
+      throw new Error('快取命中不應再打外部搜尋');
     }
     if (url.includes('api.x.ai')) {
       assertGrokbotRequest(init);
+      if (isVisualSeedRequest(init)) return visualSeedResponse(cachedImage.imageKey);
       return jsonResponse({
         choices: [{ message: { content: grokJson([cachedImage]) } }],
         usage: { prompt_tokens: 12, completion_tokens: 24 },
@@ -421,7 +464,8 @@ try {
   assert.equal(cacheHit.externalSeo.cacheHits, 1);
   assert.equal(cacheHit.externalSeo.liveSearches, 0);
   assert.equal(hitCounts.suggest, 0);
-  assert.equal(hitCounts.grok, 1);
+  assert.equal(hitCounts.responses, 0);
+  assert.equal(hitCounts.grok, 2);
   assert.equal(cacheHit.llmResults[0]?.provider, 'grokbot');
   assert.equal(cacheHit.items[0]?.provider, 'grokbot');
   assert.equal(hitAdmin.upserts.length, 0);
@@ -444,10 +488,16 @@ try {
   const missAdmin = memoryCache();
   const missCounts = installFetch((url, init) => {
     if (url.includes('suggestqueries.google.com')) {
-      return jsonResponse(['香港辦公室設計', ['香港辦公室設計', '開放式辦公室佈局']]);
+      return jsonResponse(['辦公室設計', ['辦公室設計', '開放式辦公室佈局', '寫字樓間隔', '會議室設計']]);
+    }
+    if (url.includes('/v1/responses')) {
+      return jsonResponse({
+        output: [{ type: 'message', content: [{ type: 'output_text', text: '{"terms":["腦補詞"]}' }] }],
+      });
     }
     if (url.includes('api.x.ai')) {
       assertGrokbotRequest(init);
+      if (isVisualSeedRequest(init)) return visualSeedResponse(missImage.imageKey);
       return jsonResponse({
         choices: [{ message: { content: grokJson([missImage]) } }],
         usage: { prompt_tokens: 16, completion_tokens: 28 },
@@ -470,9 +520,12 @@ try {
   assert.equal(cacheMiss.externalSeo.cacheHits, 0);
   assert.equal(cacheMiss.externalSeo.liveSearches, 1);
   assert.equal(missCounts.suggest, 1);
-  assert.equal(missCounts.grok, 1);
+  assert.equal(missCounts.responses, 1);
+  assert.equal(missCounts.grok, 2);
   assert.equal(missAdmin.upserts.length, 1);
-  assert.ok(missAdmin.upserts[0]?.related_keywords.includes('開放式辦公室佈局'));
+  const missTerms = storedTerms(missAdmin.upserts[0]?.related_keywords);
+  assert.ok(missTerms.includes('開放式辦公室佈局'));
+  assert.equal(missTerms.includes('腦補詞'), false);
   assert.equal(cacheMiss.items.length, 1);
   assert.equal(cacheMiss.items[0]?.provider, 'grokbot');
   const hardIssues = (cacheMiss.items[0]?.issues || []).filter((issue) => issue.severity === 'hard');
@@ -611,6 +664,233 @@ try {
     { suggestion_id: 's3', image_key: 'ik3', filename: 'office.jpg', before_alt: '', after_alt: '新 ALT' },
   ]);
   assert.equal(missing[0]?.status, 'failed');
+
+  const detailAlt = element('textarea', { id: 'attachment-details-two-column-alt-text', value: '舊 ALT' });
+  const save = element('button', { text: 'Save' });
+  let saved = false;
+  Object.assign(save, { click() { saved = true; } });
+  const thumb = element('button', { text: 'office.jpg' });
+  const modalDoc = documentOf([thumb]);
+  Object.assign(thumb, {
+    click() {
+      modalDoc.body.children.push(detailAlt, save);
+      detailAlt.parentElement = modalDoc.body;
+      save.parentElement = modalDoc.body;
+    },
+  });
+  const opened = fillAltItems(modalDoc, [
+    {
+      suggestion_id: 's4',
+      image_key: 'ik4',
+      filename: 'office.jpg',
+      before_alt: '舊 ALT',
+      after_alt: '新 ALT',
+    },
+  ]);
+  assert.equal(opened[0]?.status, 'synced');
+  assert.equal(detailAlt.value, '新 ALT');
+  assert.equal(saved, true);
+
+  const shopifyAlt = element('textarea', { name: 'alt', value: '舊 ALT' });
+  const shopifySave = element('button', { text: '儲存' });
+  let shopifySaved = false;
+  Object.assign(shopifySave, { click() { shopifySaved = true; } });
+  const shopifyThumb = element('img', { src: 'https://cdn.shopify.com/office.jpg' });
+  const shopifyDoc = documentOf([shopifyThumb]);
+  Object.assign(shopifyThumb, {
+    click() {
+      shopifyDoc.body.children.push(shopifyAlt, shopifySave);
+      shopifyAlt.parentElement = shopifyDoc.body;
+      shopifySave.parentElement = shopifyDoc.body;
+    },
+  });
+  const shopifyFilled = fillAltItems(shopifyDoc, [
+    {
+      suggestion_id: 's5',
+      image_key: 'ik5',
+      filename: 'office.jpg',
+      before_alt: '舊 ALT',
+      after_alt: '抽屜 ALT',
+    },
+  ]);
+  assert.equal(shopifyFilled[0]?.status, 'synced');
+  assert.equal(shopifyAlt.value, '抽屜 ALT');
+  assert.equal(shopifySaved, true);
+
+  // -------------------------------------------------------------------------
+  // Google SERP / 圖片搜尋 HTML
+  // -------------------------------------------------------------------------
+  const serpHtml = `
+    <h2>其他人也搜尋了以下項目</h2>
+    <div class="y6Uyqe">
+      <a href="/search?q=%E4%BC%81%E6%A5%AD%E9%85%92%E6%9C%83%E5%A0%B4%E5%9C%B0"><span>企業酒會場地</span></a>
+      <a href="/search?q=%E9%A6%99%E6%AA%B3%E7%A5%9D%E9%85%92%E5%84%80%E5%BC%8F"><span>香檳祝酒儀式</span></a>
+    </div>`;
+  assert.deepEqual(parseGoogleSerpRelatedHtml(serpHtml, '企業酒會'), ['企業酒會場地', '香檳祝酒儀式']);
+
+  const imageHtml = `
+    <div>類似圖片</div>
+    <a class="NZmxZe" href="/search?q=%E7%B6%AD%E6%B8%AF%E6%B4%BE%E5%B0%8D%E5%A0%B4%E5%9C%B0&udm=2"><span>維港派對場地</span></a>
+    <a class="NZmxZe" href="/search?q=%E9%A6%99%E6%AA%B3%E5%A1%94%E4%BD%88%E7%BD%AE&udm=2"><span>香檳塔佈置</span></a>`;
+  const imageTerms = parseGoogleImagesRelatedHtml(imageHtml, '企業酒會');
+  assert.ok(imageTerms.includes('維港派對場地'));
+  assert.ok(imageTerms.includes('香檳塔佈置'));
+
+  // -------------------------------------------------------------------------
+  // 外部通道皆空時，模型自造詞不得入快取
+  // -------------------------------------------------------------------------
+  const inventedImage = image({
+    imageKey: 'ik_invented',
+    filename: 'party.jpg',
+    url: 'https://cdn.example.com/party.jpg',
+    nearbyHeading: '',
+    nearbyCaption: '',
+    nearbyParagraph: '',
+  });
+  const inventedAdmin = memoryCache();
+  installFetch((url, init) => {
+    if (url.includes('suggestqueries.google.com')) return jsonResponse(['企業酒會', []]);
+    if (url.includes('/v1/responses')) {
+      return jsonResponse({
+        output: [{ type: 'message', content: [{ type: 'output_text', text: '{"terms":["腦補詞"]}' }] }],
+      });
+    }
+    if (url.includes('api.x.ai')) {
+      assertGrokbotRequest(init);
+      if (isVisualSeedRequest(init)) {
+        return jsonResponse({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                items: [{ image_key: inventedImage.imageKey, visual: '維港舉杯', seed: '企業酒會', decorative: false }],
+              }),
+            },
+          }],
+          model: 'grok-4.5',
+        });
+      }
+      return jsonResponse({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              discovered_keywords: { 企業酒會: ['腦補詞'] },
+              items: [{
+                image_key: inventedImage.imageKey,
+                picked_keywords: [],
+                alt: '維港夜色中的香檳舉杯',
+                short_alt: '維港香檳舉杯',
+                alternatives: ['夜色裡的舉杯'],
+                decorative: false,
+                confidence: 0.9,
+                rationale: '寫出維港與香檳',
+              }],
+            }),
+          },
+        }],
+        model: 'grok-4.5',
+      });
+    }
+    throw new Error(`unexpected fetch ${url}`);
+  });
+  const invented = await runGrokbotSeoBatch({
+    admin: inventedAdmin,
+    page: page(),
+    images: [inventedImage],
+    settings: settings(),
+    primaryKeyword: 'b2b hosted event services',
+    baseKeywordCandidates: [],
+    siteVocabulary: [],
+    existingAlts: [],
+    fetchFn: globalThis.fetch,
+  });
+  assert.equal(invented.items.length, 1);
+  assert.equal(inventedAdmin.upserts.length, 0);
+  assert.equal(
+    invented.items[0]?.keywordCandidates.some((candidate) => candidate.keyword === '腦補詞'),
+    false,
+  );
+
+  // -------------------------------------------------------------------------
+  // 貼跨站 URL 不帶舊站關鍵詞；切站後改用新站預設詞
+  // -------------------------------------------------------------------------
+  assert.equal(
+    keywordPayloadForAnalyze({
+      keyword: 'b2b hosted event services',
+      selectedSiteId: 'event-site',
+      matchedSiteId: 'furniture-site',
+    }),
+    undefined,
+  );
+  assert.equal(
+    keywordPayloadForAnalyze({
+      keyword: '訂造辦公桌',
+      selectedSiteId: 'furniture-site',
+      matchedSiteId: 'furniture-site',
+    }),
+    '訂造辦公桌',
+  );
+  assert.equal(
+    nextKeywordForSite({
+      previousKeyword: 'b2b hosted event services',
+      previousSiteId: 'event-site',
+      nextSiteId: 'furniture-site',
+      siteKeywords: [{ keyword: '訂造辦公桌', level: 'level_1' }],
+    }),
+    '訂造辦公桌',
+  );
+  assert.equal(
+    nextKeywordForSite({
+      previousKeyword: '訂造辦公桌',
+      previousSiteId: 'furniture-site',
+      nextSiteId: 'furniture-site',
+      siteKeywords: [{ keyword: '寫字樓傢俬', level: 'level_1' }],
+    }),
+    '訂造辦公桌',
+  );
+
+  // -------------------------------------------------------------------------
+  // 全部生成 / 填入選取：未生成不可批准，生成成功後保留可批准勾選
+  // -------------------------------------------------------------------------
+  const emptyRow = {
+    image: image({ imageKey: 'ik_empty', url: 'https://cdn.example.com/empty.jpg' }),
+    suggestion: null,
+  };
+  const readyRow = {
+    image: image({ imageKey: 'ik_ready', url: 'https://cdn.example.com/ready.jpg' }),
+    suggestion: {
+      image_key: 'ik_ready',
+      image_url: 'https://cdn.example.com/ready.jpg',
+      status: 'pending',
+      decorative: false,
+      suggested_alt: '香港辦公室設計的白色桌椅與落地玻璃窗',
+      final_alt: '',
+      provider: 'grokbot',
+      issues: [],
+    },
+  };
+  const failedRow = {
+    image: image({ imageKey: 'ik_failed', url: 'https://cdn.example.com/failed.jpg' }),
+    suggestion: {
+      image_key: 'ik_failed',
+      status: 'failed',
+      decorative: false,
+      suggested_alt: '',
+      final_alt: '',
+      provider: '',
+      issues: [],
+    },
+  };
+  const selectedEmpty = new Set(['ik_empty']);
+  assert.equal(isRowUngenerated(emptyRow), true);
+  assert.equal(isRowUngenerated(failedRow), true);
+  assert.equal(isRowSelectedToGenerate(emptyRow, selectedEmpty), true);
+  assert.equal(isRowSelectedApprovable(emptyRow, selectedEmpty), false);
+  assert.equal(isRowUngenerated(readyRow), false);
+  assert.equal(isRowSelectedApprovable(readyRow, new Set(['ik_ready'])), true);
+  assert.deepEqual(
+    approvableIdentitiesAfterGenerate([readyRow.suggestion, failedRow.suggestion]),
+    ['ik_ready'],
+  );
 
   console.log('alt grokbot tests passed');
 } finally {

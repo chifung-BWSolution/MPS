@@ -17,8 +17,9 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { Textarea } from '@/components/ui/textarea';
+import { weaveKeywordIntoAlt } from '@/lib/altActionState.ts';
 import { countChars, truncateText } from '@/lib/altText.ts';
-import type { AltRow } from '@/lib/altTypes.ts';
+import { ALT_GROKBOT_KEYWORD_SOURCE, type AltRow } from '@/lib/altTypes.ts';
 import { cn } from '@/lib/utils';
 import { AltIssueHint, AltLocationBadge, AltRiskBadge, AltStatusPill } from './AltBadges';
 import { displayAlt, formatPercent, hasGeneratedAlt, isSelectableRow } from './AltPilotUtils';
@@ -108,6 +109,11 @@ export function AltSuggestionRow({
   const scored = generated && suggestion?.status !== 'failed';
   const charCount = countChars(draft);
   const overLimit = charCount > 125;
+  const externalKeywords = (suggestion?.keyword_candidates || []).filter(
+    (candidate) => candidate.source === ALT_GROKBOT_KEYWORD_SOURCE,
+  );
+  const visibleKeywords = externalKeywords.slice(0, 4);
+  const hiddenKeywordCount = externalKeywords.length - visibleKeywords.length;
 
   return (
     <TableRow className={cn(selected ? 'bg-[#f0fdfa]/60' : undefined)}>
@@ -212,6 +218,45 @@ export function AltSuggestionRow({
                 {charCount}/125
               </span>
             </div>
+            {visibleKeywords.length > 0 ? (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                <span className="text-[10px] text-muted-foreground">其他人也在搜</span>
+                {visibleKeywords.map((candidate) => {
+                  const used = (draft || savedAlt).includes(candidate.keyword);
+                  return (
+                    <button
+                      key={candidate.id}
+                      type="button"
+                      title={candidate.reason || candidate.keyword}
+                      disabled={busy || used}
+                      onClick={() => {
+                        const next = weaveKeywordIntoAlt(draft || savedAlt, candidate.keyword);
+                        setDraft(next);
+                        onDraftChange(next);
+                        onSaveAlt(next);
+                      }}
+                      className={
+                        used
+                          ? 'rounded-full border border-teal-200 bg-[#f0fdfa] px-1.5 py-0.5 text-[10px] text-teal-800'
+                          : 'rounded-full border border-border bg-white px-1.5 py-0.5 text-[10px] text-[#0d1a2d] hover:border-teal-300'
+                      }
+                    >
+                      {used ? '✓ ' : ''}
+                      {candidate.keyword}
+                    </button>
+                  );
+                })}
+                {hiddenKeywordCount > 0 ? (
+                  <button
+                    type="button"
+                    className="rounded-full border border-border bg-white px-1.5 py-0.5 text-[10px] text-muted-foreground hover:border-teal-300"
+                    onClick={onOpenDetail}
+                  >
+                    +{hiddenKeywordCount}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         ) : (
           <div className="flex items-center gap-2">

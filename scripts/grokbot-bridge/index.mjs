@@ -161,14 +161,114 @@ function ancestorsOf(node, limit = 8) {
   return list;
 }
 
+function clickNode(node) {
+  if (!node) return false;
+  if (typeof node.click === 'function') {
+    node.click();
+    return true;
+  }
+  const parent = node.parentElement || node.parentNode || null;
+  if (parent && typeof parent.click === 'function') {
+    parent.click();
+    return true;
+  }
+  return false;
+}
+
+/** Shopify Files / WordPress 媒體庫要先點縮圖，詳情抽屜裡的 ALT 欄才會出現。 */
+function openMediaDetail(doc, filename) {
+  if (!filename || typeof doc.querySelectorAll !== 'function') return false;
+  const nodes = Array.from(doc.querySelectorAll('img, button, a, [role="button"]'));
+  const thumb = nodes.find((node) => {
+    const blob = [
+      node.textContent,
+      node.src,
+      node.getAttribute?.('src'),
+      node.getAttribute?.('aria-label'),
+      node.getAttribute?.('title'),
+      node.getAttribute?.('alt'),
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return blob.includes(filename);
+  });
+  return clickNode(thumb);
+}
+
+function clickSave(doc) {
+  if (typeof doc.querySelectorAll !== 'function') return false;
+  const nodes = Array.from(doc.querySelectorAll('button, [role="button"], input'));
+  const save = nodes.find((node) => {
+    const text = String(node.textContent || node.value || node.getAttribute?.('aria-label') || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return /^(save|save changes|儲存|保存|更新|update)$/i.test(text);
+  });
+  return clickNode(save);
+}
+
+function locateAltField(doc, item) {
+  const filename = filenameOf(item);
+  const images = typeof doc.querySelectorAll === 'function' ? Array.from(doc.querySelectorAll('img')) : [];
+  const pageControls = controlsIn(doc);
+  let field = null;
+  const domPath = String(item.dom_path || '').trim();
+  if (domPath && typeof doc.querySelector === 'function') {
+    try {
+      const located = doc.querySelector(domPath);
+      if (located && isAltControl(located)) field = located;
+      else if (located) {
+        for (const ancestor of ancestorsOf(located)) {
+          const found = controlsIn(ancestor)[0];
+          if (found) {
+            field = found;
+            break;
+          }
+        }
+      }
+    } catch {
+      field = null;
+    }
+  }
+
+  if (!field && filename) {
+    const known = typeof doc.querySelector === 'function'
+      ? doc.querySelector('#attachment-details-alt-text, #attachment-details-two-column-alt-text')
+      : null;
+    if (known && isAltControl(known)) field = known;
+  }
+
+  if (!field && filename) {
+    const image = images.find((img) => {
+      const src = String(img.currentSrc || img.src || img.getAttribute?.('src') || '').toLowerCase();
+      return src.includes(filename);
+    });
+    if (image) {
+      for (const ancestor of ancestorsOf(image)) {
+        const found = controlsIn(ancestor)[0];
+        if (found) {
+          field = found;
+          break;
+        }
+      }
+    }
+  }
+
+  if (!field && pageControls.length === 1 && filename) {
+    const bodyText = String(doc.body?.textContent || doc.documentElement?.textContent || '').toLowerCase();
+    if (!filename || bodyText.includes(filename) || images.length <= 1) field = pageControls[0];
+  }
+  return field;
+}
+
 /**
  * 在已開啟的後台文件裡填入一批 ALT。
+ * 靜態欄位找不到時，會點開 Shopify / WordPress 媒體詳情再填，並按 Save。
  * 寫入前比對 before_alt；已是目標值視為成功；現值被改過則標 conflict，不覆蓋。
  */
 export function fillAltItems(doc, items) {
   const list = Array.isArray(items) ? items : [];
-  const images = typeof doc.querySelectorAll === 'function' ? Array.from(doc.querySelectorAll('img')) : [];
-  const pageControls = controlsIn(doc);
 
   return list.map((item) => {
     const suggestionId = String(item.suggestion_id || '');
@@ -177,46 +277,8 @@ export function fillAltItems(doc, items) {
     const before = String(item.before_alt || '').trim();
     const after = item.decorative ? '' : String(item.after_alt || '').trim();
 
-    let field = null;
-    const domPath = String(item.dom_path || '').trim();
-    if (domPath && typeof doc.querySelector === 'function') {
-      try {
-        const located = doc.querySelector(domPath);
-        if (located && isAltControl(located)) field = located;
-        else if (located) {
-          for (const ancestor of ancestorsOf(located)) {
-            const found = controlsIn(ancestor)[0];
-            if (found) {
-              field = found;
-              break;
-            }
-          }
-        }
-      } catch {
-        field = null;
-      }
-    }
-
-    if (!field && filename) {
-      const image = images.find((img) => {
-        const src = String(img.currentSrc || img.src || img.getAttribute?.('src') || '').toLowerCase();
-        return src.includes(filename);
-      });
-      if (image) {
-        for (const ancestor of ancestorsOf(image)) {
-          const found = controlsIn(ancestor)[0];
-          if (found) {
-            field = found;
-            break;
-          }
-        }
-      }
-    }
-
-    if (!field && pageControls.length === 1 && filename) {
-      const bodyText = String(doc.body?.textContent || doc.documentElement?.textContent || '').toLowerCase();
-      if (!filename || bodyText.includes(filename) || images.length <= 1) field = pageControls[0];
-    }
+    let field = locateAltField(doc, item);
+    if (!field && openMediaDetail(doc, filename)) field = locateAltField(doc, item);
 
     if (!field) {
       return {
@@ -246,11 +308,12 @@ export function fillAltItems(doc, items) {
     }
 
     writeControlValue(field, after);
+    const saved = clickSave(doc);
     return {
       suggestion_id: suggestionId,
       image_key: imageKey,
       status: 'synced',
-      note: '已填入 ALT',
+      note: saved ? '已填入 ALT 並已按儲存' : '已填入 ALT',
     };
   });
 }

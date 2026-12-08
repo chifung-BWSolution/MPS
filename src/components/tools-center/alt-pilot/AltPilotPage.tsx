@@ -20,6 +20,7 @@ import {
   listAltRuns,
   executeGrokbotFill,
   fetchGrokbotStatus,
+  fetchGrokbotTask,
   markAltRunExported,
   normalizeAltRun,
   rejectAltSuggestions,
@@ -46,6 +47,11 @@ import {
   siteTargetForRun,
   type AltFillHandoffItem,
 } from '@/lib/altFillTargets.ts';
+import {
+  approvableIdentitiesAfterGenerate,
+  isRowSelectedToGenerate,
+  isRowUngenerated,
+} from '@/lib/altActionState.ts';
 import { startFramerOAuth } from '@/lib/readdyFramerApi.ts';
 import { canManageAltPilot } from '@/lib/altPermissions.ts';
 import { evaluateAlt } from '@/lib/altQuality.ts';
@@ -60,6 +66,7 @@ import type {
   AltRegenerateResponse,
   AltRow,
   AltGrokbotStatusResponse,
+  AltGrokbotTaskRow,
   AltRunRow,
   AltSettingsRow,
   AltSiteTargetRow,
@@ -90,7 +97,12 @@ import {
   replaceRunHash,
   suggestionIdentity,
 } from './AltPilotUtils';
-import { findSiteForUrl, resolveUrlOnSiteChange, runMatchesSiteRecord } from '@/lib/altSiteTargets.ts';
+import {
+  findSiteForUrl,
+  keywordPayloadForAnalyze,
+  resolveUrlOnSiteChange,
+  runMatchesSiteRecord,
+} from '@/lib/altSiteTargets.ts';
 import { AltRunHistory } from './AltRunHistory';
 import { FramerPasteGuide } from './FramerPasteGuide';
 import { PageSummaryCard } from './PageSummaryCard';
@@ -341,9 +353,12 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const [handoffOAuthProvider, setHandoffOAuthProvider] = useState<'framer' | 'shopify' | null>(null);
   const [handoffMessage, setHandoffMessage] = useState('');
   const [grokbotStatus, setGrokbotStatus] = useState<AltGrokbotStatusResponse | null>(null);
+  const [grokbotTask, setGrokbotTask] = useState<AltGrokbotTaskRow | null>(null);
   const canManage = canManageAltPilot(user.role);
 
   const runIdRef = useRef<string | null>(null);
+  const keywordSiteIdRef = useRef('');
+  const grokbotPollRef = useRef<number | null>(null);
   const openedForSiteRef = useRef(false);
   const applyingRunRef = useRef(false);
 
@@ -450,6 +465,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       runIdRef.current = bundle.run.id;
       setSiteId((current) => bundle.run.site_id || current);
       setUrl(bundle.run.page_url);
+      keywordSiteIdRef.current = bundle.run.site_id || keywordSiteIdRef.current;
       setKeyword(bundle.run.keyword || '');
       setPage(pageFromRunRow(bundle.run));
       setSuggestions(bundle.suggestions);
@@ -594,9 +610,10 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         if (cancelled) return;
         setKeywords(options);
         setKeyword((previous) => {
-          if (previous) return previous;
+          if (keywordSiteIdRef.current === siteId && previous.trim()) return previous;
           const preferred =
             options.find((option) => option.level === 'level_1') || options[0] || null;
+          keywordSiteIdRef.current = siteId;
           return preferred?.keyword || '';
         });
       })
@@ -626,6 +643,12 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       cancelled = true;
     };
   }, [siteId, run?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (grokbotPollRef.current != null) window.clearTimeout(grokbotPollRef.current);
+    };
+  }, []);
 
   const mergeSuggestions = useCallback((incoming: AltSuggestionRow[]) => {
     if (incoming.length === 0) return;
@@ -713,6 +736,31 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     setHandoffOpen(true);
   };
 
+  const pollGrokbotFillTask = (taskId: string, runId: string) => {
+    if (grokbotPollRef.current != null) window.clearTimeout(grokbotPollRef.current);
+    const started = Date.now();
+    const tick = async () => {
+      try {
+        const task = await fetchGrokbotTask(taskId);
+        if (task) setGrokbotTask(task);
+        const status = task?.status;
+        if (!task || status === 'pending' || status === 'running') {
+          if (Date.now() - started < 90_000) {
+            grokbotPollRef.current = window.setTimeout(() => void tick(), 3_000);
+          }
+          return;
+        }
+        await refreshRun(runId);
+        if (status === 'succeeded') toast.success('GrokBot 已完成填入');
+        else if (status === 'partial') toast.warning(task.error || 'GrokBot 填入只完成一部分');
+        else toast.error(task.error || 'GrokBot 填入失敗');
+      } catch (pollError) {
+        toast.error(altErrorMessage(pollError));
+      }
+    };
+    grokbotPollRef.current = window.setTimeout(() => void tick(), 3_000);
+  };
+
   const runGrokbotFillIds = async (
     ids: string[],
     approvedRows: AltSuggestionRow[],
@@ -731,7 +779,33 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         publish: false,
         enqueue_offline: options?.enqueueOffline,
       });
-      if (res.status === 'succeeded' || res.status === 'queued') {
+      if (res.status === 'queued' && res.task_id) {
+        toast.success(res.message);
+        setGrokbotTask({
+          id: res.task_id,
+          kind: 'fill_alt',
+          run_id: run.id,
+          site_id: run.site_id,
+          site_target_id: effectiveSiteTarget?.id || null,
+          platform: res.platform,
+          page_url: run.page_url,
+          status: 'pending',
+          idempotency_key: '',
+          payload: {},
+          result: { results: res.results } as AltGrokbotTaskRow['result'],
+          progress: { done: res.summary.synced, total: res.summary.total },
+          error: null,
+          worker_id: null,
+          created_by: null,
+          claimed_at: null,
+          completed_at: null,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        });
+        pollGrokbotFillTask(res.task_id, run.id);
+        return;
+      }
+      if (res.status === 'succeeded') {
         toast.success(res.message);
         await refreshRun(run.id);
         return;
@@ -818,6 +892,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     }
     const next = sites.find((site) => site.id === nextSiteId);
     setSiteId(nextSiteId);
+    keywordSiteIdRef.current = '';
     setKeyword('');
     setError(null);
     setVerifyResult(null);
@@ -846,16 +921,24 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         // 不再被下拉選單的上一個站點限制。
         const matchedSite = findSiteForUrl(sites, normalized);
         const targetSiteId = matchedSite?.id || effectiveSiteId;
-        if (matchedSite && matchedSite.id !== siteId) {
+        const switchingSite = Boolean(matchedSite && matchedSite.id !== siteId);
+        if (switchingSite && matchedSite) {
+          keywordSiteIdRef.current = '';
+          setKeyword('');
           setSiteId(matchedSite.id);
           toast.info(`已對應站點：${matchedSite.websiteName || matchedSite.id}`);
         }
+        const keywordForAnalyze = keywordPayloadForAnalyze({
+          keyword,
+          selectedSiteId: siteId,
+          matchedSiteId: matchedSite?.id || null,
+        });
         const data = await invokeAltFunction<AltAnalyzeResponse>('analyze', {
           site_id: targetSiteId || undefined,
           site_target_id:
             matchedSite && siteTarget?.site_id === matchedSite.id ? siteTarget?.id : undefined,
           url: normalized,
-          keyword: keyword || undefined,
+          keyword: keywordForAnalyze,
         });
         setRun(normalizeAltRun(data.run));
         runIdRef.current = data.run.id;
@@ -866,7 +949,9 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         setDrafts({});
         setHandoffOpen(false);
         setHandoffItems([]);
-        setKeyword(data.run.keyword || keyword);
+        const nextKeyword = data.run.keyword || (switchingSite ? '' : keyword);
+        keywordSiteIdRef.current = targetSiteId || siteId;
+        setKeyword(nextKeyword);
         setUsage(data.usage);
         const total = data.image_total ?? data.run.image_count ?? data.images.length;
         setCoverage({
@@ -972,6 +1057,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       setGenerating(true);
       setProgress({ done: 0, total: targets.length });
       setError(null);
+      const approvableIds: string[] = [];
 
       try {
         for (let index = 0; index < targets.length; index += chunkSize) {
@@ -982,6 +1068,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
             keyword: keyword || undefined,
           });
           mergeSuggestions(data.suggestions);
+          approvableIds.push(...approvableIdentitiesAfterGenerate(data.suggestions));
           setUsage(data.usage);
           setProgress({
             done: Math.min(index + chunk.length, targets.length),
@@ -999,7 +1086,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         await refreshRun(run.id);
         void refreshUsage();
         void refreshRuns();
-        setSelected(new Set());
+        setSelected(new Set(approvableIds));
         setDrafts({});
         toast.success('ALT 生成完成');
       } catch (generateError) {
@@ -1018,6 +1105,51 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const handleGenerateOne = (image: AltImageCandidate) => {
     void generateImages([image]);
   };
+
+  const handleGenerateAll = useCallback(async () => {
+    if (!run) return;
+    let collected = images;
+    let covered = coverage?.covered ?? images.length;
+    let total = coverage?.total ?? images.length;
+    let hasMore = Boolean(coverage?.hasMore);
+    if (hasMore) {
+      setLoadingMore(true);
+      try {
+        while (hasMore) {
+          const data = await invokeAltFunction<AltAnalyzeResponse>('analyze', {
+            run_id: run.id,
+            site_id: run.site_id || siteId || undefined,
+            url: run.page_url,
+            image_offset: covered,
+            keyword: keyword || undefined,
+          });
+          const existing = new Set(collected.map(imageIdentity));
+          const appended = data.images.filter((image) => !existing.has(imageIdentity(image)));
+          collected = [...collected, ...appended];
+          covered += appended.length;
+          total = data.image_total ?? total;
+          hasMore = covered < total && appended.length > 0;
+        }
+        setImages(collected);
+        setCoverage({ covered, total, hasMore: false });
+      } catch (loadError) {
+        if (isAltSchemaMissing(loadError)) setSchemaMissing(true);
+        else setError(altErrorMessage(loadError));
+        toast.error(altErrorMessage(loadError));
+        return;
+      } finally {
+        setLoadingMore(false);
+      }
+    }
+    const suggestionMap = new Map(suggestions.map((suggestion) => [suggestionIdentity(suggestion), suggestion]));
+    const targets = collected.filter((image) =>
+      isRowUngenerated({
+        image,
+        suggestion: suggestionMap.get(imageIdentity(image)) || null,
+      }),
+    );
+    await generateImages(targets);
+  }, [run, images, coverage, siteId, keyword, suggestions, generateImages]);
 
   const handleDraftChange = (id: string, value: string) => {
     setDrafts((previous) => ({ ...previous, [id]: value }));
@@ -1363,6 +1495,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   };
 
   const handleKeywordChange = (nextKeyword: string) => {
+    keywordSiteIdRef.current = siteId;
     setKeyword(nextKeyword);
     if (run) {
       void updateAltRunKeyword(run.id, nextKeyword).catch(() => {
@@ -1634,16 +1767,12 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
                   onDraftChange={handleDraftChange}
                   onGenerateSelected={() => {
                     const targets = rows
-                      .filter(
-                        (row) =>
-                          selected.has(imageIdentity(row.image)) &&
-                          (!row.suggestion ||
-                            row.suggestion.status === 'pending' ||
-                            row.suggestion.status === 'failed'),
-                      )
+                      .filter((row) => isRowSelectedToGenerate(row, selected))
                       .map((row) => row.image);
                     void generateImages(targets);
                   }}
+                  onGenerateAll={() => void handleGenerateAll()}
+                  hasMoreImages={Boolean(coverage?.hasMore)}
                   onApproveSelected={() => void handleApproveSelected()}
                   onRejectSelected={() => void handleRejectSelected()}
                   generating={generating}
@@ -1686,6 +1815,19 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
                     onFillFramer={openFramerFill}
                     grokbotStatus={grokbotStatus}
                     onCopyOAuthLink={(provider) => void handleCopyOAuthLink(provider)}
+                    grokbotTask={grokbotTask}
+                    onRetryGrokbotTask={() => {
+                      const results = Array.isArray(grokbotTask?.result?.results)
+                        ? (grokbotTask?.result?.results as Array<{ suggestion_id?: string; status?: string }>)
+                        : [];
+                      const failedIds = results
+                        .filter((item) => item.status === 'failed' || item.status === 'conflict')
+                        .map((item) => String(item.suggestion_id || ''))
+                        .filter(Boolean);
+                      void runGrokbotFillIds(failedIds, suggestions.filter((row) => failedIds.includes(row.id)), {
+                        enqueueOffline: true,
+                      });
+                    }}
                     onSynced={() => {
                       if (run) void refreshRun(run.id);
                     }}
@@ -1735,6 +1877,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
           onFillFramer={openFramerFill}
           oauthProvider={handoffOAuthProvider}
           oauthMessage={handoffMessage}
+          shopifyOAuthConfigured={grokbotStatus?.shopify_oauth_configured === true}
           onCopyOAuthLink={(provider) => void handleCopyOAuthLink(provider)}
           onQueueForBridge={(ids) =>
             void runGrokbotFillIds(

@@ -3,6 +3,7 @@ import { Activity, History, KeyRound, ScanSearch } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ModelUsagePill } from '@/components/tools-center/ModelUsagePill';
 import type { AltModelUsagePoint } from '@/lib/altModels.ts';
+import { shopifyOAuthButtonVisible } from '@/lib/altActionState.ts';
 import type { AltGrokbotStatusResponse, AltSettingsRow, AltUsageSummary } from '@/lib/altTypes.ts';
 import { formatAltQuota } from '@/lib/altQuota.ts';
 import type { WebsiteProfileFull } from '@/types/app';
@@ -78,7 +79,11 @@ export function AltPilotHeader({
                     : 'inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800'
                 }
               >
-                Shopify {grokbotStatus.shopify_site_connected ? '已連線' : '未授權'}
+                {grokbotStatus.shopify_site_connected
+                  ? 'Shopify 已連線'
+                  : shopifyOAuthButtonVisible(grokbotStatus)
+                    ? 'Shopify 未授權'
+                    : 'Shopify 未綁定 API 憑證 · 可走本機 Chrome Bridge'}
               </span>
               <span
                 className={
@@ -102,7 +107,7 @@ export function AltPilotHeader({
                   複製 Framer OAuth
                 </Button>
               ) : null}
-              {onCopyOAuthLink && !grokbotStatus.shopify_site_connected ? (
+              {onCopyOAuthLink && shopifyOAuthButtonVisible(grokbotStatus) && !grokbotStatus.shopify_site_connected ? (
                 <Button
                   type="button"
                   variant="outline"

@@ -1,20 +1,25 @@
 /**
- * ALT Pilot · GrokBot 外部 SEO（「其他人也在搜」）4 層輕量生成引擎
+ * ALT Pilot · GrokBot 外部 SEO 三段式閉環
  *
- * Layer 1：零 Token 裝飾圖旁路 + 同批圖片主題聚類（4–6 張圖聚成 1–3 個 Seed Query）
- * Layer 2：Supabase `alt_keyword_research_cache` 14 天快取（命中 0ms / 0 Token）
- * Layer 3：0-Token 外部 Google 關鍵詞採集（Google Suggest + 可選 Serper `relatedSearches`）
- * Layer 4：單次批次呼叫 GrokBot（Prompt A / 方案 A），結合外部熱搜詞與畫面脈絡生成建議 ALT，
- *          並逐張執行 `evaluateAlt` 品質規則（含同批次內防重複）。
+ * Step 0：裝飾圖 0-Token 旁路
+ * Step 1：GrokBot 看圖抽出 2–6 字短種子詞（同批最多 3 個）
+ * Step 2：14 天快取，未命中才向 Google「其他人也在搜／類似圖片」做真實採集
+ * Step 3：只用真實外部詞批次合成建議 ALT
+ *
+ * 模型離線自造詞不得寫入 `alt_keyword_research_cache`。
  */
 
 import {
   AltModelParseError,
   buildGrokbotBatchPrompt,
+  buildGrokbotVisualSeedPrompt,
   deriveImageSeedQueries,
+  externalKeywordReason,
   mergeExternalKeywordCandidates,
   normalizeSeedKey,
   parseGrokbotBatchJson,
+  parseGrokbotVisualSeedJson,
+  type ExternalKeywordSource,
 } from '../../../src/lib/altPrompt.ts';
 import {
   combineIssues,
@@ -32,7 +37,8 @@ import {
   type AltSettingsRow,
   type AltSuggestionDraft,
 } from '../../../src/lib/altTypes.ts';
-import { generateGrokbotBatch, type ProviderResult } from './providers.ts';
+import { fetchRealGoogleRelatedKeywords, type RealRelatedKeyword } from './googleRelatedSearch.ts';
+import { extractGrokbotVisualSeeds, generateGrokbotBatch, type ProviderResult } from './providers.ts';
 
 export interface MinimalDbClient {
   // deno-lint-ignore no-explicit-any
@@ -61,7 +67,12 @@ export interface GrokbotBatchOutcome {
 }
 
 const CACHE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
-const EXTERNAL_SEARCH_TIMEOUT_MS = 4500;
+const REAL_KEYWORD_SOURCES = new Set<ExternalKeywordSource>([
+  'google_pasf',
+  'google_images',
+  'google_suggest',
+  'xai_web_search',
+]);
 
 function isMissingCacheTable(error: unknown): boolean {
   const shape = error as { code?: string; message?: string; details?: string };
@@ -98,71 +109,33 @@ function sanitizeRelatedTerms(seed: string, rawTerms: readonly string[], limit =
   return clean;
 }
 
-export async function fetchGoogleSuggestKeywords(
-  seed: string,
-  lang = 'zh-HK',
-  region = 'HK',
-  fetchFn: typeof fetch = globalThis.fetch,
-): Promise<string[]> {
-  const query = normalizeWhitespace(seed);
-  if (!query) return [];
-  const hl = /^en/i.test(lang) ? 'en' : 'zh-TW';
-  const gl = (region || 'HK').toUpperCase();
-  const endpoint = `https://suggestqueries.google.com/complete/search?client=firefox&hl=${encodeURIComponent(hl)}&gl=${encodeURIComponent(gl)}&q=${encodeURIComponent(query)}`;
-
-  try {
-    const response = await fetchFn(endpoint, {
-      method: 'GET',
-      signal: AbortSignal.timeout(EXTERNAL_SEARCH_TIMEOUT_MS),
-      headers: { Accept: 'application/json' },
-    });
-    if (!response.ok) return [];
-    const payload = (await response.json().catch(() => null)) as unknown;
-    if (!Array.isArray(payload) || !Array.isArray(payload[1])) return [];
-    const list = (payload[1] as unknown[]).map((entry) => String(entry || ''));
-    return sanitizeRelatedTerms(query, list, 8);
-  } catch {
-    return [];
+function parseCachedKeywords(value: unknown, seed: string): RealRelatedKeyword[] {
+  if (!Array.isArray(value)) return [];
+  const parsed: RealRelatedKeyword[] = [];
+  for (const item of value) {
+    const term = typeof item === 'string'
+      ? item
+      : item && typeof item === 'object'
+        ? String((item as { term?: string; keyword?: string }).term || (item as { keyword?: string }).keyword || '')
+        : '';
+    const sourceRaw = item && typeof item === 'object'
+      ? String((item as { source?: string }).source || 'google_pasf')
+      : 'google_pasf';
+    const source = REAL_KEYWORD_SOURCES.has(sourceRaw as ExternalKeywordSource)
+      ? (sourceRaw as ExternalKeywordSource)
+      : 'google_pasf';
+    const clean = sanitizeRelatedTerms(seed, [term], 1)[0];
+    if (!clean || normalizeSeedKey(clean) === 'seed') continue;
+    parsed.push({ term: clean, source, reason: externalKeywordReason(source, seed) });
   }
+  return parsed;
 }
 
-export async function fetchSerperRelatedKeywords(
-  seed: string,
-  lang = 'zh-HK',
-  region = 'HK',
-  apiKey = '',
-  fetchFn: typeof fetch = globalThis.fetch,
-): Promise<string[]> {
-  const trimmedKey = apiKey.trim();
-  const query = normalizeWhitespace(seed);
-  if (!trimmedKey || !query) return [];
-
-  const hl = /^en/i.test(lang) ? 'en' : 'zh-tw';
-  const gl = (region || 'hk').toLowerCase();
-
-  try {
-    const response = await fetchFn('https://google.serper.dev/search', {
-      method: 'POST',
-      signal: AbortSignal.timeout(EXTERNAL_SEARCH_TIMEOUT_MS),
-      headers: {
-        'X-API-KEY': trimmedKey,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ q: query, gl, hl, num: 6 }),
-    });
-    if (!response.ok) return [];
-    const payload = (await response.json().catch(() => null)) as {
-      relatedSearches?: Array<{ query?: string }>;
-      peopleAlsoAsk?: Array<{ question?: string }>;
-    } | null;
-    const raw = [
-      ...(payload?.relatedSearches || []).map((item) => String(item.query || '')),
-      ...(payload?.peopleAlsoAsk || []).map((item) => String(item.question || '').replace(/[?？]+$/, '')),
-    ];
-    return sanitizeRelatedTerms(query, raw, 8);
-  } catch {
-    return [];
-  }
+function cachePayload(terms: readonly RealRelatedKeyword[]): Array<{ term: string; source: ExternalKeywordSource }> {
+  return terms
+    .filter((item) => REAL_KEYWORD_SOURCES.has(item.source) && normalizeSeedKey(item.term) !== 'seed')
+    .slice(0, 10)
+    .map((item) => ({ term: item.term, source: item.source }));
 }
 
 async function readKeywordCache(
@@ -170,8 +143,8 @@ async function readKeywordCache(
   seeds: readonly string[],
   lang: string,
   region: string,
-): Promise<Map<string, string[]>> {
-  const result = new Map<string, string[]>();
+): Promise<Map<string, RealRelatedKeyword[]>> {
+  const result = new Map<string, RealRelatedKeyword[]>();
   if (!admin || seeds.length === 0) return result;
   const normalizedSeeds = Array.from(new Set(seeds.map(normalizeSeedKey).filter(Boolean)));
   if (normalizedSeeds.length === 0) return result;
@@ -191,12 +164,11 @@ async function readKeywordCache(
       }
       return result;
     }
-    for (const row of (data || []) as Array<{ normalized_seed?: string; related_keywords?: unknown }>) {
+    for (const row of (data || []) as Array<{ normalized_seed?: string; related_keywords?: unknown; seed_query?: string }>) {
       const key = String(row.normalized_seed || '').trim();
-      const terms = Array.isArray(row.related_keywords)
-        ? row.related_keywords.map((item) => String(item || '').trim()).filter(Boolean)
-        : [];
-      if (key && terms.length > 0) result.set(key, terms);
+      if (!key || key === 'seed' || normalizeSeedKey(String(row.seed_query || key)) === 'seed') continue;
+      const terms = parseCachedKeywords(row.related_keywords, key);
+      if (terms.length > 0) result.set(key, terms);
     }
   } catch {
     // 快取讀取失敗不阻斷主生成流程
@@ -207,24 +179,26 @@ async function readKeywordCache(
 async function writeKeywordCache(
   admin: MinimalDbClient | null,
   seed: string,
-  terms: readonly string[],
+  terms: readonly RealRelatedKeyword[],
   lang: string,
   region: string,
 ): Promise<void> {
-  if (!admin || terms.length === 0) return;
+  const payload = cachePayload(terms);
+  if (!admin || payload.length === 0) return;
   const normalizedSeed = normalizeSeedKey(seed);
-  if (!normalizedSeed) return;
+  if (!normalizedSeed || normalizedSeed === 'seed') return;
 
   try {
     const now = Date.now();
+    const sources = Array.from(new Set(payload.map((item) => item.source)));
     const { error } = await admin.from('alt_keyword_research_cache').upsert(
       {
         normalized_seed: normalizedSeed,
         lang,
         region,
         seed_query: truncateText(normalizeWhitespace(seed), 80),
-        related_keywords: terms.slice(0, 10),
-        source: ALT_GROKBOT_KEYWORD_SOURCE,
+        related_keywords: payload,
+        source: sources.join('+') || ALT_GROKBOT_KEYWORD_SOURCE,
         updated_at: new Date(now).toISOString(),
         expires_at: new Date(now + CACHE_TTL_MS).toISOString(),
       },
@@ -280,7 +254,7 @@ function buildDecorativeItem(
 }
 
 /**
- * 執行完整的 4 層 GrokBot 外部 SEO 關鍵詞採集與批次 ALT 生成。
+ * 執行三段式 GrokBot 外部 SEO：看圖抽短詞 → 真實外部搜尋／快取 → 合成建議 ALT。
  */
 export async function runGrokbotSeoBatch(params: {
   admin: MinimalDbClient | null;
@@ -334,17 +308,45 @@ export async function runGrokbotSeoBatch(params: {
     };
   }
 
-  // Layer 1b：主題聚類（最多 3 個 Seed Query）
-  const { seeds, imageSeedMap } = deriveImageSeedQueries({
-    page,
-    images: activeImages,
-    primaryKeyword,
-    maxSeeds: 3,
-  });
+  // Step 1：先看圖抽出 2–6 字短種子詞。看圖失敗才退回頁面主題，而且那些主題不能寫進快取。
+  const llmResults: ProviderResult[] = [];
+  let seeds: string[] = [];
+  let imageSeedMap: Record<string, string> = {};
+  let visuals: Record<string, string> = {};
+  try {
+    const seedPrompt = buildGrokbotVisualSeedPrompt({ page, images: activeImages, primaryKeyword });
+    const seedResult = await extractGrokbotVisualSeeds({
+      system: seedPrompt.system,
+      user: seedPrompt.user,
+      imageUrls: activeImages.map((image) => image.url),
+      model: settings.model,
+      fallbackModel: settings.fallback_model,
+      maxTokens: 350,
+    });
+    llmResults.push(seedResult);
+    const parsedSeeds = parseGrokbotVisualSeedJson(seedResult.text, activeImages);
+    seeds = parsedSeeds.seeds;
+    imageSeedMap = parsedSeeds.imageSeedMap;
+    visuals = parsedSeeds.visuals;
+  } catch (error) {
+    console.warn(
+      '[alt-pilot] visual seed fallback:',
+      error instanceof Error ? error.message : error,
+    );
+    const derived = deriveImageSeedQueries({
+      page,
+      images: activeImages,
+      primaryKeyword,
+      maxSeeds: 3,
+    });
+    seeds = derived.seeds.filter((seed) => normalizeSeedKey(seed) !== 'seed');
+    imageSeedMap = derived.imageSeedMap;
+  }
 
-  // Layer 2：查 14 天外部關鍵詞快取
+  // Step 2：只讀寫有真實外部來源的 14 天快取
   const cachedByKey = await readKeywordCache(admin, seeds, lang, region);
   const relatedBySeed: Record<string, string[]> = {};
+  const reasonsByTerm: Record<string, string> = {};
   let cacheHits = 0;
   let liveSearches = 0;
   const uncachedSeeds: string[] = [];
@@ -353,56 +355,44 @@ export async function runGrokbotSeoBatch(params: {
     const key = normalizeSeedKey(seed);
     const cached = cachedByKey.get(key);
     if (cached && cached.length > 0) {
-      relatedBySeed[seed] = cached;
+      relatedBySeed[seed] = cached.map((item) => item.term);
+      for (const item of cached) reasonsByTerm[normalizeSeedKey(item.term)] = item.reason;
       cacheHits += 1;
-    } else {
+    } else if (key && key !== 'seed') {
       uncachedSeeds.push(seed);
     }
   }
 
-  // Layer 3：未命中快取的 Seed 平行抓外部 Google「其他人也在搜」（0 LLM Token）
-  const serperKey = ((globalThis as unknown as { Deno?: { env: { get(k: string): string | undefined } } }).Deno?.env.get('SERPER_API_KEY') || '').trim();
   if (uncachedSeeds.length > 0) {
     await Promise.all(
       uncachedSeeds.map(async (seed) => {
         liveSearches += 1;
-        const [suggestTerms, serperTerms] = await Promise.all([
-          fetchGoogleSuggestKeywords(seed, lang, region, fetchFn),
-          serperKey ? fetchSerperRelatedKeywords(seed, lang, region, serperKey, fetchFn) : Promise.resolve([]),
-        ]);
-        const merged = sanitizeRelatedTerms(seed, [...serperTerms, ...suggestTerms], 8);
-        if (merged.length > 0) {
-          relatedBySeed[seed] = merged;
-          await writeKeywordCache(admin, seed, merged, lang, region);
-        }
+        const related = await fetchRealGoogleRelatedKeywords({ seed, lang, region, fetchFn });
+        if (related.length === 0) return;
+        relatedBySeed[seed] = related.map((item) => item.term);
+        for (const item of related) reasonsByTerm[normalizeSeedKey(item.term)] = item.reason;
+        await writeKeywordCache(admin, seed, related, lang, region);
       }),
     );
   }
 
-  const unseededKeys = new Set<string>();
-  for (const img of activeImages) {
-    const key = img.imageKey || img.url;
-    const seed = imageSeedMap[key];
-    if (!seed || !relatedBySeed[seed] || relatedBySeed[seed].length === 0) {
-      unseededKeys.add(key);
-    }
-  }
+  const mergedCandidates = mergeExternalKeywordCandidates(
+    relatedBySeed,
+    baseKeywordCandidates,
+    reasonsByTerm,
+  );
 
-  // 先建立合併後的關鍵詞候選集
-  let mergedCandidates = mergeExternalKeywordCandidates(relatedBySeed, baseKeywordCandidates);
-
-  // Layer 4：單次批次呼叫 GrokBot 合成建議 ALT（方案 A）
+  // Step 3：只用真實外部詞合成建議 ALT。模型若自造詞，解析器會丟棄，這裡也不寫回快取。
   const prompt = buildGrokbotBatchPrompt({
     page,
     images: activeImages,
     relatedKeywordsBySeed: relatedBySeed,
     imageSeedMap,
-    unseededKeys,
     existingAlts,
     primaryKeyword,
+    visualByImageKey: visuals,
   });
 
-  const llmResults: ProviderResult[] = [];
   const invokeBatch = async (userPrompt: string) => {
     const res = await generateGrokbotBatch({
       system: prompt.system,
@@ -428,19 +418,6 @@ export async function runGrokbotSeoBatch(params: {
     );
   }
 
-  // 若 GrokBot 補充了新的 discovered_keywords，寫回快取與候選集
-  if (Object.keys(parsed.discoveredKeywords).length > 0) {
-    for (const [seed, rawTerms] of Object.entries(parsed.discoveredKeywords)) {
-      const terms = Array.isArray(rawTerms) ? rawTerms.map((item) => String(item || '')) : [];
-      const clean = sanitizeRelatedTerms(seed, terms, 8);
-      if (clean.length > 0) {
-        relatedBySeed[seed] = Array.from(new Set([...(relatedBySeed[seed] || []), ...clean])).slice(0, 8);
-        await writeKeywordCache(admin, seed, relatedBySeed[seed], lang, region);
-      }
-    }
-    mergedCandidates = mergeExternalKeywordCandidates(relatedBySeed, baseKeywordCandidates);
-  }
-
   const lastResult = llmResults[llmResults.length - 1]!;
   const runningExistingAlts = [...existingAlts];
 
@@ -454,6 +431,7 @@ export async function runGrokbotSeoBatch(params: {
       imageSeedMap,
       existingAlts: runningExistingAlts,
       primaryKeyword,
+      visualByImageKey: visuals,
     });
     try {
       const retryRes = await generateGrokbotBatch({

@@ -35,6 +35,8 @@ export interface BatchVisionRequest {
   imageUrls: string[];
   model: string;
   fallbackModel: string;
+  /** 看圖抽短詞時用 350，避免批次合成的 1800 上限。 */
+  maxTokens?: number;
 }
 
 export interface ProviderResult {
@@ -509,7 +511,7 @@ async function callGrokBatch(request: BatchVisionRequest): Promise<ProviderResul
           model,
           temperature: 0.25,
           reasoning_effort: 'low',
-          max_tokens: BATCH_GROK_MAX_TOKENS,
+          max_tokens: request.maxTokens && request.maxTokens > 0 ? request.maxTokens : BATCH_GROK_MAX_TOKENS,
           messages: [
             { role: 'system', content: request.system },
             { role: 'user', content: userContent },
@@ -582,4 +584,105 @@ export async function generateGrokbotBatch(request: BatchVisionRequest): Promise
     );
   }
   return await callGrokBatch(request);
+}
+
+/**
+ * Step 1：極輕量看圖抽 2–6 字短種子詞。
+ * 圖片 URL 被 xAI 拒絕時，沿用 `callGrokBatch` 的 inline base64 重試。
+ */
+export async function extractGrokbotVisualSeeds(request: BatchVisionRequest): Promise<ProviderResult> {
+  return await generateGrokbotBatch({
+    ...request,
+    maxTokens: request.maxTokens && request.maxTokens > 0 ? request.maxTokens : 350,
+  });
+}
+
+function payloadIncludesWebSearchCall(value: unknown, depth = 0): boolean {
+  if (depth > 8 || value == null) return false;
+  if (Array.isArray(value)) return value.some((item) => payloadIncludesWebSearchCall(item, depth + 1));
+  if (typeof value !== 'object') return false;
+  const record = value as Record<string, unknown>;
+  const type = String(record.type || '');
+  if (type === 'web_search_call') return true;
+  return Object.entries(record).some(([key, item]) => {
+    if (key === 'tools' || key === 'input') return false;
+    return payloadIncludesWebSearchCall(item, depth + 1);
+  });
+}
+
+function collectResponseText(value: unknown, bucket: string[], depth = 0): void {
+  if (depth > 8 || value == null) return;
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (text) bucket.push(text);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectResponseText(item, bucket, depth + 1);
+    return;
+  }
+  if (typeof value !== 'object') return;
+  const record = value as Record<string, unknown>;
+  for (const key of ['text', 'output_text', 'content', 'output', 'message']) {
+    if (key in record) collectResponseText(record[key], bucket, depth + 1);
+  }
+}
+
+function termsFromResponseText(chunks: readonly string[]): string[] {
+  const terms: string[] = [];
+  const push = (value: string) => {
+    const clean = value.replace(/^[\s\-*•\d.、]+/, '').trim();
+    if (clean && !terms.includes(clean)) terms.push(clean);
+  };
+  for (const chunk of chunks) {
+    const start = chunk.indexOf('{');
+    const end = chunk.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      try {
+        const parsed = JSON.parse(chunk.slice(start, end + 1)) as { terms?: unknown };
+        if (Array.isArray(parsed.terms)) {
+          for (const term of parsed.terms) push(String(term || ''));
+        }
+      } catch {
+        // 不是 JSON 時改抓行文字
+      }
+    }
+    if (terms.length > 0) continue;
+    for (const line of chunk.split(/\n+/)) push(line);
+  }
+  return terms.slice(0, 8);
+}
+
+/**
+ * xAI `/v1/responses` 的 web_search 備援。回應裡沒有 `web_search_call` 就整段丟棄。
+ */
+export async function searchViaXaiResponsesWebSearch(query: string, model = 'grok-4.5'): Promise<string[]> {
+  const apiKey = (Deno.env.get('XAI_API_KEY') || Deno.env.get('GROK_API_KEY') || '').trim();
+  const cleanQuery = query.trim();
+  if (!apiKey || !cleanQuery) return [];
+
+  let response: Response;
+  try {
+    response = await fetch('https://api.x.ai/v1/responses', {
+      method: 'POST',
+      signal: AbortSignal.timeout(8_000),
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        input: `搜尋 Google 香港（hl=zh-HK, gl=hk）短詞「${cleanQuery}」的「其他人也搜尋了以下項目」與圖片搜尋類似主題。只回傳 JSON：{"terms":["真實相關搜尋詞"]}`,
+        tools: [{ type: 'web_search' }],
+      }),
+    });
+  } catch {
+    return [];
+  }
+  if (!response.ok) return [];
+  const payload = await response.json().catch(() => null);
+  if (!payloadIncludesWebSearchCall(payload)) return [];
+  const chunks: string[] = [];
+  collectResponseText(payload, chunks);
+  return termsFromResponseText(chunks);
 }

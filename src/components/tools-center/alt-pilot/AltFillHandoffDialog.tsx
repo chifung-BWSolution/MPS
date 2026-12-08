@@ -20,6 +20,7 @@ export interface AltFillHandoffDialogProps {
   onFillFramer?: (suggestionIds: string[]) => void;
   oauthProvider?: 'framer' | 'shopify' | null;
   oauthMessage?: string;
+  shopifyOAuthConfigured?: boolean;
   onCopyOAuthLink?: (provider: 'framer' | 'shopify') => void;
   onQueueForBridge?: (suggestionIds: string[]) => void;
 }
@@ -42,11 +43,13 @@ export function AltFillHandoffDialog({
   onFillFramer,
   oauthProvider = null,
   oauthMessage = '',
+  shopifyOAuthConfigured = false,
   onCopyOAuthLink,
   onQueueForBridge,
 }: AltFillHandoffDialogProps) {
   const openable = items.filter((item) => Boolean(item.target.url));
   const oauthLabel = oauthProvider === 'framer' ? 'Framer' : oauthProvider === 'shopify' ? 'Shopify' : '';
+  const showOAuthButton = oauthProvider === 'framer' || (oauthProvider === 'shopify' && shopifyOAuthConfigured);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -62,7 +65,13 @@ export function AltFillHandoffDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {oauthProvider && onCopyOAuthLink ? (
+        {oauthProvider === 'shopify' && !shopifyOAuthConfigured ? (
+          <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-[12px] text-amber-900">
+            Shopify 未綁定 API 憑證。可走本機 Chrome Bridge 填入，或到站點設定填入 Token。
+          </div>
+        ) : null}
+
+        {showOAuthButton && oauthProvider && onCopyOAuthLink ? (
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal-200 bg-[#f0fdfa] px-3 py-2.5">
             <div className="min-w-0 flex-1">
               <p className="text-[12px] font-medium text-teal-900">

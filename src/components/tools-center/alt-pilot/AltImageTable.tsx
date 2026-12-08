@@ -9,9 +9,14 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import {
+  isRowSelectedApprovable,
+  isRowSelectedToGenerate,
+  isRowUngenerated,
+} from '@/lib/altActionState.ts';
 import type { AltImageCandidate, AltRow } from '@/lib/altTypes.ts';
 import { AltSuggestionRow } from './AltSuggestionRow';
-import { imageIdentity, isPendingRow, isSelectableRow } from './AltPilotUtils';
+import { imageIdentity, isSelectableRow } from './AltPilotUtils';
 
 export interface AltImageTableProps {
   rows: AltRow[];
@@ -28,6 +33,8 @@ export interface AltImageTableProps {
   onSaveAlt: (id: string, alt: string) => void;
   onDraftChange: (id: string, alt: string) => void;
   onGenerateSelected: () => void;
+  onGenerateAll?: () => void;
+  hasMoreImages?: boolean;
   onApproveSelected: () => void;
   onRejectSelected: () => void;
   generating: boolean;
@@ -52,6 +59,8 @@ export function AltImageTable({
   onSaveAlt,
   onDraftChange,
   onGenerateSelected,
+  onGenerateAll,
+  hasMoreImages = false,
   onApproveSelected,
   onRejectSelected,
   generating,
@@ -64,9 +73,9 @@ export function AltImageTable({
   const selectedRows = selectable.filter((row) => selected.has(imageIdentity(row.image)));
   const allSelected = selectable.length > 0 && selectedRows.length === selectable.length;
   const someSelected = selectedRows.length > 0 && !allSelected;
-  const generatableSelected = selectedRows.filter(
-    (row) => !row.suggestion || isPendingRow(row),
-  );
+  const selectedToGenerate = rows.filter((row) => isRowSelectedToGenerate(row, selected));
+  const selectedApprovable = rows.filter((row) => isRowSelectedApprovable(row, selected));
+  const ungeneratedCount = rows.filter(isRowUngenerated).length;
 
   return (
     <div className="overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
@@ -96,21 +105,35 @@ export function AltImageTable({
             size="sm"
             className="h-8 gap-1.5 bg-white px-3 text-[12px]"
             onClick={onApproveSelected}
-            disabled={generating || bulkBusy || generatableSelected.length === 0}
-            title="批次批准後交由 GrokBot 一次執行最輕量填入（OAuth API 優先，其餘走本機 Chrome Bridge）"
+            disabled={generating || bulkBusy || selectedApprovable.length === 0}
+            title="只批准已有建議 ALT、且沒有硬性問題的圖片，再交由 GrokBot 填入"
           >
             {bulkBusy ? <Loader2 size={13} className="animate-spin" /> : null}
-            GrokBot 填入選取（{generatableSelected.length}）
+            GrokBot 填入選取（{selectedApprovable.length}）
           </Button>
+          {onGenerateAll ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 bg-white px-3 text-[12px]"
+              onClick={onGenerateAll}
+              disabled={generating || bulkBusy || (ungeneratedCount === 0 && !hasMoreImages)}
+              title={hasMoreImages ? '會先載入尚未展開的圖片，再為整頁尚未生成的圖片建立 ALT' : '為目前頁面尚未生成的圖片建立 ALT'}
+            >
+              {generating ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+              全部生成（{ungeneratedCount}{hasMoreImages ? '+' : ''}）
+            </Button>
+          ) : null}
           <Button
             type="button"
             size="sm"
             className="h-8 gap-1.5 bg-[#0D9488] px-3 text-[12px] text-white hover:bg-[#0b8076]"
             onClick={onGenerateSelected}
-            disabled={generating || bulkBusy || generatableSelected.length === 0}
+            disabled={generating || bulkBusy || selectedToGenerate.length === 0}
           >
             {generating ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-            生成 ALT（{generatableSelected.length}）
+            生成 ALT（{selectedToGenerate.length}）
           </Button>
         </div>
       </div>
