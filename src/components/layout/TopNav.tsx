@@ -2,7 +2,6 @@ import { useApp, mainMenuItems } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings } from '@/lib/permissions';
 import { Search, Bell, LogOut } from 'lucide-react';
-import { SystemFeedbackButton } from '@/components/settings/SystemFeedbackSettings';
 import { cn } from '@/lib/utils';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { AppLink } from '@/components/AppLink';
@@ -45,7 +44,7 @@ const moduleIcons: Record<string, React.ElementType> = {
 };
 
 export function TopNav() {
-  const { currentModule, currentSubModule } = useApp();
+  const { currentModule } = useApp();
   const { systemUser, userInfo, signOut } = useAuth();
   const [searchFocused, setSearchFocused] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -168,9 +167,6 @@ export function TopNav() {
     window.addEventListener('pointercancel', onUp);
   };
 
-  const currentMenu = mainMenuItems.find((item) => item.id === currentModule);
-  const currentSub = currentMenu?.subMenus.find((item) => item.id === currentSubModule);
-  const pageLabel = [currentMenu?.label, currentSub?.label].filter(Boolean).join(' / ') || '工作首頁';
   const visibleMenuItems = mainMenuItems.filter(
     (m) => !m.retired && (m.id !== 'settings' || canAccessSettings(systemUser?.role)),
   );
@@ -253,8 +249,6 @@ export function TopNav() {
             onBlur={() => setSearchFocused(false)}
           />
         </div>
-
-        <SystemFeedbackButton pageLabel={pageLabel} tone="dark" />
 
         <button className="relative p-1.5 rounded-md hover:bg-white/10 transition-colors duration-200">
           <Bell size={16} className="text-white/70" />

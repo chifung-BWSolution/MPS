@@ -9,11 +9,13 @@ import {
 } from 'lucide-react';
 
 import {
+  countCodePoints,
   voTagBySyntax,
   type VoAnnotatedSegment,
   type VoPromptResult as VoPromptResultData,
 } from '@/lib/voPrompt';
 import { cn } from '@/lib/utils';
+import { AiOutputFeedbackBar } from '@/components/feedback/AiOutputFeedbackBar';
 import { CopyButton } from '../shared/CopyButton';
 import { downloadUtf8Text } from '../shared/downloadText';
 import { ToolHeaderActions } from '../ToolHeaderActions';
@@ -268,6 +270,17 @@ export function VoPromptResultPage({
               {result.segments.map((segment) => (
                 <SegmentCard key={segment.id} segment={segment} />
               ))}
+              <AiOutputFeedbackBar
+                generationKey={result.generatedAt}
+                subModuleId="cantonese-vo-prompt"
+                contextMeta={{
+                  generation_id: result.generatedAt,
+                  style: result.input.style,
+                  pace: result.input.pace,
+                  emphasis: result.input.emphasisNotes,
+                  char_count: countCodePoints(result.input.source),
+                }}
+              />
             </div>
           </div>
         </>

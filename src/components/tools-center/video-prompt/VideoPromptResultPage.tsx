@@ -19,6 +19,7 @@ import {
   type VideoPromptResult as VideoPromptResultData,
 } from '@/lib/videoPrompt';
 import { cn } from '@/lib/utils';
+import { AiOutputFeedbackBar } from '@/components/feedback/AiOutputFeedbackBar';
 import { CopyButton } from '../shared/CopyButton';
 import { downloadUtf8Text } from '../shared/downloadText';
 import { ToolHeaderActions } from '../ToolHeaderActions';
@@ -255,6 +256,16 @@ export function VideoPromptResultPage({
                   </article>
                 );
               })}
+              <AiOutputFeedbackBar
+                generationKey={result.generatedAt}
+                subModuleId="ai-video-prompt"
+                contextMeta={{
+                  generation_id: result.generatedAt,
+                  shot_count: result.shots.length,
+                  styles: result.input.visualStyle,
+                  model: result.model,
+                }}
+              />
             </div>
           </div>
         </>

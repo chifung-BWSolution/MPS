@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
-import { inviteWorkflowRating } from '@/components/layout/WorkflowRatingNotice';
 import { Banknote, Clock, Globe, Plus, ExternalLink, Video, TrendingUp, Link2, Calendar, X, Check, LayoutGrid, ArrowLeft, Megaphone, Star, ChevronDown, Pencil, Monitor, Server, MapPin, RefreshCw, BarChart3, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { WebsiteProfileFull, WebsiteLevel, ProfileType, SystemType } from '@/types/app';
@@ -848,8 +847,6 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
     } else {
       toast.success(data.profileType === 'system' ? '系統已新增' : '網站已新增');
     }
-    const { data: auth } = await supabase.auth.getUser();
-    inviteWorkflowRating(auth.user?.id);
     setShowAddModal(false);
     setPendingCreateDomain(null);
 

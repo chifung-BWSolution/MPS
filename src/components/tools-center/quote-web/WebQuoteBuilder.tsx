@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { ArrowLeft, Eye, Loader2, Printer, Save } from 'lucide-react';
 import { toast } from 'sonner';
+import { AiOutputFeedbackBar } from '@/components/feedback/AiOutputFeedbackBar';
 import { Button } from '@/components/ui/button';
 import { invokeContentFunction } from '@/lib/contentApi';
 import { exportWebQuoteDocx } from '@/lib/quoteDocx';
@@ -54,6 +55,7 @@ export function WebQuoteBuilder({
   );
   const [busy, setBusy] = useState<'' | 'save' | 'pdf' | 'ai'>('');
   const [showA4, setShowA4] = useState(false);
+  const [aiSplit, setAiSplit] = useState<{ key: string; count: number } | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const appendixImages = images.filter((image) =>
     form.appendix_image_ids.includes(image.id),
@@ -135,6 +137,7 @@ export function WebQuoteBuilder({
         .filter((item) => item.title);
       if (!next.length) throw new Error('AI 無結果，請再試一次');
       setItems(next);
+      setAiSplit({ key: crypto.randomUUID(), count: next.length });
       toast.success(`已拆分 ${next.length} 個項目`);
     } catch (splitError) {
       toast.error(splitError instanceof Error ? splitError.message : 'AI 拆分失敗');
@@ -245,6 +248,13 @@ export function WebQuoteBuilder({
               splitting={busy === 'ai'}
               splitDisabled={!!busy}
             />
+            {aiSplit ? (
+              <AiOutputFeedbackBar
+                generationKey={aiSplit.key}
+                subModuleId="quote-web"
+                contextMeta={{ quote_scope: 'web', generated_items_count: aiSplit.count }}
+              />
+            ) : null}
           </QuoteSection>
           <QuoteSection
             title="3 · 條款文字"

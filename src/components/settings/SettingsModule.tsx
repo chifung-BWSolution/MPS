@@ -60,7 +60,7 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
       case 'terms-conditions': return { title: '條款及細則管理', subtitle: '管理各報價類型的條款範本，報價時可選擇或編輯。' };
       case 'staff-directory': return { title: '員工列表', subtitle: '查看所有員工資料，資料來源：OTC2 staff_sync（同步至 staffs）。' };
       case 'login-logs': return { title: '登入紀錄', subtitle: '查看用戶登入歷史記錄。' };
-      case 'system-feedback': return { title: '意見反饋', subtitle: '查看員工提交的意見，並更新處理狀態。' };
+      case 'system-feedback': return { title: '意見反饋', subtitle: '按工具查看星級、AI 滿意率與待處理反饋，並回覆提交同事。' };
       case 'ai-usage': return { title: 'AI 用量統計', subtitle: '按功能、供應商及模型查看調用次數、Token 用量與估算成本。' };
       case 'prd': return { title: 'PRD功能描述', subtitle: '查閱 MPS 頁面規格和開發需求。' };
       case 'daily-command-logs': return { title: '每日指令記錄', subtitle: '按香港日期查看開發指令、耗時及工具用量。' };

@@ -2,7 +2,7 @@ import { ReactNode } from 'react';
 import { useApp } from '@/context/AppContext';
 import { Sidebar } from './Sidebar';
 import { TopNav } from './TopNav';
-import { WorkflowRatingNotice } from './WorkflowRatingNotice';
+import { FloatingFeedbackDock } from '@/components/feedback/FloatingFeedbackDock';
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -13,7 +13,7 @@ export function AppLayout({ children }: AppLayoutProps) {
 
   return (
     <div className="min-h-screen bg-[#f5f8fc]">
-      <WorkflowRatingNotice />
+      <FloatingFeedbackDock />
       <TopNav />
       <Sidebar />
       <main

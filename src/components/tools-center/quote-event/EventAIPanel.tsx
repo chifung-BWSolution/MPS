@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Loader2, Sparkles, X } from 'lucide-react';
+import { AiOutputFeedbackBar } from '@/components/feedback/AiOutputFeedbackBar';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { invokeContentFunction } from '@/lib/contentApi';
@@ -22,6 +23,7 @@ export function EventAIPanel({ open, onClose, prices, onImport }: Props) {
   const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<AiResult | null>(null);
+  const [generationKey, setGenerationKey] = useState('');
   const [error, setError] = useState('');
 
   const generate = async () => {
@@ -33,6 +35,7 @@ export function EventAIPanel({ open, onClose, prices, onImport }: Props) {
         prompt,
         priceList: prices.map(({ category, name, price }) => ({ category, name, price })),
       });
+      setGenerationKey(crypto.randomUUID());
       setResult({
         overview: String(response?.overview || ''),
         items: Array.isArray(response?.items) ? response.items : [],
@@ -87,6 +90,11 @@ export function EventAIPanel({ open, onClose, prices, onImport }: Props) {
                 <p className="whitespace-pre-line text-muted-foreground mt-1">{item.description}</p>
               </div>
             ))}
+            <AiOutputFeedbackBar
+              generationKey={generationKey || String(result.items.length)}
+              subModuleId="quote-event"
+              contextMeta={{ quote_scope: 'event', generated_items_count: result.items.length }}
+            />
             <Button
               variant="outline"
               className="w-full"

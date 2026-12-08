@@ -7,6 +7,7 @@ import {
   AD_TONE_LABELS,
   providerLabel,
 } from '@/lib/adCreative';
+import { AiOutputFeedbackBar } from '@/components/feedback/AiOutputFeedbackBar';
 import { CopyButton } from '../../shared/CopyButton';
 import { AdAngleCard } from './AdAngleCard';
 import { AdBriefForm } from './AdBriefForm';
@@ -226,6 +227,16 @@ export function AdCreativePanel({ active, onModelUsed }: AdCreativePanelProps) {
             result={result}
             stale={ad.stale}
             onExport={() => downloadAdCsv(result)}
+          />
+
+          <AiOutputFeedbackBar
+            generationKey={result.generatedAt}
+            subModuleId="tone-rewrite"
+            contextMeta={{
+              sub_tool: 'ad_creative',
+              platform: result.brief.platform,
+              angle_count: result.angles.length,
+            }}
           />
 
           <p className="flex items-start gap-1.5 px-1 text-[11px] leading-relaxed text-muted-foreground">

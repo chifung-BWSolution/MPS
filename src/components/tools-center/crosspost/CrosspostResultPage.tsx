@@ -26,6 +26,7 @@ import {
   type CopyVariant,
 } from '@/lib/crosspost';
 import { cn } from '@/lib/utils';
+import { AiOutputFeedbackBar } from '@/components/feedback/AiOutputFeedbackBar';
 import { CopyButton } from '../shared/CopyButton';
 import { copyTextToClipboard } from './clipboard';
 import { PlatformVariantCard } from './PlatformVariantCard';
@@ -298,6 +299,15 @@ export function CrosspostResultPage({
             <p className="pt-1 text-[11px] leading-relaxed text-muted-foreground">
               字數以 Unicode 字元計（含標點與換行），Hashtag 另計；超標只提示，不會自動裁剪。
             </p>
+            <AiOutputFeedbackBar
+              generationKey={generation.token}
+              subModuleId="crosspost"
+              contextMeta={{
+                generation_id: generation.token,
+                platforms: generation.variants.map((variant) => variant.platform),
+                cta_type: brief.cta,
+              }}
+            />
           </div>
         </div>
       ) : null}

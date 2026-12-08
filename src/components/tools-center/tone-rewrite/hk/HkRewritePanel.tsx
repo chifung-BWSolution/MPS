@@ -19,6 +19,7 @@ import {
   type HkRewriteResult,
   type SocialPlatform,
 } from '@/lib/hkCantoneseRewrite';
+import { AiOutputFeedbackBar } from '@/components/feedback/AiOutputFeedbackBar';
 import { Textarea } from '@/components/ui/textarea';
 import { CopyButton } from '../../shared/CopyButton';
 import { HighlightedText, MarkLegend } from './HighlightedText';
@@ -44,6 +45,7 @@ export function HkRewritePanel() {
   const [activePlatform, setActivePlatform] = useState<SocialPlatform>('instagram');
   const [reviewed, setReviewed] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState<ReplacementFilter>('all');
+  const [generationKey, setGenerationKey] = useState('');
 
   const stale = useMemo(() => {
     if (!result) return false;
@@ -60,6 +62,7 @@ export function HkRewritePanel() {
       return;
     }
     const next = rewriteHkDraft(input, { platforms });
+    setGenerationKey(crypto.randomUUID());
     setResult(next);
     setReviewed(new Set());
     if (!next.platforms.includes(activePlatform)) {
@@ -236,6 +239,15 @@ export function HkRewritePanel() {
             />
             <ToneIssuesCard issues={result.issues} colloquialCount={result.colloquialCount} />
           </div>
+          <AiOutputFeedbackBar
+            generationKey={generationKey || result.writtenText}
+            subModuleId="tone-rewrite"
+            contextMeta={{
+              sub_tool: 'hk_tone',
+              input_len: Array.from(result.input).length,
+              replacements_count: result.stats.replacements,
+            }}
+          />
         </>
       ) : null}
 

@@ -3,9 +3,6 @@ import { Search, Bell, Plus, Home } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
 import { AppLink } from '@/components/AppLink';
-import { SystemFeedbackButton } from '@/components/settings/SystemFeedbackSettings';
-import { WorkflowRatingNotice } from '@/components/layout/WorkflowRatingNotice';
-
 export function Header() {
   const { user, sidebarCollapsed, currentModule, currentSubModule } = useApp();
   const [searchFocused, setSearchFocused] = useState(false);
@@ -15,7 +12,6 @@ export function Header() {
 
   return (
     <>
-    <WorkflowRatingNotice />
     <header
       className={cn(
         'fixed top-0 right-0 h-[60px] bg-white border-b border-[rgba(13,26,45,0.08)] flex items-center justify-between px-6 z-40 transition-all duration-200',
@@ -68,7 +64,6 @@ export function Header() {
           />
         </div>
 
-        <SystemFeedbackButton pageLabel={[currentMenu?.label, currentSub?.label].filter(Boolean).join(' / ') || '首頁'} />
         {/* Notifications */}
         <button className="relative p-2 rounded-md hover:bg-muted transition-colors duration-200">
           <Bell size={18} className="text-muted-foreground" />
