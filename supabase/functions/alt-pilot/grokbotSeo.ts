@@ -1,20 +1,23 @@
 /**
- * ALT Pilot · GrokBot 外部 SEO 三段式閉環
+ * ALT Pilot · GrokBot v5 商業 ALT 閉環
  *
  * Step 0：裝飾圖 0-Token 旁路
- * Step 1：GrokBot 看圖抽出 2–6 字短種子詞（同批最多 3 個）
- * Step 2：14 天快取，未命中才向 Google「其他人也在搜／類似圖片」做真實採集
- * Step 3：只用真實外部詞批次合成建議 ALT
+ * Step 1：商業視覺定位（entity／selling_point／2–5 字 seed，同批最多 3 個）
+ * Step 2：14 天快取；未命中才抓 Bing 同類圖 ALT、同行頁 alt，以及商業熱搜矩陣
+ * Step 3：競品 ALT 對標合成建議 ALT
  *
  * 模型離線自造詞不得寫入 `alt_keyword_research_cache`。
  */
 
 import {
   AltModelParseError,
+  attachCommercialAltContext,
   buildGrokbotBatchPrompt,
   buildGrokbotVisualSeedPrompt,
+  cleanCompetitorAltText,
   deriveImageSeedQueries,
   externalKeywordReason,
+  filterCommercialSeoTerms,
   mergeExternalKeywordCandidates,
   normalizeSeedKey,
   parseGrokbotBatchJson,
@@ -37,8 +40,13 @@ import {
   type AltSettingsRow,
   type AltSuggestionDraft,
 } from '../../../src/lib/altTypes.ts';
-import { fetchRealGoogleRelatedKeywords, type RealRelatedKeyword } from './googleRelatedSearch.ts';
-import { extractGrokbotVisualSeeds, generateGrokbotBatch, type ProviderResult } from './providers.ts';
+import { collectRealGoogleRelatedKeywords, type RealRelatedKeyword } from './googleRelatedSearch.ts';
+import {
+  extractGrokbotVisualSeeds,
+  generateGrokbotBatch,
+  searchViaXaiResponsesWebSearch,
+  type ProviderResult,
+} from './providers.ts';
 
 export interface MinimalDbClient {
   // deno-lint-ignore no-explicit-any
@@ -71,7 +79,10 @@ const REAL_KEYWORD_SOURCES = new Set<ExternalKeywordSource>([
   'google_pasf',
   'google_images',
   'google_suggest',
+  'bing_images',
+  'bing_suggest',
   'xai_web_search',
+  'competitor_alt',
 ]);
 
 function isMissingCacheTable(error: unknown): boolean {
@@ -109,9 +120,15 @@ function sanitizeRelatedTerms(seed: string, rawTerms: readonly string[], limit =
   return clean;
 }
 
-function parseCachedKeywords(value: unknown, seed: string): RealRelatedKeyword[] {
-  if (!Array.isArray(value)) return [];
-  const parsed: RealRelatedKeyword[] = [];
+interface CachedIntel {
+  terms: RealRelatedKeyword[];
+  competitorAlts: string[];
+}
+
+function parseCachedIntel(value: unknown, seed: string): CachedIntel {
+  if (!Array.isArray(value)) return { terms: [], competitorAlts: [] };
+  const terms: RealRelatedKeyword[] = [];
+  const competitorAlts: string[] = [];
   for (const item of value) {
     const term = typeof item === 'string'
       ? item
@@ -124,18 +141,40 @@ function parseCachedKeywords(value: unknown, seed: string): RealRelatedKeyword[]
     const source = REAL_KEYWORD_SOURCES.has(sourceRaw as ExternalKeywordSource)
       ? (sourceRaw as ExternalKeywordSource)
       : 'google_pasf';
+    if (source === 'competitor_alt') {
+      const alt = cleanCompetitorAltText(term);
+      if (alt && !competitorAlts.includes(alt)) competitorAlts.push(alt);
+      continue;
+    }
     const clean = sanitizeRelatedTerms(seed, [term], 1)[0];
     if (!clean || normalizeSeedKey(clean) === 'seed') continue;
-    parsed.push({ term: clean, source, reason: externalKeywordReason(source, seed) });
+    terms.push({ term: clean, source, reason: externalKeywordReason(source, seed) });
   }
-  return parsed;
+  const ranked = filterCommercialSeoTerms(terms.map((item) => item.term), 8);
+  return {
+    terms: ranked.map((term) => {
+      const existing = terms.find((item) => normalizeSeedKey(item.term) === normalizeSeedKey(term));
+      const source = existing?.source || 'google_pasf';
+      return { term, source, reason: externalKeywordReason(source, seed) };
+    }),
+    competitorAlts: competitorAlts.slice(0, 5),
+  };
 }
 
-function cachePayload(terms: readonly RealRelatedKeyword[]): Array<{ term: string; source: ExternalKeywordSource }> {
-  return terms
-    .filter((item) => REAL_KEYWORD_SOURCES.has(item.source) && normalizeSeedKey(item.term) !== 'seed')
-    .slice(0, 10)
+function cachePayload(
+  terms: readonly RealRelatedKeyword[],
+  competitorAlts: readonly string[],
+): Array<{ term: string; source: ExternalKeywordSource }> {
+  const keywords = terms
+    .filter((item) => REAL_KEYWORD_SOURCES.has(item.source) && item.source !== 'competitor_alt' && normalizeSeedKey(item.term) !== 'seed')
+    .slice(0, 8)
     .map((item) => ({ term: item.term, source: item.source }));
+  const alts = competitorAlts
+    .map((alt) => cleanCompetitorAltText(alt))
+    .filter(Boolean)
+    .slice(0, 5)
+    .map((term) => ({ term, source: 'competitor_alt' as const }));
+  return [...keywords, ...alts];
 }
 
 async function readKeywordCache(
@@ -143,8 +182,8 @@ async function readKeywordCache(
   seeds: readonly string[],
   lang: string,
   region: string,
-): Promise<Map<string, RealRelatedKeyword[]>> {
-  const result = new Map<string, RealRelatedKeyword[]>();
+): Promise<Map<string, CachedIntel>> {
+  const result = new Map<string, CachedIntel>();
   if (!admin || seeds.length === 0) return result;
   const normalizedSeeds = Array.from(new Set(seeds.map(normalizeSeedKey).filter(Boolean)));
   if (normalizedSeeds.length === 0) return result;
@@ -167,8 +206,8 @@ async function readKeywordCache(
     for (const row of (data || []) as Array<{ normalized_seed?: string; related_keywords?: unknown; seed_query?: string }>) {
       const key = String(row.normalized_seed || '').trim();
       if (!key || key === 'seed' || normalizeSeedKey(String(row.seed_query || key)) === 'seed') continue;
-      const terms = parseCachedKeywords(row.related_keywords, key);
-      if (terms.length > 0) result.set(key, terms);
+      const intel = parseCachedIntel(row.related_keywords, key);
+      if (intel.terms.length > 0 || intel.competitorAlts.length > 0) result.set(key, intel);
     }
   } catch {
     // 快取讀取失敗不阻斷主生成流程
@@ -180,10 +219,11 @@ async function writeKeywordCache(
   admin: MinimalDbClient | null,
   seed: string,
   terms: readonly RealRelatedKeyword[],
+  competitorAlts: readonly string[],
   lang: string,
   region: string,
 ): Promise<void> {
-  const payload = cachePayload(terms);
+  const payload = cachePayload(terms, competitorAlts);
   if (!admin || payload.length === 0) return;
   const normalizedSeed = normalizeSeedKey(seed);
   if (!normalizedSeed || normalizedSeed === 'seed') return;
@@ -313,6 +353,7 @@ export async function runGrokbotSeoBatch(params: {
   let seeds: string[] = [];
   let imageSeedMap: Record<string, string> = {};
   let visuals: Record<string, string> = {};
+  let entities: Record<string, string> = {};
   try {
     const seedPrompt = buildGrokbotVisualSeedPrompt({ page, images: activeImages, primaryKeyword });
     const seedResult = await extractGrokbotVisualSeeds({
@@ -321,13 +362,14 @@ export async function runGrokbotSeoBatch(params: {
       imageUrls: activeImages.map((image) => image.url),
       model: settings.model,
       fallbackModel: settings.fallback_model,
-      maxTokens: 350,
+      maxTokens: 520,
     });
     llmResults.push(seedResult);
     const parsedSeeds = parseGrokbotVisualSeedJson(seedResult.text, activeImages);
     seeds = parsedSeeds.seeds;
     imageSeedMap = parsedSeeds.imageSeedMap;
     visuals = parsedSeeds.visuals;
+    entities = parsedSeeds.entities;
   } catch (error) {
     console.warn(
       '[alt-pilot] visual seed fallback:',
@@ -343,9 +385,10 @@ export async function runGrokbotSeoBatch(params: {
     imageSeedMap = derived.imageSeedMap;
   }
 
-  // Step 2：只讀寫有真實外部來源的 14 天快取
+  // Step 2：只讀寫有真實外部來源的 14 天快取。讀出時再濾一次垃圾詞，舊的論壇快取會被當成未命中。
   const cachedByKey = await readKeywordCache(admin, seeds, lang, region);
   const relatedBySeed: Record<string, string[]> = {};
+  const competitorBySeed: Record<string, string[]> = {};
   const reasonsByTerm: Record<string, string> = {};
   let cacheHits = 0;
   let liveSearches = 0;
@@ -354,9 +397,10 @@ export async function runGrokbotSeoBatch(params: {
   for (const seed of seeds) {
     const key = normalizeSeedKey(seed);
     const cached = cachedByKey.get(key);
-    if (cached && cached.length > 0) {
-      relatedBySeed[seed] = cached.map((item) => item.term);
-      for (const item of cached) reasonsByTerm[normalizeSeedKey(item.term)] = item.reason;
+    if (cached && (cached.terms.length > 0 || cached.competitorAlts.length > 0)) {
+      relatedBySeed[seed] = cached.terms.map((item) => item.term);
+      competitorBySeed[seed] = cached.competitorAlts;
+      for (const item of cached.terms) reasonsByTerm[normalizeSeedKey(item.term)] = item.reason;
       cacheHits += 1;
     } else if (key && key !== 'seed') {
       uncachedSeeds.push(seed);
@@ -364,16 +408,46 @@ export async function runGrokbotSeoBatch(params: {
   }
 
   if (uncachedSeeds.length > 0) {
-    await Promise.all(
+    liveSearches = uncachedSeeds.length;
+    const pending = await Promise.all(
       uncachedSeeds.map(async (seed) => {
-        liveSearches += 1;
-        const related = await fetchRealGoogleRelatedKeywords({ seed, lang, region, fetchFn });
-        if (related.length === 0) return;
-        relatedBySeed[seed] = related.map((item) => item.term);
-        for (const item of related) reasonsByTerm[normalizeSeedKey(item.term)] = item.reason;
-        await writeKeywordCache(admin, seed, related, lang, region);
+        const intel = await collectRealGoogleRelatedKeywords({
+          seed,
+          lang,
+          region,
+          fetchFn,
+          page,
+          selfHost: page.host,
+          deferWebSearch: true,
+        });
+        return { seed, terms: intel.terms, competitorAlts: intel.competitorAlts };
       }),
     );
+
+    const thin = pending.filter((item) => item.terms.length + item.competitorAlts.length < 4);
+    if (thin.length > 0) {
+      const web = await searchViaXaiResponsesWebSearch(thin.map((item) => item.seed));
+      for (const item of thin) {
+        const clean = filterCommercialSeoTerms(sanitizeRelatedTerms(item.seed, web.terms, 8), 8);
+        for (const term of clean) {
+          if (item.terms.some((existing) => normalizeSeedKey(existing.term) === normalizeSeedKey(term))) continue;
+          item.terms.push({
+            term,
+            source: 'xai_web_search',
+            reason: externalKeywordReason('xai_web_search', item.seed),
+          });
+        }
+        item.terms = item.terms.slice(0, 8);
+      }
+    }
+
+    for (const item of pending) {
+      if (item.terms.length === 0 && item.competitorAlts.length === 0) continue;
+      relatedBySeed[item.seed] = item.terms.map((term) => term.term);
+      competitorBySeed[item.seed] = item.competitorAlts;
+      for (const term of item.terms) reasonsByTerm[normalizeSeedKey(term.term)] = term.reason;
+      await writeKeywordCache(admin, item.seed, item.terms, item.competitorAlts, lang, region);
+    }
   }
 
   const mergedCandidates = mergeExternalKeywordCandidates(
@@ -391,6 +465,8 @@ export async function runGrokbotSeoBatch(params: {
     existingAlts,
     primaryKeyword,
     visualByImageKey: visuals,
+    entitiesByImageKey: entities,
+    competitorAltsBySeed: competitorBySeed,
   });
 
   const invokeBatch = async (userPrompt: string) => {
@@ -432,6 +508,8 @@ export async function runGrokbotSeoBatch(params: {
       existingAlts: runningExistingAlts,
       primaryKeyword,
       visualByImageKey: visuals,
+      entitiesByImageKey: entities,
+      competitorAltsBySeed: competitorBySeed,
     });
     try {
       const retryRes = await generateGrokbotBatch({
@@ -459,13 +537,16 @@ export async function runGrokbotSeoBatch(params: {
     }
 
     // 把該張圖實際 pickedKeywords 也確保收進候選集，避免品質規則誤判 off_candidate_keyword
-    const itemCandidates =
+    const itemCandidates = attachCommercialAltContext(
       item.pickedKeywords.length > 0
         ? mergeExternalKeywordCandidates(
             { [imageSeedMap[key] || primaryKeyword || page.title || 'seo']: item.pickedKeywords },
             mergedCandidates,
           )
-        : mergedCandidates;
+        : mergedCandidates,
+      item.primaryKeyword,
+      competitorBySeed[imageSeedMap[key] || ''] || [],
+    );
 
     const pickedIds = item.pickedKeywords
       .map((kw) => {

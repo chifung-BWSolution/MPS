@@ -18,8 +18,9 @@ import {
 } from '@/components/ui/tooltip';
 import { Textarea } from '@/components/ui/textarea';
 import { weaveKeywordIntoAlt } from '@/lib/altActionState.ts';
+import { splitGrokbotKeywordRoles } from '@/lib/altPrompt.ts';
 import { countChars, truncateText } from '@/lib/altText.ts';
-import { ALT_GROKBOT_KEYWORD_SOURCE, type AltRow } from '@/lib/altTypes.ts';
+import { type AltRow } from '@/lib/altTypes.ts';
 import { cn } from '@/lib/utils';
 import { AltIssueHint, AltLocationBadge, AltRiskBadge, AltStatusPill } from './AltBadges';
 import { displayAlt, formatPercent, hasGeneratedAlt, isSelectableRow } from './AltPilotUtils';
@@ -109,11 +110,10 @@ export function AltSuggestionRow({
   const scored = generated && suggestion?.status !== 'failed';
   const charCount = countChars(draft);
   const overLimit = charCount > 125;
-  const externalKeywords = (suggestion?.keyword_candidates || []).filter(
-    (candidate) => candidate.source === ALT_GROKBOT_KEYWORD_SOURCE,
-  );
-  const visibleKeywords = externalKeywords.slice(0, 4);
-  const hiddenKeywordCount = externalKeywords.length - visibleKeywords.length;
+  const keywordRoles = splitGrokbotKeywordRoles(suggestion?.keyword_candidates || []);
+  const visibleKeywords = keywordRoles.hotKeywords.slice(0, 4);
+  const hiddenKeywordCount = keywordRoles.hotKeywords.length - visibleKeywords.length;
+  const primaryKeyword = keywordRoles.primary;
 
   return (
     <TableRow className={cn(selected ? 'bg-[#f0fdfa]/60' : undefined)}>
@@ -218,9 +218,22 @@ export function AltSuggestionRow({
                 {charCount}/125
               </span>
             </div>
-            {visibleKeywords.length > 0 ? (
-              <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                <span className="text-[10px] text-muted-foreground">其他人也在搜</span>
+            {primaryKeyword || visibleKeywords.length > 0 ? (
+              <div className="mt-1.5 space-y-1">
+                {primaryKeyword ? (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-[10px] text-muted-foreground">🎯 主優化詞</span>
+                    <span
+                      title={primaryKeyword.reason || primaryKeyword.keyword}
+                      className="rounded-full bg-teal-700 px-1.5 py-0.5 text-[10px] font-medium text-white"
+                    >
+                      {primaryKeyword.keyword}
+                    </span>
+                  </div>
+                ) : null}
+                {visibleKeywords.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-[10px] text-muted-foreground">🔍 同類圖熱搜詞</span>
                 {visibleKeywords.map((candidate) => {
                   const used = (draft || savedAlt).includes(candidate.keyword);
                   return (
@@ -254,6 +267,8 @@ export function AltSuggestionRow({
                   >
                     +{hiddenKeywordCount}
                   </button>
+                ) : null}
+              </div>
                 ) : null}
               </div>
             ) : null}

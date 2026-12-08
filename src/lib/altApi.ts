@@ -361,6 +361,10 @@ function normalizeKeywordCandidates(value: unknown): AltKeywordCandidate[] {
           : 'site_related',
       score: asNumber(item?.score),
       reason: asString(item?.reason),
+      kind:
+        item?.kind === 'primary' || item?.kind === 'competitor_alt' || item?.kind === 'keyword'
+          ? item.kind
+          : undefined,
     }))
     .filter((item) => item.keyword.length > 0);
 }

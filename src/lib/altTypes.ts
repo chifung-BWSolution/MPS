@@ -165,6 +165,11 @@ export interface AltKeywordCandidate {
   match: 'canonical_exact' | 'path_exact' | 'site_related';
   score: number;
   reason: string;
+  /**
+   * GrokBot v5：`primary` 是這張圖的核心優化主詞，`competitor_alt` 是同行真實 ALT／標題。
+   * 舊資料沒有這個欄位，一律當熱搜詞。
+   */
+  kind?: 'keyword' | 'primary' | 'competitor_alt';
 }
 
 export interface AltImageCandidate {

@@ -656,6 +656,11 @@ function termsFromResponseText(chunks: readonly string[]): string[] {
 /**
  * xAI `/v1/responses` 的 web_search 備援。回應裡沒有 `web_search_call` 就整段丟棄。
  */
+function webSearchPrompt(seeds: readonly string[]): string {
+  const topics = seeds.map((seed) => `「${seed}」`).join('、');
+  return `用一次網路搜尋，找出香港同行網站上與${topics}同類圖片常用的 ALT 詞彙，以及買家還會搜尋的商業短詞。排除論壇、字典、負面與圖庫詞。只回傳 JSON：{"terms":["短詞"]}`;
+}
+
 async function searchViaXaiResponsesOnce(
   query: string,
   model: string,
@@ -665,7 +670,7 @@ async function searchViaXaiResponsesOnce(
   try {
     response = await fetch('https://api.x.ai/v1/responses', {
       method: 'POST',
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(22_000),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
@@ -674,7 +679,7 @@ async function searchViaXaiResponsesOnce(
         model,
         input: [{
           role: 'user',
-          content: `用網路搜尋找出 Google 香港使用者在搜尋「${query}」後，還會搜尋的短詞。只回傳 JSON：{"terms":["短詞"]}`,
+          content: query,
         }],
         tools: [{ type: 'web_search' }],
       }),
@@ -705,16 +710,20 @@ async function searchViaXaiResponsesOnce(
 }
 
 export async function searchViaXaiResponsesWebSearch(
-  query: string,
+  query: string | readonly string[],
   model = 'grok-4.5',
 ): Promise<{ terms: string[]; status: number; note: string }> {
   const apiKey = (Deno.env.get('XAI_API_KEY') || Deno.env.get('GROK_API_KEY') || '').trim();
-  const cleanQuery = query.trim();
-  if (!apiKey || !cleanQuery) return { terms: [], status: 0, note: 'unset' };
+  const seeds = (Array.isArray(query) ? query : [query])
+    .map((item) => String(item || '').trim())
+    .filter(Boolean)
+    .slice(0, 3);
+  if (!apiKey || seeds.length === 0) return { terms: [], status: 0, note: 'unset' };
   const models = [...new Set([model, 'grok-4.5', 'grok-4.3'].filter(Boolean))];
   let last: { terms: string[]; status: number; note: string } = { terms: [], status: 0, note: 'unset' };
+  const prompt = webSearchPrompt(seeds);
   for (const candidate of models) {
-    last = await searchViaXaiResponsesOnce(cleanQuery, candidate, apiKey);
+    last = await searchViaXaiResponsesOnce(prompt, candidate, apiKey);
     if (last.status !== 404) return last;
   }
   return last;

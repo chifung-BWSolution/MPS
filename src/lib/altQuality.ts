@@ -88,7 +88,49 @@ const LINK_PHRASE =
 const DEPENDS_ON_VISION = /(見(上|下)圖|如上(圖|所示)|如下(圖|所示)|左上|右下|上圖|下圖|click here|see below|see above|read more|learn more|了解更多|按此|點擊這裡)/i;
 const EMOJI = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 const VISUAL_DETAIL =
-  /(紅|橙|黃|綠|藍|紫|粉|黑|白|灰|金|銀|木|石|玻璃|金屬|不鏽鋼|水泥|混凝土|布|皮|光|影|窗|門|牆|地板|天花|燈|桌|椅|櫃|床|沙發|植物|花|樹|人|設計師|客戶|團隊|男|女|手|站|坐|走|討論|閱讀|示範|施工|安裝|種植|煮|喝|吃|長條圖|圓餅圖|折線圖|散點圖|表格|地圖|標誌|logo|red|orange|yellow|green|blue|purple|pink|black|white|grey|gray|gold|silver|wood|stone|glass|metal|steel|concrete|fabric|leather|light|shadow|window|door|wall|floor|ceiling|lamp|desk|chair|table|sofa|plant|tree|person|people|designer|client|team|standing|sitting|walking|discussing|reading|installing|chart|graph|map|\d+)/i;
+  /(紅|橙|黃|綠|藍|紫|粉|黑|白|灰|金|銀|木|石|玻璃|金屬|不鏽鋼|水泥|混凝土|布|皮|光|影|窗|門|牆|地板|天花|燈|桌|椅|櫃|床|沙發|植物|花|樹|人|設計師|客戶|團隊|男|女|手|站|坐|走|討論|閱讀|示範|施工|安裝|種植|煮|喝|吃|隔音|靜音|緩衝|趟門|屏風|卡位|工作位|會議|洽談|茶水間|接待處|吧台|展櫃|酒柜|文件櫃|儲物櫃|吊燈|燈槽|實木|木紋|胡桃木|岩板|大理石|磨砂|落地窗|海景|酒會|晚宴|剪綵|背板|舞台|音響|長條圖|圓餅圖|折線圖|散點圖|表格|地圖|標誌|logo|red|orange|yellow|green|blue|purple|pink|black|white|grey|gray|gold|silver|wood|stone|glass|metal|steel|concrete|fabric|leather|light|shadow|window|door|wall|floor|ceiling|lamp|desk|chair|table|sofa|plant|tree|person|people|designer|client|team|standing|sitting|walking|discussing|reading|installing|chart|graph|map|\d+)/i;
+
+/** 太泛、不能當成「同一行業」的二字詞。 */
+const GENERIC_INDUSTRY_BIGRAM = new Set([
+  '香港',
+  '公司',
+  '服務',
+  '專業',
+  '提供',
+  '我們',
+  '以及',
+  '可以',
+  '這個',
+  '一個',
+  '進行',
+  '使用',
+  '需要',
+  '如果',
+  '相關',
+  '包括',
+]);
+
+function cjkBigrams(text: string): Set<string> {
+  const chars = Array.from(text).filter((char) => /[\u4e00-\u9fff]/.test(char));
+  const grams = new Set<string>();
+  for (let index = 0; index < chars.length - 1; index += 1) {
+    grams.add(chars[index] + chars[index + 1]);
+  }
+  return grams;
+}
+
+/**
+ * 詞與頁面標題／H1 是否共享行業詞根（例如「辦公傢俬」與「茶水間傢俬」共享「傢俬」）。
+ * 「香港」「公司」這類泛詞不算。
+ */
+function sharesIndustryRoot(term: string, page: AltPageContext): boolean {
+  const pageGrams = cjkBigrams(`${page.title || ''} ${page.h1 || ''}`);
+  for (const gram of cjkBigrams(term)) {
+    if (GENERIC_INDUSTRY_BIGRAM.has(gram)) continue;
+    if (pageGrams.has(gram)) return true;
+  }
+  return false;
+}
 
 function addIssue(
   issues: AltIssue[],
@@ -321,7 +363,12 @@ export function evaluateAlt(input: AltQualityInput): AltQualityResult {
         const lower = term.toLowerCase();
         if (candidateSet.has(lower)) return false;
         if (!alt.toLowerCase().includes(lower)) return false;
-        return !pageText.includes(lower);
+        if (pageText.includes(lower)) return false;
+        // 外部候選、主優化詞已在候選集；與此頁標題／H1 同行業的商業詞不再硬擋。
+        if (sharesIndustryRoot(term, input.page)) return false;
+        const pageKeyword = normalizeWhitespace(input.keyword || '').toLowerCase();
+        if (pageKeyword && (pageKeyword === lower || pageKeyword.includes(lower))) return false;
+        return true;
       });
       if (offCandidate) {
         addIssue(

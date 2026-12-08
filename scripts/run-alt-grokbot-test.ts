@@ -13,7 +13,16 @@ import {
   isRowUngenerated,
 } from '../src/lib/altActionState.ts';
 import { buildGrokBotCloudFillBody, resolveGrokbotFillRoute } from '../src/lib/altFillTargets.ts';
-import { deriveImageSeedQueries, normalizeSeedKey } from '../src/lib/altPrompt.ts';
+import {
+  buildCommercialSuggestQueries,
+  buildGrokbotBatchPrompt,
+  buildGrokbotVisualSeedPrompt,
+  deriveImageSeedQueries,
+  filterCommercialSeoTerms,
+  normalizeSeedKey,
+  parseGrokbotBatchJson,
+  parseGrokbotVisualSeedJson,
+} from '../src/lib/altPrompt.ts';
 import { evaluateAlt } from '../src/lib/altQuality.ts';
 import {
   keywordPayloadForAnalyze,
@@ -22,8 +31,10 @@ import {
   runMatchesSiteRecord,
 } from '../src/lib/altSiteTargets.ts';
 import {
+  parseBingImagesSimilarHtml,
   parseGoogleImagesRelatedHtml,
   parseGoogleSerpRelatedHtml,
+  sampleCompetitorPageAlts,
 } from '../supabase/functions/alt-pilot/googleRelatedSearch.ts';
 import { hostOf } from '../src/lib/altUrl.ts';
 import {
@@ -213,7 +224,16 @@ function isVisualSeedRequest(init?: RequestInit): boolean {
     messages?: Array<{ content?: unknown }>;
   };
   const system = body.messages?.[0]?.content;
-  return typeof system === 'string' && system.includes('視覺分析師');
+  return typeof system === 'string' && (system.includes('視覺策略師') || system.includes('視覺分析師'));
+}
+
+function quietSearchResponse(url: string): Response | null {
+  if (!url.includes('bing.com')) return null;
+  if (url.includes('osjson') || url.includes('/AS/Suggestions')) return jsonResponse(['', []]);
+  return new Response('<html></html>', {
+    status: 200,
+    headers: { 'content-type': 'text/html' },
+  });
 }
 
 function storedTerms(value: unknown): string[] {
@@ -487,6 +507,8 @@ try {
   });
   const missAdmin = memoryCache();
   const missCounts = installFetch((url, init) => {
+    const quiet = quietSearchResponse(url);
+    if (quiet) return quiet;
     if (url.includes('suggestqueries.google.com')) {
       return jsonResponse(['辦公室設計', ['辦公室設計', '開放式辦公室佈局', '寫字樓間隔', '會議室設計']]);
     }
@@ -519,7 +541,8 @@ try {
   });
   assert.equal(cacheMiss.externalSeo.cacheHits, 0);
   assert.equal(cacheMiss.externalSeo.liveSearches, 1);
-  assert.equal(missCounts.suggest, 1);
+  assert.equal(missCounts.suggest, buildCommercialSuggestQueries('辦公室設計', page()).length);
+  assert.ok(buildCommercialSuggestQueries('辦公室設計', page()).length >= 3);
   assert.equal(missCounts.responses, 1);
   assert.equal(missCounts.grok, 2);
   assert.equal(missAdmin.upserts.length, 1);
@@ -772,6 +795,8 @@ try {
   });
   const inventedAdmin = memoryCache();
   installFetch((url, init) => {
+    const quiet = quietSearchResponse(url);
+    if (quiet) return quiet;
     if (url.includes('suggestqueries.google.com')) return jsonResponse(['企業酒會', []]);
     if (url.includes('/v1/responses')) {
       return jsonResponse({
@@ -914,6 +939,120 @@ try {
     approvableIdentitiesAfterGenerate([readyRow.suggestion, failedRow.suggestion]),
     ['ik_ready'],
   );
+
+  // -------------------------------------------------------------------------
+  // v5：垃圾詞過濾、Bing 同類圖 ALT、同行頁 alt、商業 ALT 不再被品質規則硬擋
+  // -------------------------------------------------------------------------
+  const filteredTerms = filterCommercialSeoTerms([
+    '開放式辦公室缺點',
+    '開放式辦公室dcard',
+    '開放式辦公室 ptt',
+    '開放式辦公室 英文',
+    '開放式辦公室設計香港',
+    '訂造開放式辦公桌',
+  ]);
+  assert.deepEqual(filteredTerms, ['開放式辦公室設計香港', '訂造開放式辦公桌']);
+
+  const bingHtml = `
+    <span class="suggestion-title">現代會議室</span>
+    <a class="suggestion" aria-label="小型會議桌" href="/images/search?q=%E5%B0%8F%E5%9E%8B%E6%9C%83%E8%AD%B0%E6%A1%8C"></a>
+    <a class="iusc" m="{&quot;t&quot;:&quot;香港寫字樓會議室玻璃間隔及長木會議桌設計&quot;,&quot;purl&quot;:&quot;https://peer.example/meeting&quot;}"></a>
+    <a class="iusc" m="{&quot;t&quot;:&quot;logo&quot;,&quot;purl&quot;:&quot;https://www.example.com/self&quot;}"></a>`;
+  const bingParsed = parseBingImagesSimilarHtml(bingHtml, '會議桌');
+  assert.ok(bingParsed.titles.includes('香港寫字樓會議室玻璃間隔及長木會議桌設計'));
+  assert.equal(bingParsed.titles.includes('logo'), false);
+  assert.ok(bingParsed.pageUrls.includes('https://peer.example/meeting'));
+  assert.ok(bingParsed.chips.includes('現代會議室'));
+  assert.ok(bingParsed.chips.includes('小型會議桌'));
+
+  const fetchedHosts: string[] = [];
+  const sampledAlts = await sampleCompetitorPageAlts(
+    [
+      'https://www.example.com/self',
+      'https://www.pinterest.com/pin/1',
+      'https://peer.example/meeting',
+    ],
+    'example.com',
+    async (input) => {
+      fetchedHosts.push(String(input));
+      return new Response(
+        '<html><img alt="香港寫字樓玻璃會議桌訂造方案"><img alt="logo"><img alt="office.jpg"><img alt=""></html>',
+        { status: 200, headers: { 'content-type': 'text/html' } },
+      );
+    },
+  );
+  assert.deepEqual(fetchedHosts, ['https://peer.example/meeting']);
+  assert.deepEqual(sampledAlts, ['香港寫字樓玻璃會議桌訂造方案']);
+
+  const seedPrompt = buildGrokbotVisualSeedPrompt({
+    page: page(),
+    images: [image()],
+    primaryKeyword: '訂造辦公桌',
+  });
+  assert.match(seedPrompt.system, /視覺策略師/);
+  assert.match(seedPrompt.system, /selling_point/);
+  assert.doesNotMatch(seedPrompt.system, /<=22字畫面具體物件/);
+  const parsedSeed = parseGrokbotVisualSeedJson(JSON.stringify({
+    items: [{
+      image_key: 'ik_office',
+      entity: '寫字樓茶水間休閒桌椅',
+      selling_point: '實木長桌',
+      seed: '茶水間傢俬',
+      decorative: false,
+    }],
+  }), [image()]);
+  assert.equal(parsedSeed.entities.ik_office, '寫字樓茶水間休閒桌椅');
+  assert.equal(parsedSeed.visuals.ik_office, '實木長桌');
+  assert.deepEqual(parsedSeed.seeds, ['茶水間傢俬']);
+
+  const batchPrompt = buildGrokbotBatchPrompt({
+    page: page(),
+    images: [image()],
+    relatedKeywordsBySeed: { 茶水間傢俬: ['訂造茶水間桌'] },
+    imageSeedMap: { ik_office: '茶水間傢俬' },
+    entitiesByImageKey: { ik_office: '寫字樓茶水間休閒桌椅' },
+    visualByImageKey: { ik_office: '實木長桌' },
+    competitorAltsBySeed: { 茶水間傢俬: ['香港寫字樓玻璃會議桌訂造方案'] },
+  });
+  assert.match(batchPrompt.system, /primary_keyword/);
+  assert.match(batchPrompt.system, /黑西裝女職員/);
+  assert.match(batchPrompt.user, /香港寫字樓玻璃會議桌訂造方案/);
+  const parsedBatch = parseGrokbotBatchJson(JSON.stringify({
+    items: [{
+      image_key: 'ik_office',
+      primary_keyword: '茶水間傢俬',
+      picked_keywords: ['訂造茶水間桌'],
+      alt: '寫字樓休閒洽談區實木長桌與辦公室茶水間傢俬訂造方案',
+      short_alt: '實木長桌茶水間傢俬',
+      alternatives: [],
+      decorative: false,
+      confidence: 0.92,
+      rationale: '對標同行實木會議桌並融入訂造',
+    }],
+  }), [image()]);
+  assert.equal(parsedBatch.itemsByKey.get('ik_office')?.primaryKeyword, '茶水間傢俬');
+
+  const commercialPage = page();
+  commercialPage.title = '辦公傢俬香港｜訂製傢俬';
+  commercialPage.h1 = '辦公室隔音電話亭與訂製辦公傢俬';
+  for (const alt of [
+    '寫字樓休閒洽談區實木長桌與辦公室茶水間傢俬訂造方案',
+    '辦公室隔音電話亭訂造・開放式寫字樓私密會議靜音艙',
+  ]) {
+    const quality = evaluateAlt({
+      alt,
+      page: commercialPage,
+      image: image({ nearbyCaption: '' }),
+      siteVocabulary: ['茶水間傢俬', '隔音電話亭', '辦公傢俬'],
+      keywordCandidates: [],
+    });
+    assert.deepEqual(
+      quality.issues.filter((issue) => issue.severity === 'hard').map((issue) => issue.id),
+      [],
+      alt,
+    );
+    assert.equal(quality.risk, 'low', alt);
+  }
 
   console.log('alt grokbot tests passed');
 } finally {

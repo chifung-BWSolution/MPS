@@ -4,8 +4,11 @@
  */
 
 import {
+  buildCommercialSuggestQueries,
+  cleanCompetitorAltText,
   externalKeywordReason,
-  isShortSearchSeed,
+  filterCommercialSeoTerms,
+  isCommercialSuggestQuery,
   normalizeSeedKey,
   type ExternalKeywordSource,
 } from '../../../src/lib/altPrompt.ts';
@@ -254,11 +257,17 @@ async function fetchSerperTerms(
   }
 }
 
-async function fetchSuggestTerms(seed: string, lang: string, region: string, fetchFn: typeof fetch): Promise<string[]> {
-  if (!isShortSearchSeed(seed)) return [];
+async function fetchSuggestTerms(
+  query: string,
+  seed: string,
+  lang: string,
+  region: string,
+  fetchFn: typeof fetch,
+): Promise<string[]> {
+  if (!isCommercialSuggestQuery(query)) return [];
   const hl = /^en/i.test(lang) ? 'en' : 'zh-TW';
   const gl = (region || 'HK').toUpperCase();
-  const endpoint = `https://suggestqueries.google.com/complete/search?client=firefox&hl=${encodeURIComponent(hl)}&gl=${encodeURIComponent(gl)}&q=${encodeURIComponent(seed)}`;
+  const endpoint = `https://suggestqueries.google.com/complete/search?client=firefox&hl=${encodeURIComponent(hl)}&gl=${encodeURIComponent(gl)}&q=${encodeURIComponent(query)}`;
   try {
     const response = await fetchFn(endpoint, {
       method: 'GET',
@@ -274,25 +283,231 @@ async function fetchSuggestTerms(seed: string, lang: string, region: string, fet
   }
 }
 
-function pushTerms(
-  bucket: RealRelatedKeyword[],
-  seen: Set<string>,
-  seed: string,
-  terms: readonly string[],
-  source: ExternalKeywordSource,
-): void {
-  for (const term of terms) {
-    const key = normalizeSeedKey(term);
-    if (!key || seen.has(key)) continue;
+async function fetchBingSuggestTerms(query: string, seed: string, fetchFn: typeof fetch): Promise<string[]> {
+  if (!isCommercialSuggestQuery(query)) return [];
+  const endpoint = `https://api.bing.com/osjson.aspx?mkt=zh-HK&query=${encodeURIComponent(query)}`;
+  try {
+    const response = await fetchFn(endpoint, {
+      method: 'GET',
+      signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) return [];
+    const payload = await response.json().catch(() => null) as unknown;
+    if (!Array.isArray(payload) || !Array.isArray(payload[1])) return [];
+    return uniqueTerms(seed, (payload[1] as unknown[]).map((item) => String(item || '')));
+  } catch {
+    return [];
+  }
+}
+
+function decodeAttr(value: string): string {
+  return value
+    .replace(/&quot;/gi, '"')
+    .replace(/&#34;/g, '"')
+    .replace(/&amp;/gi, '&')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&#(\d+);/g, (_, digits: string) => {
+      const code = Number(digits);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    });
+}
+
+function hostnameOf(value: string): string {
+  try {
+    return new URL(value).hostname.replace(/^www\./i, '').toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+function isStockOrSocialHost(host: string): boolean {
+  return /(pinterest|pinimg|istockphoto|shutterstock|freepik|gettyimages|unsplash|pexels|dreamstime|alamy|123rf|wikipedia|wikimedia|facebook|instagram|youtube|xiaohongshu)\./i
+    .test(`${host}.`);
+}
+
+export interface BingSimilarImageParse {
+  titles: string[];
+  pageUrls: string[];
+  chips: string[];
+}
+
+/**
+ * 解析 Bing 香港圖片搜尋裡 `a.iusc` 的 `m` JSON（同類圖標題 t、來源頁 purl）與頂部細分 Chips。
+ */
+export function parseBingImagesSimilarHtml(html: string, seed: string): BingSimilarImageParse {
+  const source = String(html || '');
+  const titles: string[] = [];
+  const pageUrls: string[] = [];
+  const seenTitles = new Set<string>();
+  const seenUrls = new Set<string>();
+  const tagRe = /<a\b[^>]*\biusc\b[^>]*>/gi;
+  let tag: RegExpExecArray | null;
+  while ((tag = tagRe.exec(source))) {
+    const attrs = tag[0];
+    const encoded = /(?:\s|^)m\s*=\s*"([^"]*)"/i.exec(attrs)?.[1]
+      || /(?:\s|^)m\s*=\s*'([^']*)'/i.exec(attrs)?.[1]
+      || '';
+    if (!encoded) continue;
+    let payload: { t?: unknown; purl?: unknown } | null = null;
+    try {
+      payload = JSON.parse(decodeAttr(encoded)) as { t?: unknown; purl?: unknown };
+    } catch {
+      payload = null;
+    }
+    const title = cleanCompetitorAltText(String(payload?.t || ''));
+    const titleKey = normalizeSeedKey(title);
+    if (title && titleKey && !seenTitles.has(titleKey)) {
+      seenTitles.add(titleKey);
+      titles.push(title);
+    }
+    const pageUrl = String(payload?.purl || '').trim();
+    if (/^https?:\/\//i.test(pageUrl) && !seenUrls.has(pageUrl)) {
+      seenUrls.add(pageUrl);
+      pageUrls.push(pageUrl);
+    }
+    if (titles.length >= 8 && pageUrls.length >= 8) break;
+  }
+
+  const chipRaw: string[] = [];
+  const titleRe = /class="[^"]*suggestion-title[^"]*"[^>]*>([^<]+)/gi;
+  let chip: RegExpExecArray | null;
+  while ((chip = titleRe.exec(source))) chipRaw.push(decodeHtml(chip[1] || ''));
+  const anchorRe = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+  while ((chip = anchorRe.exec(source))) {
+    const attrs = chip[1] || '';
+    if (!/suggestion|images\/search|\/images\//i.test(attrs)) continue;
+    const aria = /aria-label="([^"]+)"/i.exec(attrs);
+    chipRaw.push(decodeHtml(aria?.[1] || chip[2] || ''));
+  }
+
+  return {
+    titles: titles.slice(0, 8),
+    pageUrls: pageUrls.slice(0, 8),
+    chips: uniqueTerms(seed, chipRaw, 8),
+  };
+}
+
+async function readLimitedText(response: Response, limit: number): Promise<string> {
+  if (!response.body || typeof response.body.getReader !== 'function') {
+    const text = await response.text();
+    return text.slice(0, limit);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let received = 0;
+  let output = '';
+  while (received < limit) {
+    const step = await reader.read();
+    if (step.done) break;
+    received += step.value.byteLength;
+    output += decoder.decode(step.value, { stream: true });
+  }
+  try {
+    await reader.cancel();
+  } catch {
+    // 已取夠前段就停止，取消失敗不影響解析。
+  }
+  return output.slice(0, limit);
+}
+
+function altsFromHtml(html: string): string[] {
+  const found: string[] = [];
+  const seen = new Set<string>();
+  const tags = String(html || '').match(/<img\b[^>]*>/gi) || [];
+  for (const tag of tags) {
+    const match = /\balt\s*=\s*"([^"]*)"/i.exec(tag) || /\balt\s*=\s*'([^']*)'/i.exec(tag);
+    if (!match) continue;
+    const alt = cleanCompetitorAltText(decodeAttr(match[1] || ''));
+    const key = normalizeSeedKey(alt);
+    if (!alt || !key || seen.has(key)) continue;
     seen.add(key);
-    bucket.push({ term, source, reason: externalKeywordReason(source, seed) });
-    if (bucket.length >= 8) return;
+    found.push(alt);
+    if (found.length >= 8) break;
+  }
+  return found;
+}
+
+/**
+ * 對前 2–3 個非自身、非圖庫的同行公開頁做輕量抓取，抽出 8–80 字的真實 img alt。
+ */
+export async function sampleCompetitorPageAlts(
+  urls: readonly string[],
+  selfHost: string,
+  fetchFn: typeof fetch = globalThis.fetch,
+): Promise<string[]> {
+  const self = hostnameOf(selfHost.includes('://') ? selfHost : `https://${selfHost}`);
+  const targets: string[] = [];
+  const seenUrls = new Set<string>();
+  for (const raw of urls) {
+    const url = String(raw || '').trim();
+    const host = hostnameOf(url);
+    if (!host || host === self || isStockOrSocialHost(host) || seenUrls.has(url)) continue;
+    seenUrls.add(url);
+    targets.push(url);
+    if (targets.length >= 3) break;
+  }
+
+  const collected: string[] = [];
+  const seen = new Set<string>();
+  for (const url of targets) {
+    try {
+      const response = await fetchFn(url, {
+        method: 'GET',
+        redirect: 'follow',
+        signal: AbortSignal.timeout(3_500),
+        headers: {
+          Accept: 'text/html',
+          'Accept-Language': 'zh-HK,zh;q=0.9',
+          'User-Agent': 'Mozilla/5.0 (compatible; MPSAltPilot/1.0; +https://mps.local/alt-pilot)',
+        },
+      });
+      if (!response.ok) continue;
+      const html = await readLimitedText(response, 180_000);
+      for (const alt of altsFromHtml(html)) {
+        const key = normalizeSeedKey(alt);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        collected.push(alt);
+        if (collected.length >= 8) return collected;
+      }
+    } catch {
+      // 單一同行頁失敗不影響其他頁與主流程。
+    }
+  }
+  return collected;
+}
+
+async function fetchBingImagesHtml(
+  seed: string,
+  fetchFn: typeof fetch,
+): Promise<{ html: string; status: number | null; note: string }> {
+  const endpoint = `https://www.bing.com/images/search?q=${encodeURIComponent(seed)}&mkt=zh-HK&setlang=zh-hant&form=HDRSC2`;
+  try {
+    const response = await fetchFn(endpoint, {
+      method: 'GET',
+      signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+      headers: {
+        Accept: 'text/html',
+        'Accept-Language': 'zh-HK,zh;q=0.9',
+        'User-Agent': 'Mozilla/5.0 (compatible; MPSAltPilot/1.0; +https://mps.local/alt-pilot)',
+      },
+    });
+    if (!response.ok) return { html: '', status: response.status, note: `http_${response.status}` };
+    const html = await readLimitedText(response, 400_000);
+    return { html, status: response.status, note: html ? 'ok' : 'empty' };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { html: '', status: null, note: message.slice(0, 80) };
   }
 }
 
 /**
- * 多通道採集。Serper → Browserless SERP + 圖片搜尋 → 詞數不足才用 xAI web_search → 短詞 Suggest 補充。
- * 通道失敗或遇到驗證碼時放棄該通道，不把模型腦補詞補進去。
+ * 多通道採集。Bing 同類圖 ALT → 同行頁抽樣 → Serper／Browserless 容錯 → 商業 Suggest 矩陣。
+ * xAI web_search 由呼叫端在整批種子仍不足 4 條時合併成一次請求。
+ * 通道失敗時放棄該通道，不把模型腦補詞補進去。寫出前一律過商業意圖過濾。
  */
 export interface RelatedKeywordChannelNote {
   name: string;
@@ -301,33 +516,84 @@ export interface RelatedKeywordChannelNote {
   note: string;
 }
 
+export interface CommercialImageIntel {
+  terms: RealRelatedKeyword[];
+  competitorAlts: string[];
+  channels: RelatedKeywordChannelNote[];
+}
+
+function rememberTerms(
+  bucket: Array<{ term: string; source: ExternalKeywordSource }>,
+  seen: Set<string>,
+  terms: readonly string[],
+  source: ExternalKeywordSource,
+): number {
+  let added = 0;
+  for (const term of terms) {
+    const key = normalizeSeedKey(term);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    bucket.push({ term, source });
+    added += 1;
+    if (bucket.length >= 24) break;
+  }
+  return added;
+}
+
 export async function collectRealGoogleRelatedKeywords(input: {
   seed: string;
   lang?: string;
   region?: string;
   fetchFn?: typeof fetch;
-}): Promise<{ terms: RealRelatedKeyword[]; channels: RelatedKeywordChannelNote[] }> {
+  page?: { title?: string; h1?: string; h2s?: string[]; summary?: string; url?: string };
+  selfHost?: string;
+  /** 為 true 時不在這個種子裡呼叫 xAI，改由批次編排合併查詢。 */
+  deferWebSearch?: boolean;
+}): Promise<CommercialImageIntel> {
   const seed = normalizeWhitespace(input.seed);
   const channels: RelatedKeywordChannelNote[] = [];
   if (!seed || normalizeSeedKey(seed) === 'seed') {
-    return { terms: [], channels };
+    return { terms: [], competitorAlts: [], channels };
   }
   const lang = input.lang || 'zh-HK';
   const region = (input.region || 'HK').toUpperCase();
   const fetchFn = input.fetchFn || globalThis.fetch;
-  const found: RealRelatedKeyword[] = [];
+  const tagged: Array<{ term: string; source: ExternalKeywordSource }> = [];
   const seen = new Set<string>();
 
-  const beforeSerper = found.length;
-  const serper = await fetchSerperTerms(seed, lang, region, fetchFn);
-  pushTerms(found, seen, seed, serper.pasf, 'google_pasf');
-  pushTerms(found, seen, seed, serper.images, 'google_images');
+  const bing = await fetchBingImagesHtml(seed, fetchFn);
+  const similar = parseBingImagesSimilarHtml(bing.html, seed);
+  const chipCount = rememberTerms(tagged, seen, similar.chips, 'bing_images');
+  const sampled = similar.pageUrls.length > 0
+    ? await sampleCompetitorPageAlts(similar.pageUrls, input.selfHost || input.page?.url || '', fetchFn)
+    : [];
+  const competitorAlts: string[] = [];
+  const seenAlts = new Set<string>();
+  for (const alt of [...similar.titles, ...sampled]) {
+    const clean = cleanCompetitorAltText(alt);
+    const key = normalizeSeedKey(clean);
+    if (!clean || !key || seenAlts.has(key)) continue;
+    seenAlts.add(key);
+    competitorAlts.push(clean);
+    if (competitorAlts.length >= 8) break;
+  }
+  channels.push({
+    name: 'bing_images',
+    status: bing.status,
+    count: chipCount + competitorAlts.length,
+    note: bing.note,
+  });
+
   if (envValue('SERPER_API_KEY')) {
+    const before = tagged.length;
+    const serper = await fetchSerperTerms(seed, lang, region, fetchFn);
+    rememberTerms(tagged, seen, serper.pasf, 'google_pasf');
+    rememberTerms(tagged, seen, serper.images, 'google_images');
     channels.push({
       name: 'serper',
       status: 200,
-      count: found.length - beforeSerper,
-      note: found.length > beforeSerper ? 'ok' : 'empty',
+      count: tagged.length - before,
+      note: tagged.length > before ? 'ok' : 'empty',
     });
   }
 
@@ -335,15 +601,30 @@ export async function collectRealGoogleRelatedKeywords(input: {
     const query = encodeURIComponent(seed);
     const serpUrl = `https://www.google.com.hk/search?q=${query}&hl=zh-HK&gl=hk&gbv=1&pws=0&nfpr=1`;
     const imageUrl = `https://www.google.com.hk/search?tbm=isch&q=${query}&hl=zh-HK&gl=hk&gbv=1`;
-    const [serp, images] = await Promise.all([
+    const bingUrl = `https://www.bing.com/images/search?q=${query}&mkt=zh-HK&setlang=zh-hant`;
+    const [serp, images, bingFallback] = await Promise.all([
       fetchBrowserlessHtml(serpUrl, fetchFn, 'short'),
       fetchBrowserlessHtml(imageUrl, fetchFn, 'short'),
+      similar.titles.length + similar.chips.length === 0
+        ? fetchBrowserlessHtml(bingUrl, fetchFn, 'short')
+        : Promise.resolve({ html: '', status: null, note: 'skipped' }),
     ]);
     const pasf = parseGoogleSerpRelatedHtml(serp.html, seed);
     const imageTerms = parseGoogleImagesRelatedHtml(images.html, seed);
-    const before = found.length;
-    pushTerms(found, seen, seed, pasf, 'google_pasf');
-    pushTerms(found, seen, seed, imageTerms, 'google_images');
+    const before = tagged.length;
+    rememberTerms(tagged, seen, pasf, 'google_pasf');
+    rememberTerms(tagged, seen, imageTerms, 'google_images');
+    if (bingFallback.html) {
+      const fallback = parseBingImagesSimilarHtml(bingFallback.html, seed);
+      rememberTerms(tagged, seen, fallback.chips, 'bing_images');
+      for (const alt of fallback.titles) {
+        const clean = cleanCompetitorAltText(alt);
+        const key = normalizeSeedKey(clean);
+        if (!clean || !key || seenAlts.has(key)) continue;
+        seenAlts.add(key);
+        competitorAlts.push(clean);
+      }
+    }
     channels.push({
       name: 'browserless_serp',
       status: serp.status,
@@ -356,7 +637,7 @@ export async function collectRealGoogleRelatedKeywords(input: {
       count: imageTerms.length,
       note: images.note,
     });
-    if (found.length === before && serp.html) {
+    if (tagged.length === before && serp.html) {
       channels.push({
         name: 'browserless_parse',
         status: serp.status,
@@ -366,26 +647,42 @@ export async function collectRealGoogleRelatedKeywords(input: {
     }
   }
 
-  if (found.length < 3 && envValue('XAI_API_KEY')) {
+  const queries = buildCommercialSuggestQueries(seed, input.page);
+  const [googleSuggests, bingSuggests] = await Promise.all([
+    Promise.all(queries.map((query) => fetchSuggestTerms(query, seed, lang, region, fetchFn))),
+    Promise.all(queries.map((query) => fetchBingSuggestTerms(query, seed, fetchFn))),
+  ]);
+  const beforeSuggest = tagged.length;
+  rememberTerms(tagged, seen, googleSuggests.flat(), 'google_suggest');
+  const googleAdded = tagged.length - beforeSuggest;
+  rememberTerms(tagged, seen, bingSuggests.flat(), 'bing_suggest');
+  channels.push({
+    name: 'google_suggest',
+    status: 200,
+    count: googleAdded,
+    note: googleAdded > 0 ? 'ok' : 'empty',
+  });
+  channels.push({
+    name: 'bing_suggest',
+    status: 200,
+    count: tagged.length - beforeSuggest - googleAdded,
+    note: tagged.length > beforeSuggest + googleAdded ? 'ok' : 'empty',
+  });
+
+  if (!input.deferWebSearch && tagged.length + competitorAlts.length < 4 && envValue('XAI_API_KEY')) {
     const web = await searchViaXaiResponsesWebSearch(seed);
     const clean = uniqueTerms(seed, web.terms);
-    pushTerms(found, seen, seed, clean, 'xai_web_search');
-    channels.push({ name: 'xai_web_search', status: web.status, count: clean.length, note: web.note });
+    const added = rememberTerms(tagged, seen, clean, 'xai_web_search');
+    channels.push({ name: 'xai_web_search', status: web.status, count: added, note: web.note });
   }
 
-  if (found.length < 8) {
-    const before = found.length;
-    const suggest = await fetchSuggestTerms(seed, lang, region, fetchFn);
-    pushTerms(found, seen, seed, suggest, 'google_suggest');
-    channels.push({
-      name: 'google_suggest',
-      status: 200,
-      count: found.length - before,
-      note: suggest.length > 0 ? 'ok' : 'empty',
-    });
-  }
-
-  return { terms: found.slice(0, 8), channels };
+  const ranked = filterCommercialSeoTerms(tagged.map((item) => item.term), 8);
+  const terms: RealRelatedKeyword[] = ranked.map((term) => {
+    const tag = tagged.find((item) => normalizeSeedKey(item.term) === normalizeSeedKey(term));
+    const source = tag?.source || 'google_suggest';
+    return { term, source, reason: externalKeywordReason(source, seed) };
+  });
+  return { terms, competitorAlts: competitorAlts.slice(0, 8), channels };
 }
 
 export async function fetchRealGoogleRelatedKeywords(input: {

@@ -8,6 +8,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { splitGrokbotKeywordRoles } from '@/lib/altPrompt.ts';
 import type { AltImageCandidate, AltRow } from '@/lib/altTypes.ts';
 import {
   ALT_GROKBOT_KEYWORD_SOURCE,
@@ -79,9 +80,10 @@ export function AltDetailDrawer({
   const draftAlt = suggestion?.suggested_alt || '';
   const pageEvidence = suggestion?.page_evidence ?? null;
   const candidateKeywords = suggestion?.keyword_candidates ?? [];
-  const externalSeoKeywords = candidateKeywords.filter(
-    (item) => item.source === ALT_GROKBOT_KEYWORD_SOURCE,
-  );
+  const keywordRoles = splitGrokbotKeywordRoles(candidateKeywords);
+  const externalSeoKeywords = keywordRoles.hotKeywords;
+  const competitorAlts = keywordRoles.competitorAlts;
+  const primaryKeyword = keywordRoles.primary;
   const internalKeywords = candidateKeywords.filter(
     (item) => item.source !== ALT_GROKBOT_KEYWORD_SOURCE,
   );
@@ -289,16 +291,50 @@ export function AltDetailDrawer({
                 </section>
               ) : null}
 
-              {externalSeoKeywords.length > 0 ? (
+              {competitorAlts.length > 0 ? (
                 <section className="space-y-2">
                   <div className="flex items-center justify-between">
                     <h3 className="text-[12px] font-semibold text-[#0d1a2d]">
-                      GrokBot 外部 SEO · Google「其他人也在搜」
+                      同類圖片 · 同行網站 ALT 參考
                     </h3>
-                    <span className="rounded-full border border-teal-200 bg-[#f0fdfa] px-2 py-0.5 text-[10px] font-medium text-teal-800">
-                      共 {externalSeoKeywords.length} 個外部熱搜詞
+                    <span className="rounded-full border border-border bg-[#f8fafc] px-2 py-0.5 text-[10px] text-muted-foreground">
+                      {competitorAlts.length} 條
                     </span>
                   </div>
+                  <ul className="space-y-1.5">
+                    {competitorAlts.map((candidate) => (
+                      <li
+                        key={candidate.id}
+                        className="rounded-md border border-border bg-[#f8fafc] px-3 py-2 text-[12px] leading-relaxed text-[#0d1a2d]"
+                      >
+                        {candidate.keyword}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-[10px] text-muted-foreground">
+                    這些是同類圖片在公開頁面上的真實 alt 或圖片標題，用來對照我們的建議是否寫成可搜尋的商業方案。
+                  </p>
+                </section>
+              ) : null}
+
+              {primaryKeyword || externalSeoKeywords.length > 0 ? (
+                <section className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[12px] font-semibold text-[#0d1a2d]">
+                      核心優化詞與同類圖熱搜
+                    </h3>
+                    <span className="rounded-full border border-teal-200 bg-[#f0fdfa] px-2 py-0.5 text-[10px] font-medium text-teal-800">
+                      共 {externalSeoKeywords.length} 個同類圖熱搜詞
+                    </span>
+                  </div>
+                  {primaryKeyword ? (
+                    <p className="text-[12px] text-[#0d1a2d]">
+                      <span className="mr-1 text-[10px] text-muted-foreground">🎯 主優化詞</span>
+                      <span className="rounded-full bg-teal-700 px-2 py-0.5 text-[11px] font-medium text-white">
+                        {primaryKeyword.keyword}
+                      </span>
+                    </p>
+                  ) : null}
                   <div className="flex flex-wrap gap-1.5">
                     {externalSeoKeywords.map((candidate) => {
                       const used =

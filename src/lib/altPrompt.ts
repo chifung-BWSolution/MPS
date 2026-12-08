@@ -311,14 +311,158 @@ export function isShortSearchSeed(seed: string): boolean {
   return words.length >= 2 && words.length <= 4 && text.length <= 48;
 }
 
-export type ExternalKeywordSource = 'google_pasf' | 'google_images' | 'google_suggest' | 'xai_web_search';
+export type ExternalKeywordSource =
+  | 'google_pasf'
+  | 'google_images'
+  | 'google_suggest'
+  | 'bing_images'
+  | 'bing_suggest'
+  | 'xai_web_search'
+  | 'competitor_alt';
 
 export function externalKeywordReason(source: ExternalKeywordSource, seed: string): string {
   const topic = truncateText(normalizeWhitespace(seed), 24);
+  if (source === 'competitor_alt') return `同行 ALT 參考（圖片主題：${topic}）`;
+  if (source === 'bing_images') return `Bing 同類圖片標題（圖片主題：${topic}）`;
+  if (source === 'bing_suggest') return `Bing 商業熱搜（圖片主題：${topic}）`;
   if (source === 'google_images') return `Google 類似圖片熱搜（圖片主題：${topic}）`;
   if (source === 'google_suggest') return `Google 熱搜建議（圖片主題：${topic}）`;
   if (source === 'xai_web_search') return `Google 其他人也在搜（連網核實，圖片主題：${topic}）`;
   return `Google 其他人也在搜（圖片主題：${topic}）`;
+}
+
+/**
+ * 論壇、字典、負面與圖庫垃圾詞。命中即不能寫進客戶官網 ALT。
+ * 拉丁詞用詞邊界，避免誤傷一般英文產品名裡的字母片段。
+ */
+const COMMERCIAL_NOISE =
+  /(?:\b(?:ptt|dcard|lihkg|wikipedia|youtube|facebook|ig)\b)|(?:連登|知乎|百度|淘寶|小紅書|維基|缺點|壞處|後悔|失敗|投訴|黑店|英文|意思|定義|拼音|讀音|風水|禁忌|免費下載|免費|下載|桌布|wallpaper|clipart|meme)/i;
+
+const COMMERCIAL_BOOSTS = [
+  '香港',
+  '訂造',
+  '訂製',
+  '設計',
+  '工程',
+  '寫字樓',
+  '辦公室',
+  '方案',
+  '統籌',
+  '場地',
+  '安裝',
+  '尺寸',
+  '報價',
+  '推薦',
+  '規劃',
+  '批發',
+] as const;
+
+export function isCommercialNoise(term: string): boolean {
+  return COMMERCIAL_NOISE.test(normalizeWhitespace(term));
+}
+
+/** 同行 ALT／圖片標題：8–80 字，去掉 logo、檔名與垃圾詞。 */
+export function cleanCompetitorAltText(raw: string): string {
+  const text = truncateText(normalizeWhitespace(raw), 80);
+  const count = Array.from(text).length;
+  if (count < 8 || count > 80) return '';
+  if (isCommercialNoise(text)) return '';
+  if (/logo|icon|sprite|favicon|placeholder/i.test(text)) return '';
+  if (/\.(jpe?g|png|gif|webp|svg|avif)$/i.test(text)) return '';
+  if (/^[a-z0-9 _.-]{8,}$/i.test(text)) return '';
+  return text;
+}
+
+/**
+ * 商業意圖過濾：剔除論壇／字典／負面詞，並把含香港商業詞根的詞排到前面。
+ * 回傳順序就是寫進 ALT 與快取的優先序。
+ */
+export function filterCommercialSeoTerms(terms: readonly string[], limit = 8): string[] {
+  const ranked: Array<{ term: string; score: number; index: number }> = [];
+  const seen = new Set<string>();
+  terms.forEach((raw, index) => {
+    const term = truncateText(normalizeWhitespace(raw), 48);
+    const key = normalizeSeedKey(term);
+    if (!key || key === 'seed' || seen.has(key)) return;
+    if (Array.from(term).length < 2) return;
+    if (isCommercialNoise(term)) return;
+    seen.add(key);
+    let score = 1;
+    for (const boost of COMMERCIAL_BOOSTS) {
+      if (term.includes(boost)) score += 3;
+    }
+    ranked.push({ term, score, index });
+  });
+  ranked.sort((left, right) => right.score - left.score || left.index - right.index);
+  return ranked.slice(0, Math.max(1, limit)).map((item) => item.term);
+}
+
+/** Suggest 查詢可以比看圖短詞長，但仍要是搜尋框裡會出現的短句。 */
+export function isCommercialSuggestQuery(query: string): boolean {
+  const text = normalizeWhitespace(query);
+  const key = normalizeSeedKey(text);
+  if (!key || BLOCKED_VISUAL_SEED.test(key) || BRAND_VISUAL_SEED.test(text)) return false;
+  const cjk = text.match(/[\u4e00-\u9fff]/g) || [];
+  if (cjk.length > 0) return cjk.length >= 2 && cjk.length <= 16;
+  const words = text.split(/\s+/).filter(Boolean);
+  return words.length >= 2 && words.length <= 6 && text.length <= 64;
+}
+
+interface CommercialSuggestPage {
+  title?: string;
+  h1?: string;
+  h2s?: readonly string[];
+  summary?: string;
+  url?: string;
+}
+
+/**
+ * 把核心短詞展開成 3–4 組買家會打的查詢，而不是裸查一個詞去收論壇聯想。
+ * 修飾詞跟著頁面行業走：傢俬用訂造，活動用場地，工程用工程。
+ */
+export function buildCommercialSuggestQueries(seed: string, page?: CommercialSuggestPage): string[] {
+  const clean = normalizeWhitespace(seed);
+  if (!clean || (!isCommercialSuggestQuery(clean) && !isShortSearchSeed(clean))) return [];
+  const context = [page?.title, page?.h1, page?.summary, ...(page?.h2s || []), page?.url, clean]
+    .filter(Boolean)
+    .join(' ');
+  let prefix = '訂造';
+  let suffix = '設計';
+  if (/傢俬|傢俱|家具|辦公桌|文件櫃|儲物櫃/.test(context)) {
+    prefix = '訂造';
+    suffix = '設計';
+  } else if (/酒會|典禮|剪綵|活動策劃|派對/.test(context)) {
+    prefix = '香港';
+    suffix = '場地';
+  } else if (/到會|餐飲|宴會/.test(context)) {
+    prefix = '香港';
+    suffix = '到會';
+  } else if (/紅酒|香檳|葡萄酒/.test(context)) {
+    prefix = '香港';
+    suffix = '推薦';
+  } else if (/工程|裝修|間隔/.test(context)) {
+    prefix = '香港';
+    suffix = '工程';
+  } else if (/室內|辦公室|寫字樓|會議/.test(context)) {
+    prefix = '訂造';
+    suffix = '設計';
+  }
+
+  const queries = [clean];
+  if (!clean.includes('香港')) queries.push(`${clean} 香港`);
+  if (prefix && !clean.startsWith(prefix) && prefix !== '香港') queries.push(`${prefix}${clean}`);
+  if (suffix && !clean.includes(suffix)) queries.push(`${clean} ${suffix}`);
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const query of queries) {
+    const text = normalizeWhitespace(query);
+    const key = normalizeSeedKey(text);
+    if (!key || seen.has(key) || !isCommercialSuggestQuery(text)) continue;
+    seen.add(key);
+    unique.push(text);
+    if (unique.length >= 4) break;
+  }
+  return unique;
 }
 
 function cleanFilenamePhrase(filename: string): string {
@@ -457,6 +601,70 @@ export function mergeExternalKeywordCandidates(
   return merged;
 }
 
+/** 把主優化詞與同行 ALT 範本放進候選集，詳情面板與主表格用 `kind` 分開顯示。 */
+export function attachCommercialAltContext(
+  candidates: readonly AltKeywordCandidate[],
+  primaryKeyword: string,
+  competitorAlts: readonly string[],
+): AltKeywordCandidate[] {
+  const next: AltKeywordCandidate[] = candidates.map((item) => ({ ...item }));
+  const seen = new Set(next.map((item) => normalizeSeedKey(item.keyword)).filter(Boolean));
+
+  const push = (
+    raw: string,
+    kind: 'primary' | 'competitor_alt',
+    reason: string,
+    score: number,
+  ) => {
+    const keyword = kind === 'competitor_alt'
+      ? cleanCompetitorAltText(raw)
+      : truncateText(normalizeWhitespace(raw), 32);
+    const key = normalizeSeedKey(keyword);
+    if (!key) return;
+    const existing = next.find((item) => normalizeSeedKey(item.keyword) === key);
+    if (existing) {
+      if (kind === 'primary') existing.kind = 'primary';
+      return;
+    }
+    if (seen.has(key)) return;
+    seen.add(key);
+    next.push({
+      id: `kw_ext_${stableHashHex(key).slice(0, 8)}`,
+      keyword,
+      level: kind === 'primary' ? 'level_1' : 'level_3',
+      search_volume: null,
+      impressions: null,
+      target_page: null,
+      source: ALT_GROKBOT_KEYWORD_SOURCE,
+      match: 'site_related',
+      score,
+      reason,
+      kind,
+    });
+  };
+
+  if (primaryKeyword) {
+    push(primaryKeyword, 'primary', '主優化詞：依同行命名提煉的核心產品或空間詞', 96);
+  }
+  for (const alt of competitorAlts.slice(0, 5)) {
+    push(alt, 'competitor_alt', '同行ALT參考：同類圖片公開頁的真實 alt 或圖片標題', 64);
+  }
+  return next.slice(0, 28);
+}
+
+export function splitGrokbotKeywordRoles(candidates: readonly AltKeywordCandidate[]): {
+  primary: AltKeywordCandidate | null;
+  competitorAlts: AltKeywordCandidate[];
+  hotKeywords: AltKeywordCandidate[];
+} {
+  const external = candidates.filter((item) => item.source === ALT_GROKBOT_KEYWORD_SOURCE);
+  return {
+    primary: external.find((item) => item.kind === 'primary') || null,
+    competitorAlts: external.filter((item) => item.kind === 'competitor_alt'),
+    hotKeywords: external.filter((item) => item.kind !== 'primary' && item.kind !== 'competitor_alt'),
+  };
+}
+
 export interface BuildGrokbotVisualSeedPromptInput {
   page: AltPageContext;
   images: readonly AltImageCandidate[];
@@ -464,7 +672,7 @@ export interface BuildGrokbotVisualSeedPromptInput {
 }
 
 /**
- * Prompt A-1：批次看圖，只抽出畫面描述與 2–6 字短搜尋詞。
+ * Prompt V5-1：商業視覺定位。判斷這張圖在這一頁要賣的產品／空間，而不是逐件描寫像素。
  */
 export function buildGrokbotVisualSeedPrompt(input: BuildGrokbotVisualSeedPromptInput): {
   system: string;
@@ -473,15 +681,17 @@ export function buildGrokbotVisualSeedPrompt(input: BuildGrokbotVisualSeedPrompt
   const lang = input.page.lang || 'zh-HK';
   const seedRule = /^en/i.test(lang)
     ? '英文頁請輸出 2–4 個英文詞'
-    : '繁體中文頁請輸出 2–6 個中文字';
+    : '繁體中文頁請輸出 2–5 個中文字';
   const system = [
-    '你是香港 SEO 視覺分析師（GrokBot）。請依序觀察提供的圖片與局部上下文，為每張圖抽出「畫面具體描述」與「香港用戶在 Google 找類似圖片時會輸入的 1 個核心短搜尋詞」。',
+    '你是香港商業 SEO 視覺策略師（GrokBot）。',
+    '請結合「頁面商業主題」觀察每張圖片，判斷這張圖在商業頁面上要賣什麼產品／服務／空間方案，而不是做圖庫式的看圖說話。',
     '',
-    '規則：',
-    `1. 搜尋詞必須去品牌名（不可含公司名/網址）、${seedRule}、必須具體對應畫面（例如：「企業酒會佈置」「寫字樓會議室設計」「訂造辦公桌」）。`,
-    '2. 同批畫面主題相近的圖片請共用同一個 seed，整批最多不超過 3 個不同 seed。',
-    '3. 只輸出單一壓縮 JSON，不要 Markdown 圍欄或解釋：',
-    '{"items":[{"image_key":"","visual":"<=22字畫面具體物件與場景","seed":"2-6字短搜尋詞","decorative":false}]}',
+    '嚴格規則：',
+    '1. entity（商業主體，4–12字）：這張圖在該頁面代表的核心產品、服務或商業空間（例如在辦公傢俬頁看到木桌椅，應定位為「寫字樓茶水間休閒桌椅」而非「飯廳餐桌」；看到職員打字應定位為「木紋職員辦公桌工作位」而非「黑西裝女職員」）。',
+    '2. selling_point（視覺賣點，4–14字）：畫面中真正對買家有價值的材質、工藝、結構或場景細節（如「玻璃隔間與長木會議枱」「靜音緩衝趟門五金」「維港夜景香檳祝酒」；忽略路人衣著髮型、冷氣機、水杯等無關雜物）。',
+    `3. seed（核心搜尋短詞）：香港買家找這類產品圖片時會打的最核心短詞，去品牌名，${seedRule}。同批相近圖片共用同一 seed，整批最多 3 個不同 seed。`,
+    '4. 只輸出單一壓縮 JSON，不要 Markdown 圍欄或解釋：',
+    '{"items":[{"image_key":"","entity":"","selling_point":"","seed":"","decorative":false}]}',
   ].join('\n');
 
   const compactImages = input.images.map((image) => {
@@ -514,7 +724,9 @@ export function buildGrokbotVisualSeedPrompt(input: BuildGrokbotVisualSeedPrompt
 export interface ParsedGrokbotVisualSeeds {
   seeds: string[];
   imageSeedMap: Record<string, string>;
+  /** 視覺賣點；舊版 `visual` 也寫進這裡，讓快取回應仍可合成。 */
   visuals: Record<string, string>;
+  entities: Record<string, string>;
 }
 
 /**
@@ -537,6 +749,7 @@ export function parseGrokbotVisualSeedJson(
   const counts = new Map<string, { label: string; count: number }>();
   const assigned = new Map<string, string>();
   const visuals: Record<string, string> = {};
+  const entities: Record<string, string> = {};
 
   rawItems.forEach((entry, index) => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return;
@@ -547,8 +760,13 @@ export function parseGrokbotVisualSeedJson(
       (rawItems.length === images.length ? images[index] : undefined);
     if (!matched) return;
     const imageKey = matched.imageKey || matched.url;
-    const visual = truncateText(normalizeWhitespace(String(record.visual || '')), 22);
-    if (visual) visuals[imageKey] = visual;
+    const entity = truncateText(normalizeWhitespace(String(record.entity || '')), 12);
+    const sellingPoint = truncateText(
+      normalizeWhitespace(String(record.selling_point || record.visual || '')),
+      record.selling_point ? 14 : 22,
+    );
+    if (entity) entities[imageKey] = entity;
+    if (sellingPoint) visuals[imageKey] = sellingPoint;
     const seed = truncateText(normalizeWhitespace(String(record.seed || '')), 24);
     if (!isShortSearchSeed(seed)) return;
     const key = normalizeSeedKey(seed);
@@ -579,6 +797,7 @@ export function parseGrokbotVisualSeedJson(
     seeds: kept.map(([, value]) => value.label),
     imageSeedMap,
     visuals,
+    entities,
   };
 }
 
@@ -591,6 +810,8 @@ export interface BuildGrokbotBatchPromptInput {
   existingAlts?: readonly string[];
   primaryKeyword?: string;
   visualByImageKey?: Record<string, string>;
+  entitiesByImageKey?: Record<string, string>;
+  competitorAltsBySeed?: Record<string, readonly string[]>;
 }
 
 /**
@@ -603,19 +824,20 @@ export function buildGrokbotBatchPrompt(input: BuildGrokbotBatchPromptInput): {
   const lang = input.page.lang || 'zh-HK';
   const langRule = /^en/i.test(lang)
     ? 'English, 40–110 characters (hard max 125)'
-    : '繁體中文（香港語境優先），20–55 個字（硬上限 125 字元）';
+    : '繁體中文 22–52 字，硬上限 125 字元';
 
   const system = [
-    '你是資深 SEO 與無障礙（WCAG）圖片 ALT 編輯（GrokBot）。',
-    '任務：將每張圖已辨識的「畫面具體描述（visual）」與下方真實從 Google「其他人也搜尋了以下項目／類似圖片」抓回的外部關鍵詞池自然結合，生成建議 ALT。',
+    '你是頂尖香港 SEO 圖片優化專家（GrokBot）。你的目標是寫出「真正能帶來搜尋排名與精準流量的商業優化 ALT」，絕不只是把圖片畫面直譯成文字。',
+    '請根據每張圖的商業主體（entity）、視覺賣點（selling_point）、同類圖片同行網站真實 ALT／標題（competitor_alts），以及買家其他人也在搜的關鍵詞池（related_keywords），寫出建議 ALT。',
     '',
-    '嚴格規則：',
-    `1. 語言與長度：${langRule}。`,
-    '2. 方案 A（自然融入真實外部詞）：每張圖從對應 seed 的外部關鍵詞池中，挑選 1–2 個最貼合畫面的真實熱搜詞，自然寫入具體畫面描述句中；picked_keywords 只能填下方外部關鍵詞池實際存在的詞（若池中無合適詞則填 []，嚴禁自行編造外部詞）。',
-    '3. 格式禁令：禁止關鍵詞堆砌或逗號詞串；不可用「圖片／照片／圖像／相片／image／photo」開頭；不可含 emoji、引號或句末句號；不可與同頁已有 ALT 重複。',
-    '4. 裝飾圖：純背景、漸變、分隔線或無資訊裝飾圖示設 decorative=true 且 alt=""。',
-    '5. 只輸出單一壓縮 JSON，不要 Markdown 圍欄或解釋：',
-    '{"items":[{"image_key":"","picked_keywords":["池中真實詞1"],"alt":"","short_alt":"","alternatives":["備選1"],"decorative":false,"confidence":0.9,"rationale":"<=25字說明融入哪個Google熱搜詞與畫面細節"}]}',
+    '【反圖片翻譯鐵律（必須嚴格遵守）】：',
+    '1. 禁止圖庫式路人與雜物描寫：禁止以人物衣著／性別／髮型（如「黑西裝女職員」「長髮女士」）或無關背景（如「牆上空調」「桌上筆電」）作為主詞；除非人物動作本身就是核心服務（如「師傅上門組裝」「專業侍酒師服務」）。',
+    '2. 對標同行命名水準：參考 competitor_alts 的專業行業詞彙與命名結構（但不可抄襲同行品牌名，也不可逐字照抄），將畫面轉化為買家會搜尋的專業產品／空間方案表述。',
+    '3. 自然融入 1–2 個高價值優化詞：每張圖必須包含 1 個核心產品／空間優化主詞，以及 1 個來自 related_keywords 的高意圖長尾延伸詞，並扣合該圖真實的 selling_point。同頁每張圖切入不同長尾詞、絕不重複。picked_keywords 只能填下方關鍵詞池實際存在的詞；池是空的就填 []，嚴禁編造外部詞。',
+    `4. 長度與格式：${langRule}。不可用「圖片／照片／相片／image／photo」開頭；不用逗號堆砌詞串；不含 emoji、引號、句末句號。`,
+    '5. 裝飾圖：純背景、漸變、分隔線或無資訊裝飾圖示設 decorative=true 且 alt=""。',
+    '6. 只輸出單一壓縮 JSON，不要 Markdown 圍欄或解釋：',
+    '{"items":[{"image_key":"","primary_keyword":"核心優化主詞","picked_keywords":["採用的外部熱搜詞1"],"alt":"最終優化建議ALT","short_alt":"<=30字精煉版ALT","alternatives":["備選優化ALT 1"],"decorative":false,"confidence":0.92,"rationale":"<=30字：說明對標了哪類同行命名並融入哪個熱搜詞"}]}',
   ].join('\n');
 
   const compactExisting = (input.existingAlts || [])
@@ -632,6 +854,15 @@ export function buildGrokbotBatchPrompt(input: BuildGrokbotBatchPromptInput): {
     if (trimmed.length > 0) compactPool[seed] = trimmed;
   }
 
+  const compactAlts: Record<string, string[]> = {};
+  for (const [seed, list] of Object.entries(input.competitorAltsBySeed || {})) {
+    const trimmed = (list || [])
+      .map((alt) => cleanCompetitorAltText(alt))
+      .filter(Boolean)
+      .slice(0, 5);
+    if (trimmed.length > 0) compactAlts[seed] = trimmed;
+  }
+
   const compactImages = input.images.map((image) => {
     const key = image.imageKey || image.url;
     const ctx = truncateText(
@@ -645,7 +876,8 @@ export function buildGrokbotBatchPrompt(input: BuildGrokbotBatchPromptInput): {
       file: truncateText(image.filename || '', 40),
       loc: image.location,
       seed,
-      visual: truncateText(input.visualByImageKey?.[key] || '', 22),
+      entity: truncateText(input.entitiesByImageKey?.[key] || '', 12),
+      selling_point: truncateText(input.visualByImageKey?.[key] || '', 22),
       heading: truncateText(image.nearbyHeading || '', 36),
       caption: truncateText(image.nearbyCaption || '', 40),
       ctx,
@@ -655,9 +887,10 @@ export function buildGrokbotBatchPrompt(input: BuildGrokbotBatchPromptInput): {
 
   const user = [
     `Page: ${truncateText(input.page.title || '', 80)} | H1: ${truncateText(input.page.h1 || '', 60)} | URL: ${input.page.url}`,
-    input.primaryKeyword ? `Focus Keyword: ${input.primaryKeyword}` : '',
+    input.primaryKeyword ? `Page topic: ${input.primaryKeyword}` : '',
     compactExisting.length > 0 ? `Existing ALTs (avoid duplicates): ${JSON.stringify(compactExisting)}` : '',
-    `External Google "People Also Search For" Pool: ${JSON.stringify(compactPool)}`,
+    `competitor_alts: ${JSON.stringify(compactAlts)}`,
+    `related_keywords: ${JSON.stringify(compactPool)}`,
     `Images (${compactImages.length}):`,
     JSON.stringify(compactImages),
   ]
@@ -670,6 +903,7 @@ export function buildGrokbotBatchPrompt(input: BuildGrokbotBatchPromptInput): {
 export interface ParsedGrokbotBatchItem {
   imageKey: string;
   pickedKeywords: string[];
+  primaryKeyword: string;
   draft: AltSuggestionDraft;
 }
 
@@ -726,6 +960,7 @@ export function parseGrokbotBatchJson(
 
     const imageKey = matchedImage.imageKey || matchedImage.url;
     const pickedKeywords = asStringArray(record.picked_keywords, 4);
+    const primaryKeyword = truncateText(asString(record.primary_keyword), 24);
     const matchedIds: string[] = [];
     for (const kw of pickedKeywords) {
       const id = candidateIdByKey.get(normalizeSeedKey(kw));
@@ -751,6 +986,7 @@ export function parseGrokbotBatchJson(
     itemsByKey.set(imageKey, {
       imageKey,
       pickedKeywords,
+      primaryKeyword,
       draft,
     });
   });
