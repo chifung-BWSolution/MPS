@@ -797,7 +797,7 @@ export function SiteListView({ navigate }: ContentViewProps) {
                 以下內容會一併刪除，且無法復原：欄目、排程格、文章與版本紀錄、憑證、健康檢查紀錄。
               </span>
               <span className="block">
-                不會影響：官網清單（網站+系統）、GSC 與廣告資料、其他模組；素材庫圖片仍會保留。
+                不會影響：官網清單（網站系統）、GSC 與廣告資料、其他模組；素材庫圖片仍會保留。
               </span>
             </DialogDescription>
           </DialogHeader>

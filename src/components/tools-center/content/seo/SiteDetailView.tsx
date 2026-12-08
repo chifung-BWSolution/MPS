@@ -1883,12 +1883,7 @@ function KeywordsTab({
       <ContentEmptyState
         icon={KeyRound}
         title="這個站點還沒有關鍵字"
-        description="到關鍵字庫匯入 CSV 或掃描搜尋機會詞，系統才有關鍵字可以排程與生成。"
-        action={
-          <Button size="sm" className="gap-1" onClick={() => navigate('seo', 'keywords', siteId)}>
-            前往關鍵字庫
-          </Button>
-        }
+        description="這個站點還沒有可排程的關鍵字。"
       />
     );
   }
@@ -1917,15 +1912,6 @@ function KeywordsTab({
             </span>
           ))}
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          className="ml-auto h-8 gap-1 px-2.5 text-[12px]"
-          onClick={() => navigate('seo', 'keywords', siteId)}
-        >
-          <KeyRound size={12} />
-          前往關鍵字庫
-        </Button>
       </div>
 
       <div className="overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
@@ -2872,7 +2858,7 @@ export function SiteDetailView({ route, navigate }: ContentViewProps) {
                   移除後會回到「未接入」，可以重新走接入精靈。以下內容會一併刪除且無法復原：
                   欄目、排程格、文章與版本紀錄、憑證、健康檢查紀錄。
                   <br />
-                  不會影響：官網清單（網站+系統）、GSC 與廣告資料、其他模組；素材庫圖片仍會保留。
+                  不會影響：官網清單（網站系統）、GSC 與廣告資料、其他模組；素材庫圖片仍會保留。
                 </>
               }
               confirmLabel="確認移除接入"

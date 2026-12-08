@@ -170,9 +170,9 @@ export function TopNav() {
 
   const currentMenu = mainMenuItems.find((item) => item.id === currentModule);
   const currentSub = currentMenu?.subMenus.find((item) => item.id === currentSubModule);
-  const pageLabel = [currentMenu?.label, currentSub?.label].filter(Boolean).join(' / ') || '首頁';
+  const pageLabel = [currentMenu?.label, currentSub?.label].filter(Boolean).join(' / ') || '工作首頁';
   const visibleMenuItems = mainMenuItems.filter(
-    m => m.id !== 'settings' || canAccessSettings(systemUser?.role)
+    (m) => !m.retired && (m.id !== 'settings' || canAccessSettings(systemUser?.role)),
   );
 
   return (

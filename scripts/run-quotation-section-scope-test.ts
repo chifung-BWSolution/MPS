@@ -116,9 +116,9 @@ assert.equal(buildQuotationProjectHash('proj-sys', 'initial'), 'system-dev/pitch
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const menu = readFileSync(join(root, 'src/context/AppContext.tsx'), 'utf8');
 assert.match(menu, /id: 'quotation'/);
-assert.match(menu, /label: '市場項目管理'/);
+assert.match(menu, /label: '市場項目'/);
 assert.match(menu, /id: 'system-dev'/);
-assert.match(menu, /label: '系統開發管理'/);
+assert.match(menu, /label: '開發項目'/);
 assert.match(menu, /id: 'project-types'/);
 assert.match(menu, /label: '項目類型', section: '設置'/);
 assert.match(menu, /id: 'important-dates'/);

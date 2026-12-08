@@ -4,8 +4,8 @@ export const QUOTATION_PROJECT_TYPE_SECTIONS = ['quotation', 'system-dev'] as co
 export type QuotationProjectTypeSection = (typeof QUOTATION_PROJECT_TYPE_SECTIONS)[number];
 
 export const QUOTATION_PROJECT_TYPE_SECTION_LABELS: Record<QuotationProjectTypeSection, string> = {
-  quotation: '市場項目管理',
-  'system-dev': '系統開發管理',
+  quotation: '市場項目',
+  'system-dev': '開發項目',
 };
 
 export const QUOTATION_PROJECT_TYPE_CODE_PATTERN = /^[a-z][a-z0-9_]*$/;

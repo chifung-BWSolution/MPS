@@ -519,7 +519,7 @@ async function resolveSiteContext(
 /** HOST_NOT_ALLOWED 時附上目前白名單樣本，讓使用者知道要登記哪個網域。 */
 function withRegisteredHostsHint(message: string, hosts: string[]): string {
   if (hosts.length === 0) {
-    return `${message} 目前沒有任何已登記網域；請在「網站+系統」加入，或設定 ALT_ALLOWED_HOSTS。`;
+    return `${message} 目前沒有任何已登記網域；請在「網站系統」加入，或設定 ALT_ALLOWED_HOSTS。`;
   }
   const sample = hosts.slice(0, 8).join("、");
   const suffix = hosts.length > 8 ? "…" : "";
@@ -1357,8 +1357,8 @@ async function handleDiagnoseSite(admin: DbClient, body: Record<string, unknown>
   if (!context.matchedSite) {
     notes.push(
       context.siteTarget
-        ? `網域 ${hostOf(pageUrl) || '（未知）'} 未登記在「網站+系統」，但已用站點 target 的 allowed hosts 處理。`
-        : `網域 ${hostOf(pageUrl) || '（未知）'} 不在「網站+系統」的已登記網域內；請加入該站點，或在站點 target 的 allowed hosts 加入。`,
+        ? `網域 ${hostOf(pageUrl) || '（未知）'} 未登記在「網站系統」，但已用站點 target 的 allowed hosts 處理。`
+        : `網域 ${hostOf(pageUrl) || '（未知）'} 不在「網站系統」的已登記網域內；請加入該站點，或在站點 target 的 allowed hosts 加入。`,
     );
   } else if (context.matchedSite.id !== siteId) {
     notes.push(`已按 URL 對應到站點「${context.matchedSite.name || context.matchedSite.id}」。`);
@@ -1517,8 +1517,8 @@ async function handleAnalyze(
   if (!siteContext.matchedSite) {
     notes.push(
       siteTarget
-        ? `網域 ${hostOf(pageUrl) || '（未知）'} 未登記在「網站+系統」，但已用站點 target 的 allowed hosts 處理（site_id=${siteTarget.site_id || '未綁定'}）。`
-        : `網域 ${hostOf(pageUrl) || '（未知）'} 不在「網站+系統」的已登記網域內；請先加入該站點，或在站點 target 的 allowed hosts 加入後重試。`,
+        ? `網域 ${hostOf(pageUrl) || '（未知）'} 未登記在「網站系統」，但已用站點 target 的 allowed hosts 處理（site_id=${siteTarget.site_id || '未綁定'}）。`
+        : `網域 ${hostOf(pageUrl) || '（未知）'} 不在「網站系統」的已登記網域內；請先加入該站點，或在站點 target 的 allowed hosts 加入後重試。`,
     );
   } else if (siteContext.matchedSite.id !== siteId) {
     notes.push(`已按 URL 對應到站點「${siteContext.matchedSite.name || siteContext.matchedSite.id}」。`);

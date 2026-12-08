@@ -147,7 +147,7 @@ export function Sidebar() {
   const ModuleIcon = moduleIcons[currentModule] || LayoutDashboard;
 
   const visibleSubItems = (currentMenuData?.subMenus ?? []).filter((subItem) => {
-    if (subItem.hidden) return false;
+    if (subItem.hidden || subItem.retired) return false;
     if (subItem.adminOnly && !canSeeAdmin) return false;
     if (subItem.superAdminOnly && !canSeeSuperAdmin) return false;
     return true;

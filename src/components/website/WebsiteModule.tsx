@@ -941,7 +941,7 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="text-[32px] font-bold tracking-tight">{typeFilter === 'system' ? '系統列表' : typeFilter === 'website' ? '網站列表' : '網站+系統 列表'}</h1>
+          <h1 className="text-[32px] font-bold tracking-tight">{typeFilter === 'system' ? '系統列表' : typeFilter === 'website' ? '網站列表' : '網站系統列表'}</h1>
           <p className="text-[14px] text-muted-foreground mt-1">{typeFilter === 'system' ? '所有 System Profile 的管理樞紐。' : typeFilter === 'website' ? '所有 Website Profile 的管理樞紐。' : '所有網站與系統 Profile 的統一管理。'}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">

@@ -534,7 +534,7 @@ function UserModal({ user, onSave, onClose }: { user: UserItem | null; onSave: (
 }
 
 function RolesSection() {
-  const navModules = mainMenuItems.map((item) => item.label).join('、');
+  const navModules = mainMenuItems.filter((item) => !item.retired).map((item) => item.label).join('、');
   const settingsRoles = [
     { role: 'Super Admin', tag: 'super_admin', calendar: '工作日曆可切換全部部門' },
     { role: '公司行政', tag: 'company_admin', calendar: '工作日曆可切換全部部門' },

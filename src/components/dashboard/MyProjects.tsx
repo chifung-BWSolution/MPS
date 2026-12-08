@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Folder, Clock, Loader2 } from 'lucide-react';
-import { buildAppHref, useApp } from '@/context/AppContext';
+import { useApp } from '@/context/AppContext';
 import { AppLink } from '@/components/AppLink';
-import { appHrefClickProps } from '@/lib/appNavigation';
 import { cn } from '@/lib/utils';
 import {
   useMyProjectsFromDayReports,
@@ -11,16 +10,6 @@ import {
 } from '@/hooks/useMyProjectsFromDayReports';
 import { relatedTypeLabels, type ProjectRelatedType } from '@/hooks/useProjects';
 import { useProjectOrgLabels } from '@/hooks/useProjectOrgLabels';
-
-const SELECTED_PROJECT_KEY = 'mps_selected_project_id';
-
-function writeSelectedProject(projectId: string) {
-  try {
-    sessionStorage.setItem(SELECTED_PROJECT_KEY, projectId);
-  } catch {
-    /* ignore */
-  }
-}
 
 function HoursShareBar({ myHours, teamHours }: { myHours: number; teamHours: number }) {
   const pct = teamHours > 0 ? Math.min(100, Math.round((myHours / teamHours) * 100)) : 0;
@@ -42,25 +31,14 @@ function HoursShareBar({ myHours, teamHours }: { myHours: number; teamHours: num
   );
 }
 
-function ProjectCard({
-  project,
-  onOpen,
-}: {
-  project: MyProjectRow;
-  onOpen: (id: string) => void;
-}) {
+function ProjectCard({ project }: { project: MyProjectRow }) {
   const { orgLine } = useProjectOrgLabels();
   const meta = [orgLine(project.companyListId, project.brandListId), project.clientName]
     .filter(Boolean)
     .join(' · ');
 
   return (
-    <Card
-      className="hover:shadow-md transition-shadow duration-200 cursor-pointer"
-      {...appHrefClickProps(buildAppHref('project', 'detail'), () => onOpen(project.id), {
-        beforeNewTab: () => writeSelectedProject(project.id),
-      })}
-    >
+    <Card>
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -99,7 +77,7 @@ function ProjectCard({
 }
 
 export function MyProjects() {
-  const { navigateTo, selectedCompanyId, selectedBrandId } = useApp();
+  const { selectedCompanyId, selectedBrandId } = useApp();
   const { projects, loading, error, stats } = useMyProjectsFromDayReports();
   const [typeFilter, setTypeFilter] = useState<'all' | ProjectRelatedType>('all');
 
@@ -111,11 +89,6 @@ export function MyProjects() {
       return true;
     });
   }, [projects, typeFilter, selectedCompanyId, selectedBrandId]);
-
-  const openProject = (projectId: string) => {
-    writeSelectedProject(projectId);
-    navigateTo('project', 'detail');
-  };
 
   return (
     <div className="space-y-5">
@@ -204,7 +177,7 @@ export function MyProjects() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {displayProjects.map((project) => (
-            <ProjectCard key={project.id} project={project} onOpen={openProject} />
+            <ProjectCard key={project.id} project={project} />
           ))}
         </div>
       )}

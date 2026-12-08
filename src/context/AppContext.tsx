@@ -12,6 +12,8 @@ export interface SubMenuItem {
   section?: string;
   /** Keep the route, but omit the item from the sidebar. */
   hidden?: boolean;
+  /** 下架：側欄不顯示，舊網址改回這個模組的預設頁。 */
+  retired?: boolean;
   /** Opens another module instead of a page in the current one. */
   linkTo?: { module: string; subModule: string };
   /** Same visibility as 系統設定: 管理層 or above. */
@@ -32,7 +34,17 @@ export function resolveSubModule(module: string, sub?: string): string {
   }
   // Legacy alias: 網頁供應商 → 供應商管理
   if (module === 'supplier' && sub === 'web-suppliers') return 'suppliers';
-  return menuItem?.subMenus.some(s => s.id === sub && !s.linkTo) ? sub : defaultSub;
+  const match = menuItem?.subMenus.find((item) => item.id === sub && !item.linkTo);
+  if (!match || match.retired) return defaultSub;
+  return sub;
+}
+
+function preservedHashQuery(module: string, sub: string | undefined, query: string): string {
+  const menu = mainMenuItems.find((item) => item.id === module);
+  if (!menu) return query;
+  if (menu.retired) return '';
+  if (sub && menu.subMenus.some((item) => item.id === sub && item.retired)) return '';
+  return query;
 }
 
 /** Resolve module + submenu, including hashes that moved to another top-level item. */
@@ -75,6 +87,10 @@ export function resolveRoute(module: string, sub?: string): { module: string; su
   ) {
     return { module: 'finance', subModule: 'recurring' };
   }
+  const menuItem = mainMenuItems.find((item) => item.id === module);
+  if (menuItem?.retired) {
+    return { module: 'dashboard', subModule: resolveSubModule('dashboard') };
+  }
   return { module, subModule: resolveSubModule(module, sub) };
 }
 
@@ -95,6 +111,8 @@ export interface MainMenuItem {
   collapsibleSections?: boolean;
   /** Submenu used when navigating to the module without a submodule. */
   defaultSub?: string;
+  /** 下架：頂部導覽不顯示，舊網址改回工作首頁。 */
+  retired?: boolean;
 }
 
 const quotationSectionSubMenus: SubMenuItem[] = [
@@ -117,7 +135,7 @@ const quotationSectionSubMenus: SubMenuItem[] = [
 export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'dashboard',
-    label: '首頁',
+    label: '工作首頁',
     subMenus: [
       { id: 'overview', label: '儀表板' },
       { id: 'my-projects', label: '我的項目' },
@@ -138,17 +156,18 @@ export const mainMenuItems: MainMenuItem[] = [
   },
   {
     id: 'quotation',
-    label: '市場項目管理',
+    label: '市場項目',
     subMenus: quotationSectionSubMenus,
   },
   {
     id: 'system-dev',
-    label: '系統開發管理',
+    label: '開發項目',
     subMenus: quotationSectionSubMenus,
   },
   {
     id: 'project',
     label: '專案策劃',
+    retired: true,
     subMenus: [
       { id: 'overview', label: '項目總覽' },
       { id: 'focus', label: '近期焦點' },
@@ -159,7 +178,7 @@ export const mainMenuItems: MainMenuItem[] = [
   },
   {
     id: 'website',
-    label: '網站+系統',
+    label: '網站系統',
     subMenus: [
       { id: 'list', label: '網站列表' },
       { id: 'traffic', label: '網站流量' },
@@ -225,7 +244,7 @@ export const mainMenuItems: MainMenuItem[] = [
   },
   {
     id: 'supplier',
-    label: '供應商',
+    label: '供應管理',
     subMenus: [
       { id: 'suppliers', label: '供應商管理' },
       { id: 'supplier-types', label: '供應商類型', section: '設置' },
@@ -240,21 +259,21 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'readdy-framer', label: 'Readdy → Framer 轉換', section: '網站營運' },
       { id: 'alt-pilot', label: 'ALT Pilot', section: '網站營運' },
       { id: 'social-automation', label: '社媒自動化營運', section: '市場營銷' },
-      { id: 'hotspot-radar', label: '熱點雷達', section: '市場營銷' },
+      { id: 'hotspot-radar', label: '熱點雷達', section: '市場營銷', retired: true },
       { id: 'crosspost', label: 'AI跨平台一稿多發', section: '市場營銷' },
       { id: 'tone-rewrite', label: 'AI文案工坊', section: '市場營銷' },
-      { id: 'templates', label: '模板庫', section: '市場營銷' },
+      { id: 'templates', label: '模板庫', section: '市場營銷', retired: true },
       { id: 'quote-event', label: '活動項目清單生成', section: '活動策劃' },
       { id: 'quote-web', label: '開發項目清單生成', section: '活動策劃' },
-      { id: 'ai-caption', label: 'AI 圖片說明生成', section: '媒體設計' },
-      { id: 'prompt-library', label: 'Prompt 資料庫', section: '媒體設計' },
+      { id: 'ai-caption', label: 'AI 圖片說明生成', section: '媒體設計', retired: true },
+      { id: 'prompt-library', label: 'Prompt 資料庫', section: '媒體設計', retired: true },
       { id: 'ai-video-prompt', label: '分鏡提示詞生成', section: '影片製作' },
       { id: 'cantonese-vo-prompt', label: '聲演提示詞生成', section: '影片製作' },
-      { id: 'seo-radar', label: 'SEO 雷達', section: '廣告助手' },
-      { id: 'ai-title', label: 'AI SEO標題生成器', section: '廣告助手' },
-      { id: 'ai-keyword', label: 'AI 關鍵字生成器', section: '廣告助手' },
-      { id: 'training-modules', label: '培訓模組', section: '學習培訓' },
-      { id: 'training-progress', label: '培訓進度追蹤', section: '學習培訓' },
+      { id: 'seo-radar', label: 'SEO 雷達', section: '廣告助手', retired: true },
+      { id: 'ai-title', label: 'AI SEO標題生成器', section: '廣告助手', retired: true },
+      { id: 'ai-keyword', label: 'AI 關鍵字生成器', section: '廣告助手', retired: true },
+      { id: 'training-modules', label: '培訓模組', section: '學習培訓', retired: true },
+      { id: 'training-progress', label: '培訓進度追蹤', section: '學習培訓', retired: true },
     ],
   },
   {
@@ -357,7 +376,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const resolved = resolveRoute(mod, sub || undefined);
     const raw = window.location.hash.replace(/^#/, '');
     const qIndex = raw.indexOf('?');
-    const query = qIndex >= 0 ? raw.slice(qIndex) : '';
+    const query = preservedHashQuery(mod, sub, qIndex >= 0 ? raw.slice(qIndex) : '');
     const path = (qIndex >= 0 ? raw.slice(0, qIndex) : raw).replace(/^\/+/, '');
     const expectedPath = `${resolved.module}/${resolved.subModule}`;
     if (path !== expectedPath) {
@@ -375,7 +394,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setCurrentSubModule(resolved.subModule);
       const raw = window.location.hash.replace(/^#/, '');
       const qIndex = raw.indexOf('?');
-      const query = qIndex >= 0 ? raw.slice(qIndex) : '';
+      const query = preservedHashQuery(mod, sub, qIndex >= 0 ? raw.slice(qIndex) : '');
       const path = (qIndex >= 0 ? raw.slice(0, qIndex) : raw).replace(/^\/+/, '');
       const expectedPath = `${resolved.module}/${resolved.subModule}`;
       if (path !== expectedPath) {
