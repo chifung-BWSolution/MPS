@@ -5,6 +5,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { decideChromeAttach, selectChromeProfile } from './grokbot-bridge/chromeProfile.mjs';
 import { fillAltItems } from './grokbot-bridge/index.mjs';
 import {
   approvableIdentitiesAfterGenerate,
@@ -570,7 +571,7 @@ try {
       shopifyCredentialConnected: false,
       workerOnline: false,
     }).route,
-    'framer_oauth_mcp',
+    'chrome_login_bridge',
   );
   assert.equal(
     resolveGrokbotFillRoute({
@@ -579,9 +580,27 @@ try {
       framerConnected: false,
       shopifyShopConfigured: true,
       shopifyCredentialConnected: true,
-      workerOnline: false,
+      workerOnline: true,
     }).route,
-    'shopify_oauth_api',
+    'chrome_login_bridge',
+  );
+  const loginProfile = selectChromeProfile({
+    profile: {
+      info_cache: {
+        'Profile 1': { name: 'Shannon Mung', user_name: 'other@example.com' },
+        'Profile 2': { name: 'Login', user_name: 'login@example.com', gaia_name: 'Login Chi Fung Asia' },
+      },
+    },
+  }, 'Login');
+  assert.equal(loginProfile.directory, 'Profile 2');
+  assert.equal(loginProfile.userName, 'login@example.com');
+  assert.equal(
+    decideChromeAttach({ portOpen: false, chromeRunning: true, profile: loginProfile }).action,
+    'fail',
+  );
+  assert.equal(
+    decideChromeAttach({ portOpen: false, chromeRunning: false, profile: loginProfile }).action,
+    'launch',
   );
   assert.equal(
     resolveGrokbotFillRoute({
@@ -594,7 +613,7 @@ try {
     }).route,
     'chrome_login_bridge',
   );
-  const oauthGuide = resolveGrokbotFillRoute({
+  const queuedOffline = resolveGrokbotFillRoute({
     platform: 'framer',
     framerProjectConfigured: false,
     framerConnected: false,
@@ -602,8 +621,8 @@ try {
     shopifyCredentialConnected: false,
     workerOnline: false,
   });
-  assert.equal(oauthGuide.route, 'handoff_fallback');
-  assert.equal(oauthGuide.oauthProvider, 'framer');
+  assert.equal(queuedOffline.route, 'chrome_login_bridge');
+  assert.equal(queuedOffline.oauthProvider, null);
   const offlineApi = resolveGrokbotFillRoute({
     platform: 'wordpress',
     framerProjectConfigured: false,

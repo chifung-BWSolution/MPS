@@ -10,6 +10,7 @@ import {
 } from "../../../src/lib/altFillTargets.ts";
 import { buildSyncIdempotencyKey, stableHashHex } from "../../../src/lib/altHash.ts";
 import { canManageAltPilot } from "../../../src/lib/altPermissions.ts";
+import { buildGrokbotFillPrompt } from "../../../src/lib/altPrompt.ts";
 import { targetAltOf } from "../../../src/lib/altSync.ts";
 import type {
   AltGrokbotFillItemPayload,
@@ -255,6 +256,7 @@ async function enqueueBridgeFillTask(params: {
       publish,
       items,
     };
+    payload.instruction = buildGrokbotFillPrompt(payload);
     const { data: created, error: insertError } = await admin
       .from("alt_grokbot_tasks")
       .insert({

@@ -762,6 +762,8 @@ export function parseGrokbotBatchJson(
  * Prompt B：給本機 Chrome "Login" Bridge / GrokBot 的超輕量批次填入指令。
  */
 export function buildGrokbotFillPrompt(payload: AltGrokbotFillTaskPayload): string {
+  const body: AltGrokbotFillTaskPayload = { ...payload };
+  delete body.instruction;
   return [
     'Task: Fill approved ALT texts into target website admin in ONE Chrome "Login" session (do NOT reopen per image).',
     'Rules:',
@@ -772,6 +774,6 @@ export function buildGrokbotFillPrompt(payload: AltGrokbotFillTaskPayload): stri
     '5. Return ONLY minified JSON: {"results":[{"suggestion_id":"","status":"synced|conflict|failed","note":"<=25字"}]}',
     '',
     'Payload:',
-    JSON.stringify(payload),
+    JSON.stringify(body),
   ].join('\n');
 }

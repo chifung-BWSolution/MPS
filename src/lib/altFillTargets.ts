@@ -370,48 +370,23 @@ export function resolveGrokbotFillRoute(input: {
   workerOnline: boolean;
   enqueueOffline?: boolean;
 }): GrokbotFillRouteDecision {
-  if (input.platform === 'framer' && input.framerProjectConfigured && input.framerConnected) {
+  // Framer / Shopify 一律交給已登入「Login」的 GrokBot 瀏覽器執行，不改走另一套 OAuth 權杖。
+  if (input.platform === 'framer' || input.platform === 'shopify') {
     return {
-      route: 'framer_oauth_mcp',
+      route: 'chrome_login_bridge',
       oauthProvider: null,
-      reason: 'Framer OAuth 已連線，走雲端 MCP 秒級直填。',
-    };
-  }
-  if (input.platform === 'shopify' && input.shopifyShopConfigured && input.shopifyCredentialConnected) {
-    return {
-      route: 'shopify_oauth_api',
-      oauthProvider: null,
-      reason: 'Shopify Admin 憑證已就緒，走雲端 GraphQL API 秒級直填。',
+      reason: input.workerOnline
+        ? '已派給本機 Chrome「Login」帳號的 GrokBot 填入。'
+        : '已排入佇列。本機 Chrome「Login」帳號的 GrokBot 目前離線，上線後會用同一個登入工作階段填入。',
     };
   }
   if (input.workerOnline || input.enqueueOffline) {
     return {
       route: 'chrome_login_bridge',
-      oauthProvider:
-        input.platform === 'framer' && !input.framerConnected
-          ? 'framer'
-          : input.platform === 'shopify' && !input.shopifyCredentialConnected
-            ? 'shopify'
-            : null,
+      oauthProvider: null,
       reason: input.workerOnline
         ? '已派發至本機 Chrome "Login" Bridge 批次填入。'
         : '已排入 GrokBot 佇列，等待本機 Chrome "Login" Bridge 認領。',
-    };
-  }
-  if (input.platform === 'framer') {
-    return {
-      route: 'handoff_fallback',
-      oauthProvider: 'framer',
-      reason: input.framerConnected
-        ? '站點尚未填寫 Framer project ID／URL，請先設定或啟動本機 Chrome Bridge。'
-        : '尚未完成 Framer OAuth 授權；請複製授權連結貼到本機 Chrome "Login" 一次授權。',
-    };
-  }
-  if (input.platform === 'shopify') {
-    return {
-      route: 'handoff_fallback',
-      oauthProvider: 'shopify',
-      reason: '尚未完成 Shopify 授權；請複製 Shopify OAuth 連結貼到本機 Chrome "Login" 授權，或啟動本機 Bridge。',
     };
   }
   return {
