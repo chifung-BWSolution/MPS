@@ -262,6 +262,8 @@ export interface StoryboardScene {
 }
 
 export interface StoryboardShot {
+  /** 只供畫面辨認同一鏡，排序後仍跟住這一鏡，不會交給模型。 */
+  clientId?: string;
   shotNumber: number;
   durationSeconds: number;
   sceneName: string;
@@ -679,7 +681,7 @@ export function compileStoryboard(input: StoryboardInput, plan: unknown, meta: S
     characters,
     scenes,
     budgetSeconds: canonical.durationSeconds,
-    shots,
+    shots: assignShotClientIds(shots),
     provider: meta.provider,
     model: meta.model,
     latencyMs: meta.latencyMs,
@@ -723,7 +725,7 @@ export function revalidateStoryboardResult(payload: unknown, input: StoryboardIn
     characters,
     scenes,
     budgetSeconds: sum,
-    shots,
+    shots: assignShotClientIds(shots),
     provider,
     model: record.model.trim(),
     latencyMs: typeof record.latencyMs === "number" && Number.isFinite(record.latencyMs) ? Math.max(0, record.latencyMs) : 0,
@@ -1006,9 +1008,23 @@ function compileShotLine(
 }
 
 function withShots(result: StoryboardResult, shots: StoryboardShot[]): StoryboardResult {
-  const numbered = shots.map((shot, index) => ({ ...shot, shotNumber: index + 1, characterNames: [...shot.characterNames] }));
+  const numbered = assignShotClientIds(shots.map((shot, index) => ({ ...shot, shotNumber: index + 1, characterNames: [...shot.characterNames] })));
   const budgetSeconds = numbered.reduce((total, shot) => total + shot.durationSeconds, 0);
   return { ...result, shots: numbered, budgetSeconds };
+}
+
+let shotClientSequence = 0;
+
+function createShotClientId(): string {
+  shotClientSequence += 1;
+  return `shot-${shotClientSequence.toString(36)}-${Math.floor(Math.random() * 36 ** 4).toString(36)}`;
+}
+
+function assignShotClientIds(shots: StoryboardShot[]): StoryboardShot[] {
+  return shots.map((shot) => ({
+    ...shot,
+    clientId: shot.clientId?.trim() || createShotClientId(),
+  }));
 }
 
 function readModelShots(
@@ -1096,8 +1112,10 @@ function readShot(
   }
   if (issues.length > before || !shotSize || !cameraMove || !names || typeof durationSeconds !== "number") return null;
   const shotNumber = typeof record.shotNumber === "number" && Number.isInteger(record.shotNumber) ? record.shotNumber : 0;
+  const clientId = typeof record.clientId === "string" && record.clientId.trim() ? record.clientId.trim() : undefined;
   return {
     shotNumber,
+    ...(clientId ? { clientId } : {}),
     durationSeconds,
     sceneName,
     characterNames: names,

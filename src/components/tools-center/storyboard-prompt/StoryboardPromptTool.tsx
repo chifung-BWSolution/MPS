@@ -76,6 +76,7 @@ export function StoryboardPromptTool() {
   const [rewritingShot, setRewritingShot] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const rewriteAbortRef = useRef<AbortController | null>(null);
+  const rewriteRequestRef = useRef(0);
   const requestIdRef = useRef(0);
   const busyRef = useRef(false);
   const savedSnapshot = useRef('');
@@ -180,6 +181,7 @@ export function StoryboardPromptTool() {
     const runId = createFilmPromptRunId();
     busyRef.current = true;
     abortRef.current?.abort();
+    rewriteRequestRef.current += 1;
     rewriteAbortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -239,6 +241,8 @@ export function StoryboardPromptTool() {
     const shot = result.shots.find((item) => item.shotNumber === shotNumber);
     if (!shot) return;
     const index = result.shots.findIndex((item) => item.shotNumber === shotNumber);
+    const requestId = rewriteRequestRef.current + 1;
+    rewriteRequestRef.current = requestId;
     const controller = new AbortController();
     rewriteAbortRef.current?.abort();
     rewriteAbortRef.current = controller;
@@ -253,6 +257,7 @@ export function StoryboardPromptTool() {
         nextShot: index < result.shots.length - 1 ? result.shots[index + 1] : null,
         instruction,
       }, { signal: controller.signal });
+      if (rewriteRequestRef.current !== requestId) return;
       setResult((current) => {
         if (!current) return current;
         if (!current.shots.some((item) => item.shotNumber === shotNumber)) return current;
@@ -261,12 +266,15 @@ export function StoryboardPromptTool() {
       });
       toast.success('已重寫這一鏡');
     } catch (caught) {
+      if (rewriteRequestRef.current !== requestId) return;
       if (caught instanceof VideoPromptRequestError && caught.code === 'aborted') return;
       const message = caught instanceof VideoPromptRequestError ? caught.message : '重寫失敗，這一鏡維持原狀。';
       toast.error(message);
     } finally {
-      setRewritingShot((current) => (current === shotNumber ? null : current));
-      if (rewriteAbortRef.current === controller) rewriteAbortRef.current = null;
+      if (rewriteRequestRef.current === requestId) {
+        setRewritingShot(null);
+        if (rewriteAbortRef.current === controller) rewriteAbortRef.current = null;
+      }
     }
   };
 
@@ -297,7 +305,7 @@ export function StoryboardPromptTool() {
       copied = false;
     }
     try {
-      writeStoryboardHandoff(buildStoryboardHandoffPayload(result));
+      writeStoryboardHandoff({ ...buildStoryboardHandoffPayload(result), copied });
     } catch (caught) {
       toast.error(caught instanceof Error ? caught.message : '未能帶入下一步。');
       return;
@@ -441,7 +449,9 @@ export function StoryboardPromptTool() {
           onRemove={(shotNumber) => { if (result) updateResult(removeStoryboardShot(result, shotNumber)); }}
           onRewrite={(shotNumber, instruction) => { void rewrite(shotNumber, instruction); }}
           onCancelRewrite={() => {
+            rewriteRequestRef.current += 1;
             rewriteAbortRef.current?.abort();
+            rewriteAbortRef.current = null;
             setRewritingShot(null);
           }}
           onConfirm={() => { void confirmHandoff(); }}

@@ -156,7 +156,7 @@ export function StoryboardResultPage({
           <div className="space-y-3">
             {result.shots.map((shot, index) => (
               <ShotCard
-                key={`${shot.shotNumber}-${index}`}
+                key={shot.clientId ?? `shot-${shot.shotNumber}`}
                 shot={shot}
                 index={index}
                 total={result.shots.length}

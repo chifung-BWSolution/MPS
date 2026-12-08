@@ -198,7 +198,7 @@ export function VideoPromptTool() {
     });
     if (appliedStoryboardHandoffId !== handoff.handoffId) {
       appliedStoryboardHandoffId = handoff.handoffId;
-      toast.success('已自動複製分鏡並帶入拍攝設定！');
+      if (handoff.copied) toast.success('已自動複製分鏡並帶入拍攝設定！');
     }
     const timer = window.setTimeout(() => releaseRetainedStoryboardHandoff(), 80);
     return () => window.clearTimeout(timer);

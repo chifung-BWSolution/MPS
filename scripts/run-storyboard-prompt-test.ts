@@ -235,7 +235,10 @@ for (const narrativeType of STORYBOARD_NARRATIVE_TYPES.map((item) => item.id) as
 
 let edited = patchStoryboardShot(result, 1, { durationSeconds: 10, visualDescription: '雨夜中環石板街，阿嵐低頭快步走過街角，推開透出暖黃燈光的厚重木門。' });
 assert.equal(edited.budgetSeconds, 34);
+const moving = edited.shots[0];
 edited = moveStoryboardShot(edited, 1, 1);
+assert.equal(edited.shots[1].clientId, moving.clientId);
+assert.equal(edited.shots[1].visualDescription, moving.visualDescription);
 edited = insertStoryboardShotAfter(edited, edited.shots[0].shotNumber);
 assert.equal(edited.shots.length, result.shots.length + 1);
 const removable = edited.shots[edited.shots.length - 1].shotNumber;
@@ -251,6 +254,7 @@ assert.equal(payload.draft.shotCount, edited.shots.length);
 assert.equal(payload.draft.aspectRatio, '9:16');
 assert.ok(payload.draft.visualStyle.includes('港風夜色'));
 assert.equal(payload.version, 1);
+assert.equal(payload.copied, false);
 
 const storage = memoryStorage();
 writeStoryboardHandoff(payload, storage);
@@ -260,6 +264,10 @@ const second = consumeStoryboardHandoff(storage);
 assert.equal(first?.handoffId, payload.handoffId);
 assert.equal(second, null);
 assert.equal(peekStoryboardHandoff(storage), null);
+
+const silent = memoryStorage();
+writeStoryboardHandoff({ ...payload, copied: false }, silent);
+assert.equal(consumeStoryboardHandoff(silent)?.copied, false);
 
 const broken = memoryStorage();
 broken.setItem('mps.filmPrompt.videoHandoff.v1', '{');

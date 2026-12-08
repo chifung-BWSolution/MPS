@@ -18,6 +18,8 @@ export interface StoryboardToVideoHandoff {
   createdAt: string;
   sourceTitle: string;
   shotCount: number;
+  /** 確認當下剪貼簿是否成功。失敗時下一步不再顯示「已複製」。 */
+  copied: boolean;
   draft: VideoPromptDraft;
 }
 
@@ -38,6 +40,7 @@ export function buildStoryboardHandoffPayload(
     createdAt: now(),
     sourceTitle: result.title.trim() || "未命名腳本分鏡",
     shotCount: result.shots.length,
+    copied: false,
     draft: checked.draft,
   };
 }
@@ -97,6 +100,7 @@ function parseHandoff(raw: string | null): StoryboardToVideoHandoff | null {
       createdAt: record.createdAt,
       sourceTitle: record.sourceTitle,
       shotCount: record.shotCount,
+      copied: record.copied !== false,
       draft: {
         script: draftRecord.script,
         title: typeof draftRecord.title === "string" ? draftRecord.title : "",
