@@ -133,8 +133,8 @@ export function FloatingFeedbackDock() {
             aria-expanded={open}
             onClick={() => setOpen(true)}
           >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center text-[15px] leading-none" aria-hidden="true">
-              💬
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center">
+              <MessageSquare size={15} aria-hidden="true" />
             </span>
             <span aria-hidden="true" className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-200 group-hover:max-w-[4.75rem] group-hover:pr-3 group-hover:opacity-100 group-focus-within:max-w-[4.75rem] group-focus-within:pr-3 group-focus-within:opacity-100">
               意見反饋
