@@ -222,6 +222,16 @@ export function isPureThumbUp(row: {
   return row.sentiment === 'up' && (row.body ?? '') === '' && row.rating == null;
 }
 
+/** AI result thumbs-up votes stay non-actionable; general flower reactions remain visible. */
+export function isPureAiThumbUp(row: {
+  category: string;
+  sentiment: string | null;
+  body: string | null;
+  rating: number | null;
+}): boolean {
+  return row.category === 'micro_rating' && isPureThumbUp(row);
+}
+
 export function feedbackUpdatedAt(row: {
   status_updated_at: string | null;
   replied_at: string | null;
@@ -321,8 +331,12 @@ function absorb(bucket: RatingBucket, row: AdminFeedbackRow) {
     bucket.sum += rating;
     bucket.count += 1;
   }
-  if (row.sentiment === 'up') bucket.up += 1;
-  if (row.sentiment === 'down') bucket.down += 1;
+  // The AI satisfaction KPI only consumes per-output micro votes, not general
+  // flower/egg reactions attached to tool feedback.
+  if (row.category === 'micro_rating') {
+    if (row.sentiment === 'up') bucket.up += 1;
+    if (row.sentiment === 'down') bucket.down += 1;
+  }
 }
 
 export function summarizeFeedback(rows: AdminFeedbackRow[]): FeedbackHealthSummary {
@@ -399,7 +413,7 @@ export function filterFeedbackRows(rows: AdminFeedbackRow[], filter: FeedbackDet
       if (filter.toolKey !== 'all' && feedbackToolKey(row) !== filter.toolKey) return false;
       if (filter.category !== 'all' && row.category !== filter.category) return false;
       if (!statusMatches(row.status, filter.status)) return false;
-      if (!filter.showPureUp && isPureThumbUp(row)) return false;
+      if (!filter.showPureUp && isPureAiThumbUp(row)) return false;
       return true;
     })
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || a.id.localeCompare(b.id));

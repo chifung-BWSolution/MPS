@@ -484,8 +484,8 @@ function StatusDialog({
 
 function ratingLabel(row: AdminFeedbackRow): string {
   const parts: string[] = [];
-  if (row.sentiment === 'up') parts.push('👍');
-  if (row.sentiment === 'down') parts.push('👎');
+  if (row.sentiment === 'up') parts.push(row.category === 'micro_rating' ? '👍' : '💐');
+  if (row.sentiment === 'down') parts.push(row.category === 'micro_rating' ? '👎' : '🥚');
   if (row.rating != null) parts.push(`★ ${row.rating}/5`);
   return parts.length > 0 ? parts.join(' ') : '—';
 }

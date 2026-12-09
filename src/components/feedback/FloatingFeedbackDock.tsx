@@ -1,5 +1,23 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, Loader2, X } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Bug,
+  Check,
+  ImagePlus,
+  Inbox,
+  Lightbulb,
+  Loader2,
+  MapPin,
+  MessageCircle,
+  MessageSquare,
+  MousePointerClick,
+  Siren,
+  Sparkles,
+  Star,
+  X,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { useApp } from '@/context/AppContext';
 import { useReaddyConversionJob } from '@/context/ReaddyConversionJobContext';
@@ -43,34 +61,30 @@ const STATUS_STYLES: Record<string, { badge: string; dot: string }> = {
 };
 
 const CATEGORY_META: Record<string, {
+  icon: LucideIcon;
   prompt: string;
   placeholder: string;
 }> = {
   bug: {
+    icon: Bug,
     prompt: '發生了什麼？',
     placeholder: '剛才點了哪個按鈕？出現什麼錯誤畫面或提示？',
   },
   ai_quality: {
+    icon: Sparkles,
     prompt: '哪裡的產出不對？',
     placeholder: '哪一段產出不符合預期？你原本期待什麼結果？',
   },
   ux: {
+    icon: MousePointerClick,
     prompt: '哪一步讓你卡住？',
     placeholder: '哪個功能難找、流程不順，或操作起來很費力？',
   },
   feature_wish: {
+    icon: Lightbulb,
     prompt: '你想增加什麼？',
     placeholder: '想要什麼功能？它會幫你解決什麼問題？',
   },
-};
-
-const CATEGORY_EMOJI: Record<string, string> = {
-  bug: '🐛',
-  ai_quality: '🤖',
-  ux: '🎨',
-  feature_wish: '💡',
-  micro_rating: '👍',
-  general: '💬',
 };
 
 export function FloatingFeedbackDock() {
@@ -326,6 +340,7 @@ function FeedbackDialog({
   const canSubmit = feedbackContentValid({ rating: null, sentiment, body }) && !pending && !compressing;
   const activeCategory = CATEGORY_META[category] ?? CATEGORY_META.bug;
   const heading = view === 'submit' ? '意見反饋' : '我的反饋';
+  const HeaderIcon = view === 'submit' ? MessageSquare : Inbox;
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!pending) onOpenChange(next); }}>
@@ -336,8 +351,8 @@ function FeedbackDialog({
         <DialogHeader className="space-y-0">
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-start gap-3">
-              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-[20px] leading-none ring-1 ring-inset ring-teal-100" aria-hidden="true">
-                {view === 'submit' ? '💬' : '📬'}
+              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700 ring-1 ring-inset ring-teal-100">
+                <HeaderIcon size={17} aria-hidden="true" />
               </span>
               <div className="min-w-0">
                 <DialogTitle className="text-[17px] font-semibold leading-6 tracking-[-0.01em] text-slate-900">
@@ -364,7 +379,7 @@ function FeedbackDialog({
                 else setView('submit');
               }}
             >
-              <span className="text-[13px] leading-none" aria-hidden="true">{view === 'submit' ? '📥' : '↩️'}</span>
+              {view === 'submit' ? <Inbox size={13} aria-hidden="true" /> : <ArrowLeft size={13} aria-hidden="true" />}
               <span>{view === 'submit' ? '我的紀錄' : '返回表單'}</span>
               {view === 'submit' && unread > 0 ? (
                 <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-600 px-1 text-[9px] font-semibold text-white">
@@ -378,7 +393,7 @@ function FeedbackDialog({
         {view === 'submit' ? (
           <form id="mps-feedback-dock-form" className="space-y-4 text-left" onSubmit={(event) => void submit(event)}>
             <div className="flex min-w-0 items-center gap-2 rounded-lg border border-slate-200/70 bg-slate-50/80 px-3 py-2">
-              <span className="shrink-0 text-[13px] leading-none" aria-hidden="true">📍</span>
+              <MapPin size={14} className="shrink-0 text-teal-600" aria-hidden="true" />
               <span className="shrink-0 text-[11px] text-slate-500">目前位置</span>
               <span className="h-3 w-px shrink-0 bg-slate-200" aria-hidden="true" />
               <span className="truncate text-xs font-medium text-slate-700" title={location.pageLabel}>
@@ -390,6 +405,7 @@ function FeedbackDialog({
               <legend className="text-sm font-semibold text-slate-900">這次想反映什麼？</legend>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 {categories.map((item) => {
+                  const Icon = CATEGORY_META[item.id]?.icon ?? MessageSquare;
                   const selected = category === item.id;
                   return (
                     <button
@@ -410,17 +426,16 @@ function FeedbackDialog({
                     >
                       <span
                         className={cn(
-                          'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[19px] leading-none transition-transform',
+                          'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors',
                           selected
-                            ? 'scale-110 bg-white shadow-sm ring-1 ring-teal-200'
-                            : 'bg-white/70 ring-1 ring-slate-100 group-hover:scale-105',
+                            ? 'bg-teal-600 text-white'
+                            : 'bg-slate-100 text-slate-500 group-hover:bg-teal-100 group-hover:text-teal-700',
                         )}
-                        aria-hidden="true"
                       >
-                        {item.icon}
+                        <Icon size={14} aria-hidden="true" />
                       </span>
                       <span className="truncate">{item.label}</span>
-                      {selected ? <span className="ml-auto shrink-0 text-[12px] font-semibold text-teal-700" aria-hidden="true">✓</span> : null}
+                      {selected ? <Check size={13} className="ml-auto shrink-0 text-teal-700" aria-hidden="true" /> : null}
                     </button>
                   );
                 })}
@@ -471,7 +486,7 @@ function FeedbackDialog({
                 />
                 <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-3 py-1.5">
                   <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-slate-500">
-                    <span className="shrink-0 text-[12px] leading-none" aria-hidden="true">📎</span>
+                    <ImagePlus size={12} className="shrink-0" aria-hidden="true" />
                     <span className="truncate">可貼上或拖曳截圖</span>
                   </span>
                   <div className="flex shrink-0 items-center gap-2">
@@ -498,11 +513,11 @@ function FeedbackDialog({
               {images.length > 0 ? (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {images.map((image) => (
-                    <div key={image.id} className="group relative h-14 w-14 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+                    <div key={image.id} className="relative h-14 w-14 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
                       <img src={image.dataUrl} alt={image.name} className="h-full w-full object-cover" />
                       <button
                         type="button"
-                        className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-slate-900/75 text-white opacity-0 transition-opacity hover:bg-slate-900 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white group-hover:opacity-100"
+                        className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-slate-900/75 text-white transition-colors hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                         aria-label={`移除圖片 ${image.name}`}
                         disabled={pending}
                         onClick={() => {
@@ -607,11 +622,12 @@ function FeedbackDialog({
                     這件事完全卡住我的工作
                     <span
                       className={cn(
-                        'rounded-full px-1.5 py-0.5 text-[10px] font-semibold',
+                        'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold',
                         blocked ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-500',
                       )}
                     >
-                      🚨 緊急
+                      <Siren size={10} className="shrink-0" strokeWidth={2.25} aria-hidden="true" />
+                      緊急
                     </span>
                   </span>
                   <span className="mt-0.5 block text-xs leading-5 text-slate-500">勾選後，我們會優先處理。</span>
@@ -643,8 +659,8 @@ function FeedbackDialog({
             ) : null}
             {!recordsLoading && records.length === 0 && !recordsError ? (
               <div className="flex flex-col items-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-6 py-8 text-center">
-                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-[24px] leading-none shadow-sm ring-1 ring-inset ring-slate-100" aria-hidden="true">
-                  📭
+                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-slate-400 shadow-sm ring-1 ring-inset ring-slate-100">
+                  <Inbox size={18} aria-hidden="true" />
                 </span>
                 <p className="mt-3 text-sm font-medium text-slate-800">還沒有反饋紀錄</p>
                 <p className="mt-1 max-w-[260px] text-xs leading-5 text-slate-500">
@@ -656,7 +672,8 @@ function FeedbackDialog({
               </div>
             ) : null}
             {records.map((row) => {
-              const categoryEmoji = CATEGORY_EMOJI[row.category] ?? '💬';
+              const meta = CATEGORY_META[row.category];
+              const CategoryIcon = meta?.icon ?? MessageSquare;
               const statusStyle = STATUS_STYLES[row.status] ?? STATUS_STYLES.new;
               const rowUnread = isFeedbackUnread(row);
               return (
@@ -668,8 +685,8 @@ function FeedbackDialog({
                   )}
                 >
                   <div className="flex items-start gap-3">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-[20px] leading-none ring-1 ring-inset ring-slate-100" aria-hidden="true">
-                      {categoryEmoji}
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
+                      <CategoryIcon size={15} aria-hidden="true" />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -699,7 +716,7 @@ function FeedbackDialog({
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-0.5 text-amber-700">
-                                <span className="text-[11px] leading-none" aria-hidden="true">⭐</span>
+                                <Star size={10} className="fill-amber-400 text-amber-500" aria-hidden="true" />
                                 {row.rating}/5
                               </span>
                             )}
@@ -718,7 +735,7 @@ function FeedbackDialog({
                   {row.admin_reply ? (
                     <div className="mt-3 rounded-lg border border-teal-100 bg-teal-50/60 px-3 py-2.5">
                       <p className="flex items-center gap-1.5 text-[11px] font-semibold text-teal-800">
-                        <span className="text-[12px] leading-none" aria-hidden="true">💬</span>
+                        <MessageCircle size={12} aria-hidden="true" />
                         開發團隊回覆
                         {row.replied_at ? (
                           <span className="ml-auto font-normal text-teal-700/70">{formatTime(row.replied_at)}</span>
