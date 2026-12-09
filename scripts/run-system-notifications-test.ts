@@ -29,9 +29,10 @@ assert.deepEqual(docs.map((doc) => doc.id), [
   'quote-comment',
   'quote-share-expiring',
   'quote-completed',
+  'quote-voided',
 ]);
 assert.equal(docs.filter((doc) => doc.kind === 'scheduled').length, 4);
-assert.equal(docs.filter((doc) => doc.kind === 'manual').length, 9);
+assert.equal(docs.filter((doc) => doc.kind === 'manual').length, 10);
 
 const annual = byId.get('annual-fees-reminder');
 assert.ok(annual);

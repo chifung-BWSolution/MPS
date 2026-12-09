@@ -625,7 +625,7 @@ export function syncQuoteBudget(input: {
   };
 }
 
-export type QuoteMailEvent = 'customer_signed' | 'declined' | 'comment' | 'expiring' | 'completed';
+export type QuoteMailEvent = 'customer_signed' | 'declined' | 'comment' | 'expiring' | 'completed' | 'voided';
 
 const MAIL_SUBJECT: Record<QuoteMailEvent, string> = {
   customer_signed: '客戶已簽署報價單 {quoteNo}',
@@ -633,6 +633,7 @@ const MAIL_SUBJECT: Record<QuoteMailEvent, string> = {
   comment: '報價單有新留言 {quoteNo}',
   expiring: '報價連結將於 3 天內到期 {quoteNo}',
   completed: '報價單雙方已簽署 {quoteNo}',
+  voided: '報價單已作廢 {quoteNo}',
 };
 
 export function quoteMailSubject(event: QuoteMailEvent, quoteNo: string): string {
@@ -653,7 +654,9 @@ export function buildQuoteEsignEmail(input: {
 <p>${escapeHtml(subject)}</p>
 <p>客戶：${escapeHtml(input.customerName || '—')}<br/>標題：${escapeHtml(input.title || '—')}<br/>編號：${escapeHtml(input.quoteNo || '—')}</p>
 ${extra}
-<p><a href="${escapeHtml(input.linkUrl)}">開啟同一條報價連結</a></p>
+<p>${input.event === 'voided'
+    ? '這條報價連結已經失效。'
+    : `<a href="${escapeHtml(input.linkUrl)}">開啟同一條報價連結</a>`}</p>
 <p style="color:#64748b;font-size:12px;">這封信由 MPS 報價簽署流程自動寄出。</p>
 </div>`;
   return { subject, html };

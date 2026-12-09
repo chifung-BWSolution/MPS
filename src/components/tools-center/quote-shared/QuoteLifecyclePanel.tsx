@@ -22,6 +22,7 @@ import { quotePublic, saveBlob, uploadQuoteFile, type PublicQuoteDto } from '@/l
 import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
 import { webQuotePdfBlob } from '@/lib/webQuotePdf';
 import { QuoteStatusBadge } from './QuoteStatusBadge';
+import { waitForPaint, waitForPreviewImages } from './waitForPreview';
 
 type StaffContext = {
   quote: {
@@ -142,7 +143,7 @@ export function QuoteLifecyclePanel({
   const capturePdf = async () => {
     const root = previewRef.current;
     if (!root) throw new Error('預覽尚未準備好');
-    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    await waitForPreviewImages(root);
     return kind === 'event' ? eventQuotePdfBlob(root) : webQuotePdfBlob(root);
   };
 
@@ -228,10 +229,14 @@ export function QuoteLifecyclePanel({
         )}
         {status === 'customer_signed' && canStamp && (
           <Button type="button" disabled={!!busy} onClick={() => void run('stamp', async () => {
+            const fresh = await quotePublic<StaffContext>({ action: 'staff_context', kind, quote_id: quoteId });
+            const customer = fresh.dto.signatures.find((item) => item.side === 'customer');
+            setContext(fresh);
             onOverlay({
-              customerImageUrl: context?.dto.signatures.find((item) => item.side === 'customer')?.image_url,
-              customerName: context?.dto.signatures.find((item) => item.side === 'customer')?.signer_name,
-              signedAt: context?.dto.signatures.find((item) => item.side === 'customer')?.signed_at,
+              customerImageUrl: customer?.image_url,
+              customerName: customer?.signer_name,
+              customerTitle: customer?.signer_title,
+              signedAt: customer?.signed_at,
               companyStamped: true,
             });
             await waitForPaint();
@@ -279,9 +284,14 @@ export function QuoteLifecyclePanel({
           type="button"
           variant="outline"
           onClick={() => void run('pdf', async () => {
-            const response = await fetch(context.dto.pdf_url || '');
+            const ticket = await quotePublic<{ url: string; file_name: string }>({
+              action: 'staff_signed_pdf',
+              kind,
+              quote_id: quoteId,
+            });
+            const response = await fetch(ticket.url);
             if (!response.ok) throw new Error('留檔 PDF 下載失敗');
-            saveBlob(await response.blob(), `${context.quote.quote_no || 'quote'}.pdf`);
+            saveBlob(await response.blob(), ticket.file_name);
           })}
         >
           下載留檔 PDF
@@ -392,19 +402,11 @@ export function QuoteLifecyclePanel({
     </section>
   );
 
-  function waitForPaint() {
-    return new Promise<void>((resolve) => {
-      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
-    });
-  }
-
   async function issue(docKind: 'invoice' | 'receipt') {
-    const share = context?.share;
-    if (!share) throw new Error('請先發送連結');
     const result = await quotePublic<{ invoice_no?: string; receipt_no?: string }>({
-      action: docKind === 'invoice' ? 'convert_invoice' : 'convert_receipt',
-      token: share.token,
-      origin: getSiteOrigin(),
+      action: docKind === 'invoice' ? 'staff_convert_invoice' : 'staff_convert_receipt',
+      kind,
+      quote_id: quoteId,
     });
     const number = docKind === 'invoice' ? result.invoice_no : result.receipt_no;
     onOverlay({

@@ -264,13 +264,21 @@ export function buildSystemNotificationCatalog(): SystemNotificationDoc[] {
       '狀態變成雙方已簽署時寄出。分享連結上沒有客戶電郵就不會寄。',
       '發送連結時填寫的客戶電郵',
     ),
+    quoteNotice(
+      'quote-voided',
+      '報價已作廢',
+      'voided',
+      '主管作廢已發出的報價後通知客戶，說明連結已失效。',
+      '狀態變成已作廢，而且分享連結上有客戶電郵時寄出。',
+      '發送連結時填寫的客戶電郵',
+    ),
   ];
 }
 
 function quoteNotice(
   id: string,
   name: string,
-  event: 'customer_signed' | 'declined' | 'comment' | 'expiring' | 'completed',
+  event: 'customer_signed' | 'declined' | 'comment' | 'expiring' | 'completed' | 'voided',
   purpose: string,
   trigger: string,
   toSummary: string,

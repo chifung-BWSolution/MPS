@@ -171,12 +171,12 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
         onOverlay={setOverlay}
         onStatus={(patch) => setQ((prev) => ({
           ...prev,
-          status: patch.status ?? prev.status,
+          status: patch.status === undefined ? prev.status : patch.status,
           version: patch.version ?? prev.version,
-          quote_no: patch.quoteNo ?? prev.quote_no,
-          project_id: patch.projectId ?? prev.project_id,
-          invoice_no: patch.invoiceNo ?? prev.invoice_no,
-          receipt_no: patch.receiptNo ?? prev.receipt_no,
+          quote_no: patch.quoteNo === undefined ? prev.quote_no : patch.quoteNo,
+          project_id: patch.projectId === undefined ? prev.project_id : patch.projectId,
+          invoice_no: patch.invoiceNo === undefined ? prev.invoice_no : patch.invoiceNo,
+          receipt_no: patch.receiptNo === undefined ? prev.receipt_no : patch.receiptNo,
         }))}
         onReplaced={async (id) => {
           const next = await fetchEventQuote(id);

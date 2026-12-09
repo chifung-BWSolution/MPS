@@ -26,6 +26,7 @@ import {
 } from '@/lib/quotePublicView';
 import { webQuotePdfBlob } from '@/lib/webQuotePdf';
 import { ContentApiError } from '@/lib/contentApi';
+import { waitForPaint, waitForPreviewImages } from '@/components/tools-center/quote-shared/waitForPreview';
 
 const INVALID: Record<string, string> = {
   link_invalid: LINK_REVOKED_TEXT,
@@ -57,7 +58,6 @@ export function QuotePublicPage() {
   const [busy, setBusy] = useState(false);
   const [overlay, setOverlay] = useState<QuotePreviewOverlay>({});
   const [docType, setDocType] = useState<'quotation' | 'invoice' | 'receipt'>('quotation');
-  const [documentNo, setDocumentNo] = useState('');
 
   const load = async (countView: boolean) => {
     const next = await quotePublic<PublicQuoteDto>({
@@ -126,6 +126,7 @@ export function QuotePublicPage() {
     await waitForPaint();
     const root = previewRef.current;
     if (root) {
+      await waitForPreviewImages(root);
       const blob = signed.kind === 'event' ? await eventQuotePdfBlob(root) : await webQuotePdfBlob(root);
       const pdfTicket = await quotePublic<{ path: string; token: string }>({
         action: 'request_upload_url',
@@ -161,12 +162,6 @@ export function QuotePublicPage() {
           >
             Download as PDF
           </Button>
-          {dto && (dto.invoice_no || dto.receipt_no || status === 'completed' || status === 'customer_signed') && (
-            <>
-              <Button type="button" variant="outline" className="h-9" onClick={() => void convert('invoice')}>轉發票</Button>
-              <Button type="button" variant="outline" className="h-9" onClick={() => void convert('receipt')}>轉收據</Button>
-            </>
-          )}
         </div>
       </div>
 
@@ -187,7 +182,7 @@ export function QuotePublicPage() {
                     images={gallery.images}
                     categories={gallery.categories}
                     docType={docType}
-                    overlay={{ ...overlay, docType, documentNo }}
+                    overlay={{ ...overlay, docType }}
                   />
                 ) : (
                   <WebQuotePreview
@@ -196,7 +191,7 @@ export function QuotePublicPage() {
                     items={webQuoteFromPublic(dto).items}
                     appendixImages={gallery.images}
                     categories={gallery.categories}
-                    overlay={{ ...overlay, docType, documentNo }}
+                    overlay={{ ...overlay, docType }}
                   />
                 )}
               </div>
@@ -204,7 +199,6 @@ export function QuotePublicPage() {
             <footer className="mt-6 space-y-1 text-center text-[12px] text-slate-500">
               <p>版本 v{dto.version} · 編號 {dto.quote_no || '—'}</p>
               <p>連結有效期至 {dto.expires_at ? new Date(dto.expires_at).toLocaleString('zh-HK') : '—'}</p>
-              {documentNo && <p>文件編號 {documentNo}</p>}
               <p>{SIGNATURE_PDPO_NOTICE}</p>
             </footer>
           </>
@@ -324,24 +318,6 @@ export function QuotePublicPage() {
     </div>
   );
 
-  async function convert(nextType: 'invoice' | 'receipt') {
-    setBusy(true);
-    try {
-      const result = await quotePublic<{ invoice_no?: string; receipt_no?: string }>({
-        action: nextType === 'invoice' ? 'convert_invoice' : 'convert_receipt',
-        token,
-        origin: getSiteOrigin(),
-      });
-      const number = nextType === 'invoice' ? result.invoice_no : result.receipt_no;
-      setDocType(nextType);
-      setDocumentNo(number || '');
-      if (dto) setDto({ ...dto, doc_type: nextType, invoice_no: result.invoice_no || dto.invoice_no, receipt_no: result.receipt_no || dto.receipt_no });
-    } catch (err) {
-      setError(messageOf(err));
-    }
-    setBusy(false);
-  }
-
   async function submit(task: () => Promise<void>) {
     setBusy(true);
     try {
@@ -352,12 +328,6 @@ export function QuotePublicPage() {
     }
     setBusy(false);
   }
-}
-
-function waitForPaint() {
-  return new Promise<void>((resolve) => {
-    window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
-  });
 }
 
 function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {

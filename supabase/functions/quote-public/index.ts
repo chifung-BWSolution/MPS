@@ -488,9 +488,6 @@ Deno.serve(async (req) => {
     if (action === "request_upload_url") return okJson(await handleUploadUrl(admin, body));
     if (action === "sign") return okJson(await handleSign(admin, req, body));
     if (action === "commit_customer_pdf") return okJson(await handleCommitPdf(admin, body, "customer_signed"));
-    if (action === "convert_invoice" || action === "convert_receipt") {
-      return okJson(await handleConvert(admin, body, action === "convert_receipt" ? "receipt" : "invoice"));
-    }
     if (action === "remind_expiring") return okJson(await handleRemind(req, admin, body));
 
     const actorResult = await requireActor(req);
@@ -507,6 +504,9 @@ Deno.serve(async (req) => {
     if (action === "staff_link_project") return okJson(await handleLink(admin, actor, body));
     if (action === "staff_upload_url") return okJson(await handleStaffUpload(admin, body));
     if (action === "staff_counter_sign") return okJson(await handleCounterSign(admin, actor, body));
+    if (action === "staff_convert_invoice" || action === "staff_convert_receipt") {
+      return okJson(await handleStaffConvert(admin, actor, body, action === "staff_convert_receipt" ? "receipt" : "invoice"));
+    }
     if (action === "staff_signed_pdf") return okJson(await handleSignedPdf(admin, body));
     return failJson(400, "invalid_action", "不支援的動作");
   } catch (error) {
@@ -688,8 +688,14 @@ async function handleCommitPdf(admin: SupabaseClient, body: Record<string, unkno
   return { pdf_sha256: hash };
 }
 
-async function handleConvert(admin: SupabaseClient, body: Record<string, unknown>, docKind: "invoice" | "receipt") {
-  const { share, quote } = await openShare(admin, body);
+async function handleStaffConvert(
+  admin: SupabaseClient,
+  actor: ContentActor,
+  body: Record<string, unknown>,
+  docKind: "invoice" | "receipt",
+) {
+  const kind = requireKind(body);
+  const quote = await readQuote(admin, kind, requireId(body));
   const status = normalizeQuoteStatus(quote.status);
   if (!invoiceUnlocked(status, quote.invoice_trigger)) fail(409, "invoice_locked", "尚未到達可開立文件的狀態");
   const column = docKind === "invoice" ? "invoice_no" : "receipt_no";
@@ -697,8 +703,8 @@ async function handleConvert(admin: SupabaseClient, body: Record<string, unknown
   if (current) return { [column]: current, doc_type: docKind };
   const { data, error } = await admin.rpc("next_quote_doc_no", { p_kind: docKind });
   if (error || typeof data !== "string") fail(500, "number_failed", error?.message || "取號失敗");
-  await patchQuote(admin, share.quote_kind, quote.id, { [column]: data });
-  await logEvent(admin, share.quote_kind, quote.id, "convert", "customer", { doc_type: docKind, number: data });
+  await patchQuote(admin, kind, quote.id, { [column]: data });
+  await logEvent(admin, kind, quote.id, "convert", actor.displayName || "staff", { doc_type: docKind, number: data });
   return { [column]: data, doc_type: docKind };
 }
 
@@ -831,7 +837,7 @@ async function handleNewVersion(admin: SupabaseClient, actor: ContentActor, body
   const { data, error } = await admin.from(tableFor(kind)).insert(inserted).select("id").single();
   if (error || !data) fail(500, "db_error", error?.message || "未能建立新版本");
   await patchQuote(admin, kind, quote.id, { status: "superseded" });
-  if (status === "sent" || status === "revision") {
+  if (status === "sent" || status === "revision" || status === "declined") {
     await admin
       .from("quote_shares")
       .update({ quote_id: (data as { id: string }).id })
@@ -866,7 +872,7 @@ async function handleVoid(admin: SupabaseClient, actor: ContentActor, req: Reque
   const share = await loadLatestShare(admin, kind, quote.id);
   await logEvent(admin, kind, quote.id, "void", actor.displayName || "staff", { reason });
   if (share?.customer_email) {
-    await notify(admin, "declined", { ...quote, status: "voided" }, kind, share, safeOrigin(body.origin), `報價單已作廢：${reason}`, true);
+    await notify(admin, "voided", { ...quote, status: "voided" }, kind, share, safeOrigin(body.origin), `報價單已作廢：${reason}`, true);
   }
   if (countsTowardQuoteRevenue(status) && quote.project_id) {
     await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
@@ -948,6 +954,19 @@ async function handleCounterSign(admin: SupabaseClient, actor: ContentActor, bod
   const kind = requireKind(body);
   const quote = await readQuote(admin, kind, requireId(body));
   if (normalizeQuoteStatus(quote.status) !== "customer_signed") fail(409, "invalid_state", "客戶尚未簽署");
+  const { data: existingStamp } = await admin
+    .from("quote_signatures")
+    .select("id")
+    .eq("quote_kind", kind)
+    .eq("quote_id", quote.id)
+    .eq("version", Number(quote.version) || 1)
+    .eq("side", "company")
+    .maybeSingle();
+  if (existingStamp) {
+    await patchQuote(admin, kind, quote.id, { status: "completed" });
+    if (quote.project_id) await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
+    return { status: "completed", pdf_sha256: null };
+  }
   const path = text(body.path, 500);
   if (!path.startsWith(`pdf/${quote.id}/`)) fail(400, "invalid_file", "PDF 路徑不正確");
   const { hash } = await hashStoredPdf(admin, path);
