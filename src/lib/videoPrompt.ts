@@ -726,9 +726,6 @@ export function buildVideoExportText(result: VideoPromptResult): string {
     "全片摘要",
     result.summaryZh,
     "",
-    "品質檢查",
-    ...result.checks.map((check) => `${check.level === "pass" ? "通過" : "警告"}｜${check.message}`),
-    "",
     "連貫設定",
     styleAnchor(result.bible.style),
     ...result.bible.characters.map(characterAnchor),
@@ -752,6 +749,12 @@ export function buildVideoExportText(result: VideoPromptResult): string {
       lines.push(`視覺假設：${shot.visualAssumptions.join("；")}`);
     }
   }
+  // 與結果頁一致：可複製的內容先出，品質檢查放最後。
+  lines.push(
+    "",
+    "品質檢查",
+    ...result.checks.map((check) => `${check.level === "pass" ? "通過" : "警告"}｜${check.message}`),
+  );
   return lines.join("\n");
 }
 

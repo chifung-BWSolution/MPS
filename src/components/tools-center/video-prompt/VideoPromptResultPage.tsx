@@ -180,7 +180,6 @@ export function VideoPromptResultPage({
             <ResultRail result={result} />
             <div className="min-w-0 space-y-4">
               <VideoSummarySection result={result} />
-              <VideoChecksSection result={result} />
               <VideoBibleSection result={result} />
 
               <div className={`${RESULT_SECTION_OFFSET} flex flex-wrap items-end justify-between gap-2 pt-1`} id="video-shots">
@@ -264,6 +263,8 @@ export function VideoPromptResultPage({
                   </article>
                 );
               })}
+              {/* 品質檢查是驗收資訊，放在所有可複製內容之後，避免一進頁面就被警告淹沒。 */}
+              <VideoChecksSection result={result} />
               <AiOutputFeedbackBar
                 generationKey={result.generatedAt}
                 subModuleId="ai-video-prompt"
@@ -283,6 +284,7 @@ export function VideoPromptResultPage({
 }
 
 function ResultRail({ result }: { result: VideoPromptResultData }) {
+  const warningCount = result.checks.filter((check) => check.level === 'warn').length;
   return (
     <aside className="hidden xl:block">
       <div className="space-y-4 xl:sticky xl:top-[calc(48px+var(--app-banner-h)+16px)]">
@@ -290,19 +292,25 @@ function ResultRail({ result }: { result: VideoPromptResultData }) {
           <p className="px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">目錄</p>
           <div className="mt-2 space-y-0.5">
             {[
-              ['video-summary', '全片摘要'],
-              ['video-checks', '品質檢查'],
-              ['video-bible', '連貫設定'],
-              ['video-shots', '逐鏡提示詞'],
-            ].map(([id, label]) => (
+              { id: 'video-summary', label: '全片摘要' },
+              { id: 'video-bible', label: '連貫設定' },
+              { id: 'video-shots', label: '逐鏡提示詞' },
+              { id: 'video-checks', label: '品質檢查' },
+            ].map((item) => (
               <button
-                key={id}
+                key={item.id}
                 type="button"
-                onClick={() => scrollToResultSection(id)}
+                onClick={() => scrollToResultSection(item.id)}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] font-medium text-[#0d1a2d]/75 transition-colors hover:bg-teal-50 hover:text-teal-700"
               >
                 <span aria-hidden className="h-1 w-1 rounded-full bg-teal-500" />
-                {label}
+                {item.label}
+                {/* 品質檢查移到頁尾後，用目錄上的計數保留「還有幾項要留意」的可見性。 */}
+                {item.id === 'video-checks' && warningCount > 0 ? (
+                  <span className="ml-auto rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-800">
+                    {warningCount}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>
