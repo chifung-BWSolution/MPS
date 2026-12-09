@@ -102,6 +102,8 @@ function parseExpenses(raw: unknown): PitchingExpenseItem[] {
       amount: item.amount,
       currency: item.currency || PITCHING_CURRENCY,
       notes: item.notes,
+      source: item.source === 'quote' || item.source === 'manual' ? item.source : undefined,
+      quote_ref: typeof item.quote_ref === 'string' ? item.quote_ref : undefined,
     }));
 }
 

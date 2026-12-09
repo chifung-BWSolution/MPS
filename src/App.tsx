@@ -18,6 +18,7 @@ const FramerOAuthCallbackPage = lazyNamed(() => import("./components/tools-cente
 const SocialOAuthCallbackPage = lazyNamed(() => import("./components/tools-center/content/social/accounts/SocialOAuthCallbackPage"), "SocialOAuthCallbackPage");
 const SocialDeliveryPage = lazyNamed(() => import("./components/tools-center/content/social/accounts/SocialDeliveryPage"), "SocialDeliveryPage");
 const InquiryPublicPage = lazyNamed(() => import("./components/website/InquiryPublicPage"), "InquiryPublicPage");
+const QuotePublicPage = lazyNamed(() => import("./components/tools-center/quote-public/QuotePublicPage"), "QuotePublicPage");
 const AltPilotDemoPage = SHOW_ALT_PILOT_DEMO
   ? lazyNamed(() => import("./components/tools-center/alt-pilot/AltPilotDemoPage"), "AltPilotDemoPage")
   : null;
@@ -84,6 +85,7 @@ function App() {
             <Route path="/volunteer/apply/:slug" element={<VolunteerApplyPublicPage />} />
             {/* Public inquiry form built in 表格設定 — no auth */}
             <Route path="/inquiry/:linkId" element={<InquiryPublicPage />} />
+            <Route path="/quote/view/:token" element={<QuotePublicPage />} />
             {/* Framer MCP OAuth popup callback — renders in app origin so Supabase text/plain override is bypassed */}
             <Route path="/framer-oauth-callback" element={<FramerOAuthCallbackPage />} />
             {/* 社群平台 OAuth popup callback：需要登入 session 才能把 token 加密落庫 */}

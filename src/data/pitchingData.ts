@@ -32,6 +32,9 @@ export interface PitchingExpenseItem {
   amount: number;
   currency: string;
   notes?: string;
+  /** 報價帶入為 quote；舊資料沒有此欄時當作手動。 */
+  source?: 'manual' | 'quote';
+  quote_ref?: string;
 }
 
 export interface PitchingRecord {

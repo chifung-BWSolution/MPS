@@ -293,10 +293,16 @@ function normalizeForm(raw: unknown): WebQuoteForm {
 export function normalizeWebQuoteItem(raw: unknown): WebQuoteItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const row = raw as Record<string, unknown>;
+  const cost = row.cost;
+  const spec = asString(row.spec_note).trim();
+  const internal = asString(row.internal_note).trim();
   return {
     title: asString(row.title),
     bullets: asString(row.bullets),
     price: Math.max(0, asNumber(row.price)),
+    ...(cost === undefined || cost === null || cost === '' ? {} : { cost: Math.max(0, asNumber(cost)) }),
+    ...(spec ? { spec_note: spec } : {}),
+    ...(internal ? { internal_note: internal } : {}),
   };
 }
 
@@ -442,6 +448,14 @@ export function webQuoteFromRow(row: WebQuoteRow): WebQuote {
       type: isProjectType(row.type) ? row.type : quote.form.type,
       monthly: quote.form.monthly,
     },
+    status: typeof row.status === 'string' && row.status ? row.status : 'draft',
+    version: Number(row.version) || 1,
+    supersedes_id: row.supersedes_id ?? null,
+    project_id: row.project_id ?? null,
+    invoice_no: row.invoice_no ?? null,
+    receipt_no: row.receipt_no ?? null,
+    invoice_trigger: row.invoice_trigger || 'on_completed',
+    declined_reason: row.declined_reason ?? null,
   };
 }
 
@@ -455,6 +469,14 @@ export function webQuoteToRow(quote: WebQuote) {
     monthly: Number(form.monthly) || 0,
     quote_date: form.date || quote.quote_date || todayISO(),
     payload: { form, items: quote.items },
+    status: quote.status || 'draft',
+    version: quote.version || 1,
+    supersedes_id: quote.supersedes_id || null,
+    project_id: quote.project_id || null,
+    invoice_no: quote.invoice_no || null,
+    receipt_no: quote.receipt_no || null,
+    invoice_trigger: quote.invoice_trigger || 'on_completed',
+    declined_reason: quote.declined_reason || null,
   };
 }
 

@@ -25,6 +25,10 @@ import { EventQuotePreviewDialog } from './EventQuotePreviewDialog';
 import { EventTermsEditor } from './EventTermsEditor';
 import { QuoteSection } from '../quote-shared/QuoteSection';
 import { QuoteDownloadButton, type QuoteDownloadFormat } from '../quote-shared/QuoteDownloadButton';
+import { QuoteLifecyclePanel } from '../quote-shared/QuoteLifecyclePanel';
+import { fetchEventQuote } from '@/lib/quoteEsignApi';
+import { isPayloadLocked, normalizeQuoteStatus } from '@/lib/quoteEsign';
+import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
 
 interface Props {
   quote: EventQuote | null;
@@ -33,16 +37,19 @@ interface Props {
   categories: QuoteImageCategory[];
   onClose: () => void;
   onSave: (quote: EventQuote) => Promise<EventQuote>;
+  onReplaced: (quote: EventQuote) => void;
 }
 
-export function EventQuoteEditor({ quote, prices, images, categories, onClose, onSave }: Props) {
+export function EventQuoteEditor({ quote, prices, images, categories, onClose, onSave, onReplaced }: Props) {
   const [q, setQ] = useState<EventQuote>(() =>
     quote ? withTermDefaults(normalizeEventQuote(quote)) : emptyQuote(),
   );
   const [busy, setBusy] = useState<'' | 'save' | 'pdf'>('');
   const [aiOpen, setAiOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [overlay, setOverlay] = useState<QuotePreviewOverlay>({});
   const previewRef = useRef<HTMLDivElement>(null);
+  const locked = isPayloadLocked(normalizeQuoteStatus(q.status));
 
   const set = (patch: Partial<EventQuote>) => setQ((prev) => ({ ...prev, ...patch }));
   const paySum = Number(q.payment_1) + (q.installments === 2 ? Number(q.payment_2) : 0);
@@ -135,13 +142,13 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
           {q.title || '未命名報價'}
         </span>
         <div className="flex-1" />
-        <Button variant="outline" onClick={() => setAiOpen(true)}>
+        <Button variant="outline" onClick={() => setAiOpen(true)} disabled={locked}>
           <Sparkles className="w-4 h-4 mr-1" />AI 助手
         </Button>
         <Button variant="outline" onClick={() => setPreviewOpen(true)} disabled={!!busy}>
           <Eye className="w-4 h-4 mr-1" />預覽
         </Button>
-        <Button variant="outline" onClick={() => void save()} disabled={!!busy}>
+        <Button variant="outline" onClick={() => void save()} disabled={!!busy || locked}>
           {busy === 'save' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4 mr-1" />}
           儲存
         </Button>
@@ -155,8 +162,30 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
         </Button>
       </div>
 
+      <QuoteLifecyclePanel
+        kind="event"
+        quoteId={q.id}
+        customerName={q.customer_name}
+        title={q.title}
+        previewRef={previewRef}
+        onOverlay={setOverlay}
+        onStatus={(patch) => setQ((prev) => ({
+          ...prev,
+          status: patch.status ?? prev.status,
+          version: patch.version ?? prev.version,
+          quote_no: patch.quoteNo ?? prev.quote_no,
+          project_id: patch.projectId ?? prev.project_id,
+          invoice_no: patch.invoiceNo ?? prev.invoice_no,
+          receipt_no: patch.receiptNo ?? prev.receipt_no,
+        }))}
+        onReplaced={async (id) => {
+          const next = await fetchEventQuote(id);
+          onReplaced(next);
+        }}
+      />
+
       <div className="flex flex-col xl:flex-row gap-6 items-start">
-        <div className="w-full xl:w-[480px] shrink-0 rounded-xl border border-[rgba(13,26,45,0.08)] bg-white overflow-hidden">
+        <div className={`w-full xl:w-[480px] shrink-0 rounded-xl border border-[rgba(13,26,45,0.08)] bg-white overflow-hidden ${locked ? 'pointer-events-none opacity-80' : ''}`}>
           <QuoteSection title="基本資料">
             <EventBasicInfo
               q={q}
@@ -203,9 +232,10 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
             <EventQuotePreview
               ref={previewRef}
               q={q}
-              docType={q.doc_type}
+              docType={overlay.docType || q.doc_type}
               images={images}
               categories={categories}
+              overlay={overlay}
             />
           </div>
         </div>

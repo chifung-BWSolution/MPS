@@ -1,0 +1,1035 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  failJson,
+  guardMethod,
+  okJson,
+  readBody,
+  requireActor,
+  serviceClient,
+  type ContentActor,
+} from "../_shared/contentAuth.ts";
+import { sendResendEmail } from "../_shared/resend.ts";
+import {
+  BWT_STAMP_SRC,
+  LINK_EXPIRED_TEXT,
+  LINK_REVOKED_TEXT,
+  LINK_VOID_TEXT,
+  SIGNATURE_MAX_BYTES,
+  addDaysIsoDate,
+  buildPublicQuoteDto,
+  buildQuoteEsignEmail,
+  countsTowardQuoteRevenue,
+  invoiceUnlocked,
+  isQuoteKind,
+  markSupersededFileName,
+  normalizeQuoteStatus,
+  resolveEventStampKind,
+  sha256Hex,
+  stampedQuoteFileName,
+  syncLineFromStoredQuote,
+  syncQuoteBudget,
+  type PublicAppendix,
+  type PublicComment,
+  type PublicSignature,
+  type QuoteKind,
+  type QuoteMailEvent,
+} from "../../../src/lib/quoteEsign.ts";
+
+const SIGNATURE_BUCKET = "quote-signatures";
+const DOCS_BUCKET = "quotation-docs";
+const SIGNED_DOC_TYPE = "577a9f77-008d-45b2-90da-40c467fdc3d5";
+const IMAGE_MIME = new Set(["image/png", "image/jpeg", "image/webp"]);
+
+class QuoteHttpError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "QuoteHttpError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function fail(status: number, code: string, message: string): never {
+  throw new QuoteHttpError(status, code, message);
+}
+
+function text(value: unknown, max = 500): string {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function tableFor(kind: QuoteKind): "event_quotes" | "web_quotes" {
+  return kind === "event" ? "event_quotes" : "web_quotes";
+}
+
+function clientIp(req: Request): string {
+  const forwarded = req.headers.get("x-forwarded-for") || req.headers.get("cf-connecting-ip") || "";
+  return forwarded.split(",")[0]?.trim().slice(0, 64) || "";
+}
+
+function safeOrigin(value: unknown): string {
+  const origin = text(value, 200).replace(/\/+$/, "");
+  if (/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)) return origin;
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(?::\d+)?$/i.test(origin)) return origin;
+  return "";
+}
+
+function viewLink(origin: string, token: string): string {
+  return `${origin}/quote/view/${encodeURIComponent(token)}`;
+}
+
+function isSupervisor(role: string): boolean {
+  return role === "management" || role === "system_dev";
+}
+
+type QuoteRow = Record<string, unknown> & {
+  id: string;
+  status?: string | null;
+  version?: number | null;
+  payload?: unknown;
+  project_id?: string | null;
+  pm?: string | null;
+  invoice_no?: string | null;
+  receipt_no?: string | null;
+  invoice_trigger?: string | null;
+  quote_no?: string | null;
+  no?: string | null;
+  title?: string | null;
+  customer_name?: string | null;
+  client?: string | null;
+  currency?: string | null;
+  quote_date?: string | null;
+  total?: number | null;
+  monthly?: number | null;
+};
+
+type ShareRow = {
+  id: string;
+  quote_kind: QuoteKind;
+  quote_id: string;
+  token: string;
+  expires_at: string;
+  revoked_at: string | null;
+  view_count: number;
+  customer_email: string | null;
+  created_by: string | null;
+};
+
+async function readQuote(admin: SupabaseClient, kind: QuoteKind, id: string): Promise<QuoteRow> {
+  const { data, error } = await admin.from(tableFor(kind)).select("*").eq("id", id).maybeSingle();
+  if (error) fail(500, "db_error", error.message);
+  if (!data) fail(404, "not_found", "找不到報價單");
+  return data as QuoteRow;
+}
+
+async function patchQuote(admin: SupabaseClient, kind: QuoteKind, id: string, patch: Record<string, unknown>) {
+  const { error } = await admin.from(tableFor(kind)).update(patch).eq("id", id);
+  if (error) fail(500, "db_error", error.message);
+}
+
+async function logEvent(
+  admin: SupabaseClient,
+  kind: QuoteKind,
+  quoteId: string,
+  event: string,
+  actor: string,
+  meta: Record<string, unknown> = {},
+) {
+  await admin.from("quote_events").insert({
+    quote_kind: kind,
+    quote_id: quoteId,
+    event,
+    actor,
+    meta,
+  });
+}
+
+async function loadShare(admin: SupabaseClient, token: string): Promise<ShareRow> {
+  const { data, error } = await admin.from("quote_shares").select("*").eq("token", token).maybeSingle();
+  if (error) fail(500, "db_error", error.message);
+  if (!data) fail(404, "link_invalid", LINK_REVOKED_TEXT);
+  return data as ShareRow;
+}
+
+function assertShareOpen(share: ShareRow) {
+  if (share.revoked_at) fail(404, "link_revoked", LINK_REVOKED_TEXT);
+  if (new Date(share.expires_at).getTime() < Date.now()) fail(404, "link_expired", LINK_EXPIRED_TEXT);
+}
+
+async function activeShare(admin: SupabaseClient, kind: QuoteKind, quoteId: string): Promise<ShareRow | null> {
+  const { data, error } = await admin
+    .from("quote_shares")
+    .select("*")
+    .eq("quote_kind", kind)
+    .eq("quote_id", quoteId)
+    .is("revoked_at", null)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) fail(500, "db_error", error.message);
+  return (data as ShareRow | null) ?? null;
+}
+
+async function signedImageUrl(admin: SupabaseClient, path: string): Promise<string> {
+  if (!path || path.startsWith("/images/")) return path;
+  const { data, error } = await admin.storage.from(SIGNATURE_BUCKET).createSignedUrl(path, 60 * 15);
+  if (error || !data?.signedUrl) return "";
+  return data.signedUrl;
+}
+
+async function appendixFor(admin: SupabaseClient, payload: unknown): Promise<PublicAppendix[]> {
+  const record = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+  const form = record.form && typeof record.form === "object" ? (record.form as Record<string, unknown>) : {};
+  const raw = Array.isArray(record.appendix_image_ids)
+    ? record.appendix_image_ids
+    : Array.isArray(form.appendix_image_ids)
+      ? form.appendix_image_ids
+      : [];
+  const ids = raw.filter((id): id is string => typeof id === "string" && id.length > 0);
+  if (!ids.length) return [];
+  const { data } = await admin
+    .from("quote_gallery_images")
+    .select("id, name, category_id, storage_path")
+    .in("id", ids);
+  const images = (data || []) as Array<{
+    id: string;
+    name: string | null;
+    category_id: string | null;
+    storage_path: string;
+  }>;
+  const categoryIds = images.map((image) => image.category_id).filter((id): id is string => Boolean(id));
+  const names = new Map<string, string>();
+  if (categoryIds.length) {
+    const { data: categories } = await admin.from("quote_image_categories").select("id, name").in("id", categoryIds);
+    for (const category of (categories || []) as Array<{ id: string; name: string | null }>) {
+      names.set(category.id, category.name || "");
+    }
+  }
+  return images.map((image) => ({
+    id: image.id,
+    name: image.name || "",
+    category_id: image.category_id,
+    category_name: image.category_id ? names.get(image.category_id) || "" : "",
+    storage_path: image.storage_path,
+  }));
+}
+
+async function dtoFor(
+  admin: SupabaseClient,
+  quote: QuoteRow,
+  kind: QuoteKind,
+  share: ShareRow | null,
+) {
+  const version = Number(quote.version) || 1;
+  const status = normalizeQuoteStatus(quote.status);
+  const { data: comments } = await admin
+    .from("quote_comments")
+    .select("id, author_side, author_name, body, item_ref, created_at")
+    .eq("quote_kind", kind)
+    .eq("quote_id", quote.id)
+    .order("created_at", { ascending: true });
+  const { data: signatures } = await admin
+    .from("quote_signatures")
+    .select("side, signer_name, signer_title, method, signed_at, image_path")
+    .eq("quote_kind", kind)
+    .eq("quote_id", quote.id)
+    .eq("version", version);
+  const { data: versions } = await admin
+    .from("quote_versions")
+    .select("pdf_path, pdf_sha256, status_at_version, created_at")
+    .eq("quote_kind", kind)
+    .eq("quote_id", quote.id)
+    .eq("version", version)
+    .order("created_at", { ascending: false });
+  const archived = ((versions || []) as Array<{ pdf_path: string | null; pdf_sha256: string | null; status_at_version: string }>)
+    .find((row) => row.pdf_path && row.status_at_version === status);
+  const pdfUrl = archived?.pdf_path ? await signedImageUrl(admin, archived.pdf_path) : null;
+  const publicSignatures: PublicSignature[] = [];
+  for (const row of (signatures || []) as Array<Record<string, unknown>>) {
+    const side = row.side === "company" ? "company" : "customer";
+    publicSignatures.push({
+      side,
+      signer_name: text(row.signer_name, 120),
+      signer_title: text(row.signer_title, 120),
+      method: text(row.method, 20),
+      signed_at: text(row.signed_at, 40),
+      image_url: await signedImageUrl(admin, text(row.image_path, 500)),
+    });
+  }
+  const snapshot = await snapshotPayload(admin, kind, quote.id, version, status) ?? quote.payload;
+  return buildPublicQuoteDto({
+    kind,
+    status,
+    version,
+    quoteNo: quote.quote_no || quote.no || "",
+    expiresAt: share?.expires_at || null,
+    currency: quote.currency,
+    invoiceNo: quote.invoice_no || null,
+    receiptNo: quote.receipt_no || null,
+    payload: snapshot,
+    list: {
+      customerName: typeof quote.customer_name === "string" ? quote.customer_name : null,
+      title: typeof quote.title === "string" ? quote.title : null,
+      quoteDate: typeof quote.quote_date === "string" ? quote.quote_date : null,
+      pm: typeof quote.pm === "string" ? quote.pm : null,
+      client: typeof quote.client === "string" ? quote.client : null,
+      no: typeof quote.no === "string" ? quote.no : null,
+      total: quote.total == null ? null : Number(quote.total),
+      monthly: quote.monthly == null ? null : Number(quote.monthly),
+    },
+    appendix: await appendixFor(admin, snapshot),
+    signatures: publicSignatures,
+    comments: ((comments || []) as PublicComment[]),
+    pdfUrl,
+    pdfSha256: archived?.pdf_sha256 || null,
+  });
+}
+
+async function snapshotPayload(
+  admin: SupabaseClient,
+  kind: QuoteKind,
+  quoteId: string,
+  version: number,
+  status: string,
+): Promise<unknown | null> {
+  if (status !== "customer_signed" && status !== "completed") return null;
+  const { data } = await admin
+    .from("quote_versions")
+    .select("payload_snapshot, created_at")
+    .eq("quote_kind", kind)
+    .eq("quote_id", quoteId)
+    .eq("version", version)
+    .eq("status_at_version", "customer_signed")
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  return data?.payload_snapshot ?? null;
+}
+
+async function recipientEmails(admin: SupabaseClient, quote: QuoteRow, share: ShareRow | null): Promise<string[]> {
+  const emails = new Set<string>();
+  const pm = text(quote.pm, 120);
+  if (pm) {
+    const { data } = await admin.from("staffs").select("work_email, display_name").ilike("display_name", pm).limit(5);
+    for (const row of (data || []) as Array<{ work_email: string | null }>) {
+      if (row.work_email) emails.add(row.work_email.trim());
+    }
+  }
+  if (share?.created_by) {
+    const { data } = await admin.from("users").select("email").eq("id", share.created_by).maybeSingle();
+    const email = (data as { email?: string | null } | null)?.email;
+    if (email) emails.add(email.trim());
+  }
+  return [...emails].filter((email) => email.includes("@"));
+}
+
+async function notify(
+  admin: SupabaseClient,
+  event: QuoteMailEvent,
+  quote: QuoteRow,
+  kind: QuoteKind,
+  share: ShareRow | null,
+  origin: string,
+  extra?: string,
+  toCustomer = false,
+) {
+  const quoteNo = text(quote.quote_no || quote.no, 80);
+  const title = text(quote.title, 160);
+  const customerName = text(quote.customer_name || quote.client, 160);
+  const link = share ? viewLink(origin, share.token) : "";
+  const mail = buildQuoteEsignEmail({ event, quoteNo, title, customerName, linkUrl: link || origin, extra });
+  const recipients = toCustomer
+    ? [share?.customer_email || ""].filter((email) => email.includes("@"))
+    : await recipientEmails(admin, quote, share);
+  if (!recipients.length) {
+    await logEvent(admin, kind, quote.id, "notify_skipped", "system", { event, reason: "no_recipient" });
+    return;
+  }
+  try {
+    await sendResendEmail({
+      to: recipients,
+      subject: mail.subject,
+      html: mail.html,
+      idempotencyKey: `quote-${event}-${quote.id}-${Date.now()}`,
+    });
+  } catch (error) {
+    await logEvent(admin, kind, quote.id, "notify_failed", "system", {
+      event,
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+async function syncLinkedProject(admin: SupabaseClient, projectId: string | null | undefined, actor: string) {
+  if (!projectId) return null;
+  const { data: project, error } = await admin
+    .from("quotation_client_project")
+    .select("id, status, estimated_income, estimated_expenses, display_name, client_name")
+    .eq("id", projectId)
+    .maybeSingle();
+  if (error || !project) return null;
+  const { data: events } = await admin
+    .from("event_quotes")
+    .select("id, status, version, currency, quote_no, payload, quote_date, customer_name, title")
+    .eq("project_id", projectId);
+  const { data: webs } = await admin
+    .from("web_quotes")
+    .select("id, status, version, no, total, monthly, payload, quote_date, client")
+    .eq("project_id", projectId);
+  const lines = [
+    ...((events || []) as QuoteRow[]).map((row) => syncLineFromStoredQuote({ ...row, kind: "event", payload: row.payload })),
+    ...((webs || []) as QuoteRow[]).map((row) => syncLineFromStoredQuote({ ...row, kind: "web", payload: row.payload })),
+  ];
+  const current = project as {
+    estimated_income: number | null;
+    estimated_expenses: unknown;
+    status: string;
+    display_name: string | null;
+    client_name: string | null;
+  };
+  const expenses = Array.isArray(current.estimated_expenses) ? current.estimated_expenses : [];
+  const synced = syncQuoteBudget({
+    currentIncome: current.estimated_income == null ? null : Number(current.estimated_income),
+    expenses: expenses as never,
+    quotes: lines,
+  });
+  const { error: updateError } = await admin
+    .from("quotation_client_project")
+    .update({
+      estimated_income: synced.estimatedIncome,
+      estimated_expenses: synced.estimatedExpenses,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", projectId);
+  if (updateError) fail(500, "db_error", updateError.message);
+  return { project: current, synced, actor };
+}
+
+async function archivePdf(
+  admin: SupabaseClient,
+  quote: QuoteRow,
+  kind: QuoteKind,
+  pdfPath: string,
+  actor: string,
+) {
+  const projectId = quote.project_id;
+  if (!projectId) return;
+  const { data: project } = await admin
+    .from("quotation_client_project")
+    .select("id, status, display_name, client_name")
+    .eq("id", projectId)
+    .maybeSingle();
+  const row = project as { status?: string; display_name?: string | null; client_name?: string | null } | null;
+  if (!row || row.status !== "confirmed") return;
+  const downloaded = await admin.storage.from(SIGNATURE_BUCKET).download(pdfPath);
+  if (downloaded.error || !downloaded.data) return;
+  const bytes = new Uint8Array(await downloaded.data.arrayBuffer());
+  const customer = text(quote.customer_name || quote.client || row.client_name, 80);
+  const projectName = text(row.display_name || quote.title, 80);
+  const fileName = stampedQuoteFileName(kind, customer, projectName);
+  const { data: existing } = await admin
+    .from("quotation_docs")
+    .select("id, file_name")
+    .eq("quotation_client_project_id", projectId)
+    .ilike("file_name", `%${kind === "event" ? "BWLQuote" : "BWTQuote"}%`);
+  for (const doc of (existing || []) as Array<{ id: string; file_name: string | null }>) {
+    const name = doc.file_name || "";
+    if (!name.includes("(stamped).pdf")) continue;
+    await admin.from("quotation_docs").update({
+      file_name: markSupersededFileName(name),
+      updated_at: new Date().toISOString(),
+    }).eq("id", doc.id);
+  }
+  const storagePath = `${projectId}/quote-esign/${crypto.randomUUID()}/${fileName}`;
+  const uploaded = await admin.storage.from(DOCS_BUCKET).upload(storagePath, bytes, {
+    contentType: "application/pdf",
+    upsert: false,
+  });
+  if (uploaded.error) return;
+  const publicUrl = admin.storage.from(DOCS_BUCKET).getPublicUrl(storagePath).data.publicUrl;
+  const quoteDate = text(quote.quote_date, 10);
+  await admin.from("quotation_docs").insert({
+    quotation_client_project_id: projectId,
+    doc_type: SIGNED_DOC_TYPE,
+    file_name: fileName,
+    file_url: publicUrl,
+    storage_path: storagePath,
+    document_date: new Date().toISOString().slice(0, 10),
+    expiry_date: addDaysIsoDate(quoteDate, 30),
+    file_size: bytes.byteLength,
+    mime_type: "application/pdf",
+    created_by: actor,
+    updated_at: new Date().toISOString(),
+  });
+}
+
+async function hashStoredPdf(admin: SupabaseClient, path: string): Promise<{ hash: string; bytes: Uint8Array }> {
+  const downloaded = await admin.storage.from(SIGNATURE_BUCKET).download(path);
+  if (downloaded.error || !downloaded.data) fail(400, "pdf_missing", "找不到已上傳的 PDF");
+  const bytes = new Uint8Array(await downloaded.data.arrayBuffer());
+  return { hash: await sha256Hex(bytes), bytes };
+}
+
+Deno.serve(async (req) => {
+  const blocked = guardMethod(req);
+  if (blocked) return blocked;
+  try {
+    const body = await readBody<Record<string, unknown>>(req);
+    const action = text(body.action, 40);
+    const admin = serviceClient();
+    if (!action || action === "ping") return okJson({ ready: true });
+
+    if (action === "get") return okJson(await handleGet(admin, body));
+    if (action === "comment") return okJson(await handleComment(admin, body));
+    if (action === "decline") return okJson(await handleDecline(admin, body));
+    if (action === "request_upload_url") return okJson(await handleUploadUrl(admin, body));
+    if (action === "sign") return okJson(await handleSign(admin, req, body));
+    if (action === "commit_customer_pdf") return okJson(await handleCommitPdf(admin, body, "customer_signed"));
+    if (action === "convert_invoice" || action === "convert_receipt") {
+      return okJson(await handleConvert(admin, body, action === "convert_receipt" ? "receipt" : "invoice"));
+    }
+    if (action === "remind_expiring") return okJson(await handleRemind(req, admin, body));
+
+    const actorResult = await requireActor(req);
+    if (actorResult.response || !actorResult.actor) return actorResult.response || failJson(401, "invalid_session", "需要登入");
+    const actor = actorResult.actor;
+    if (action === "staff_context") return okJson(await handleStaffContext(admin, body));
+    if (action === "staff_send") return okJson(await handleSend(admin, actor, body));
+    if (action === "staff_revoke") return okJson(await handleRevoke(admin, actor, body));
+    if (action === "staff_extend") return okJson(await handleExtend(admin, actor, body));
+    if (action === "staff_new_version") return okJson(await handleNewVersion(admin, actor, body));
+    if (action === "staff_void") return okJson(await handleVoid(admin, actor, req, body));
+    if (action === "staff_comment") return okJson(await handleStaffComment(admin, actor, body));
+    if (action === "staff_mark_read") return okJson(await handleMarkRead(admin, body));
+    if (action === "staff_link_project") return okJson(await handleLink(admin, actor, body));
+    if (action === "staff_upload_url") return okJson(await handleStaffUpload(admin, body));
+    if (action === "staff_counter_sign") return okJson(await handleCounterSign(admin, actor, body));
+    if (action === "staff_signed_pdf") return okJson(await handleSignedPdf(admin, body));
+    return failJson(400, "invalid_action", "不支援的動作");
+  } catch (error) {
+    if (error instanceof QuoteHttpError) return failJson(error.status, error.code, error.message);
+    const message = error instanceof Error ? error.message : "報價服務暫時未能處理";
+    return failJson(500, "quote_public_failed", message);
+  }
+});
+
+async function openShare(admin: SupabaseClient, body: Record<string, unknown>) {
+  const token = text(body.token, 80);
+  if (!/^[0-9a-f]{32}$/i.test(token)) fail(404, "link_invalid", LINK_REVOKED_TEXT);
+  const share = await loadShare(admin, token);
+  assertShareOpen(share);
+  const quote = await readQuote(admin, share.quote_kind, share.quote_id);
+  if (normalizeQuoteStatus(quote.status) === "voided") fail(404, "link_void", LINK_VOID_TEXT);
+  return { share, quote };
+}
+
+async function handleGet(admin: SupabaseClient, body: Record<string, unknown>) {
+  const { share, quote } = await openShare(admin, body);
+  if (body.count_view !== false) {
+    await admin
+      .from("quote_shares")
+      .update({
+        view_count: Number(share.view_count || 0) + 1,
+        last_viewed_at: new Date().toISOString(),
+      })
+      .eq("id", share.id);
+    await logEvent(admin, share.quote_kind, quote.id, "view", "customer", {});
+  }
+  return dtoFor(admin, quote, share.quote_kind, share);
+}
+
+async function handleComment(admin: SupabaseClient, body: Record<string, unknown>) {
+  const { share, quote } = await openShare(admin, body);
+  const message = text(body.body, 4000);
+  if (!message) fail(400, "invalid_comment", "請輸入留言");
+  const author = text(body.author_name, 80) || "客戶";
+  const itemRef = text(body.item_ref, 40) || null;
+  const { error } = await admin.from("quote_comments").insert({
+    quote_kind: share.quote_kind,
+    quote_id: quote.id,
+    author_side: "customer",
+    author_name: author,
+    body: message,
+    item_ref: itemRef,
+  });
+  if (error) fail(500, "db_error", error.message);
+  if (body.request_revision === true && normalizeQuoteStatus(quote.status) === "sent") {
+    await patchQuote(admin, share.quote_kind, quote.id, { status: "revision" });
+    quote.status = "revision";
+  }
+  await logEvent(admin, share.quote_kind, quote.id, "comment", author, { item_ref: itemRef });
+  await notify(admin, "comment", quote, share.quote_kind, share, safeOrigin(body.origin), message);
+  return dtoFor(admin, quote, share.quote_kind, share);
+}
+
+async function handleDecline(admin: SupabaseClient, body: Record<string, unknown>) {
+  const { share, quote } = await openShare(admin, body);
+  const status = normalizeQuoteStatus(quote.status);
+  if (status === "declined") return dtoFor(admin, quote, share.quote_kind, share);
+  if (status !== "sent" && status !== "revision") fail(409, "invalid_state", "這份報價現在不能拒絕");
+  const reason = text(body.reason, 80);
+  if (!reason) fail(400, "invalid_reason", "請選擇拒絕原因");
+  const note = text(body.note, 2000);
+  const declined = [reason, note].filter(Boolean).join("\n");
+  await patchQuote(admin, share.quote_kind, quote.id, { status: "declined", declined_reason: declined });
+  quote.status = "declined";
+  await logEvent(admin, share.quote_kind, quote.id, "decline", "customer", { reason, note });
+  await notify(admin, "declined", quote, share.quote_kind, share, safeOrigin(body.origin), declined);
+  return dtoFor(admin, quote, share.quote_kind, share);
+}
+
+async function handleUploadUrl(admin: SupabaseClient, body: Record<string, unknown>) {
+  const { share, quote } = await openShare(admin, body);
+  const kind = text(body.kind, 20);
+  const mime = text(body.mime, 40).toLowerCase();
+  const size = Number(body.size);
+  if (!Number.isFinite(size) || size <= 0) fail(400, "invalid_file", "檔案大小不正確");
+  if (kind === "pdf") {
+    if (normalizeQuoteStatus(quote.status) !== "customer_signed") fail(409, "invalid_state", "尚未完成客戶簽署");
+    if (mime !== "application/pdf") fail(400, "invalid_file", "只接受 PDF");
+    if (size > 20 * 1024 * 1024) fail(400, "invalid_file", "PDF 超過 20MB");
+    const path = `pdf/${quote.id}/v${Number(quote.version) || 1}-customer.pdf`;
+    return uploadTicket(admin, path);
+  }
+  if (kind !== "signature" && kind !== "stamp") fail(400, "invalid_file", "不支援的上傳類型");
+  if (!IMAGE_MIME.has(mime)) fail(400, "invalid_file", "只接受 PNG、JPG 或 WEBP");
+  if (size > SIGNATURE_MAX_BYTES) fail(400, "invalid_file", "簽名圖片超過 5MB");
+  const extension = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
+  const path = `sig/${share.token}/${crypto.randomUUID()}.${extension}`;
+  return uploadTicket(admin, path);
+}
+
+async function uploadTicket(admin: SupabaseClient, path: string) {
+  const { data, error } = await admin.storage.from(SIGNATURE_BUCKET).createSignedUploadUrl(path);
+  if (error || !data) fail(500, "upload_url_failed", error?.message || "未能建立上傳連結");
+  return { path, token: data.token, signedUrl: data.signedUrl };
+}
+
+async function handleSign(admin: SupabaseClient, req: Request, body: Record<string, unknown>) {
+  const { share, quote } = await openShare(admin, body);
+  const version = Number(quote.version) || 1;
+  const kind = share.quote_kind;
+  const { data: existing } = await admin
+    .from("quote_signatures")
+    .select("id, signer_name, signer_title, signed_at")
+    .eq("quote_kind", kind)
+    .eq("quote_id", quote.id)
+    .eq("version", version)
+    .eq("side", "customer")
+    .maybeSingle();
+  if (existing || normalizeQuoteStatus(quote.status) === "customer_signed" || normalizeQuoteStatus(quote.status) === "completed") {
+    return dtoFor(admin, quote, kind, share);
+  }
+  if (normalizeQuoteStatus(quote.status) !== "sent") fail(409, "invalid_state", "這份報價現在不能簽署");
+  if (body.agreed !== true) fail(400, "agreement_required", "請勾選同意條款");
+  const signerName = text(body.signer_name, 80);
+  const signerTitle = text(body.signer_title, 80);
+  if (!signerName || !signerTitle) fail(400, "invalid_signer", "請填寫姓名與職位");
+  const method = text(body.method, 20);
+  if (method !== "draw" && method !== "upload") fail(400, "invalid_method", "請選擇手寫或上傳印章");
+  const imagePath = text(body.image_path, 500);
+  if (!imagePath.startsWith(`sig/${share.token}/`)) fail(400, "invalid_file", "簽名檔路徑不正確");
+  const downloaded = await admin.storage.from(SIGNATURE_BUCKET).download(imagePath);
+  if (downloaded.error || !downloaded.data) fail(400, "invalid_file", "簽名檔尚未上傳");
+  if (downloaded.data.size > SIGNATURE_MAX_BYTES) fail(400, "invalid_file", "簽名圖片超過 5MB");
+  const signedAt = new Date().toISOString();
+  const { error } = await admin.from("quote_signatures").insert({
+    quote_kind: kind,
+    quote_id: quote.id,
+    version,
+    side: "customer",
+    signer_name: signerName,
+    signer_title: signerTitle,
+    method,
+    image_path: imagePath,
+    signed_at: signedAt,
+    ip: clientIp(req),
+    user_agent: text(req.headers.get("user-agent"), 400),
+  });
+  if (error) {
+    if (/duplicate key/i.test(error.message)) return dtoFor(admin, quote, kind, share);
+    fail(500, "db_error", error.message);
+  }
+  await admin.from("quote_versions").insert({
+    quote_kind: kind,
+    quote_id: quote.id,
+    version,
+    payload_snapshot: quote.payload || {},
+    status_at_version: "customer_signed",
+  });
+  await patchQuote(admin, kind, quote.id, { status: "customer_signed" });
+  quote.status = "customer_signed";
+  await logEvent(admin, kind, quote.id, "sign", signerName, { method, version });
+  await notify(admin, "customer_signed", quote, kind, share, safeOrigin(body.origin));
+  if (quote.project_id) await syncLinkedProject(admin, quote.project_id, signerName);
+  return dtoFor(admin, quote, kind, share);
+}
+
+async function handleCommitPdf(admin: SupabaseClient, body: Record<string, unknown>, status: "customer_signed" | "completed") {
+  const { share, quote } = await openShare(admin, body);
+  if (normalizeQuoteStatus(quote.status) !== "customer_signed" && status === "customer_signed") {
+    fail(409, "invalid_state", "尚未完成客戶簽署");
+  }
+  const path = text(body.path, 500);
+  if (!path.startsWith(`pdf/${quote.id}/`)) fail(400, "invalid_file", "PDF 路徑不正確");
+  const { hash } = await hashStoredPdf(admin, path);
+  await admin.from("quote_versions").insert({
+    quote_kind: share.quote_kind,
+    quote_id: quote.id,
+    version: Number(quote.version) || 1,
+    payload_snapshot: quote.payload || {},
+    pdf_path: path,
+    pdf_sha256: hash,
+    status_at_version: status,
+  });
+  return { pdf_sha256: hash };
+}
+
+async function handleConvert(admin: SupabaseClient, body: Record<string, unknown>, docKind: "invoice" | "receipt") {
+  const { share, quote } = await openShare(admin, body);
+  const status = normalizeQuoteStatus(quote.status);
+  if (!invoiceUnlocked(status, quote.invoice_trigger)) fail(409, "invoice_locked", "尚未到達可開立文件的狀態");
+  const column = docKind === "invoice" ? "invoice_no" : "receipt_no";
+  const current = text(quote[column], 40);
+  if (current) return { [column]: current, doc_type: docKind };
+  const { data, error } = await admin.rpc("next_quote_doc_no", { p_kind: docKind });
+  if (error || typeof data !== "string") fail(500, "number_failed", error?.message || "取號失敗");
+  await patchQuote(admin, share.quote_kind, quote.id, { [column]: data });
+  await logEvent(admin, share.quote_kind, quote.id, "convert", "customer", { doc_type: docKind, number: data });
+  return { [column]: data, doc_type: docKind };
+}
+
+function requireKind(body: Record<string, unknown>): QuoteKind {
+  if (!isQuoteKind(body.kind)) fail(400, "invalid_kind", "報價類型不正確");
+  return body.kind;
+}
+
+function requireId(body: Record<string, unknown>): string {
+  const id = text(body.quote_id, 80);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) fail(400, "invalid_id", "報價單 ID 不正確");
+  return id;
+}
+
+async function handleStaffContext(admin: SupabaseClient, body: Record<string, unknown>) {
+  const kind = requireKind(body);
+  const quote = await readQuote(admin, kind, requireId(body));
+  const share = await activeShare(admin, kind, quote.id);
+  return {
+    quote: {
+      status: normalizeQuoteStatus(quote.status),
+      version: Number(quote.version) || 1,
+      quote_no: quote.quote_no || quote.no || "",
+      project_id: quote.project_id || null,
+      invoice_no: quote.invoice_no || null,
+      receipt_no: quote.receipt_no || null,
+      invoice_trigger: quote.invoice_trigger || "on_completed",
+      declined_reason: text((quote as { declined_reason?: string }).declined_reason, 2000),
+    },
+    share: share
+      ? {
+          token: share.token,
+          expires_at: share.expires_at,
+          customer_email: share.customer_email,
+          view_count: share.view_count,
+        }
+      : null,
+    dto: await dtoFor(admin, quote, kind, share),
+  };
+}
+
+async function handleSend(admin: SupabaseClient, actor: ContentActor, body: Record<string, unknown>) {
+  const kind = requireKind(body);
+  const quote = await readQuote(admin, kind, requireId(body));
+  if (normalizeQuoteStatus(quote.status) !== "draft") fail(409, "invalid_state", "只有草稿可以發送");
+  const email = text(body.customer_email, 160);
+  let share = await activeShare(admin, kind, quote.id);
+  if (!share) {
+    const { data, error } = await admin
+      .from("quote_shares")
+      .insert({
+        quote_kind: kind,
+        quote_id: quote.id,
+        customer_email: email || null,
+        created_by: actor.userId,
+      })
+      .select("*")
+      .single();
+    if (error || !data) fail(500, "db_error", error?.message || "未能建立連結");
+    share = data as ShareRow;
+  } else if (email) {
+    await admin.from("quote_shares").update({ customer_email: email }).eq("id", share.id);
+    share.customer_email = email;
+  }
+  await patchQuote(admin, kind, quote.id, { status: "sent" });
+  await logEvent(admin, kind, quote.id, "send", actor.displayName || actor.email || "staff", { token: share.token });
+  return { token: share.token, expires_at: share.expires_at };
+}
+
+async function handleRevoke(admin: SupabaseClient, actor: ContentActor, body: Record<string, unknown>) {
+  const kind = requireKind(body);
+  const quoteId = requireId(body);
+  const share = await activeShare(admin, kind, quoteId);
+  if (!share) fail(404, "link_invalid", "沒有可撤銷的連結");
+  await admin.from("quote_shares").update({ revoked_at: new Date().toISOString() }).eq("id", share.id);
+  await logEvent(admin, kind, quoteId, "revoke", actor.displayName || "staff", {});
+  return { revoked: true };
+}
+
+async function handleExtend(admin: SupabaseClient, actor: ContentActor, body: Record<string, unknown>) {
+  const kind = requireKind(body);
+  const quoteId = requireId(body);
+  const share = await activeShare(admin, kind, quoteId);
+  if (!share) fail(404, "link_invalid", "沒有可延期的連結");
+  const days = Math.min(90, Math.max(1, Math.floor(Number(body.days) || 14)));
+  const expires = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+  await admin.from("quote_shares").update({ expires_at: expires, expiry_reminded_at: null }).eq("id", share.id);
+  await logEvent(admin, kind, quoteId, "extend", actor.displayName || "staff", { days });
+  return { expires_at: expires };
+}
+
+async function handleNewVersion(admin: SupabaseClient, actor: ContentActor, body: Record<string, unknown>) {
+  const kind = requireKind(body);
+  const quote = await readQuote(admin, kind, requireId(body));
+  const status = normalizeQuoteStatus(quote.status);
+  if (status === "draft" || status === "superseded") fail(409, "invalid_state", "這份報價不用另建版本");
+  const version = (Number(quote.version) || 1) + 1;
+  const inserted = kind === "event"
+    ? {
+        customer_name: quote.customer_name || "",
+        phone: (quote as { phone?: string }).phone || "",
+        quote_date: quote.quote_date || "",
+        pm: quote.pm || "",
+        title: quote.title || "",
+        event_date: (quote as { event_date?: string }).event_date || "",
+        event_venue: (quote as { event_venue?: string }).event_venue || "",
+        currency: quote.currency === "CNY" ? "CNY" : "HKD",
+        payload: quote.payload || {},
+        status: "draft",
+        version,
+        supersedes_id: quote.id,
+        project_id: quote.project_id,
+        invoice_trigger: quote.invoice_trigger || "on_completed",
+        quote_no: quote.quote_no,
+      }
+    : {
+        no: quote.no,
+        client: quote.client || "",
+        type: (quote as { type?: string }).type || "custom",
+        total: quote.total || 0,
+        monthly: quote.monthly || 0,
+        quote_date: quote.quote_date || "",
+        payload: quote.payload || {},
+        status: "draft",
+        version,
+        supersedes_id: quote.id,
+        project_id: quote.project_id,
+        invoice_trigger: quote.invoice_trigger || "on_completed",
+      };
+  const { data, error } = await admin.from(tableFor(kind)).insert(inserted).select("id").single();
+  if (error || !data) fail(500, "db_error", error?.message || "未能建立新版本");
+  await patchQuote(admin, kind, quote.id, { status: "superseded" });
+  if (status === "sent" || status === "revision") {
+    await admin
+      .from("quote_shares")
+      .update({ quote_id: (data as { id: string }).id })
+      .eq("quote_kind", kind)
+      .eq("quote_id", quote.id)
+      .is("revoked_at", null);
+    await logEvent(admin, kind, (data as { id: string }).id, "resend", actor.displayName || "staff", {
+      from: quote.id,
+    });
+  }
+  await logEvent(admin, kind, quote.id, "supersede", actor.displayName || "staff", { next_id: (data as { id: string }).id });
+  return { id: (data as { id: string }).id, version };
+}
+
+async function handleVoid(admin: SupabaseClient, actor: ContentActor, req: Request, body: Record<string, unknown>) {
+  if (!isSupervisor(actor.role)) fail(403, "forbidden", "只有主管可以作廢");
+  const kind = requireKind(body);
+  const quote = await readQuote(admin, kind, requireId(body));
+  const status = normalizeQuoteStatus(quote.status);
+  if (status === "voided" || status === "superseded" || status === "draft") {
+    fail(409, "invalid_state", "這份報價不能作廢");
+  }
+  const reason = text(body.reason, 2000);
+  if (!reason) fail(400, "invalid_reason", "請填寫作廢原因");
+  await patchQuote(admin, kind, quote.id, { status: "voided", declined_reason: reason });
+  await admin
+    .from("quote_shares")
+    .update({ revoked_at: new Date().toISOString() })
+    .eq("quote_kind", kind)
+    .eq("quote_id", quote.id)
+    .is("revoked_at", null);
+  const share = await loadLatestShare(admin, kind, quote.id);
+  await logEvent(admin, kind, quote.id, "void", actor.displayName || "staff", { reason });
+  if (share?.customer_email) {
+    await notify(admin, "declined", { ...quote, status: "voided" }, kind, share, safeOrigin(body.origin), `報價單已作廢：${reason}`, true);
+  }
+  if (countsTowardQuoteRevenue(status) && quote.project_id) {
+    await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
+  }
+  return { status: "voided" };
+}
+
+async function loadLatestShare(admin: SupabaseClient, kind: QuoteKind, quoteId: string): Promise<ShareRow | null> {
+  const { data } = await admin
+    .from("quote_shares")
+    .select("*")
+    .eq("quote_kind", kind)
+    .eq("quote_id", quoteId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return (data as ShareRow | null) ?? null;
+}
+
+async function handleStaffComment(admin: SupabaseClient, actor: ContentActor, body: Record<string, unknown>) {
+  const kind = requireKind(body);
+  const quoteId = requireId(body);
+  const message = text(body.body, 4000);
+  if (!message) fail(400, "invalid_comment", "請輸入留言");
+  const { error } = await admin.from("quote_comments").insert({
+    quote_kind: kind,
+    quote_id: quoteId,
+    author_side: "staff",
+    author_name: actor.displayName || actor.email || "同事",
+    body: message,
+    item_ref: text(body.item_ref, 40) || null,
+    read_at: new Date().toISOString(),
+  });
+  if (error) fail(500, "db_error", error.message);
+  await logEvent(admin, kind, quoteId, "comment", actor.displayName || "staff", {});
+  return { saved: true };
+}
+
+async function handleMarkRead(admin: SupabaseClient, body: Record<string, unknown>) {
+  const kind = requireKind(body);
+  const quoteId = requireId(body);
+  const { error } = await admin
+    .from("quote_comments")
+    .update({ read_at: new Date().toISOString() })
+    .eq("quote_kind", kind)
+    .eq("quote_id", quoteId)
+    .eq("author_side", "customer")
+    .is("read_at", null);
+  if (error) fail(500, "db_error", error.message);
+  return { read: true };
+}
+
+async function handleLink(admin: SupabaseClient, actor: ContentActor, body: Record<string, unknown>) {
+  const kind = requireKind(body);
+  const quote = await readQuote(admin, kind, requireId(body));
+  const projectId = text(body.project_id, 80);
+  await patchQuote(admin, kind, quote.id, { project_id: projectId || null });
+  await logEvent(admin, kind, quote.id, projectId ? "link" : "unlink", actor.displayName || "staff", {
+    project_id: projectId || null,
+  });
+  if (projectId && countsTowardQuoteRevenue(normalizeQuoteStatus(quote.status))) {
+    await syncLinkedProject(admin, projectId, actor.displayName || "staff");
+  } else if (!projectId && quote.project_id && countsTowardQuoteRevenue(normalizeQuoteStatus(quote.status))) {
+    await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
+  }
+  return { project_id: projectId || null };
+}
+
+async function handleStaffUpload(admin: SupabaseClient, body: Record<string, unknown>) {
+  const quoteId = requireId(body);
+  const quote = await readQuote(admin, requireKind(body), quoteId);
+  if (normalizeQuoteStatus(quote.status) !== "customer_signed") fail(409, "invalid_state", "客戶尚未簽署");
+  const path = `pdf/${quote.id}/v${Number(quote.version) || 1}-completed.pdf`;
+  return uploadTicket(admin, path);
+}
+
+async function handleCounterSign(admin: SupabaseClient, actor: ContentActor, body: Record<string, unknown>) {
+  if (actor.role === "accountant") fail(403, "forbidden", "會計不能補蓋公司章");
+  const kind = requireKind(body);
+  const quote = await readQuote(admin, kind, requireId(body));
+  if (normalizeQuoteStatus(quote.status) !== "customer_signed") fail(409, "invalid_state", "客戶尚未簽署");
+  const path = text(body.path, 500);
+  if (!path.startsWith(`pdf/${quote.id}/`)) fail(400, "invalid_file", "PDF 路徑不正確");
+  const { hash } = await hashStoredPdf(admin, path);
+  const version = Number(quote.version) || 1;
+  const company = kind === "web"
+    ? "BW Solution Limited"
+    : resolveEventStampKind(text((quote.payload as { payee_company?: string } | null)?.payee_company, 120)) === "branding"
+      ? "Branding Works Limited"
+      : "BW Solution Limited";
+  await admin.from("quote_versions").insert({
+    quote_kind: kind,
+    quote_id: quote.id,
+    version,
+    payload_snapshot: quote.payload || {},
+    pdf_path: path,
+    pdf_sha256: hash,
+    status_at_version: "completed",
+  });
+  await admin.from("quote_signatures").insert({
+    quote_kind: kind,
+    quote_id: quote.id,
+    version,
+    side: "company",
+    signer_name: actor.displayName || company,
+    signer_title: "公司蓋章",
+    method: "stamp",
+    image_path: kind === "web" ? BWT_STAMP_SRC : resolveEventStampKind(company) === "branding"
+      ? "/images/quotes/branding-stamp.png"
+      : "/images/quotes/bw-event-stamp.png",
+    ip: "",
+    user_agent: "",
+  });
+  await patchQuote(admin, kind, quote.id, { status: "completed" });
+  quote.status = "completed";
+  const share = await activeShare(admin, kind, quote.id);
+  await logEvent(admin, kind, quote.id, "counter_sign", actor.displayName || "staff", { pdf_sha256: hash });
+  await notify(admin, "completed", quote, kind, share, safeOrigin(body.origin), undefined, true);
+  if (quote.project_id) {
+    await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
+    await archivePdf(admin, quote, kind, path, actor.userId || "");
+  }
+  return { status: "completed", pdf_sha256: hash };
+}
+
+async function handleSignedPdf(admin: SupabaseClient, body: Record<string, unknown>) {
+  const kind = requireKind(body);
+  const quote = await readQuote(admin, kind, requireId(body));
+  const share = await activeShare(admin, kind, quote.id);
+  const dto = await dtoFor(admin, quote, kind, share);
+  if (!dto.pdf_url) fail(404, "pdf_missing", "尚未有留檔 PDF");
+  return {
+    url: dto.pdf_url,
+    sha256: dto.pdf_sha256,
+    file_name: stampedQuoteFileName(kind, dto.customer_name, dto.title || dto.quote_no),
+    quote_date: dto.quote_date,
+    customer_name: dto.customer_name,
+    title: dto.title,
+  };
+}
+
+async function handleRemind(req: Request, admin: SupabaseClient, body: Record<string, unknown>) {
+  const actorResult = await requireActor(req);
+  if (!actorResult.actor || actorResult.actor.kind !== "service") {
+    return fail(403, "forbidden", "只有排程可以寄出到期提醒");
+  }
+  const until = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+  const { data, error } = await admin
+    .from("quote_shares")
+    .select("*")
+    .is("revoked_at", null)
+    .is("expiry_reminded_at", null)
+    .gt("expires_at", new Date().toISOString())
+    .lte("expires_at", until)
+    .limit(100);
+  if (error) fail(500, "db_error", error.message);
+  let sent = 0;
+  for (const share of (data || []) as ShareRow[]) {
+    const quote = await readQuote(admin, share.quote_kind, share.quote_id).catch(() => null);
+    if (!quote || normalizeQuoteStatus(quote.status) === "voided") continue;
+    await notify(admin, "expiring", quote, share.quote_kind, share, safeOrigin(body.origin));
+    await admin.from("quote_shares").update({ expiry_reminded_at: new Date().toISOString() }).eq("id", share.id);
+    sent += 1;
+  }
+  return { reminded: sent };
+}

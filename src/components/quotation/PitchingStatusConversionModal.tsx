@@ -28,6 +28,8 @@ import {
   missingFollowingUpFields,
 } from '@/lib/clientProjectStatus';
 import {
+  SIGNED_QUOTATION_CONTRACT_DOC_TYPE_ID,
+  addDaysIso,
   contractDatesFromProject,
   isQuotationListDocType,
   signedContractProjectDates,
@@ -35,6 +37,7 @@ import {
   validateQuotationDocDates,
 } from '@/lib/quotationDocs';
 import { isBwtSystemOrWebProjectType } from '@/lib/quotationProjectTypes';
+import { fetchProjectSignedPdf } from '@/lib/quoteEsignApi';
 import { useQuotationDocs } from '@/hooks/useQuotationDocs';
 import { useQuotationDocTypes } from '@/hooks/useQuotationDocTypes';
 import { useQuotationProjectTypes } from '@/hooks/useQuotationProjectTypes';
@@ -204,6 +207,38 @@ export function PitchingStatusConversionModal({
     }
     toast.success('已上傳文件');
     setDocDialogOpen(false);
+  };
+
+  const importSignedQuote = async () => {
+    if (docSaving) return;
+    setDocSaving(true);
+    try {
+      const ticket = await fetchProjectSignedPdf(record.id);
+      if (!ticket) {
+        toast.error('這個專案還沒有雙方已簽署的報價 PDF');
+        return;
+      }
+      const response = await fetch(ticket.url);
+      if (!response.ok) throw new Error('下載留檔 PDF 失敗');
+      const file = new File([await response.blob()], ticket.file_name, { type: 'application/pdf' });
+      const documentDate = new Date().toISOString().slice(0, 10);
+      const expiryDate = /^\d{4}-\d{2}-\d{2}$/.test(ticket.quote_date) ? addDaysIso(ticket.quote_date, 30) : '';
+      const { error } = await addDoc({
+        docTypeId: SIGNED_QUOTATION_CONTRACT_DOC_TYPE_ID,
+        fileName: file.name,
+        fileUrl: '',
+        storagePath: '',
+        documentDate,
+        expiryDate,
+        file,
+      });
+      if (error) throw new Error(error.message);
+      toast.success('已帶入已簽署報價單');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '帶入失敗');
+    } finally {
+      setDocSaving(false);
+    }
   };
 
   const handleConfirm = async () => {
@@ -490,9 +525,20 @@ export function PitchingStatusConversionModal({
                     尚未有符合的報價文件，請先上傳一份報價單或已簽署報價單／合約。
                   </p>
                 )}
+                <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="secondary" className="h-9" onClick={openDocDialog} disabled={saving}>
                   上傳文件
                 </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-9"
+                  disabled={saving || docsLoading || docSaving}
+                  onClick={() => void importSignedQuote()}
+                >
+                  從系統帶入已簽署報價單
+                </Button>
+                </div>
               </div>
             </div>
           )}

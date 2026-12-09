@@ -24,17 +24,19 @@ export async function exportWebQuotePdf(
   try {
     // PDF 不含未填提示；先隱藏再量度分頁，避免提示佔位造成斷頁
     await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
-    await exportWebQuotePdfClean(el, filename, footer);
+    const blob = await exportWebQuotePdfClean(el, footer);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
   } finally {
     if (added) el.classList.remove('quote-pdf-mode');
   }
 }
 
-async function exportWebQuotePdfClean(
-  el: HTMLElement,
-  filename: string,
-  footer: string,
-): Promise<void> {
+async function exportWebQuotePdfClean(el: HTMLElement, footer: string): Promise<Blob> {
   const layout = paginate(el);
   const scale = 2;
   const { html2canvas, jsPDF } = await loadCapture();
@@ -108,7 +110,18 @@ async function exportWebQuotePdfClean(
     pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, 210, 297);
   }
 
-  pdf.save(filename);
+  return pdf.output('blob');
+}
+
+export async function webQuotePdfBlob(el: HTMLElement, footer = 'BW Solution Limited'): Promise<Blob> {
+  const added = !el.classList.contains('quote-pdf-mode');
+  el.classList.add('quote-pdf-mode');
+  try {
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    return await exportWebQuotePdfClean(el, footer);
+  } finally {
+    if (added) el.classList.remove('quote-pdf-mode');
+  }
 }
 
 /** 匯出整份報價預覽為 PNG／JPG（隱藏未填提示） */

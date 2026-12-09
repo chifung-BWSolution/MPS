@@ -2,6 +2,7 @@ import { calcTotals, fmtC, withTermDefaults } from '@/lib/eventQuote';
 import type { EventDocType, EventQuote } from '@/types/eventQuote';
 import { StampImage } from './StampImage';
 import { QuoteMissingWrap } from '../quote-shared/QuoteMissingMark';
+import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
 
 const Lines = ({ text }: { text: string }) => {
   const lines = (text || '').split('\n').filter((line) => line.trim());
@@ -20,9 +21,11 @@ const Lines = ({ text }: { text: string }) => {
 export function EventPreviewTerms({
   q: raw,
   docType = 'quotation',
+  overlay,
 }: {
   q: EventQuote;
   docType?: EventDocType;
+  overlay?: QuotePreviewOverlay;
 }) {
   const q = withTermDefaults(raw);
   const { total } = calcTotals(q);
@@ -79,7 +82,18 @@ export function EventPreviewTerms({
       </div>
       <div data-block className="pt-6">
         <div className="grid grid-cols-2 border border-black font-normal">
-          <div className="h-40 flex items-end p-2 border-r border-black">Signed on behalf of Customer</div>
+          <div className="h-40 flex flex-col justify-end p-2 border-r border-black">
+            {overlay?.customerImageUrl ? (
+              <div className="mb-1 flex flex-1 flex-col items-center justify-center">
+                <img src={overlay.customerImageUrl} alt="客戶簽名" className="max-h-16 max-w-[70%] object-contain" />
+                <p className="text-[10px] leading-tight text-center">
+                  {overlay.customerName}{overlay.customerTitle ? ` · ${overlay.customerTitle}` : ''}
+                  {overlay.signedAt ? ` · ${new Date(overlay.signedAt).toLocaleString('zh-HK')}` : ''}
+                </p>
+              </div>
+            ) : null}
+            <span>Signed on behalf of Customer</span>
+          </div>
           <div className="h-40 flex flex-col justify-between p-2">
             <div className="h-[100px]">
               {q.show_stamp && <StampImage company={q.payee_company} className="h-[100px] w-[100px]" />}

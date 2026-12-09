@@ -1,9 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Copy, Loader2, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Input } from '@/components/ui/input';
 import { calcTotals, fmtC } from '@/lib/eventQuote';
+import { isPayloadLocked, normalizeQuoteStatus } from '@/lib/quoteEsign';
+import { fetchUnreadCounts } from '@/lib/quoteEsignApi';
 import type { EventQuote } from '@/types/eventQuote';
+import { QuoteStatusBadge } from '../quote-shared/QuoteStatusBadge';
 import { QuoteConfirmDialog } from '../quote-shared/QuoteConfirmDialog';
 import { QuoteMissingSchema } from '../quote-shared/QuoteMissingSchema';
 
@@ -27,18 +30,29 @@ export function EventQuoteList({
   onDelete,
 }: Props) {
   const [search, setSearch] = useState('');
+  const [showHistory, setShowHistory] = useState(false);
+  const [unread, setUnread] = useState<Record<string, number>>({});
   const [deleting, setDeleting] = useState<EventQuote | null>(null);
   const [busyId, setBusyId] = useState('');
 
+  useEffect(() => {
+    void fetchUnreadCounts('event').then(setUnread);
+  }, [quotes]);
+
+  const visible = useMemo(
+    () => (showHistory ? quotes : quotes.filter((quote) => normalizeQuoteStatus(quote.status) !== 'superseded')),
+    [quotes, showHistory],
+  );
+
   const filtered = useMemo(() => {
     const keyword = search.trim().toLowerCase();
-    if (!keyword) return quotes;
-    return quotes.filter((quote) =>
-      [quote.title, quote.customer_name, quote.quote_date, quote.phone]
+    if (!keyword) return visible;
+    return visible.filter((quote) =>
+      [quote.title, quote.customer_name, quote.quote_date, quote.phone, quote.quote_no]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(keyword)),
     );
-  }, [quotes, search]);
+  }, [visible, search]);
 
   const handleDuplicate = async (quote: EventQuote) => {
     setBusyId(quote.id || '');
@@ -67,6 +81,7 @@ export function EventQuoteList({
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
       <div className="relative w-full max-w-sm">
         <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <Input
@@ -75,6 +90,10 @@ export function EventQuoteList({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
+      </div>
+        <button type="button" className="text-xs text-slate-500 underline" onClick={() => setShowHistory((value) => !value)}>
+          {showHistory ? '隱藏已取代版本' : '顯示已取代版本'}
+        </button>
       </div>
 
       {error && <p className="text-sm text-destructive">{error}</p>}
@@ -102,8 +121,14 @@ export function EventQuoteList({
                 <p className="font-semibold text-[#0d1a2d] truncate">
                   {quote.title || '未命名報價'}
                 </p>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  {quote.customer_name || '—'} · {quote.quote_date}
+                <p className="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-2">
+                  <QuoteStatusBadge status={quote.status} />
+                  <span>v{quote.version || 1}</span>
+                  <span>{quote.quote_no || '—'}</span>
+                  <span>{quote.customer_name || '—'} · {quote.quote_date}</span>
+                  {quote.id && unread[quote.id] ? (
+                    <span className="rounded-full bg-rose-600 px-1.5 text-[10px] text-white">{unread[quote.id]}</span>
+                  ) : null}
                 </p>
               </button>
               <span className="text-sm tabular-nums whitespace-nowrap">
@@ -122,6 +147,7 @@ export function EventQuoteList({
                   <Copy className="w-4 h-4" />
                 )}
               </button>
+              {!isPayloadLocked(normalizeQuoteStatus(quote.status)) && (
               <button
                 type="button"
                 onClick={() => setDeleting(quote)}
@@ -130,6 +156,7 @@ export function EventQuoteList({
               >
                 <Trash2 className="w-4 h-4" />
               </button>
+              )}
             </div>
           ))}
         </div>

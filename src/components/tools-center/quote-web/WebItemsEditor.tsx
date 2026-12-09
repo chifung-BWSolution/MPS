@@ -100,6 +100,27 @@ export function WebItemsEditor({
             onChange={(e) => update(index, { bullets: e.target.value })}
             placeholder="例：響應式網頁設計（電腦、平板、手機）"
           />
+          <div className="mt-2 grid gap-2 md:grid-cols-3">
+            <Input
+              type="number"
+              className="h-8 text-xs"
+              placeholder="預估成本"
+              value={item.cost ?? ''}
+              onChange={(e) => update(index, { cost: e.target.value === '' ? undefined : Number(e.target.value) })}
+            />
+            <Input
+              className="h-8 text-xs"
+              placeholder="技術規格（客戶可見）"
+              value={item.spec_note || ''}
+              onChange={(e) => update(index, { spec_note: e.target.value })}
+            />
+            <Input
+              className="h-8 text-xs"
+              placeholder="內部工時（客戶不可見）"
+              value={item.internal_note || ''}
+              onChange={(e) => update(index, { internal_note: e.target.value })}
+            />
+          </div>
         </div>
       ))}
 

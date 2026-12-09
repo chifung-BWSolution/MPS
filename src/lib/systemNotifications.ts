@@ -30,6 +30,7 @@ import {
   type InquiryEmailAnswer,
 } from './inquiryFormEmail.ts';
 import { CANONICAL_SITE_URL, inquiryPublicUrl } from './siteUrl.ts';
+import { buildQuoteEsignEmail } from './quoteEsign.ts';
 import type { AdsClickTrendMetric } from '../types/adsCostTrend.ts';
 
 /** Fixed date so the documented preview does not change with the calendar. */
@@ -221,7 +222,83 @@ export function buildSystemNotificationCatalog(): SystemNotificationDoc[] {
       previewHtml: readdyPreview.html,
       previewSubject: readdyPreview.subject,
     },
+    quoteNotice(
+      'quote-customer-signed',
+      '客戶已簽署報價',
+      'customer_signed',
+      '客戶在公開連結完成簽署後，通知這張報價的 PM 與建立連結的同事去補蓋公司章。',
+      '客戶成功簽署，狀態變成客戶已簽署時寄出。',
+      '報價單 PM 對應員工的工作電郵，以及建立分享連結的同事電郵',
+    ),
+    quoteNotice(
+      'quote-declined',
+      '客戶拒絕報價',
+      'declined',
+      '客戶在公開連結拒絕報價後，通知 PM 與建立連結的同事。',
+      '客戶送出拒絕原因，狀態變成已拒絕時寄出。',
+      '報價單 PM 對應員工的工作電郵，以及建立分享連結的同事電郵',
+    ),
+    quoteNotice(
+      'quote-comment',
+      '報價新留言',
+      'comment',
+      '客戶在公開連結留下新訊息後，通知 PM 與建立連結的同事。',
+      '客戶送出留言時寄出。',
+      '報價單 PM 對應員工的工作電郵，以及建立分享連結的同事電郵',
+    ),
+    quoteNotice(
+      'quote-share-expiring',
+      '報價連結即將到期',
+      'expiring',
+      '分享連結將在三天內到期時提醒 PM，方便在客戶簽署前延期或重發。',
+      '連結尚未撤銷、尚未寄過這次提醒，而且到期時間落在未來三天內。',
+      '報價單 PM 對應員工的工作電郵，以及建立分享連結的同事電郵',
+      'scheduled',
+      '每日 09:00（香港時間）。Cron：`0 1 * * *`（UTC）。由 quote-public 的 remind_expiring 寄出，部署後才掛上排程。',
+    ),
+    quoteNotice(
+      'quote-completed',
+      '雙方已簽署報價',
+      'completed',
+      '同事補蓋公司章並產生雙方已簽署版後，用原來的連結通知客戶。',
+      '狀態變成雙方已簽署時寄出。分享連結上沒有客戶電郵就不會寄。',
+      '發送連結時填寫的客戶電郵',
+    ),
   ];
+}
+
+function quoteNotice(
+  id: string,
+  name: string,
+  event: 'customer_signed' | 'declined' | 'comment' | 'expiring' | 'completed',
+  purpose: string,
+  trigger: string,
+  toSummary: string,
+  kind: 'manual' | 'scheduled' = 'manual',
+  frequency = '無固定排程。事件發生時寄出。',
+): SystemNotificationDoc {
+  const preview = buildQuoteEsignEmail({
+    event,
+    quoteNo: 'BWL-2612-001',
+    title: '開幕酒會',
+    customerName: '示例客戶',
+    linkUrl: `${CANONICAL_SITE_URL}/quote/view/0123456789abcdef0123456789abcdef`,
+    extra: event === 'declined' ? '預算超出' : event === 'comment' ? '請調整場地佈置' : undefined,
+  });
+  return {
+    id,
+    name,
+    kind,
+    subject: preview.subject,
+    purpose,
+    trigger,
+    frequency,
+    to: { addresses: [], summary: toSummary, note: '沒有符合的電郵時不寄，並在報價審計留下沒有收件人。沒有 Cc、Bcc。' },
+    cc: [],
+    bcc: [],
+    previewHtml: preview.html,
+    previewSubject: preview.subject,
+  };
 }
 
 function buildAnnualFeePreview(): { html: string; subject: string } {

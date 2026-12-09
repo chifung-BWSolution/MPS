@@ -186,6 +186,14 @@ export function normalizeEventQuote(raw: unknown): EventQuote {
     payment_method: asString(row.payment_method),
     show_stamp: row.show_stamp === true,
     status: typeof row.status === 'string' ? row.status : undefined,
+    version: Number(row.version) || undefined,
+    supersedes_id: typeof row.supersedes_id === 'string' ? row.supersedes_id : null,
+    project_id: typeof row.project_id === 'string' ? row.project_id : null,
+    invoice_no: typeof row.invoice_no === 'string' ? row.invoice_no : null,
+    receipt_no: typeof row.receipt_no === 'string' ? row.receipt_no : null,
+    invoice_trigger: typeof row.invoice_trigger === 'string' ? row.invoice_trigger : 'on_completed',
+    declined_reason: typeof row.declined_reason === 'string' ? row.declined_reason : null,
+    quote_no: typeof row.quote_no === 'string' ? row.quote_no : null,
     created_at: typeof row.created_at === 'string' ? row.created_at : undefined,
     updated_at: typeof row.updated_at === 'string' ? row.updated_at : undefined,
   };
@@ -197,7 +205,7 @@ export function eventQuoteFromRow(row: EventQuoteRow): EventQuote {
     row.payload && typeof row.payload === 'object'
       ? (row.payload as Record<string, unknown>)
       : {};
-  return normalizeEventQuote({
+  const quote = normalizeEventQuote({
     ...payload,
     id: row.id,
     customer_name: row.customer_name ?? payload.customer_name,
@@ -212,6 +220,17 @@ export function eventQuoteFromRow(row: EventQuoteRow): EventQuote {
     created_at: row.created_at,
     updated_at: row.updated_at,
   });
+  return {
+    ...quote,
+    version: Number(row.version) || 1,
+    supersedes_id: row.supersedes_id ?? null,
+    project_id: row.project_id ?? null,
+    invoice_no: row.invoice_no ?? null,
+    receipt_no: row.receipt_no ?? null,
+    invoice_trigger: row.invoice_trigger || 'on_completed',
+    declined_reason: row.declined_reason ?? null,
+    quote_no: row.quote_no ?? null,
+  };
 }
 
 /** 完整草稿 → 資料列（拆出列表欄位，其餘全部入 payload） */
@@ -221,6 +240,14 @@ export function eventQuoteToRow(q: EventQuote) {
     created_at: _createdAt,
     updated_at: _updatedAt,
     status,
+    version,
+    supersedes_id,
+    project_id,
+    invoice_no,
+    receipt_no,
+    invoice_trigger,
+    declined_reason,
+    quote_no,
     customer_name,
     phone,
     quote_date,
@@ -243,5 +270,13 @@ export function eventQuoteToRow(q: EventQuote) {
     currency: currency === 'CNY' ? 'CNY' : 'HKD',
     payload,
     status: status || 'draft',
+    version: version || 1,
+    supersedes_id: supersedes_id || null,
+    project_id: project_id || null,
+    invoice_no: invoice_no || null,
+    receipt_no: receipt_no || null,
+    invoice_trigger: invoice_trigger || 'on_completed',
+    declined_reason: declined_reason || null,
+    quote_no: quote_no || null,
   };
 }

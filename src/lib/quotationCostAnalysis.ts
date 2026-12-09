@@ -1,4 +1,5 @@
 import type { PitchingExpenseItem } from '../data/pitchingData';
+import { isQuoteSyncMeta, isRecurringQuoteIncomeNote } from './quoteEsign';
 import { LABOUR_COST_LABEL } from './clientProjectLabour';
 import {
   computeGp,
@@ -83,10 +84,11 @@ export function costLabelKey(name: string | null | undefined): string {
 }
 
 export function groupCostAmounts(
-  items: Array<{ name?: string | null; amount: number | string | null | undefined }>,
+  items: Array<{ name?: string | null; amount: number | string | null | undefined; notes?: string | null; quote_ref?: string | null; id?: string }>,
 ): CostAmountItem[] {
   const map = new Map<string, CostAmountItem>();
   for (const item of items) {
+    if (isRecurringQuoteIncomeNote(item) || isQuoteSyncMeta(item)) continue;
     const amount = toMoneyAmount(item.amount);
     if (amount === 0) continue;
     const name = normalizeCostLabel(item.name);

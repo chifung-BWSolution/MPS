@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { register } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ANNUAL_FEES_REMINDER_SUBJECT } from '../src/lib/annualFeeReminder.ts';
 import { DEFAULT_RECEIVABLES_ALERT_RECIPIENTS } from '../src/lib/receivablesAlert.ts';
-import { buildSystemNotificationCatalog } from '../src/lib/systemNotifications.ts';
+
+await register('./node-src-alias.mjs', import.meta.url);
+const { buildSystemNotificationCatalog } = await import('../src/lib/systemNotifications.ts');
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
@@ -21,9 +24,14 @@ assert.deepEqual(docs.map((doc) => doc.id), [
   'inquiry-form-autoresponder',
   'ads-email-alert',
   'readdy-framer-conversion',
+  'quote-customer-signed',
+  'quote-declined',
+  'quote-comment',
+  'quote-share-expiring',
+  'quote-completed',
 ]);
-assert.equal(docs.filter((doc) => doc.kind === 'scheduled').length, 3);
-assert.equal(docs.filter((doc) => doc.kind === 'manual').length, 5);
+assert.equal(docs.filter((doc) => doc.kind === 'scheduled').length, 4);
+assert.equal(docs.filter((doc) => doc.kind === 'manual').length, 9);
 
 const annual = byId.get('annual-fees-reminder');
 assert.ok(annual);

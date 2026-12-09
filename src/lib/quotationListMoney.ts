@@ -1,4 +1,5 @@
 import type { PitchingExpenseItem } from '../data/pitchingData';
+import { isQuoteSyncMeta, isRecurringQuoteIncomeNote } from './quoteEsign';
 import { labourCost, roundHours, toHours } from './clientProjectLabour';
 import { formatMoneyAmount } from './formatMoney';
 
@@ -62,10 +63,15 @@ export function computeGp(income: number, expense: number): number {
 }
 
 export function sumEstimatedExpenses(
-  expenses: Array<Pick<PitchingExpenseItem, 'amount'>> | null | undefined,
+  expenses: Array<Pick<PitchingExpenseItem, 'amount'> & { notes?: string | null; quote_ref?: string | null; id?: string }> | null | undefined,
 ): number {
   if (!expenses?.length) return 0;
-  return roundMoney(expenses.reduce((sum, item) => sum + toMoneyAmount(item.amount), 0));
+  return roundMoney(
+    expenses.reduce((sum, item) => {
+      if (isRecurringQuoteIncomeNote(item) || isQuoteSyncMeta(item)) return sum;
+      return sum + toMoneyAmount(item.amount);
+    }, 0),
+  );
 }
 
 export function estimatedMoneyFor(record: {

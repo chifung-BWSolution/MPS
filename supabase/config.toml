@@ -171,6 +171,12 @@ verify_jwt = false
 [functions.quote-studio]
 verify_jwt = false
 
+# Public quote links. Anonymous customers call this with the anon key.
+# Staff actions inside the function still require a user JWT.
+# verify_jwt stays false because user JWTs are ES256 and the gateway checks HS256.
+[functions.quote-public]
+verify_jwt = false
+
 # Video prompt writer (tools center): storyboard prompts and Cantonese VO tags.
 # User JWT is ES256 while the gateway checks HS256, so verify_jwt stays false.
 # The function calls requireActor() and rejects the anon key. It does not accept

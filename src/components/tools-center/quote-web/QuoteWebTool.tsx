@@ -106,6 +106,10 @@ function QuoteWebToolContent() {
           categories={galleryState.categories}
           onClose={() => setEditing(null)}
           onSave={saveQuote}
+          onReplaced={(next) => {
+            setEditing(next);
+            void state.reload();
+          }}
         />
       ) : (
         <>

@@ -27,6 +27,11 @@ export async function exportQuotePdf(root: HTMLElement, filename: string): Promi
   pdf.save(filename);
 }
 
+export async function eventQuotePdfBlob(root: HTMLElement): Promise<Blob> {
+  const pdf = await buildQuotePdf(root);
+  return pdf.output('blob');
+}
+
 /** 匯出整份報價預覽為 PNG／JPG（隱藏未填提示） */
 export async function exportQuoteImage(
   root: HTMLElement,

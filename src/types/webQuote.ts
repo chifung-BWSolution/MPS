@@ -22,6 +22,12 @@ export interface WebQuoteItem {
   /** 每行一個細項，換行分隔（與原版 bullets 相同） */
   bullets: string;
   price: number;
+  /** 內部預估成本，不會出現在客戶頁或 PDF。 */
+  cost?: number;
+  /** 對客可見的技術規格。 */
+  spec_note?: string;
+  /** 內部工時或備註，客戶頁不可見。 */
+  internal_note?: string;
 }
 
 export interface WebQuoteForm {
@@ -66,6 +72,14 @@ export interface WebQuote {
   quote_date: string;
   form: WebQuoteForm;
   items: WebQuoteItem[];
+  status?: string;
+  version?: number;
+  supersedes_id?: string | null;
+  project_id?: string | null;
+  invoice_no?: string | null;
+  receipt_no?: string | null;
+  invoice_trigger?: string | null;
+  declined_reason?: string | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -79,6 +93,14 @@ export interface WebQuoteRow {
   monthly: number | string | null;
   quote_date: string | null;
   payload: unknown;
+  status?: string | null;
+  version?: number | null;
+  supersedes_id?: string | null;
+  project_id?: string | null;
+  invoice_no?: string | null;
+  receipt_no?: string | null;
+  invoice_trigger?: string | null;
+  declined_reason?: string | null;
   created_at: string;
   updated_at: string;
 }

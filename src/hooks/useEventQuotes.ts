@@ -12,11 +12,14 @@ import {
   eventQuoteToRow,
   normalizeEventQuote,
 } from '@/lib/eventQuote';
+import { isMissingQuoteColumn, legacyEventWrite } from '@/lib/quoteEsignApi';
 import { quoteToolErrorMessage } from '@/lib/quoteToolErrors';
 import type { EventQuote, EventQuoteRow } from '@/types/eventQuote';
 
 const COLUMNS =
   'id,customer_name,phone,quote_date,pm,title,event_date,event_venue,currency,payload,status,created_at,updated_at';
+const FULL_COLUMNS =
+  `${COLUMNS},version,supersedes_id,project_id,invoice_no,receipt_no,invoice_trigger,declined_reason,quote_no`;
 const LIST_LIMIT = 200;
 
 export function useEventQuotes() {
@@ -28,11 +31,20 @@ export function useEventQuotes() {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const { data, error: queryError } = await supabase
+    let { data, error: queryError } = await supabase
       .from('event_quotes')
-      .select(COLUMNS)
+      .select(FULL_COLUMNS)
       .order('updated_at', { ascending: false })
       .limit(LIST_LIMIT);
+    if (queryError && isMissingQuoteColumn(queryError)) {
+      const fallback = await supabase
+        .from('event_quotes')
+        .select(COLUMNS)
+        .order('updated_at', { ascending: false })
+        .limit(LIST_LIMIT);
+      data = fallback.data as typeof data;
+      queryError = fallback.error;
+    }
 
     if (queryError) {
       const info = quoteToolErrorMessage(queryError);
@@ -58,11 +70,12 @@ export function useEventQuotes() {
 
   const createQuote = useCallback(
     async (input: EventQuote): Promise<EventQuote> => {
-      const { data, error: insertError } = await supabase
-        .from('event_quotes')
-        .insert(eventQuoteToRow(input))
-        .select(COLUMNS)
-        .single();
+      const row = eventQuoteToRow(input);
+      let inserted = await supabase.from('event_quotes').insert(row).select(FULL_COLUMNS).single();
+      if (inserted.error && isMissingQuoteColumn(inserted.error)) {
+        inserted = await supabase.from('event_quotes').insert(legacyEventWrite(row)).select(COLUMNS).single() as typeof inserted;
+      }
+      const { data, error: insertError } = inserted;
       if (insertError || !data) return fail(insertError || new Error('新增報價單失敗'));
       const saved = eventQuoteFromRow(data as EventQuoteRow);
       setQuotes((prev) => [saved, ...prev.filter((item) => item.id !== saved.id)]);
@@ -74,12 +87,17 @@ export function useEventQuotes() {
   const updateQuote = useCallback(
     async (input: EventQuote): Promise<EventQuote> => {
       if (!input.id) throw new Error('缺少報價單 ID，無法更新');
-      const { data, error: updateError } = await supabase
-        .from('event_quotes')
-        .update(eventQuoteToRow(input))
-        .eq('id', input.id)
-        .select(COLUMNS)
-        .single();
+      const row = eventQuoteToRow(input);
+      let updated = await supabase.from('event_quotes').update(row).eq('id', input.id).select(FULL_COLUMNS).single();
+      if (updated.error && isMissingQuoteColumn(updated.error)) {
+        updated = await supabase
+          .from('event_quotes')
+          .update(legacyEventWrite(row))
+          .eq('id', input.id)
+          .select(COLUMNS)
+          .single() as typeof updated;
+      }
+      const { data, error: updateError } = updated;
       if (updateError || !data) return fail(updateError || new Error('更新報價單失敗'));
       const saved = eventQuoteFromRow(data as EventQuoteRow);
       setQuotes((prev) => [saved, ...prev.filter((item) => item.id !== saved.id)]);
@@ -107,9 +125,19 @@ export function useEventQuotes() {
         id: undefined,
         created_at: undefined,
         updated_at: undefined,
+        status: 'draft',
         title: `${source.title || '未命名報價'}（副本）`,
       });
-      return createQuote(copy);
+      return createQuote({
+        ...copy,
+        version: 1,
+        supersedes_id: null,
+        project_id: null,
+        invoice_no: null,
+        receipt_no: null,
+        declined_reason: null,
+        quote_no: null,
+      });
     },
     [createQuote],
   );

@@ -8,6 +8,7 @@ import {
   QuoteMissingValue,
   QuoteMissingWrap,
 } from '../quote-shared/QuoteMissingMark';
+import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
 
 const lines = (s: string) => (s || '').split('\n').filter((x) => x.trim());
 
@@ -22,6 +23,7 @@ interface Props {
   items: WebQuoteItem[];
   appendixImages?: QuoteGalleryImage[];
   categories?: QuoteImageCategory[];
+  overlay?: QuotePreviewOverlay;
 }
 
 /**
@@ -29,7 +31,7 @@ interface Props {
  * 這個 DOM 同時餵給 html2canvas 與 A4 分頁預覽，任何樣式改動都會令 PDF 走樣。
  */
 export const WebQuotePreview = forwardRef<HTMLDivElement, Props>(function WebQuotePreview(
-  { form: f0, items, appendixImages = [], categories = [] },
+  { form: f0, items, appendixImages = [], categories = [], overlay },
   ref,
 ) {
   const form = { ...defaultTerms(f0.type), ...f0 };
@@ -92,7 +94,7 @@ export const WebQuotePreview = forwardRef<HTMLDivElement, Props>(function WebQuo
             ['Contact:', <QuoteMissingValue value={form.contact} block />],
             ['Project Management:', <QuoteMissingValue value={form.pm} block />],
             ['', null],
-            [docNoLabel, <QuoteMissingValue value={form.no} block />],
+            [docNoLabel, <QuoteMissingValue value={overlay?.documentNo || form.no} block />],
           ] as Array<[string, ReactNode]>).map(([key, value], index) => (
             <Fragment key={`cell-${index}`}>
               <span style={{ color: navy }}>{key}</span>
@@ -132,6 +134,7 @@ export const WebQuotePreview = forwardRef<HTMLDivElement, Props>(function WebQuo
                     {bullets.length > 0
                       ? bullets.map((bullet, bulletIndex) => <div key={bulletIndex}>• {bullet.replace(/^[•\-]\s*/, '')}</div>)
                       : <div className="mt-1"><QuoteMissingTape block /></div>}
+                    {item.spec_note ? <div className="mt-1 text-[11px]">{item.spec_note}</div> : null}
                   </td>
                   <td className="p-2 text-center font-bold">
                     <QuoteMissingWrap
@@ -218,8 +221,20 @@ export const WebQuotePreview = forwardRef<HTMLDivElement, Props>(function WebQuo
         )}
 
         <div data-pdf-block className="grid grid-cols-2 gap-10 mt-10">
-          {[['BW Solution Limited', form.pm, dateText], [form.client, '', '']].map(([company, name, date], index) => (
-            <div key={index}><p>同意及確認：</p><p className="font-bold"><QuoteMissingWrap blank={!company} block>{company}</QuoteMissingWrap></p><div className="border-b border-stone-800 h-16 mb-3 relative">{index === 0 && form.stamp && <img src="/images/quotes/bw-web-stamp.png" alt="Company stamp" className="absolute left-16 -top-6 w-28 h-28 mix-blend-multiply" />}</div><p>授權簽名及公司蓋章</p><p>姓名：{name}</p><p>日期：{date}</p></div>
+          {[['BW Solution Limited', form.pm, dateText], [form.client, overlay?.customerName || '', overlay?.signedAt ? new Date(overlay.signedAt).toLocaleDateString('zh-HK') : '']].map(([company, name, date], index) => (
+            <div key={index}>
+              <p>同意及確認：</p>
+              <p className="font-bold"><QuoteMissingWrap blank={!company} block>{company}</QuoteMissingWrap></p>
+              <div className="border-b border-stone-800 h-16 mb-3 relative">
+                {index === 0 && (form.stamp || overlay?.companyStamped) && <img src="/images/quotes/bw-web-stamp.png" alt="Company stamp" className="absolute left-16 -top-6 w-28 h-28 mix-blend-multiply" />}
+                {index === 1 && overlay?.customerImageUrl && (
+                  <img src={overlay.customerImageUrl} alt="客戶簽名" className="absolute left-1/2 -translate-x-1/2 -top-2 max-h-14 max-w-[70%] object-contain" />
+                )}
+              </div>
+              <p>授權簽名及公司蓋章</p>
+              <p>姓名：{name}{index === 1 && overlay?.customerTitle ? `（${overlay.customerTitle}）` : ''}</p>
+              <p>日期：{date}</p>
+            </div>
           ))}
         </div>
       </div>

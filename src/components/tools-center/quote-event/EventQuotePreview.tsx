@@ -12,6 +12,7 @@ import {
   QuoteMissingValue,
   QuoteMissingWrap,
 } from '../quote-shared/QuoteMissingMark';
+import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
 
 const sans = { fontFamily: 'Arial, "PingFang HK", "Microsoft JhengHei", sans-serif' };
 
@@ -20,6 +21,7 @@ interface Props {
   images: QuoteGalleryImage[];
   categories: QuoteImageCategory[];
   docType?: EventDocType;
+  overlay?: QuotePreviewOverlay;
 }
 
 /**
@@ -27,7 +29,7 @@ interface Props {
  * 這個 DOM 直接餵給 html2canvas 生成 PDF，任何樣式改動都會令 PDF 走樣。
  */
 export const EventQuotePreview = forwardRef<HTMLDivElement, Props>(function EventQuotePreview(
-  { q, images, categories, docType = 'quotation' },
+  { q, images, categories, docType = 'quotation', overlay },
   ref,
 ) {
   const catName = (id: string | null) =>
@@ -61,6 +63,7 @@ export const EventQuotePreview = forwardRef<HTMLDivElement, Props>(function Even
         <div className="text-right">
           <p className="text-[19px] font-bold">{headerTitle}</p>
           <p className="text-[11px] mt-1">公關活動｜企業酒會｜開業儀式｜發佈會</p>
+          {overlay?.documentNo ? <p className="text-[11px] mt-1">{overlay.documentNo}</p> : null}
         </div>
       </div>
 
@@ -107,7 +110,7 @@ export const EventQuotePreview = forwardRef<HTMLDivElement, Props>(function Even
             <EventPreviewItemsTable q={q} optional docType={docType} />
           </div>
         )}
-        <EventPreviewTerms q={q} docType={docType} />
+        <EventPreviewTerms q={{ ...q, show_stamp: q.show_stamp || overlay?.companyStamped === true }} docType={docType} overlay={overlay} />
         {appendix.length > 0 && (
           <div className="pt-8">
             <p data-block className="text-[12px] font-bold underline pb-3">過往案例：</p>

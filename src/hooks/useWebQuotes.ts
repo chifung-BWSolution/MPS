@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { isMissingQuoteColumn, legacyWebWrite } from '@/lib/quoteEsignApi';
 import { quoteToolErrorMessage } from '@/lib/quoteToolErrors';
 import {
   isUniqueViolation,
@@ -13,6 +14,8 @@ import type { WebQuote, WebQuoteRow } from '@/types/webQuote';
 
 const COLUMNS =
   'id,no,client,type,total,monthly,quote_date,payload,created_at,updated_at';
+const FULL_COLUMNS =
+  `${COLUMNS},status,version,supersedes_id,project_id,invoice_no,receipt_no,invoice_trigger,declined_reason`;
 const LIST_LIMIT = 200;
 
 export function useWebQuotes() {
@@ -24,11 +27,20 @@ export function useWebQuotes() {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const { data, error: queryError } = await supabase
+    let { data, error: queryError } = await supabase
       .from('web_quotes')
-      .select(COLUMNS)
+      .select(FULL_COLUMNS)
       .order('updated_at', { ascending: false })
       .limit(LIST_LIMIT);
+    if (queryError && isMissingQuoteColumn(queryError)) {
+      const fallback = await supabase
+        .from('web_quotes')
+        .select(COLUMNS)
+        .order('updated_at', { ascending: false })
+        .limit(LIST_LIMIT);
+      data = fallback.data as typeof data;
+      queryError = fallback.error;
+    }
 
     if (queryError) {
       const info = quoteToolErrorMessage(queryError);
@@ -54,11 +66,12 @@ export function useWebQuotes() {
 
   const createQuote = useCallback(
     async (input: WebQuote): Promise<WebQuote> => {
-      const { data, error: insertError } = await supabase
-        .from('web_quotes')
-        .insert(webQuoteToRow(input))
-        .select(COLUMNS)
-        .single();
+      const row = webQuoteToRow(input);
+      let inserted = await supabase.from('web_quotes').insert(row).select(FULL_COLUMNS).single();
+      if (inserted.error && isMissingQuoteColumn(inserted.error)) {
+        inserted = await supabase.from('web_quotes').insert(legacyWebWrite(row)).select(COLUMNS).single() as typeof inserted;
+      }
+      const { data, error: insertError } = inserted;
       if (insertError && isUniqueViolation(insertError)) {
         const conflict = new Error('報價編號已存在') as Error & { code?: string };
         conflict.code = '23505';
@@ -75,12 +88,12 @@ export function useWebQuotes() {
   const updateQuote = useCallback(
     async (input: WebQuote): Promise<WebQuote> => {
       if (!input.id) throw new Error('缺少報價單 ID，無法更新');
-      const { data, error: updateError } = await supabase
-        .from('web_quotes')
-        .update(webQuoteToRow(input))
-        .eq('id', input.id)
-        .select(COLUMNS)
-        .single();
+      const row = webQuoteToRow(input);
+      let updated = await supabase.from('web_quotes').update(row).eq('id', input.id).select(FULL_COLUMNS).single();
+      if (updated.error && isMissingQuoteColumn(updated.error)) {
+        updated = await supabase.from('web_quotes').update(legacyWebWrite(row)).eq('id', input.id).select(COLUMNS).single() as typeof updated;
+      }
+      const { data, error: updateError } = updated;
       if (updateError && isUniqueViolation(updateError)) {
         throw new Error('報價編號已存在，請改用其他編號');
       }

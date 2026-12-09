@@ -17,6 +17,7 @@ import { CurrencyPicker, StoredHkdHint } from '@/components/ui/currency-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PITCHING_CURRENCY, type PitchingExpenseItem } from '@/data/pitchingData';
+import { isQuoteSyncMeta, isRecurringQuoteIncomeNote, quoteMarginTone, quoteToolHash } from '@/lib/quoteEsign';
 import {
   DEFAULT_CURRENCY,
   convertMoneyInput,
@@ -32,7 +33,16 @@ function parseDraftAmount(raw: string): number | undefined {
 }
 
 function totalExpenses(expenses: PitchingExpenseItem[]) {
-  return expenses.reduce((sum, item) => sum + item.amount, 0);
+  return expenses.reduce((sum, item) => {
+    if (isQuoteSyncMeta(item) || isRecurringQuoteIncomeNote(item)) return sum;
+    return sum + item.amount;
+  }, 0);
+}
+
+function quoteKindFromRef(quoteRef?: string): 'event' | 'web' | null {
+  if (quoteRef?.startsWith('event:')) return 'event';
+  if (quoteRef?.startsWith('web:')) return 'web';
+  return null;
 }
 
 export function PitchingBudgetTab({
@@ -64,7 +74,9 @@ export function PitchingBudgetTab({
   const grossProfit = Math.max(incomeValue - expenseTotal, 0);
   const marginPercent = incomeValue > 0 ? (grossProfit / incomeValue) * 100 : 0;
   const expenseRatio = incomeValue > 0 ? (expenseTotal / incomeValue) * 100 : 0;
-  const isHealthy = marginPercent >= 30;
+  const marginTone = quoteMarginTone(marginPercent);
+  const isHealthy = marginTone === 'high';
+  const shownExpenses = expenses.filter((item) => !isQuoteSyncMeta(item));
 
   const pieData = useMemo(() => {
     if (incomeValue <= 0) return [];
@@ -111,6 +123,7 @@ export function PitchingBudgetTab({
           amount: toHkd(parsed, expenseDraft.currency),
           currency: PITCHING_CURRENCY,
           notes: expenseDraft.notes.trim() || undefined,
+          source: 'manual',
         },
       ],
     });
@@ -121,7 +134,7 @@ export function PitchingBudgetTab({
   };
 
   const removeExpense = async (id: string) => {
-    await onPersist({ estimatedExpenses: expenses.filter((item) => item.id !== id) });
+    await onPersist({ estimatedExpenses: expenses.filter((item) => item.id !== id || isQuoteSyncMeta(item)) });
   };
 
   return (
@@ -162,7 +175,7 @@ export function PitchingBudgetTab({
               <div className="flex items-center gap-2">
                 <h3 className="text-[14px] font-semibold">預計支出 Estimated Expense</h3>
                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                  {expenses.length} 項
+                  {shownExpenses.length} 項
                 </span>
               </div>
             </div>
@@ -176,7 +189,7 @@ export function PitchingBudgetTab({
             </button>
           </div>
 
-          {expenses.length === 0 ? (
+          {shownExpenses.length === 0 ? (
             <div className="py-10 text-center">
               <div className="w-12 h-12 rounded-full bg-muted/50 flex items-center justify-center mx-auto mb-3">
                 <DollarSign size={20} className="text-muted-foreground/60" />
@@ -188,13 +201,26 @@ export function PitchingBudgetTab({
             </div>
           ) : (
             <div className="space-y-2">
-              {expenses.map((item) => (
+              {shownExpenses.map((item) => (
                 <div
                   key={item.id}
                   className="flex items-center justify-between gap-3 rounded-md border border-border/60 px-3 py-2.5"
                 >
                   <div className="min-w-0">
-                    <p className="text-[13px] font-medium truncate">{item.name}</p>
+                    <p className="text-[13px] font-medium truncate">
+                      {item.name}
+                      {item.source === 'quote' && (
+                        <a
+                          href={quoteToolHash(quoteKindFromRef(item.quote_ref) || 'event')}
+                          className="ml-2 text-[11px] text-teal-700"
+                        >
+                          報價
+                        </a>
+                      )}
+                      {isRecurringQuoteIncomeNote(item) && (
+                        <span className="ml-2 text-[11px] text-slate-500">月費備註</span>
+                      )}
+                    </p>
                     {item.notes && (
                       <p className="text-[11px] text-muted-foreground truncate mt-0.5">{item.notes}</p>
                     )}
@@ -247,9 +273,9 @@ export function PitchingBudgetTab({
             />
           </div>
           {incomeValue > 0 && (
-            <p className={cn('text-[12px] flex items-center gap-1', isHealthy ? 'text-emerald-600' : 'text-amber-600')}>
+            <p className={cn('text-[12px] flex items-center gap-1', marginTone === 'high' ? 'text-emerald-600' : marginTone === 'low' ? 'text-amber-600' : 'text-slate-500')}>
               <CheckCircle2 size={13} />
-              {isHealthy ? '健康水平' : '毛利偏低'}
+              {marginTone === 'high' ? '健康水平（40% 或以上）' : marginTone === 'low' ? '毛利偏低（低於 30%）' : '一般水平'}
             </p>
           )}
           <div className="mt-4 pt-3 border-t border-border/60 space-y-1 text-[12px]">

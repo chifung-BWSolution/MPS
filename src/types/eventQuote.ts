@@ -50,6 +50,14 @@ export interface EventQuote {
   payment_method: string;
   show_stamp: boolean;
   status?: string;
+  version?: number;
+  supersedes_id?: string | null;
+  project_id?: string | null;
+  invoice_no?: string | null;
+  receipt_no?: string | null;
+  invoice_trigger?: string | null;
+  declined_reason?: string | null;
+  quote_no?: string | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -67,6 +75,14 @@ export interface EventQuoteRow {
   currency: string | null;
   payload: unknown;
   status: string | null;
+  version?: number | null;
+  supersedes_id?: string | null;
+  project_id?: string | null;
+  invoice_no?: string | null;
+  receipt_no?: string | null;
+  invoice_trigger?: string | null;
+  declined_reason?: string | null;
+  quote_no?: string | null;
   created_at: string;
   updated_at: string;
 }

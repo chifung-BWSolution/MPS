@@ -1,9 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Loader2, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Input } from '@/components/ui/input';
+import { isPayloadLocked, normalizeQuoteStatus } from '@/lib/quoteEsign';
+import { fetchUnreadCounts } from '@/lib/quoteEsignApi';
 import { PROJECT_TYPES, fmt } from '@/lib/webQuoteTemplates';
 import type { WebQuote } from '@/types/webQuote';
+import { QuoteStatusBadge } from '../quote-shared/QuoteStatusBadge';
 import { QuoteConfirmDialog } from '../quote-shared/QuoteConfirmDialog';
 import { QuoteMissingSchema } from '../quote-shared/QuoteMissingSchema';
 
@@ -25,15 +28,26 @@ export function WebQuoteList({
   onDelete,
 }: Props) {
   const [search, setSearch] = useState('');
+  const [showHistory, setShowHistory] = useState(false);
+  const [unread, setUnread] = useState<Record<string, number>>({});
   const [deleting, setDeleting] = useState<WebQuote | null>(null);
+
+  useEffect(() => {
+    void fetchUnreadCounts('web').then(setUnread);
+  }, [quotes]);
+
+  const visible = useMemo(
+    () => (showHistory ? quotes : quotes.filter((quote) => normalizeQuoteStatus(quote.status) !== 'superseded')),
+    [quotes, showHistory],
+  );
 
   const filtered = useMemo(() => {
     const keyword = search.trim().toLowerCase();
-    if (!keyword) return quotes;
-    return quotes.filter((quote) =>
+    if (!keyword) return visible;
+    return visible.filter((quote) =>
       [quote.client, quote.no].some((value) => String(value || '').toLowerCase().includes(keyword)),
     );
-  }, [quotes, search]);
+  }, [visible, search]);
 
   const handleDelete = async () => {
     if (!deleting?.id) return;
@@ -50,6 +64,7 @@ export function WebQuoteList({
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
       <div className="relative w-full max-w-sm">
         <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <Input
@@ -58,6 +73,10 @@ export function WebQuoteList({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
+      </div>
+        <button type="button" className="text-xs text-slate-500 underline" onClick={() => setShowHistory((value) => !value)}>
+          {showHistory ? '隱藏已取代版本' : '顯示已取代版本'}
+        </button>
       </div>
 
       {error && <p className="text-sm text-destructive">{error}</p>}
@@ -79,7 +98,7 @@ export function WebQuoteList({
                 onClick={() => onOpen(quote)}
                 className="flex-1 min-w-0 grid grid-cols-2 md:grid-cols-[120px_1fr_160px_130px_110px] gap-3 items-center text-sm text-left"
               >
-                <span className="font-mono text-slate-500">{quote.no}</span>
+                <span className="font-mono text-slate-500">{quote.no} · v{quote.version || 1}</span>
                 <span className="font-semibold text-[#0d1a2d] truncate">
                   {quote.client || '（未填客戶）'}
                 </span>
@@ -87,8 +106,15 @@ export function WebQuoteList({
                   {PROJECT_TYPES[quote.type]?.label || quote.type}
                 </span>
                 <span className="md:text-right tabular-nums">{fmt(quote.total)}</span>
-                <span className="md:text-right text-muted-foreground">{quote.quote_date || quote.form.date}</span>
+                <span className="md:text-right text-muted-foreground flex items-center justify-end gap-2">
+                  <QuoteStatusBadge status={quote.status} />
+                  {quote.id && unread[quote.id] ? (
+                    <span className="rounded-full bg-rose-600 px-1.5 text-[10px] text-white">{unread[quote.id]}</span>
+                  ) : null}
+                  {quote.quote_date || quote.form.date}
+                </span>
               </button>
+              {!isPayloadLocked(normalizeQuoteStatus(quote.status)) && (
               <button
                 type="button"
                 onClick={() => setDeleting(quote)}
@@ -97,6 +123,7 @@ export function WebQuoteList({
               >
                 <Trash2 className="w-4 h-4" />
               </button>
+              )}
             </div>
           ))}
         </div>

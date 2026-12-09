@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { resolveEventStampKind } from '@/lib/quoteEsign';
 
 const BW_SRC = '/images/quotes/bw-event-stamp.png';
 const BRANDING_SRC = '/images/quotes/branding-stamp.png';
@@ -13,7 +14,7 @@ interface Props {
  * BW 的來源圖是一整塊簽署區，原版用 canvas 裁出公章；這裡保留相同比例與裁切。
  */
 export function StampImage({ company, className }: Props) {
-  const branding = /branding works/i.test(company || '');
+  const branding = resolveEventStampKind(company) === 'branding';
   const [url, setUrl] = useState('');
 
   useEffect(() => {

@@ -92,6 +92,10 @@ function QuoteEventToolContent() {
           categories={galleryState.categories}
           onClose={() => setEditing(null)}
           onSave={saveQuote}
+          onReplaced={(next) => {
+            setEditing(next);
+            void quotesState.reload();
+          }}
         />
       ) : (
         <>
