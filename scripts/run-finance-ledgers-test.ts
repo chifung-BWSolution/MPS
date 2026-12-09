@@ -50,14 +50,14 @@ assert.match(app, /id: 'annual-fees',\s*label: '年度收費'/);
 
 const financeMenu = app.match(/id: 'finance',[\s\S]*?subMenus: \[([\s\S]*?)\],\s*\},/);
 assert.ok(financeMenu);
-assert.match(financeMenu[1], /^\s*\{\s*id: 'bv-allocation'/);
+assert.match(financeMenu[1], /^\s*\{\s*id: 'receivables',\s*label: '應收未收',\s*section: '應收與收入' \}/);
 assert.match(financeMenu[1], /bv-allocation/);
 assert.match(financeMenu[1], /due-soon/);
 assert.match(financeMenu[1], /receivables/);
 assert.match(financeMenu[1], /payables/);
 assert.match(financeMenu[1], /bad-debts/);
 assert.match(financeMenu[1], /recurring/);
-assert.match(financeMenu[1], /id: 'recurring'[\s\S]*id: 'annual-fees',\s*label: '年度收費'\s*\},?\s*$/);
+assert.match(financeMenu[1], /id: 'bv-allocation',\s*label: 'BV 分配',\s*section: '業績核算'\s*\},?\s*$/);
 assert.doesNotMatch(financeMenu[1], /invoices/);
 assert.doesNotMatch(financeMenu[1], /payments/);
 assert.doesNotMatch(financeMenu[1], /by-company/);

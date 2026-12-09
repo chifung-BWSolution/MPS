@@ -28,7 +28,7 @@ assert.match(hook, /EXPENSE_RELATED_TYPE_PROJECT/);
 assert.match(hook, /supplier_id, related_id, billed_amount/);
 assert.match(hook, /aggregateSupplierExpenseStats/);
 
-const page = read('src/components/supplier/WebPageSupplierModule.tsx');
+const page = read('src/components/finance/supplier/WebPageSupplierModule.tsx');
 assert.match(page, /登入方式<\/th>\s*<th[^>]*>項目數<\/th>\s*<th[^>]*>合作金額<\/th>/);
 assert.match(page, /useSupplierExpenseStats/);
 assert.match(page, /projectCount/);

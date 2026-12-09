@@ -9,7 +9,7 @@ import { applyLocationHash, buildSameOriginHref, installAppNavGestureListener } 
 export interface SubMenuItem {
   id: string;
   label: string;
-  /** Optional sidebar section heading (Traditional Chinese) */
+  /** 排序用的分組名稱；側欄已改單層，不再渲染成分組標題。 */
   section?: string;
   /** Keep the route, but omit the item from the sidebar. */
   hidden?: boolean;
@@ -37,8 +37,6 @@ export function resolveSubModule(module: string, sub?: string): string {
   if (module === 'marketing' && (sub === 'google-ads-sync' || sub === 'facebook-ads-sync')) {
     return 'ads-data-sync';
   }
-  // Legacy alias: 網頁供應商 → 供應商管理
-  if (module === 'supplier' && sub === 'web-suppliers') return 'suppliers';
   const match = menuItem?.subMenus.find((item) => item.id === sub && !item.linkTo);
   if (!match || match.retired) return defaultSub;
   return sub;
@@ -54,9 +52,35 @@ function preservedHashQuery(module: string, sub: string | undefined, query: stri
 
 /** Resolve module + submenu, including hashes that moved to another top-level item. */
 export function resolveRoute(module: string, sub?: string): { module: string; subModule: string } {
+  // 平面設計 removed: 頁面已刪除，舊網址落在行銷管理首頁。
+  if (module === 'graphic-design') {
+    return { module: 'marketing', subModule: resolveSubModule('marketing') };
+  }
   // Legacy: 平面設計 was under 行銷管理 (#marketing/graphic-design)
   if (module === 'marketing' && sub === 'graphic-design') {
-    return { module: 'graphic-design', subModule: resolveSubModule('graphic-design') };
+    return { module: 'marketing', subModule: resolveSubModule('marketing') };
+  }
+  // 供應管理 retired: both pages moved under 會計財務.
+  if (module === 'supplier') {
+    return {
+      module: 'finance',
+      subModule: sub === 'supplier-types' ? 'supplier-types' : 'suppliers',
+    };
+  }
+  // Removed: mock 報表模組. Live analysis lives in 工作匯報 → 匯報統計.
+  if (module === 'report') {
+    return { module: 'day-report', subModule: 'team-view' };
+  }
+  // Removed: mock 文章模組. Tools live in 工具中心 總覽.
+  if (module === 'articles') {
+    return { module: 'tools-center', subModule: 'home' };
+  }
+  // 專案策劃 retired: only 項目詳情 survives, under 工作首頁.
+  if (module === 'project') {
+    return {
+      module: 'dashboard',
+      subModule: sub === 'detail' ? 'project-detail' : resolveSubModule('dashboard'),
+    };
   }
   // Removed: 規劃中心 was a mock-only module
   if (module === 'planning-center') {
@@ -112,8 +136,6 @@ export interface MainMenuItem {
   id: string;
   label: string;
   subMenus: SubMenuItem[];
-  /** Render `section` values as collapsible first-level menus in the sidebar. */
-  collapsibleSections?: boolean;
   /** Submenu used when navigating to the module without a submodule. */
   defaultSub?: string;
   /** 下架：頂部導覽不顯示，舊網址改回工作首頁。 */
@@ -121,18 +143,19 @@ export interface MainMenuItem {
 }
 
 const quotationSectionSubMenus: SubMenuItem[] = [
-  { id: 'asana-pending', label: 'Asana 待匯入' },
-  { id: 'pitching', label: 'Pitching' },
-  { id: 'projects', label: 'Project' },
-  { id: 'list', label: '報價單列表' },
-  { id: 'clients', label: '客戶列表' },
-  { id: 'important-dates', label: '重要日子' },
+  { id: 'asana-pending', label: 'Asana 待匯入', section: '項目跟進' },
+  { id: 'pitching', label: 'Pitching', section: '項目跟進' },
+  { id: 'projects', label: 'Project', section: '項目跟進' },
+  { id: 'clients', label: '客戶列表', section: '項目跟進' },
+  { id: 'important-dates', label: '重要日子', section: '項目跟進' },
+  { id: 'list', label: '報價單列表', section: '報價與財務' },
   {
     id: 'project-ar',
     label: '項目AR收款',
+    section: '報價與財務',
     linkTo: { module: 'finance', subModule: 'receivables' },
   },
-  { id: 'bv-allocation', label: 'BV 分配' },
+  { id: 'bv-allocation', label: 'BV 分配', section: '報價與財務' },
   { id: 'doc-types', label: '文件類型', section: '設置' },
   { id: 'project-types', label: '項目類型', section: '設置' },
 ];
@@ -144,6 +167,7 @@ export const mainMenuItems: MainMenuItem[] = [
     subMenus: [
       { id: 'overview', label: '儀表板' },
       { id: 'my-projects', label: '我的項目' },
+      { id: 'project-detail', label: '項目詳情', hidden: true },
     ],
   },
   {
@@ -170,41 +194,29 @@ export const mainMenuItems: MainMenuItem[] = [
     subMenus: quotationSectionSubMenus,
   },
   {
-    id: 'project',
-    label: '專案策劃',
-    retired: true,
-    subMenus: [
-      { id: 'overview', label: '項目總覽' },
-      { id: 'focus', label: '近期焦點' },
-      { id: 'internal', label: '內部焦點項目' },
-      { id: 'client', label: '客戶項目列表' },
-      { id: 'progress', label: '項目進度' },
-    ],
-  },
-  {
     id: 'website',
     label: '網站系統',
     subMenus: [
-      { id: 'list', label: '網站列表' },
-      { id: 'traffic', label: '網站流量' },
-      { id: 'gsc', label: 'Search Console' },
-      { id: 'analytics-connections', label: '分析工具連接' },
-      { id: 'form-settings', label: '表格設定' },
-      { id: 'asana-inquiries', label: 'Asana 查詢', superAdminOnly: true },
-      { id: 'inquiry-stats', label: '查詢統計', superAdminOnly: true },
+      { id: 'list', label: '網站列表', section: '站點與數據' },
+      { id: 'traffic', label: '網站流量', section: '站點與數據' },
+      { id: 'gsc', label: 'Search Console', section: '站點與數據' },
+      { id: 'form-settings', label: '表格設定', section: '查詢與表單' },
+      { id: 'asana-inquiries', label: 'Asana 查詢', section: '查詢與表單', superAdminOnly: true },
+      { id: 'inquiry-stats', label: '查詢統計', section: '查詢與表單', superAdminOnly: true },
+      { id: 'analytics-connections', label: '分析工具連接', section: '連接設定' },
     ],
   },
   {
     id: 'marketing',
     label: '行銷管理',
     subMenus: [
-      { id: 'google-ads', label: 'Google Ads', section: '廣告' },
-      { id: 'facebook-ads', label: 'Facebook Ads', section: '廣告' },
-      { id: 'ads-cost-trend', label: '廣告成本趨勢', section: '廣告' },
-      { id: 'ads-click-trend', label: '廣告點擊趨勢', section: '廣告' },
-      { id: 'ads-comparison', label: '廣告比較圖表', section: '廣告' },
-      { id: 'ads-change-history', label: '廣告變更記錄', section: '廣告' },
-      { id: 'backlink', label: '反向連結 Backlinks', section: '內容' },
+      { id: 'google-ads', label: 'Google Ads', section: '付費廣告' },
+      { id: 'facebook-ads', label: 'Facebook Ads', section: '付費廣告' },
+      { id: 'ads-cost-trend', label: '廣告成本趨勢', section: '付費廣告' },
+      { id: 'ads-click-trend', label: '廣告點擊趨勢', section: '付費廣告' },
+      { id: 'ads-comparison', label: '廣告比較圖表', section: '付費廣告' },
+      { id: 'ads-change-history', label: '廣告變更記錄', section: '付費廣告' },
+      { id: 'backlink', label: '反向連結 Backlinks', section: '內容與設計' },
       { id: 'ads-data-sync', label: '廣告數據同步', section: '設定' },
       { id: 'ads-tags', label: '廣告標籤', section: '設定' },
       { id: 'ads-email-alert', label: '電郵預警通知', section: '設定' },
@@ -244,13 +256,6 @@ export const mainMenuItems: MainMenuItem[] = [
     ],
   },
   {
-    id: 'graphic-design',
-    label: '平面設計',
-    subMenus: [
-      { id: 'list', label: '平面設計' },
-    ],
-  },
-  {
     id: 'talent',
     label: '藝人管理',
     subMenus: [
@@ -260,17 +265,9 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'kol-list', label: '全部KOL', section: 'KOL' },
       { id: 'kol-food', label: '美食KOL', section: 'KOL' },
       { id: 'kol-beauty', label: '美容KOL', section: 'KOL' },
+      { id: 'kol-new-beauty', label: '新美容KOL', section: 'KOL' },
       { id: 'kol-cooperated', label: '已合作KOL', section: 'KOL' },
       { id: 'kol-apply', label: 'KOL申請列表', section: 'KOL' },
-      { id: 'kol-new-beauty', label: '新美容KOL', section: 'KOL' },
-    ],
-  },
-  {
-    id: 'supplier',
-    label: '供應管理',
-    subMenus: [
-      { id: 'suppliers', label: '供應商管理' },
-      { id: 'supplier-types', label: '供應商類型', section: '設置' },
     ],
   },
   {
@@ -315,37 +312,39 @@ export const mainMenuItems: MainMenuItem[] = [
     id: 'finance',
     label: '會計財務',
     subMenus: [
-      { id: 'bv-allocation', label: 'BV 分配' },
-      { id: 'due-soon', label: '即將到期支出' },
-      { id: 'receivables', label: '應收未收' },
-      { id: 'payables', label: '應付未付' },
-      { id: 'bad-debts', label: '壞帳列表' },
-      { id: 'recurring', label: '自動續訂管理' },
-      { id: 'annual-fees', label: '年度收費' },
+      { id: 'receivables', label: '應收未收', section: '應收與收入' },
+      { id: 'annual-fees', label: '年度收費', section: '應收與收入' },
+      { id: 'bad-debts', label: '壞帳列表', section: '應收與收入' },
+      { id: 'due-soon', label: '即將到期支出', section: '應付與支出' },
+      { id: 'payables', label: '應付未付', section: '應付與支出' },
+      { id: 'recurring', label: '自動續訂管理', section: '應付與支出' },
+      { id: 'suppliers', label: '供應商管理', section: '供應商' },
+      { id: 'supplier-types', label: '供應商類型', section: '供應商' },
+      { id: 'bv-allocation', label: 'BV 分配', section: '業績核算' },
     ],
   },
   {
     id: 'settings',
     label: '系統設定',
     subMenus: [
-      { id: 'profile', label: '個人設定' },
-      { id: 'staff-directory', label: '員工列表' },
-      { id: 'companies', label: '公司管理' },
-      { id: 'brands', label: '品牌管理' },
-      { id: 'roles', label: '角色權限' },
-      { id: 'options', label: '選項設定' },
-      { id: 'credit-cards', label: '信用卡管理' },
-      { id: 'quotation-settings', label: '客戶報價設定' },
-      { id: 'terms-conditions', label: '條款及細則管理' },
-      { id: 'users', label: '用戶管理' },
-      { id: 'email-connection', label: '電郵連接' },
-      { id: 'system-notifications', label: '系統通知' },
-      { id: 'login-logs', label: '登入紀錄' },
-      { id: 'system-feedback', label: '意見反饋' },
-      { id: 'ai-usage', label: 'AI 用量統計', adminOnly: true },
-      { id: 'prd', label: 'PRD功能描述', adminOnly: true },
-      { id: 'daily-command-logs', label: '每日指令記錄', adminOnly: true },
-      { id: 'development-cost', label: '開發成本', adminOnly: true },
+      { id: 'profile', label: '個人設定', section: '個人與組織' },
+      { id: 'staff-directory', label: '員工列表', section: '個人與組織', adminOnly: true },
+      { id: 'users', label: '用戶管理', section: '個人與組織', adminOnly: true },
+      { id: 'roles', label: '角色權限', section: '個人與組織', adminOnly: true },
+      { id: 'companies', label: '公司管理', section: '個人與組織', adminOnly: true },
+      { id: 'brands', label: '品牌管理', section: '個人與組織', adminOnly: true },
+      { id: 'quotation-settings', label: '客戶報價設定', section: '業務與財務預設', adminOnly: true },
+      { id: 'terms-conditions', label: '條款及細則管理', section: '業務與財務預設', adminOnly: true },
+      { id: 'credit-cards', label: '信用卡管理', section: '業務與財務預設', adminOnly: true },
+      { id: 'options', label: '選項設定', section: '業務與財務預設', adminOnly: true },
+      { id: 'email-connection', label: '電郵連接', section: '通知與系統紀錄', adminOnly: true },
+      { id: 'system-notifications', label: '系統通知', section: '通知與系統紀錄', adminOnly: true },
+      { id: 'login-logs', label: '登入紀錄', section: '通知與系統紀錄', adminOnly: true },
+      { id: 'system-feedback', label: '意見反饋', section: '通知與系統紀錄', adminOnly: true },
+      { id: 'ai-usage', label: 'AI 用量統計', section: 'AI 與研發治理', adminOnly: true },
+      { id: 'prd', label: 'PRD功能描述', section: 'AI 與研發治理', adminOnly: true },
+      { id: 'daily-command-logs', label: '每日指令記錄', section: 'AI 與研發治理', adminOnly: true },
+      { id: 'development-cost', label: '開發成本', section: 'AI 與研發治理', adminOnly: true },
     ],
   },
 ];

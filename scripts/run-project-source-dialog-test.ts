@@ -3,30 +3,13 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/**
+ * 「專案策劃」於 v4.0 退役：ProjectOverview / ProjectSourceDialog 已刪除，
+ * 只保留 ProjectDetail（搬入 dashboard）。以下仍在線的 Vchannel 表單約定
+ * 必須維持，避免這次導航整理誤刪影片頻道的既有行為。
+ */
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
-
-const overviewSrc = read('src/components/project/ProjectOverview.tsx');
-assert.match(overviewSrc, /ProjectSourceDialog/);
-assert.doesNotMatch(overviewSrc, /relatedType="manual"/);
-assert.doesNotMatch(overviewSrc, /addProject/);
-assert.doesNotMatch(overviewSrc, /function ProjectFormModal/);
-
-const dialogSrc = read('src/components/project/ProjectSourceDialog.tsx');
-assert.match(dialogSrc, /WebsiteFormModal/);
-assert.match(dialogSrc, /PitchingFormModal/);
-assert.match(dialogSrc, /VchannelFormModal/);
-assert.doesNotMatch(dialogSrc, /ProjectVchannelFormModal/);
-assert.match(dialogSrc, /key: 'website'/);
-assert.match(dialogSrc, /key: 'system'/);
-assert.match(dialogSrc, /key: 'quotation_client'/);
-assert.match(dialogSrc, /key: 'vchannel'/);
-assert.match(dialogSrc, /舊自訂項目/);
-assert.doesNotMatch(dialogSrc, /related_type: 'manual'/);
-assert.match(dialogSrc, /addProfile/);
-assert.match(dialogSrc, /addRecord/);
-assert.match(dialogSrc, /syncWebsiteClientProjectLink/);
-assert.match(dialogSrc, /quotationClientProjectId/);
 
 const vchannelSrc = read('src/components/video/VchannelFormModal.tsx');
 assert.match(vchannelSrc, /頻道編號/);
@@ -38,4 +21,4 @@ const listSrc = read('src/components/video/VideoChannelsList.tsx');
 assert.match(listSrc, /VchannelFormModal/);
 assert.doesNotMatch(listSrc, /function ChannelForm/);
 
-console.log('project source dialog: ok');
+console.log('project source dialog (retired) / vchannel form: ok');

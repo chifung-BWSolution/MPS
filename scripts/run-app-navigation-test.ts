@@ -85,7 +85,7 @@ const appContext = read('src/context/AppContext.tsx');
 assert.match(appContext, /installAppNavGestureListener/);
 assert.match(appContext, /applyLocationHash/);
 
-const videoBlock = appContext.slice(appContext.indexOf("id: 'video'"), appContext.indexOf("id: 'graphic-design'"));
+const videoBlock = appContext.slice(appContext.indexOf("id: 'video'"), appContext.indexOf("id: 'talent'"));
 const videoIds = [...videoBlock.matchAll(/id: '([^']+)'/g)].map((match) => match[1]);
 assert.equal(new Set(videoIds).size, videoIds.length, '影片製作側欄 id 不可重複');
 for (const id of ['link-script-storyboard', 'link-ai-video-prompt', 'link-cantonese-vo-prompt']) {

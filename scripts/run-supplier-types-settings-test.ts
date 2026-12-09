@@ -7,13 +7,19 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
 
 const menu = read('src/context/AppContext.tsx');
-assert.match(menu, /id: 'supplier'/);
-assert.match(menu, /id: 'suppliers', label: '供應商管理'/);
-assert.match(menu, /sub === 'web-suppliers'\) return 'suppliers'/);
-assert.match(menu, /id: 'supplier-types'/);
-assert.match(menu, /label: '供應商類型', section: '設置'/);
+// 供應管理已撤出一級菜單，兩頁併入「會計財務 > 供應商」。
+assert.doesNotMatch(menu, /id: 'supplier',\s*\n\s*label: '供應管理'/);
+assert.match(menu, /id: 'suppliers', label: '供應商管理', section: '供應商'/);
+assert.match(menu, /id: 'supplier-types', label: '供應商類型', section: '供應商'/);
+assert.match(menu, /if \(module === 'supplier'\)/);
+assert.match(menu, /sub === 'supplier-types' \? 'supplier-types' : 'suppliers'/);
 
-const module = read('src/components/supplier/SupplierModule.tsx');
+const financeModule = read('src/components/finance/FinanceModule.tsx');
+assert.match(financeModule, /case 'suppliers'/);
+assert.match(financeModule, /case 'supplier-types'/);
+assert.match(financeModule, /SupplierModule/);
+
+const module = read('src/components/finance/supplier/SupplierModule.tsx');
 assert.match(module, /title: '供應商管理'/);
 assert.match(module, /SupplierTypesSettings/);
 assert.match(module, /active === 'supplier-types'/);
@@ -28,7 +34,7 @@ assert.match(hook, /const countUsage/);
 assert.match(hook, /countExact\('suppliers'/);
 assert.match(hook, /countExact\('expenses'/);
 
-const page = read('src/components/supplier/SupplierTypesSettings.tsx');
+const page = read('src/components/finance/supplier/SupplierTypesSettings.tsx');
 assert.match(page, /useSupplierTypes/);
 assert.match(page, /SUPPLIER_TYPE_CATEGORIES/);
 assert.match(page, /新增類型/);

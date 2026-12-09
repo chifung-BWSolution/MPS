@@ -1,11 +1,16 @@
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
-import { useMemo } from 'react';
+import { useMemo, type MouseEvent } from 'react';
 import { Clock } from 'lucide-react';
 import { useProjects, relatedTypeLabels } from '@/hooks/useProjects';
 import { useProjectHours } from '@/hooks/useProjectHours';
 import { useProjectOrgLabels } from '@/hooks/useProjectOrgLabels';
 import { AppLink } from '@/components/AppLink';
+import { isModifiedClick } from '@/lib/appNavigation';
+import {
+  buildDashboardProjectHref,
+  openDashboardProjectDetail,
+} from '@/lib/dashboardProjectNavigation';
 
 export function ProjectProgressPanel() {
   const { selectedCompanyId, selectedBrandId } = useApp();
@@ -42,6 +47,13 @@ export function ProjectProgressPanel() {
 
   const loading = projectsLoading || hoursLoading;
 
+  const handleOpenProject = (event: MouseEvent<HTMLAnchorElement>, projectId: string) => {
+    // Ctrl/Cmd/Shift/Alt（或中鍵）交給瀏覽器用 href 另開分頁，href 已帶項目 id。
+    if (isModifiedClick(event)) return;
+    event.preventDefault();
+    openDashboardProjectDetail(projectId);
+  };
+
   return (
     <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
       <div className="flex items-center justify-between mb-4">
@@ -65,10 +77,11 @@ export function ProjectProgressPanel() {
               .filter(Boolean)
               .join(' · ');
             return (
-              <AppLink
+              <a
                 key={project.id}
-                module="dashboard"
-                subModule="my-projects"
+                href={buildDashboardProjectHref(project.id)}
+                onClick={(event) => handleOpenProject(event, project.id)}
+                title={`查看「${project.name}」的日報工時與團隊貢獻`}
                 className="block space-y-1.5 cursor-pointer group no-underline text-inherit"
               >
                 <div className="flex items-center justify-between gap-3">
@@ -102,7 +115,7 @@ export function ProjectProgressPanel() {
                     {project.growthHours > 0 ? ` · +${project.growthHours}h / 30天` : ''}
                   </span>
                 </div>
-              </AppLink>
+              </a>
             );
           })}
         </div>

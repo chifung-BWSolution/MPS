@@ -23,7 +23,7 @@ assert.match(hook, /from\('login_methods'\)/);
 assert.match(hook, /async function syncSupplierLoginMethods/);
 assert.match(hook, /data\.loginMethodIds/);
 
-const page = read('src/components/supplier/WebPageSupplierModule.tsx');
+const page = read('src/components/finance/supplier/WebPageSupplierModule.tsx');
 assert.match(page, /VchannelLoginMethodPicker/);
 assert.match(page, /loginMethodIds/);
 assert.match(page, /linkedLoginMethods/);

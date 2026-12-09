@@ -17,7 +17,7 @@ const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
 const app = read('src/context/AppContext.tsx');
 const financeMenu = app.match(/id: 'finance',[\s\S]*?subMenus: \[([\s\S]*?)\],\s*\},/);
 assert.ok(financeMenu);
-assert.match(financeMenu[1], /id: 'recurring'[\s\S]*id: 'annual-fees',\s*label: '年度收費'\s*\},?\s*$/);
+assert.match(financeMenu[1], /id: 'annual-fees',\s*label: '年度收費',\s*section: '應收與收入'/);
 
 const finance = read('src/components/finance/FinanceModule.tsx');
 assert.match(finance, /AnnualFeesPage/);

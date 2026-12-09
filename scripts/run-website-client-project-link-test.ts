@@ -133,9 +133,5 @@ assert.match(websiteModule, /relatedType="webandsystem"/);
 assert.match(websiteModule, /relatedId=\{websiteId\}/);
 assert.doesNotMatch(websiteModule, /插件\/工具/);
 
-const sourceDialog = read('src/components/project/ProjectSourceDialog.tsx');
-assert.match(sourceDialog, /syncWebsiteClientProjectLink/);
-assert.match(sourceDialog, /websiteId=\{mode === 'edit'/);
-
 await runLinkCases();
 console.log('website client project link: ok');

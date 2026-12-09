@@ -1,8 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type MouseEvent } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Folder, Clock, Loader2 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { AppLink } from '@/components/AppLink';
+import { isModifiedClick } from '@/lib/appNavigation';
+import {
+  buildDashboardProjectHref,
+  openDashboardProjectDetail,
+} from '@/lib/dashboardProjectNavigation';
+import { isProjectHubId } from '@/lib/frequentReportItems';
 import { cn } from '@/lib/utils';
 import {
   useMyProjectsFromDayReports,
@@ -37,8 +43,24 @@ function ProjectCard({ project }: { project: MyProjectRow }) {
     .filter(Boolean)
     .join(' · ');
 
-  return (
-    <Card>
+  const handleOpen = (event: MouseEvent<HTMLAnchorElement>) => {
+    // Ctrl/Cmd/Shift/Alt（或中鍵）交給瀏覽器用 href 另開分頁，href 已帶項目 id。
+    if (isModifiedClick(event)) return;
+    event.preventDefault();
+    openDashboardProjectDetail(project.id);
+  };
+
+  // 項目的 related_id 可能是 Asana 任務 gid 等非 `projects.id` 的值；那些沒有
+  // 項目主檔，連去詳情只會顯示「找不到此項目」，所以維持不可點。
+  const hasProjectDetail = isProjectHubId(project.id);
+
+  const card = (
+    <Card
+      className={cn(
+        'h-full transition-colors duration-200',
+        hasProjectDetail && 'hover:border-teal-300',
+      )}
+    >
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -73,6 +95,21 @@ function ProjectCard({ project }: { project: MyProjectRow }) {
         </div>
       </CardContent>
     </Card>
+  );
+
+  if (!hasProjectDetail) {
+    return <div title="此項目未建立項目主檔（例如 Asana 任務），暫無詳情頁">{card}</div>;
+  }
+
+  return (
+    <a
+      href={buildDashboardProjectHref(project.id)}
+      onClick={handleOpen}
+      title={`查看「${project.name}」的日報工時與團隊貢獻`}
+      className="block no-underline text-inherit rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+    >
+      {card}
+    </a>
   );
 }
 

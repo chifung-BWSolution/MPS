@@ -1,4 +1,3 @@
-import { Fragment, useEffect, useState } from 'react';
 import { useApp, mainMenuItems, type SubMenuItem } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings, isSuperAdmin } from '@/lib/permissions';
@@ -7,22 +6,16 @@ import {
   LayoutDashboard,
   FileText,
   DollarSign,
-  FolderKanban,
   Megaphone,
   Video,
-  Truck,
-  BarChart3,
   Wrench,
   CreditCard,
   Settings,
   Globe,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Home,
-  BookOpen,
   Users,
-  Palette,
   Code,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -33,56 +26,25 @@ const moduleIcons: Record<string, React.ElementType> = {
   'day-report': FileText,
   'quotation': DollarSign,
   'system-dev': Code,
-  'project': FolderKanban,
   'website': Globe,
-  'articles': BookOpen,
   'marketing': Megaphone,
   'video': Video,
-  'graphic-design': Palette,
   'talent': Users,
-  'supplier': Truck,
-  'report': BarChart3,
   'tools-center': Wrench,
   'finance': CreditCard,
   'settings': Settings,
 };
-
-interface SidebarSection {
-  label: string;
-  items: SubMenuItem[];
-}
-
-/** Group visible submenus by their `section`, preserving first-seen order. */
-function groupBySection(items: SubMenuItem[]): SidebarSection[] {
-  const sections: SidebarSection[] = [];
-  const byLabel = new Map<string, SidebarSection>();
-
-  for (const item of items) {
-    const label = item.section?.trim() ?? '';
-    let section = byLabel.get(label);
-    if (!section) {
-      section = { label, items: [] };
-      byLabel.set(label, section);
-      sections.push(section);
-    }
-    section.items.push(item);
-  }
-
-  return sections;
-}
 
 function SidebarSubItem({
   subItem,
   currentModule,
   currentSubModule,
   sidebarCollapsed,
-  indented = false,
 }: {
   subItem: SubMenuItem;
   currentModule: string;
   currentSubModule: string;
   sidebarCollapsed: boolean;
-  indented?: boolean;
 }) {
   const isSubActive = !subItem.linkTo && currentSubModule === subItem.id;
   const itemTitle = [subItem.label, subItem.badge, subItem.caption].filter(Boolean).join(' ');
@@ -94,14 +56,13 @@ function SidebarSubItem({
         subModule={subItem.linkTo?.subModule ?? subItem.id}
         aria-current={isSubActive ? 'page' : undefined}
         className={cn(
-          'w-full flex items-center gap-2.5 py-2 rounded-md text-[13px] font-medium transition-all duration-200 no-underline',
-          indented ? 'pl-6 pr-3' : 'px-3',
+          'w-full flex items-center gap-2.5 py-2 rounded-md text-[13px] font-medium transition-all duration-200 no-underline px-3',
           isSubActive
             ? 'bg-teal-50 text-teal-700 border border-teal-100'
             : 'text-[#0d1a2d]/70 hover:bg-[#f5f8fc] hover:text-[#0d1a2d]',
           sidebarCollapsed && 'justify-center px-0'
         )}
-        title={sidebarCollapsed || indented || subItem.badge || subItem.caption ? itemTitle : undefined}
+        title={sidebarCollapsed || subItem.badge || subItem.caption ? itemTitle : undefined}
       >
         {!sidebarCollapsed ? (
           <>
@@ -111,7 +72,7 @@ function SidebarSubItem({
             )} />
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center gap-1">
-                <span className={cn(indented && 'min-w-0', 'truncate')}>{subItem.label}</span>
+                <span className="truncate">{subItem.label}</span>
                 {subItem.badge && (
                   <span className="inline-flex shrink-0 items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-800">
                     {subItem.badge}
@@ -156,7 +117,6 @@ export function Sidebar() {
   const { systemUser, userInfo } = useAuth();
   const canSeeAdmin = canAccessSettings(systemUser?.role);
   const canSeeSuperAdmin = isSuperAdmin(userInfo?.role_tag, systemUser?.position);
-  const [collapsedSections, setCollapsedSections] = useState<string[]>([]);
 
   // Get the current module's menu item
   const currentMenuData = mainMenuItems.find(m => m.id === currentModule);
@@ -175,37 +135,6 @@ export function Sidebar() {
     return true;
   });
   const hasSubMenus = visibleSubItems.length > 0;
-
-  // Only tools-center (and future modules that opt in) renders sections as
-  // collapsible first-level menus. Every other module keeps the flat list.
-  const useSectionMenus = Boolean(currentMenuData?.collapsibleSections) && !sidebarCollapsed;
-  const sections = useSectionMenus ? groupBySection(visibleSubItems) : [];
-
-  const sectionKey = (label: string) => `${currentModule}:${label}`;
-
-  // Opening a page must reveal its first-level menu, but a manual collapse of
-  // the current group should not be undone until the user navigates elsewhere.
-  useEffect(() => {
-    if (!currentMenuData?.collapsibleSections) return;
-    const activeItem = currentMenuData.subMenus.find(
-      (item) => !item.linkTo && item.id === currentSubModule,
-    );
-    const activeSection = activeItem?.section?.trim();
-    if (!activeSection) return;
-    const key = `${currentModule}:${activeSection}`;
-    setCollapsedSections((previous) =>
-      previous.includes(key) ? previous.filter((item) => item !== key) : previous,
-    );
-  }, [currentModule, currentSubModule, currentMenuData]);
-
-  const toggleSection = (label: string) => {
-    const key = sectionKey(label);
-    setCollapsedSections((previous) =>
-      previous.includes(key)
-        ? previous.filter((item) => item !== key)
-        : [...previous, key],
-    );
-  };
 
   return (
     <aside
@@ -245,104 +174,20 @@ export function Sidebar() {
         </div>
       )}
 
-      {/* Sub-menu Navigation */}
+      {/* Sub-menu Navigation — 單層：模塊之下直接列出頁面，不再有分組標題 */}
       <nav className="flex-1 overflow-y-auto py-3 px-2">
         {hasSubMenus ? (
-          useSectionMenus ? (
-            <ul className="space-y-0.5">
-              {sections.map((section, sectionIndex) => {
-                const key = sectionKey(section.label);
-                const isCollapsed = collapsedSections.includes(key);
-                const isSectionActive = section.items.some(
-                  (item) => !item.linkTo && item.id === currentSubModule,
-                );
-
-                if (!section.label) {
-                  return section.items.map((item) => (
-                    <SidebarSubItem
-                      key={item.id}
-                      subItem={item}
-                      currentModule={currentModule}
-                      currentSubModule={activeSubModule}
-                      sidebarCollapsed={sidebarCollapsed}
-                    />
-                  ));
-                }
-
-                return (
-                  <li key={key} className="space-y-0.5">
-                    <button
-                      type="button"
-                      onClick={() => toggleSection(section.label)}
-                      aria-expanded={!isCollapsed}
-                      aria-controls={`sidebar-section-${currentModule}-${sectionIndex}`}
-                      className={cn(
-                        'w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-[12px] font-semibold transition-colors duration-200 hover:bg-[#f5f8fc]',
-                        isSectionActive ? 'text-teal-700' : 'text-[#0d1a2d]/75',
-                      )}
-                    >
-                      <span className="min-w-0 truncate">{section.label}</span>
-                      {isCollapsed ? (
-                        <ChevronRight size={14} className="shrink-0" />
-                      ) : (
-                        <ChevronDown size={14} className="shrink-0" />
-                      )}
-                    </button>
-                    {!isCollapsed && (
-                      <ul
-                        id={`sidebar-section-${currentModule}-${sectionIndex}`}
-                        className="space-y-0.5"
-                      >
-                        {section.items.map((item) => (
-                          <SidebarSubItem
-                            key={item.id}
-                            subItem={item}
-                            currentModule={currentModule}
-                            currentSubModule={activeSubModule}
-                            sidebarCollapsed={sidebarCollapsed}
-                            indented
-                          />
-                        ))}
-                      </ul>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <ul className="space-y-0.5">
-              {visibleSubItems.map((subItem, index, visibleItems) => {
-                const prevSection = index > 0 ? visibleItems[index - 1]?.section : undefined;
-                const showSection =
-                  !sidebarCollapsed &&
-                  !!subItem.section &&
-                  subItem.section !== prevSection;
-
-                return (
-                  <Fragment key={subItem.id}>
-                    {showSection && (
-                      <li>
-                        <div
-                          className={cn(
-                            'px-3 pt-3 pb-1 text-[11px] font-semibold text-muted-foreground',
-                            index === 0 && 'pt-1',
-                          )}
-                        >
-                          {subItem.section}
-                        </div>
-                      </li>
-                    )}
-                    <SidebarSubItem
-                      subItem={subItem}
-                      currentModule={currentModule}
-                      currentSubModule={activeSubModule}
-                      sidebarCollapsed={sidebarCollapsed}
-                    />
-                  </Fragment>
-                );
-              })}
-            </ul>
-          )
+          <ul className="space-y-0.5">
+            {visibleSubItems.map((subItem) => (
+              <SidebarSubItem
+                key={subItem.id}
+                subItem={subItem}
+                currentModule={currentModule}
+                currentSubModule={activeSubModule}
+                sidebarCollapsed={sidebarCollapsed}
+              />
+            ))}
+          </ul>
         ) : (
           !sidebarCollapsed && (
             <div className="px-3 py-4 text-[12px] text-muted-foreground text-center">

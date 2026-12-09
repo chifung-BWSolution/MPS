@@ -103,10 +103,4 @@ const submitSrc = read('src/components/day-report/SubmitReportPage.tsx');
 assert.match(submitSrc, /toProjectSelectItem/);
 assert.doesNotMatch(submitSrc, /relatedType: p\.relatedType/);
 
-const overviewSrc = read('src/components/project/ProjectOverview.tsx');
-assert.match(overviewSrc, /key: 'website'/);
-assert.doesNotMatch(overviewSrc, /key: 'manual'/);
-assert.doesNotMatch(overviewSrc, /setCategoryFilter/);
-assert.doesNotMatch(overviewSrc, /內部項目/);
-
 console.log('searchable project select filters: ok');

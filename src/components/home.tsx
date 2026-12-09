@@ -9,15 +9,10 @@ import { lazyNamed } from '@/lib/lazyNamed';
 const DashboardModule = lazyNamed(() => import('@/components/dashboard/DashboardModule'), 'DashboardModule');
 const DayReportModule = lazyNamed(() => import('@/components/day-report/DayReportModule'), 'DayReportModule');
 const QuotationModule = lazyNamed(() => import('@/components/quotation/QuotationModule'), 'QuotationModule');
-const ProjectModule = lazyNamed(() => import('@/components/project/ProjectModule'), 'ProjectModule');
 const WebsiteModule = lazyNamed(() => import('@/components/website/WebsiteModule'), 'WebsiteModule');
-const ArticlesModule = lazyNamed(() => import('@/components/articles/ArticlesModule'), 'ArticlesModule');
 const MarketingModule = lazyNamed(() => import('@/components/marketing/MarketingModule'), 'MarketingModule');
 const VideoModule = lazyNamed(() => import('@/components/video/VideoModule'), 'VideoModule');
-const GraphicDesignPage = lazyNamed(() => import('@/components/graphic-design/GraphicDesignPage'), 'GraphicDesignPage');
 const TalentModule = lazyNamed(() => import('@/components/talent/TalentModule'), 'TalentModule');
-const SupplierModule = lazyNamed(() => import('@/components/supplier/SupplierModule'), 'SupplierModule');
-const ReportModule = lazyNamed(() => import('@/components/report/ReportModule'), 'ReportModule');
 const ToolsCenterModule = lazyNamed(() => import('@/components/tools-center/ToolsCenterModule'), 'ToolsCenterModule');
 const FinanceModule = lazyNamed(() => import('@/components/finance/FinanceModule'), 'FinanceModule');
 const SettingsModule = lazyNamed(() => import('@/components/settings/SettingsModule'), 'SettingsModule');
@@ -48,14 +43,8 @@ function ModuleRouter() {
     case 'system-dev':
       page = <QuotationModule subModule={currentSubModule} sectionModule="system-dev" />;
       break;
-    case 'project':
-      page = <ProjectModule subModule={currentSubModule} />;
-      break;
     case 'website':
       page = <WebsiteModule subModule={currentSubModule} />;
-      break;
-    case 'articles':
-      page = <ArticlesModule />;
       break;
     case 'marketing':
       page = <MarketingModule subModule={currentSubModule} />;
@@ -63,17 +52,8 @@ function ModuleRouter() {
     case 'video':
       page = <VideoModule subModule={currentSubModule} />;
       break;
-    case 'graphic-design':
-      page = <GraphicDesignPage />;
-      break;
     case 'talent':
       page = <TalentModule subModule={currentSubModule} />;
-      break;
-    case 'supplier':
-      page = <SupplierModule subModule={currentSubModule} />;
-      break;
-    case 'report':
-      page = <ReportModule subModule={currentSubModule} />;
       break;
     case 'tools-center':
       page = <ToolsCenterModule subModule={currentSubModule} />;

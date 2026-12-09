@@ -35,8 +35,7 @@ assert.match(app, /id: 'finance'/);
 assert.match(app, /label: '會計財務'/);
 const financeMenu = app.match(/id: 'finance',[\s\S]*?subMenus: \[([\s\S]*?)\],\s*\},/);
 assert.ok(financeMenu);
-assert.match(financeMenu[1], /^\s*\{\s*id: 'bv-allocation',\s*label: 'BV 分配' \}/);
-assert.match(financeMenu[1], /id: 'annual-fees',\s*label: '年度收費'\s*\},?\s*$/);
+assert.match(financeMenu[1], /id: 'bv-allocation',\s*label: 'BV 分配',\s*section: '業績核算'\s*\},?\s*$/);
 
 const finance = read('src/components/finance/FinanceModule.tsx');
 assert.match(finance, /BvAllocationPage/);

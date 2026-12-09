@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  TOOLS_CENTER_CATEGORIES,
+  TOOLS_CENTER_TOOL_IDS_BY_CATEGORY,
+} from '../src/lib/toolsCenterCatalog.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const appContext = readFileSync(join(root, 'src/context/AppContext.tsx'), 'utf8');
@@ -14,66 +18,62 @@ const finance = appContext.indexOf("id: 'finance'", start);
 assert.ok(finance > start, 'tools-center block end not found');
 const block = appContext.slice(start, finance);
 
-assert.match(block, /collapsibleSections:\s*true/, 'tools-center must enable collapsibleSections');
-assert.match(block, /defaultSub:\s*'social-automation'/, 'tools-center must keep social-automation as default');
-
-const itemPattern = /id: '([^']+)',\s*label: '([^']+)',\s*section: '([^']+)'([^}]*)\}/g;
-const items = [...block.matchAll(itemPattern)].map((match) => ({
-  id: match[1],
-  label: match[2],
-  section: match[3],
-  extra: match[4],
-}));
-
-const expected = [
-  ['readdy-framer', '網站營運'],
-  ['alt-pilot', '網站營運'],
-  ['social-automation', '市場營銷'],
-  ['hotspot-radar', '市場營銷'],
-  ['crosspost', '市場營銷'],
-  ['tone-rewrite', '市場營銷'],
-  ['templates', '市場營銷'],
-  ['quote-event', '活動策劃'],
-  ['quote-web', '活動策劃'],
-  ['ai-caption', '媒體設計'],
-  ['prompt-library', '媒體設計'],
-  ['ai-video-prompt', '影片製作'],
-  ['cantonese-vo-prompt', '影片製作'],
-  ['seo-radar', '廣告助手'],
-  ['ai-title', '廣告助手'],
-  ['ai-keyword', '廣告助手'],
-  ['training-modules', '學習培訓'],
-  ['training-progress', '學習培訓'],
-];
-
-assert.equal(items.length, expected.length, `expected ${expected.length} tools, got ${items.length}`);
-assert.equal(new Set(items.map((item) => item.id)).size, expected.length, 'tool ids must be unique');
-
+// 工具中心維持「四分類卡片目錄」：側欄只有四個分類，工具走 hidden 路由。
+assert.match(block, /defaultSub: 'home'/, 'tools-center must open the tool overview');
+assert.match(block, /\.\.\.TOOLS_CENTER_CATEGORIES\.map/, 'sidebar categories must come from the catalog');
+assert.doesNotMatch(block, /collapsibleSections/, 'four categories are already the first level; no extra grouping');
 assert.deepEqual(
-  items.map(({ id, section }) => [id, section]),
-  expected,
-  'tools-center grouping/order mismatch',
+  TOOLS_CENTER_CATEGORIES.map((category) => category.id),
+  ['website-ops', 'marketing', 'event-planning', 'video-production'],
+  'catalog categories changed unexpectedly',
 );
 
-assert.deepEqual(
-  [...new Set(items.map((item) => item.section))],
-  ['網站營運', '市場營銷', '活動策劃', '媒體設計', '影片製作', '廣告助手', '學習培訓'],
-  'first-level menu order mismatch',
-);
+const toolIds = Object.values(TOOLS_CENTER_TOOL_IDS_BY_CATEGORY).flat();
+for (const id of toolIds) {
+  assert.ok(block.includes(`id: '${id}'`), `tool ${id} missing from tools-center menu`);
+}
 
-const social = items.find((item) => item.id === 'social-automation');
-assert.ok(social, 'social-automation missing');
-assert.match(social.extra, /badge:\s*'Demo'/, 'social-automation must show a Demo pill');
-assert.match(social.extra, /caption:\s*'（非公開）'/, 'social-automation must be marked 非公開');
-assert.match(social.extra, /adminOnly:\s*true/, 'social-automation must be admin only');
+// 每個工具頁都必須 hidden（或已 retired），否則會重新長成側欄第三層。
+const visibleTools = toolIds.filter((id) => {
+  const itemStart = block.indexOf(`id: '${id}'`);
+  const itemEnd = block.indexOf('},', itemStart);
+  const item = block.slice(itemStart, itemEnd);
+  return !item.includes('hidden: true') && !item.includes('retired: true');
+});
+assert.deepEqual(visibleTools, [], 'tools must stay off the sidebar');
 
-assert.match(sidebar, /collapsibleSections/, 'Sidebar must handle collapsible sections');
-assert.match(sidebar, /aria-expanded=/, 'section toggle must expose aria-expanded');
-assert.match(sidebar, /collapsedSections/, 'Sidebar must track collapsed sections');
-assert.match(sidebar, /groupBySection/, 'Sidebar must group items by section');
+const socialStart = block.indexOf("id: 'social-automation'");
+assert.ok(socialStart > 0, 'social-automation missing');
+const socialBlock = block.slice(socialStart, block.indexOf('},', socialStart));
+assert.match(socialBlock, /badge: 'Demo'/, 'social-automation must show a Demo pill');
+assert.match(socialBlock, /caption: '（非公開）'/, 'social-automation must be marked 非公開');
+assert.match(socialBlock, /adminOnly: true/, 'social-automation must be admin only');
+assert.match(socialBlock, /hidden: true/, 'social-automation must not appear in the sidebar');
+
+for (const retiredId of [
+  'hotspot-radar',
+  'seo-radar',
+  'templates',
+  'ai-caption',
+  'prompt-library',
+  'ai-title',
+  'ai-keyword',
+  'training-modules',
+  'training-progress',
+]) {
+  const itemStart = block.indexOf(`id: '${retiredId}'`);
+  assert.ok(itemStart > 0, `${retiredId} must stay in the menu table`);
+  const item = block.slice(itemStart, block.indexOf('},', itemStart));
+  assert.match(item, /retired: true/, `${retiredId} must remain retired`);
+}
+
+// 側欄只有一層：不再有分組標題或收合狀態，工具中心與其他模塊一樣直接列頁面。
+assert.doesNotMatch(sidebar, /groupBySection/, 'Sidebar must not group items into collapsible sections');
+assert.doesNotMatch(sidebar, /collapsibleSections/, 'Sidebar must not render section toggles');
+assert.doesNotMatch(sidebar, /aria-expanded=/, 'Sidebar must not render section toggles');
+assert.match(sidebar, /visibleSubItems\.map/, 'Sidebar must render the flat list of visible pages');
 assert.match(sidebar, /subItem\.badge/, 'Sidebar must render the Demo pill');
 assert.match(sidebar, /subItem\.caption/, 'Sidebar must render the 非公開 note');
 assert.match(sidebar, /subItem\.adminOnly/, 'Sidebar must hide admin-only tools');
-assert.match(sidebar, /subItem\.section/, 'flat modules must keep section headings');
 
 console.log('tools-center groups: ok');
