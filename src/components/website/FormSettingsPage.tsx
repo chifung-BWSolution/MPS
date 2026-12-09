@@ -1831,13 +1831,12 @@ export function FormSettingsPage() {
                       />
                     </div>
                   </div>
-                  <TokenComposer
-                    label="Task 名稱"
-                    form={form}
-                    disabled={!form.asanaEnabled}
-                    value={form.asanaTaskNameTemplate}
-                    onChange={(value) => updateForm(form.id, { asanaTaskNameTemplate: value })}
-                  />
+                  <div>
+                    <p className={fieldLabelClass}>Task 名稱</p>
+                    <p className="mt-1 text-[13px] leading-5 text-slate-600">
+                      跟該部門 Asana 專案現有的寫法。BW 是「分類 - 姓名 電話 公司 地址」。FC 是「FC Catering、FC Lunch Box、FCP 或 FC Consulting Marketing - 姓名 電話 公司」。WP 是「B2B event、Wine Partner 或 Wine Passions - 姓名 電話 公司」。
+                    </p>
+                  </div>
                   <p className="text-[13px] leading-5 text-slate-600">回覆內容和上載檔案會放進 task。</p>
                 </div>
               </section>
