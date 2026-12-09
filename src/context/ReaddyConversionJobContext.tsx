@@ -19,12 +19,10 @@ import {
   shouldSendReaddyConversionEmail,
   type ReaddyConversionMailInput,
 } from '@/lib/readdyConversionMail';
-import {
-  FRAMER_PAGE_SYNC_CONCURRENCY,
-  runReaddyConversion,
-  type ReaddyConversionProgress,
-  type ReaddyConversionRunInput,
-  type ReaddyConversionRunResult,
+import type {
+  ReaddyConversionProgress,
+  ReaddyConversionRunInput,
+  ReaddyConversionRunResult,
 } from '@/lib/readdyConversionRun';
 import {
   buildServerRunPageStates,
@@ -511,6 +509,7 @@ export function ReaddyConversionJobProvider({ children }: { children: ReactNode 
           });
           return;
         }
+        const { runReaddyConversion, FRAMER_PAGE_SYNC_CONCURRENCY } = await import('@/lib/readdyConversionRun');
         toast.message(`佇列尚未部署，改在這個瀏覽器重新解析並同步，共 ${input.pages.length} 個頁面，每次同時轉換 ${FRAMER_PAGE_SYNC_CONCURRENCY} 頁。`);
         try {
           const result = await runReaddyConversion(

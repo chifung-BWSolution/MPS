@@ -1,62 +1,126 @@
+import { lazy, Suspense } from 'react';
+import { Loader2 } from 'lucide-react';
 import { AppProvider, useApp } from '@/context/AppContext';
 import { ReaddyConversionJobProvider } from '@/context/ReaddyConversionJobContext';
 import { ReaddyConversionJobNotice } from '@/components/tools-center/readdy-framer/ReaddyConversionJobNotice';
 import { AppLayout } from '@/components/layout/AppLayout';
-import { DashboardModule } from '@/components/dashboard/DashboardModule';
-import { DayReportModule } from '@/components/day-report/DayReportModule';
-import { QuotationModule } from '@/components/quotation/QuotationModule';
-import { ProjectModule } from '@/components/project/ProjectModule';
-import { WebsiteModule } from '@/components/website/WebsiteModule';
-import { ArticlesModule } from '@/components/articles/ArticlesModule';
-import { MarketingModule } from '@/components/marketing/MarketingModule';
-import { VideoModule } from '@/components/video/VideoModule';
-import { GraphicDesignPage } from '@/components/graphic-design/GraphicDesignPage';
-import { TalentModule } from '@/components/talent/TalentModule';
-import { SupplierModule } from '@/components/supplier/SupplierModule';
-import { ReportModule } from '@/components/report/ReportModule';
-import { ToolsCenterModule } from '@/components/tools-center/ToolsCenterModule';
-import { FinanceModule } from '@/components/finance/FinanceModule';
-import { SettingsModule } from '@/components/settings/SettingsModule';
+
+// Each module is its own file so the first paint does not wait on one multi-megabyte
+// script. A single ~9MB entry was stalling in transit and Chrome aborted it with
+// net::ERR_HTTP2_PING_FAILED, which left the homepage blank.
+const DashboardModule = lazy(() =>
+  import('@/components/dashboard/DashboardModule').then((m) => ({ default: m.DashboardModule })),
+);
+const DayReportModule = lazy(() =>
+  import('@/components/day-report/DayReportModule').then((m) => ({ default: m.DayReportModule })),
+);
+const QuotationModule = lazy(() =>
+  import('@/components/quotation/QuotationModule').then((m) => ({ default: m.QuotationModule })),
+);
+const ProjectModule = lazy(() =>
+  import('@/components/project/ProjectModule').then((m) => ({ default: m.ProjectModule })),
+);
+const WebsiteModule = lazy(() =>
+  import('@/components/website/WebsiteModule').then((m) => ({ default: m.WebsiteModule })),
+);
+const ArticlesModule = lazy(() =>
+  import('@/components/articles/ArticlesModule').then((m) => ({ default: m.ArticlesModule })),
+);
+const MarketingModule = lazy(() =>
+  import('@/components/marketing/MarketingModule').then((m) => ({ default: m.MarketingModule })),
+);
+const VideoModule = lazy(() =>
+  import('@/components/video/VideoModule').then((m) => ({ default: m.VideoModule })),
+);
+const GraphicDesignPage = lazy(() =>
+  import('@/components/graphic-design/GraphicDesignPage').then((m) => ({ default: m.GraphicDesignPage })),
+);
+const TalentModule = lazy(() =>
+  import('@/components/talent/TalentModule').then((m) => ({ default: m.TalentModule })),
+);
+const SupplierModule = lazy(() =>
+  import('@/components/supplier/SupplierModule').then((m) => ({ default: m.SupplierModule })),
+);
+const ReportModule = lazy(() =>
+  import('@/components/report/ReportModule').then((m) => ({ default: m.ReportModule })),
+);
+const ToolsCenterModule = lazy(() =>
+  import('@/components/tools-center/ToolsCenterModule').then((m) => ({ default: m.ToolsCenterModule })),
+);
+const FinanceModule = lazy(() =>
+  import('@/components/finance/FinanceModule').then((m) => ({ default: m.FinanceModule })),
+);
+const SettingsModule = lazy(() =>
+  import('@/components/settings/SettingsModule').then((m) => ({ default: m.SettingsModule })),
+);
+
+function ModuleFallback() {
+  return (
+    <div className="flex items-center gap-2 text-[14px] text-muted-foreground">
+      <Loader2 className="h-4 w-4 animate-spin" />
+      正在開啟頁面…
+    </div>
+  );
+}
 
 function ModuleRouter() {
   const { currentModule, currentSubModule } = useApp();
 
+  let page;
   switch (currentModule) {
     case 'dashboard':
-      return <DashboardModule subModule={currentSubModule} />;
+      page = <DashboardModule subModule={currentSubModule} />;
+      break;
     case 'day-report':
-      return <DayReportModule subModule={currentSubModule} />;
+      page = <DayReportModule subModule={currentSubModule} />;
+      break;
     case 'quotation':
-      return <QuotationModule subModule={currentSubModule} sectionModule="quotation" />;
+      page = <QuotationModule subModule={currentSubModule} sectionModule="quotation" />;
+      break;
     case 'system-dev':
-      return <QuotationModule subModule={currentSubModule} sectionModule="system-dev" />;
+      page = <QuotationModule subModule={currentSubModule} sectionModule="system-dev" />;
+      break;
     case 'project':
-      return <ProjectModule subModule={currentSubModule} />;
+      page = <ProjectModule subModule={currentSubModule} />;
+      break;
     case 'website':
-      return <WebsiteModule subModule={currentSubModule} />;
+      page = <WebsiteModule subModule={currentSubModule} />;
+      break;
     case 'articles':
-      return <ArticlesModule />;
+      page = <ArticlesModule />;
+      break;
     case 'marketing':
-      return <MarketingModule subModule={currentSubModule} />;
+      page = <MarketingModule subModule={currentSubModule} />;
+      break;
     case 'video':
-      return <VideoModule subModule={currentSubModule} />;
+      page = <VideoModule subModule={currentSubModule} />;
+      break;
     case 'graphic-design':
-      return <GraphicDesignPage />;
+      page = <GraphicDesignPage />;
+      break;
     case 'talent':
-      return <TalentModule subModule={currentSubModule} />;
+      page = <TalentModule subModule={currentSubModule} />;
+      break;
     case 'supplier':
-      return <SupplierModule subModule={currentSubModule} />;
+      page = <SupplierModule subModule={currentSubModule} />;
+      break;
     case 'report':
-      return <ReportModule subModule={currentSubModule} />;
+      page = <ReportModule subModule={currentSubModule} />;
+      break;
     case 'tools-center':
-      return <ToolsCenterModule subModule={currentSubModule} />;
+      page = <ToolsCenterModule subModule={currentSubModule} />;
+      break;
     case 'finance':
-      return <FinanceModule subModule={currentSubModule} />;
+      page = <FinanceModule subModule={currentSubModule} />;
+      break;
     case 'settings':
-      return <SettingsModule subModule={currentSubModule} />;
+      page = <SettingsModule subModule={currentSubModule} />;
+      break;
     default:
-      return <DashboardModule />;
+      page = <DashboardModule />;
   }
+
+  return <Suspense fallback={<ModuleFallback />}>{page}</Suspense>;
 }
 
 function Home() {

@@ -1,31 +1,77 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings } from '@/lib/permissions';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Loader2 } from 'lucide-react';
 import {
   filmPromptKindForSubModule,
   filmPromptRouteConfig,
   isFilmPromptResultView,
 } from '@/lib/filmPromptRoute';
 import { CROSSPOST_BASE_HASH, isCrosspostResultView } from '@/lib/crosspostRoute';
-import { ToolsModule } from '@/components/tools/ToolsModule';
-import { TrainingModule } from '@/components/training/TrainingModule';
-import { AiCaptionTool } from './AiCaptionTool';
-import { AltPilotPage } from './alt-pilot/AltPilotPage';
-import { CrosspostModule } from './crosspost/CrosspostModule';
-import { PromptLibrary } from './PromptLibrary';
-import { ReaddyFramerWorkbench } from './readdy-framer/ReaddyFramerWorkbench';
-import { ContentAutomationCenter } from './content/ContentAutomationCenter';
-import { SeoRadarTool } from './seo-radar/SeoRadarTool';
-import { HotspotRadarTool } from './hotspot-radar/HotspotRadarTool';
-import { CopyStudioTool } from './copy-studio/CopyStudioTool';
-import { StoryboardPromptTool } from './storyboard-prompt/StoryboardPromptTool';
-import { VideoPromptTool } from './video-prompt/VideoPromptTool';
-import { VoPromptTool } from './vo-prompt/VoPromptTool';
-import { QuoteEventTool } from './quote-event/QuoteEventTool';
-import { QuoteWebTool } from './quote-web/QuoteWebTool';
 import { ToolHeaderActionsContext } from './ToolHeaderActions';
+
+const ToolsModule = lazy(() =>
+  import('@/components/tools/ToolsModule').then((m) => ({ default: m.ToolsModule })),
+);
+const TrainingModule = lazy(() =>
+  import('@/components/training/TrainingModule').then((m) => ({ default: m.TrainingModule })),
+);
+const AiCaptionTool = lazy(() =>
+  import('./AiCaptionTool').then((m) => ({ default: m.AiCaptionTool })),
+);
+const AltPilotPage = lazy(() =>
+  import('./alt-pilot/AltPilotPage').then((m) => ({ default: m.AltPilotPage })),
+);
+const CrosspostModule = lazy(() =>
+  import('./crosspost/CrosspostModule').then((m) => ({ default: m.CrosspostModule })),
+);
+const PromptLibrary = lazy(() =>
+  import('./PromptLibrary').then((m) => ({ default: m.PromptLibrary })),
+);
+const ReaddyFramerWorkbench = lazy(() =>
+  import('./readdy-framer/ReaddyFramerWorkbench').then((m) => ({ default: m.ReaddyFramerWorkbench })),
+);
+const ContentAutomationCenter = lazy(() =>
+  import('./content/ContentAutomationCenter').then((m) => ({ default: m.ContentAutomationCenter })),
+);
+const SeoRadarTool = lazy(() =>
+  import('./seo-radar/SeoRadarTool').then((m) => ({ default: m.SeoRadarTool })),
+);
+const HotspotRadarTool = lazy(() =>
+  import('./hotspot-radar/HotspotRadarTool').then((m) => ({ default: m.HotspotRadarTool })),
+);
+const CopyStudioTool = lazy(() =>
+  import('./copy-studio/CopyStudioTool').then((m) => ({ default: m.CopyStudioTool })),
+);
+const StoryboardPromptTool = lazy(() =>
+  import('./storyboard-prompt/StoryboardPromptTool').then((m) => ({ default: m.StoryboardPromptTool })),
+);
+const VideoPromptTool = lazy(() =>
+  import('./video-prompt/VideoPromptTool').then((m) => ({ default: m.VideoPromptTool })),
+);
+const VoPromptTool = lazy(() =>
+  import('./vo-prompt/VoPromptTool').then((m) => ({ default: m.VoPromptTool })),
+);
+const QuoteEventTool = lazy(() =>
+  import('./quote-event/QuoteEventTool').then((m) => ({ default: m.QuoteEventTool })),
+);
+const QuoteWebTool = lazy(() =>
+  import('./quote-web/QuoteWebTool').then((m) => ({ default: m.QuoteWebTool })),
+);
+
+function ToolFallback() {
+  return (
+    <div className="flex items-center gap-2 text-[14px] text-muted-foreground">
+      <Loader2 className="h-4 w-4 animate-spin" />
+      正在開啟工具…
+    </div>
+  );
+}
+
+function ToolSuspense({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<ToolFallback />}>{children}</Suspense>;
+}
 
 /** 社媒自動化營運是管理員 Demo。其他身份直接改去公開工具，避免網址還能打開。 */
 function AdminOnlySocialAutomation() {
@@ -82,31 +128,31 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
   };
 
   if (subModule === 'social-automation') {
-    return <AdminOnlySocialAutomation />;
+    return <ToolSuspense><AdminOnlySocialAutomation /></ToolSuspense>;
   }
 
   if (subModule === 'alt-pilot') {
-    return <AltPilotPage />;
+    return <ToolSuspense><AltPilotPage /></ToolSuspense>;
   }
 
   if (subModule === 'readdy-framer') {
-    return <ReaddyFramerWorkbench />;
+    return <ToolSuspense><ReaddyFramerWorkbench /></ToolSuspense>;
   }
 
   if (subModule === 'seo-radar') {
-    return <SeoRadarTool />;
+    return <ToolSuspense><SeoRadarTool /></ToolSuspense>;
   }
 
   if (subModule === 'hotspot-radar') {
-    return <HotspotRadarTool />;
+    return <ToolSuspense><HotspotRadarTool /></ToolSuspense>;
   }
 
   if (subModule === 'quote-event') {
-    return <QuoteEventTool />;
+    return <ToolSuspense><QuoteEventTool /></ToolSuspense>;
   }
 
   if (subModule === 'quote-web') {
-    return <QuoteWebTool />;
+    return <ToolSuspense><QuoteWebTool /></ToolSuspense>;
   }
 
   const getTitle = () => {
@@ -187,7 +233,7 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
             className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-3 empty:hidden"
           />
         </div>
-        {renderContent()}
+        <ToolSuspense>{renderContent()}</ToolSuspense>
       </div>
     </ToolHeaderActionsContext.Provider>
   );
