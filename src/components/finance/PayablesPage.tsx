@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 import { CrudModal } from '@/components/ui/crud-modal';
@@ -9,8 +9,6 @@ import { useQuotationExpenses } from '@/hooks/useQuotationExpenses';
 import { useSupplierTypes } from '@/hooks/useSupplierTypes';
 import { useWebPageSuppliers } from '@/hooks/useWebPageSuppliers';
 import {
-  DEFAULT_LEDGER_SORT_DIR,
-  DEFAULT_PAYABLE_SORT_KEY,
   daysUntilDue,
   expenseStatusLabel,
   filterPayables,
@@ -23,10 +21,14 @@ import {
   sortPayables,
   summarizePayables,
   type FinanceExpenseRow,
-  type FinanceLedgerSortDir,
   type LedgerDueFilter,
-  type PayableSortKey,
 } from '@/lib/financeLedgers';
+import {
+  payablesReturnTo,
+  readPayablesQuery,
+  syncPayablesQueryHash,
+  type PayablesQuery,
+} from '@/lib/financeLedgerQuery';
 import {
   EXPENSE_PAYMENT_STATUS_LABELS,
   EXPENSE_PAYMENT_STATUSES,
@@ -46,32 +48,11 @@ import {
   FinanceStatCard,
   financeHeaderClass,
 } from '@/components/finance/FinanceListChrome';
-
-function PayableHeaders({
-  sortKey,
-  sortDir,
-  onSort,
-}: {
-  sortKey: PayableSortKey;
-  sortDir: FinanceLedgerSortDir;
-  onSort: (key: PayableSortKey) => void;
-}) {
-  return (
-    <tr className="border-b border-border bg-muted/30">
-      <FinanceSortableTh label="到期日" sortKey="dueDate" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
-      <th className={financeHeaderClass} />
-      <FinanceSortableTh label="項目" sortKey="projectName" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
-      <FinanceSortableTh label="供應商類型" sortKey="typeLabel" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
-      <FinanceSortableTh label="供應商" sortKey="supplierLabel" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
-      <FinanceSortableTh label="應付" sortKey="billedAmount" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
-      <FinanceSortableTh label="實付" sortKey="paymentAmount" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
-      <FinanceSortableTh label="未付" sortKey="outstanding" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
-      <FinanceSortableTh label="狀態" sortKey="paymentStatus" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
-      <FinanceSortableTh label="備註" sortKey="remarks" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
-      <th className={financeHeaderClass}>操作</th>
-    </tr>
-  );
-}
+import {
+  FinanceSupplierLink,
+  FinanceSupplierTypeLink,
+  SupplierQuickLinks,
+} from '@/components/finance/SupplierJumpLinks';
 
 function PayableExpenseEditor({
   sourceRelatedType,
@@ -147,146 +128,111 @@ function PayableExpenseEditor({
   );
 }
 
-function PayableList({
-  records,
+function PayableTable({
+  rows,
+  asOf,
+  returnTo,
+  sortKey,
+  sortDir,
+  onSort,
   onEdit,
 }: {
-  records: FinanceExpenseRow[];
+  rows: FinanceExpenseRow[];
+  asOf: string;
+  returnTo: string;
+  sortKey: PayablesQuery['sort'];
+  sortDir: PayablesQuery['dir'];
+  onSort: (key: PayablesQuery['sort']) => void;
   onEdit: (record: FinanceExpenseRow) => void;
 }) {
-  const asOf = formatLocalIsoDate(new Date());
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [dueFilter, setDueFilter] = useState<LedgerDueFilter>('all');
-  const [projectType, setProjectType] = useState('all');
-  const [sortKey, setSortKey] = useState<PayableSortKey>(DEFAULT_PAYABLE_SORT_KEY);
-  const [sortDir, setSortDir] = useState<FinanceLedgerSortDir>(DEFAULT_LEDGER_SORT_DIR);
-
-  const filtered = useMemo(
-    () =>
-      filterPayables(records, {
-        search: searchQuery,
-        status: statusFilter,
-        dueFilter,
-        projectType,
-        asOf,
-      }),
-    [records, searchQuery, statusFilter, dueFilter, projectType, asOf],
-  );
-  const sorted = useMemo(
-    () => sortPayables(filtered, sortKey, sortDir, asOf),
-    [filtered, sortKey, sortDir, asOf],
-  );
-  const stats = useMemo(() => summarizePayables(records, asOf), [records, asOf]);
-
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <FinanceStatCard label="未付筆數" value={stats.count} />
-        <FinanceStatCard label="應付合計" value={formatFinanceMoney(stats.billed)} />
-        <FinanceStatCard label="實付合計" value={formatFinanceMoney(stats.paid)} />
-        <FinanceStatCard label="未付合計" value={formatFinanceMoney(stats.outstanding)} accent="text-rose-600" />
-      </div>
-
-      <div className="flex items-center gap-3 flex-wrap">
-        <FinanceSearchInput
-          value={searchQuery}
-          onChange={setSearchQuery}
-          placeholder="搜尋項目、供應商、備註..."
-        />
-        <FinanceProjectTypeFilter value={projectType} onChange={setProjectType} />
-        <FinanceFilterSelect value={statusFilter} onChange={setStatusFilter} ariaLabel="付款狀態">
-          <option value="all">全部狀態</option>
-          {EXPENSE_PAYMENT_STATUSES.map((status) => (
-            <option key={status} value={status}>
-              {EXPENSE_PAYMENT_STATUS_LABELS[status]}
-            </option>
-          ))}
-        </FinanceFilterSelect>
-        <FinanceFilterSelect
-          value={dueFilter}
-          onChange={(value) => setDueFilter(value as LedgerDueFilter)}
-          ariaLabel="到期日"
-        >
-          {LEDGER_DUE_FILTERS.map((filter) => (
-            <option key={filter} value={filter}>
-              {LEDGER_DUE_FILTER_LABELS[filter]}
-            </option>
-          ))}
-        </FinanceFilterSelect>
-      </div>
-
-      <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <PayableHeaders
-                sortKey={sortKey}
-                sortDir={sortDir}
-                onSort={(key) => {
-                  const next = nextLedgerSort(sortKey, sortDir, key);
-                  setSortKey(next.key);
-                  setSortDir(next.dir);
-                }}
-              />
-            </thead>
-            <tbody>
-              {sorted.map((record) => {
-                const days = daysUntilDue(record.dueDate, asOf);
-                return (
-                  <tr key={record.id} className="border-b border-border/50 hover:bg-muted/20 transition-colors">
-                    <td className="px-4 py-3 text-[13px] text-muted-foreground tabular-nums">
-                      {formatExpenseDate(record.dueDate)}
-                    </td>
-                    <td className={cn('px-4 py-3 text-[13px] tabular-nums whitespace-nowrap', remainingDaysClass(days))}>
-                      {formatRemainingDays(days)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <FinanceProjectLink
-                        name={record.projectName}
-                        quotationClientProjectId={record.quotationClientProjectId}
-                        projectStatus={record.projectStatus}
-                        websiteId={record.websiteId}
-                      />
-                    </td>
-                    <td className="px-4 py-3 text-[13px]">{record.typeLabel}</td>
-                    <td className="px-4 py-3 text-[13px]">{record.supplierLabel}</td>
-                    <td className="px-4 py-3 text-[13px] font-medium tabular-nums whitespace-nowrap">
-                      {formatFinanceMoney(record.billedAmount)}
-                    </td>
-                    <td className="px-4 py-3 text-[13px] tabular-nums whitespace-nowrap">
-                      {formatFinanceMoney(record.paymentAmount)}
-                    </td>
-                    <td className="px-4 py-3 text-[13px] font-medium tabular-nums whitespace-nowrap text-rose-700">
-                      {formatFinanceMoney(record.outstanding)}
-                    </td>
-                    <td className="px-4 py-3 text-[13px]">{expenseStatusLabel(record.paymentStatus)}</td>
-                    <td className="px-4 py-3 text-[13px] text-muted-foreground max-w-[220px] truncate">
-                      {record.remarks || '—'}
-                    </td>
-                    <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => onEdit(record)}
-                        className="p-1.5 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-                        aria-label={`編輯 ${record.projectName} ${record.typeLabel}`}
-                      >
-                        <Pencil size={13} />
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-              {sorted.length === 0 && (
-                <tr>
-                  <td colSpan={11} className={cn(financeHeaderClass, 'py-8 text-center font-normal normal-case tracking-normal')}>
-                    沒有找到符合條件的應付未付紀錄
+    <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card overflow-hidden">
+      <div className="overflow-x-auto">
+        <table className="w-full">
+          <thead>
+            <tr className="border-b border-border bg-muted/30">
+              <FinanceSortableTh label="到期日" sortKey="dueDate" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <th className={financeHeaderClass} />
+              <FinanceSortableTh label="項目" sortKey="projectName" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <FinanceSortableTh label="供應商類型" sortKey="typeLabel" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <FinanceSortableTh label="供應商" sortKey="supplierLabel" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <FinanceSortableTh label="應付" sortKey="billedAmount" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <FinanceSortableTh label="實付" sortKey="paymentAmount" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <FinanceSortableTh label="未付" sortKey="outstanding" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <FinanceSortableTh label="狀態" sortKey="paymentStatus" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <FinanceSortableTh label="備註" sortKey="remarks" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <th className={financeHeaderClass}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((record) => {
+              const days = daysUntilDue(record.dueDate, asOf);
+              return (
+                <tr key={record.id} className="border-b border-border/50 hover:bg-muted/20 transition-colors">
+                  <td className="px-4 py-3 text-[13px] text-muted-foreground tabular-nums">
+                    {formatExpenseDate(record.dueDate)}
+                  </td>
+                  <td className={cn('px-4 py-3 text-[13px] tabular-nums whitespace-nowrap', remainingDaysClass(days))}>
+                    {formatRemainingDays(days)}
+                  </td>
+                  <td className="px-4 py-3">
+                    <FinanceProjectLink
+                      name={record.projectName}
+                      quotationClientProjectId={record.quotationClientProjectId}
+                      projectStatus={record.projectStatus}
+                      websiteId={record.websiteId}
+                    />
+                  </td>
+                  <td className="px-4 py-3">
+                    <FinanceSupplierTypeLink
+                      label={record.typeLabel}
+                      from="payables"
+                      returnTo={returnTo}
+                    />
+                  </td>
+                  <td className="px-4 py-3">
+                    <FinanceSupplierLink
+                      label={record.supplierLabel}
+                      typeLabel={record.typeLabel}
+                      from="payables"
+                      returnTo={returnTo}
+                    />
+                  </td>
+                  <td className="px-4 py-3 text-[13px] font-medium tabular-nums whitespace-nowrap">
+                    {formatFinanceMoney(record.billedAmount)}
+                  </td>
+                  <td className="px-4 py-3 text-[13px] tabular-nums whitespace-nowrap">
+                    {formatFinanceMoney(record.paymentAmount)}
+                  </td>
+                  <td className="px-4 py-3 text-[13px] font-medium tabular-nums whitespace-nowrap text-rose-700">
+                    {formatFinanceMoney(record.outstanding)}
+                  </td>
+                  <td className="px-4 py-3 text-[13px]">{expenseStatusLabel(record.paymentStatus)}</td>
+                  <td className="px-4 py-3 text-[13px] text-muted-foreground max-w-[220px] truncate">
+                    {record.remarks || '—'}
+                  </td>
+                  <td className="px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => onEdit(record)}
+                      className="p-1.5 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                      aria-label={`編輯 ${record.projectName} ${record.typeLabel}`}
+                    >
+                      <Pencil size={13} />
+                    </button>
                   </td>
                 </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+              );
+            })}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={11} className={cn(financeHeaderClass, 'py-8 text-center font-normal normal-case tracking-normal')}>
+                  沒有找到符合條件的應付未付紀錄
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
       </div>
     </div>
   );
@@ -294,11 +240,60 @@ function PayableList({
 
 export function PayablesPage() {
   const { expenses, loading, error, lastSyncedAt, refresh } = useFinanceExpenses();
+  const asOf = formatLocalIsoDate(new Date());
+  const [query, setQuery] = useState<PayablesQuery>(() => readPayablesQuery());
   const [editing, setEditing] = useState<{
     sourceRelatedType: ExpenseSourceRelatedType;
     sourceRelatedId: string;
     expenseId: string;
   } | null>(null);
+
+  // 篩選與排序寫回網址，供應商跳轉的 returnTo 才能原封不動帶回。
+  useEffect(() => {
+    syncPayablesQueryHash(query);
+  }, [query]);
+
+  // 由外部改動網址（貼上連結、上一頁）時重新讀取篩選；路徑不符則回到預設值。
+  useEffect(() => {
+    const syncFromHash = () => setQuery(readPayablesQuery());
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, []);
+
+  const patchQuery = useCallback((next: Partial<PayablesQuery>) => {
+    setQuery((prev) => ({ ...prev, ...next }));
+  }, []);
+
+  const filtered = useMemo(
+    () =>
+      filterPayables(expenses, {
+        search: query.q,
+        status: query.status,
+        dueFilter: query.due,
+        projectType: query.ptype,
+        asOf,
+      }),
+    [expenses, query.q, query.status, query.due, query.ptype, asOf],
+  );
+  const sorted = useMemo(
+    () => sortPayables(filtered, query.sort, query.dir, asOf),
+    [filtered, query.sort, query.dir, asOf],
+  );
+  const stats = useMemo(() => summarizePayables(expenses, asOf), [expenses, asOf]);
+  const returnTo = payablesReturnTo(query);
+
+  const handleEdit = (record: FinanceExpenseRow) => {
+    const sourceRelatedId = record.sourceRelatedId?.trim();
+    if (!isExpenseSourceRelatedType(record.sourceRelatedType) || !sourceRelatedId) {
+      toast.error('找不到對應項目，無法編輯這筆支出');
+      return;
+    }
+    setEditing({
+      sourceRelatedType: record.sourceRelatedType,
+      sourceRelatedId,
+      expenseId: record.id,
+    });
+  };
 
   return (
     <>
@@ -308,21 +303,64 @@ export function PayablesPage() {
         lastSyncedAt={lastSyncedAt}
         error={error}
         loading={loading}
+        sticky
+        stats={
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <FinanceStatCard label="未付筆數" value={stats.count} />
+            <FinanceStatCard label="應付合計" value={formatFinanceMoney(stats.billed)} />
+            <FinanceStatCard label="實付合計" value={formatFinanceMoney(stats.paid)} />
+            <FinanceStatCard label="未付合計" value={formatFinanceMoney(stats.outstanding)} accent="text-rose-600" />
+          </div>
+        }
+        toolbar={
+          <div className="flex items-center gap-3 flex-wrap">
+            <FinanceSearchInput
+              value={query.q}
+              onChange={(value) => patchQuery({ q: value })}
+              placeholder="搜尋項目、供應商、備註..."
+            />
+            <FinanceProjectTypeFilter
+              value={query.ptype}
+              onChange={(value) => patchQuery({ ptype: value as PayablesQuery['ptype'] })}
+            />
+            <FinanceFilterSelect
+              value={query.status}
+              onChange={(value) => patchQuery({ status: value as PayablesQuery['status'] })}
+              ariaLabel="付款狀態"
+            >
+              <option value="all">全部狀態</option>
+              {EXPENSE_PAYMENT_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {EXPENSE_PAYMENT_STATUS_LABELS[status]}
+                </option>
+              ))}
+            </FinanceFilterSelect>
+            <FinanceFilterSelect
+              value={query.due}
+              onChange={(value) => patchQuery({ due: value as LedgerDueFilter })}
+              ariaLabel="到期日"
+            >
+              {LEDGER_DUE_FILTERS.map((filter) => (
+                <option key={filter} value={filter}>
+                  {LEDGER_DUE_FILTER_LABELS[filter]}
+                </option>
+              ))}
+            </FinanceFilterSelect>
+            <SupplierQuickLinks from="payables" returnTo={returnTo} />
+          </div>
+        }
       >
-        <PayableList
-          records={expenses}
-          onEdit={(record) => {
-            const sourceRelatedId = record.sourceRelatedId?.trim();
-            if (!isExpenseSourceRelatedType(record.sourceRelatedType) || !sourceRelatedId) {
-              toast.error('找不到對應項目，無法編輯這筆支出');
-              return;
-            }
-            setEditing({
-              sourceRelatedType: record.sourceRelatedType,
-              sourceRelatedId,
-              expenseId: record.id,
-            });
+        <PayableTable
+          rows={sorted}
+          asOf={asOf}
+          returnTo={returnTo}
+          sortKey={query.sort}
+          sortDir={query.dir}
+          onSort={(key) => {
+            const next = nextLedgerSort(query.sort, query.dir, key);
+            patchQuery({ sort: next.key, dir: next.dir });
           }}
+          onEdit={handleEdit}
         />
       </FinancePageFrame>
       {editing && (

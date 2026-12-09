@@ -5,6 +5,7 @@ import { isQuotationSectionModule } from '@/lib/quotationSectionScope';
 import { TOOLS_CENTER_CATEGORIES } from '@/lib/toolsCenterCatalog';
 import { beginPageNavigation } from '@/lib/supabaseFetch';
 import { applyLocationHash, buildSameOriginHref, installAppNavGestureListener } from '@/lib/appNavigation';
+import { buildSupplierJumpQuery } from '@/lib/supplierJump';
 
 export interface SubMenuItem {
   id: string;
@@ -16,7 +17,7 @@ export interface SubMenuItem {
   /** 下架：側欄不顯示，舊網址改回這個模組的預設頁。 */
   retired?: boolean;
   /** Opens another module instead of a page in the current one. */
-  linkTo?: { module: string; subModule: string };
+  linkTo?: { module: string; subModule: string; query?: string };
   /** Same visibility as 系統設定: 管理層 or above. */
   adminOnly?: boolean;
   /** Small pill after the label, e.g. Demo. */
@@ -160,6 +161,33 @@ const quotationSectionSubMenus: SubMenuItem[] = [
   { id: 'project-types', label: '項目類型', section: '設置' },
 ];
 
+/**
+ * 「市場項目」的供應商快速入口：導向會計財務的同一份供應商主檔，
+ * 帶 `from=marketing` 讓目標頁顯示「返回市場項目」。
+ */
+const marketingSupplierSubMenus: SubMenuItem[] = [
+  {
+    id: 'link-suppliers',
+    label: '供應商管理',
+    section: '供應商',
+    linkTo: {
+      module: 'finance',
+      subModule: 'suppliers',
+      query: buildSupplierJumpQuery({ from: 'marketing' }),
+    },
+  },
+  {
+    id: 'link-supplier-types',
+    label: '供應商類型',
+    section: '供應商',
+    linkTo: {
+      module: 'finance',
+      subModule: 'supplier-types',
+      query: buildSupplierJumpQuery({ from: 'marketing' }),
+    },
+  },
+];
+
 export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'dashboard',
@@ -186,7 +214,7 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'quotation',
     label: '市場項目',
-    subMenus: quotationSectionSubMenus,
+    subMenus: [...quotationSectionSubMenus, ...marketingSupplierSubMenus],
   },
   {
     id: 'system-dev',
@@ -355,7 +383,7 @@ interface AppContextType {
   setCurrentModule: (module: string) => void;
   currentSubModule: string;
   setCurrentSubModule: (subModule: string) => void;
-  navigateTo: (module: string, subModule?: string) => boolean;
+  navigateTo: (module: string, subModule?: string, query?: string) => boolean;
   sidebarCollapsed: boolean;
   setSidebarCollapsed: (collapsed: boolean) => void;
   selectedCompanyId: string | null;
@@ -464,8 +492,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [systemUser, session]);
 
-  const navigateTo = useCallback((module: string, subModule?: string) => {
-    const hash = buildAppHash(module, subModule);
+  const navigateTo = useCallback((module: string, subModule?: string, query?: string) => {
+    const base = buildAppHash(module, subModule);
+    const params = query?.trim().replace(/^[?#]+/, '') ?? '';
+    const hash = params ? `${base}?${params}` : base;
     if (applyLocationHash(hash)) return true;
     beginPageNavigation(hash);
     const resolved = resolveRoute(module, subModule);

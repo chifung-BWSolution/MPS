@@ -16,6 +16,9 @@ export function FinancePageFrame({
   lastSyncedAt,
   error,
   loading,
+  sticky = false,
+  stats,
+  toolbar,
   children,
 }: {
   title: string;
@@ -23,21 +26,39 @@ export function FinancePageFrame({
   lastSyncedAt?: string | null;
   error?: string | null;
   loading: boolean;
+  /** 標題、摘要與篩選列凍結在頂部，只有下方列表滾動。 */
+  sticky?: boolean;
+  /** 摘要卡列（放在標題與篩選列之間）。 */
+  stats?: ReactNode;
+  /** 搜尋／篩選／主要操作列。 */
+  toolbar?: ReactNode;
   children: ReactNode;
 }) {
+  const header = (
+    <>
+      <div>
+        <h1 className="text-[22px] font-bold">{title}</h1>
+        <p className="text-[13px] text-muted-foreground mt-1">{description}</p>
+        {lastSyncedAt && (
+          <p className="text-[11px] text-muted-foreground mt-1">
+            最後更新：{new Date(lastSyncedAt).toLocaleString('zh-HK', { hour12: false })}
+          </p>
+        )}
+      </div>
+      {stats}
+      {toolbar}
+    </>
+  );
+
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-[22px] font-bold">{title}</h1>
-          <p className="text-[13px] text-muted-foreground mt-1">{description}</p>
-          {lastSyncedAt && (
-            <p className="text-[11px] text-muted-foreground mt-1">
-              最後更新：{new Date(lastSyncedAt).toLocaleString('zh-HK', { hour12: false })}
-            </p>
-          )}
+      {sticky ? (
+        <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
+          {header}
         </div>
-      </div>
+      ) : (
+        header
+      )}
 
       {error && (
         <div className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-700">

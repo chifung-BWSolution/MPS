@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Plus, Edit } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { formatMoney } from '@/lib/currency';
+import { applyLocationHash } from '@/lib/appNavigation';
+import type { SupplierJumpContext } from '@/lib/supplierJump';
 import { useWebPageSuppliers } from '@/hooks/useWebPageSuppliers';
 import { useSupplierExpenseStats } from '@/hooks/useSupplierExpenseStats';
 import { useSupplierTypes } from '@/hooks/useSupplierTypes';
@@ -29,21 +31,24 @@ const emptyForm: Omit<WebPageSupplier, 'id'> = {
   linkedLoginMethods: [],
 };
 
-export function WebPageSupplierModule() {
+export function WebPageSupplierModule({ jump = null }: { jump?: SupplierJumpContext | null }) {
   const {
     suppliers: webPageSuppliers,
+    loading: suppliersLoading,
     addSupplier,
     updateSupplier,
   } = useWebPageSuppliers();
   const { types: supplierTypes } = useSupplierTypes();
   const { bySupplierId, ready: expenseStatsReady } = useSupplierExpenseStats();
 
-  const [searchQuery, setSearchQuery] = useState('');
+  const targetName = jump?.name?.trim() ?? '';
+  const [searchQuery, setSearchQuery] = useState(() => targetName);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editing, setEditing] = useState<WebPageSupplier | null>(null);
   const [form, setForm] = useState<Omit<WebPageSupplier, 'id'>>(emptyForm);
   const [saving, setSaving] = useState(false);
+  const targetRowRef = useRef<HTMLTableRowElement | null>(null);
 
   const typeMap = useMemo(
     () => new Map(supplierTypes.map((t) => [t.id, t])),
@@ -53,6 +58,21 @@ export function WebPageSupplierModule() {
   const typeOptions = useMemo(
     () => supplierTypes.filter((t) => t.isActive || t.id === form.supplierTypesId || t.id === editing?.supplierTypesId),
     [supplierTypes, form.supplierTypesId, editing?.supplierTypesId],
+  );
+
+  /** 由支出頁帶入的類型名稱，用於新增時預選與提示。 */
+  const jumpTypeId = useMemo(() => {
+    const jumpType = jump?.type?.trim();
+    if (!jumpType) return null;
+    return supplierTypes.find((t) => t.displayName.trim() === jumpType)?.id ?? null;
+  }, [supplierTypes, jump?.type]);
+
+  const createDefaults = useCallback(
+    (prefill: boolean): Omit<WebPageSupplier, 'id'> =>
+      prefill
+        ? { ...emptyForm, displayName: targetName, supplierTypesId: jumpTypeId }
+        : { ...emptyForm },
+    [targetName, jumpTypeId],
   );
 
   const filtered = webPageSuppliers.filter((s) => {
@@ -72,7 +92,23 @@ export function WebPageSupplierModule() {
     );
   });
 
-  const handleAdd = async () => {
+  const targetSupplier = targetName
+    ? webPageSuppliers.find((s) => s.displayName.trim() === targetName) ?? null
+    : null;
+  // 查無資料時不報錯：搜尋框已帶入名稱，並提供一鍵新增（名稱、類型已預填）。
+  const showNotFound = Boolean(targetName) && !suppliersLoading && !targetSupplier;
+
+  useEffect(() => {
+    if (!targetSupplier) return;
+    targetRowRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [targetSupplier?.id]);
+
+  const openCreate = (prefill: boolean) => {
+    setForm(createDefaults(prefill));
+    setShowAddModal(true);
+  };
+
+  const handleAdd = async (returnAfter = false) => {
     if (!form.displayName.trim() || !form.supplierTypesId || saving) return;
     setSaving(true);
     const { error } = await addSupplier(form);
@@ -83,6 +119,8 @@ export function WebPageSupplierModule() {
     }
     setForm(emptyForm);
     setShowAddModal(false);
+    toast.success('已新增供應商');
+    if (returnAfter && jump) applyLocationHash(jump.returnTo);
   };
 
   const handleEdit = (supplier: WebPageSupplier) => {
@@ -90,7 +128,7 @@ export function WebPageSupplierModule() {
     setShowEditModal(true);
   };
 
-  const handleSaveEdit = async () => {
+  const handleSaveEdit = async (returnAfter = false) => {
     if (!editing || !editing.displayName.trim() || !editing.supplierTypesId || saving) return;
     setSaving(true);
     const error = await updateSupplier(editing.id, editing);
@@ -101,6 +139,8 @@ export function WebPageSupplierModule() {
     }
     setShowEditModal(false);
     setEditing(null);
+    toast.success('已更新供應商，支出頁會顯示最新名稱');
+    if (returnAfter && jump) applyLocationHash(jump.returnTo);
   };
 
   const renderFormFields = (
@@ -243,12 +283,29 @@ export function WebPageSupplierModule() {
           />
         </div>
         <button
-          onClick={() => { setForm(emptyForm); setShowAddModal(true); }}
+          onClick={() => openCreate(false)}
           className="ml-auto flex items-center gap-1.5 px-3 py-1.5 bg-teal-600 text-white rounded text-[12px] font-medium hover:bg-teal-700 transition-colors duration-200"
         >
           <Plus size={12} /> 新增供應商
         </button>
       </div>
+
+      {showNotFound && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12px] text-amber-900">
+          <span>
+            查無「{targetName}」這筆供應商，已帶入搜尋。
+            {jump?.type && !jumpTypeId ? ` 請先建立「${jump.type}」類型，或改選其他類型。` : ''}
+            建立後可用「儲存並返回」直接回到{jump?.returnLabel ?? '來源頁'}。
+          </span>
+          <button
+            type="button"
+            onClick={() => openCreate(true)}
+            className="inline-flex items-center gap-1 rounded border border-amber-300 bg-white px-2.5 py-1 text-[12px] font-medium text-amber-900 transition-colors hover:bg-amber-100"
+          >
+            <Plus size={12} /> 新增「{targetName}」
+          </button>
+        </div>
+      )}
 
       <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card overflow-hidden">
         <table className="w-full text-[13px]">
@@ -273,10 +330,25 @@ export function WebPageSupplierModule() {
               const expenseStats = expenseStatsReady ? bySupplierId.get(supplier.id) : undefined;
               const projectCount = expenseStats?.projectCount ?? 0;
               const cooperationAmount = expenseStats?.cooperationAmount ?? 0;
+              const isTarget = targetSupplier?.id === supplier.id;
               return (
-                <tr key={supplier.id} className="border-t border-border/50 hover:bg-muted/10 transition-colors duration-200">
+                <tr
+                  key={supplier.id}
+                  ref={isTarget ? targetRowRef : undefined}
+                  className={cn(
+                    'border-t border-border/50 hover:bg-muted/10 transition-colors duration-200',
+                    isTarget && 'bg-amber-50/70',
+                  )}
+                >
                   <td className="px-4 py-3 text-muted-foreground">{type?.displayName || '—'}</td>
-                  <td className="px-4 py-3 font-medium">{supplier.displayName}</td>
+                  <td className="px-4 py-3 font-medium">
+                    {supplier.displayName}
+                    {isTarget && (
+                      <span className="ml-2 rounded-full border border-amber-200 bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                        由支出頁定位
+                      </span>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-muted-foreground">{supplier.companyName || '—'}</td>
                   <td className="px-4 py-3 text-muted-foreground">{supplier.contactPerson || '—'}</td>
                   <td className="px-4 py-3 text-muted-foreground">{supplier.phone || '—'}</td>
@@ -332,11 +404,20 @@ export function WebPageSupplierModule() {
 
       <CrudModal isOpen={showAddModal} onClose={() => setShowAddModal(false)} title="新增供應商" size="lg">
         {renderFormFields(form, setForm)}
-        <div className="flex justify-end gap-3">
+        <div className="flex flex-wrap justify-end gap-3">
           <Button variant="secondary" onClick={() => setShowAddModal(false)}>取消</Button>
+          {jump?.hasReturn && (
+            <Button
+              variant="secondary"
+              onClick={() => void handleAdd(true)}
+              disabled={!form.displayName.trim() || !form.supplierTypesId || saving}
+            >
+              儲存並返回{jump.returnLabel}
+            </Button>
+          )}
           <Button
             className="bg-teal-600 hover:bg-teal-700 text-white"
-            onClick={handleAdd}
+            onClick={() => void handleAdd(false)}
             disabled={!form.displayName.trim() || !form.supplierTypesId || saving}
           >
             新增
@@ -346,11 +427,20 @@ export function WebPageSupplierModule() {
 
       <CrudModal isOpen={showEditModal} onClose={() => setShowEditModal(false)} title="編輯供應商" size="lg">
         {editing && renderFormFields(editing, (next) => setEditing(next as WebPageSupplier))}
-        <div className="flex justify-end gap-3">
+        <div className="flex flex-wrap justify-end gap-3">
           <Button variant="secondary" onClick={() => setShowEditModal(false)}>取消</Button>
+          {jump?.hasReturn && (
+            <Button
+              variant="secondary"
+              onClick={() => void handleSaveEdit(true)}
+              disabled={!editing?.displayName.trim() || !editing?.supplierTypesId || saving}
+            >
+              儲存並返回{jump.returnLabel}
+            </Button>
+          )}
           <Button
             className="bg-teal-600 hover:bg-teal-700 text-white"
-            onClick={handleSaveEdit}
+            onClick={() => void handleSaveEdit(false)}
             disabled={!editing?.displayName.trim() || !editing?.supplierTypesId || saving}
           >
             儲存

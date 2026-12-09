@@ -54,6 +54,7 @@ function SidebarSubItem({
       <AppLink
         module={subItem.linkTo?.module ?? currentModule}
         subModule={subItem.linkTo?.subModule ?? subItem.id}
+        query={subItem.linkTo?.query}
         aria-current={isSubActive ? 'page' : undefined}
         className={cn(
           'w-full flex items-center gap-2.5 py-2 rounded-md text-[13px] font-medium transition-all duration-200 no-underline px-3',

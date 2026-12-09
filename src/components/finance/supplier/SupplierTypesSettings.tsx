@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil, Plus, Search } from 'lucide-react';
 import { toast } from 'sonner';
+import { applyLocationHash } from '@/lib/appNavigation';
+import type { SupplierJumpContext } from '@/lib/supplierJump';
 import { useSupplierTypes } from '@/hooks/useSupplierTypes';
 import { SUPPLIER_TYPE_CATEGORIES, type SupplierType, type SupplierTypeCategory } from '@/types/marketingOps';
 import { Button } from '@/components/ui/button';
@@ -21,13 +23,15 @@ const emptyForm = (): TypeForm => ({
   isActive: true,
 });
 
-export function SupplierTypesSettings() {
+export function SupplierTypesSettings({ jump = null }: { jump?: SupplierJumpContext | null }) {
   const { types, loading, error, addType, updateType } = useSupplierTypes();
-  const [search, setSearch] = useState('');
+  const targetTypeName = jump?.type?.trim() ?? '';
+  const [search, setSearch] = useState(() => targetTypeName);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<SupplierType | null>(null);
   const [form, setForm] = useState<TypeForm>(emptyForm());
   const [saving, setSaving] = useState(false);
+  const targetRowRef = useRef<HTMLTableRowElement | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -38,9 +42,20 @@ export function SupplierTypesSettings() {
     );
   }, [types, search]);
 
-  const openCreate = () => {
+  const targetType = targetTypeName
+    ? types.find((type) => type.displayName.trim() === targetTypeName) ?? null
+    : null;
+  // 查無資料時不報錯：搜尋框已帶入名稱，並提供一鍵新增（名稱已預填）。
+  const showNotFound = Boolean(targetTypeName) && !loading && !targetType;
+
+  useEffect(() => {
+    if (!targetType) return;
+    targetRowRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [targetType?.id]);
+
+  const openCreate = (prefill: boolean) => {
     setEditing(null);
-    setForm(emptyForm());
+    setForm(prefill ? { ...emptyForm(), displayName: targetTypeName } : emptyForm());
     setModalOpen(true);
   };
 
@@ -54,7 +69,7 @@ export function SupplierTypesSettings() {
     setModalOpen(true);
   };
 
-  const handleSave = async () => {
+  const handleSave = async (returnAfter = false) => {
     const displayName = form.displayName.trim();
     if (!displayName) {
       toast.error('請輸入顯示名稱');
@@ -77,9 +92,12 @@ export function SupplierTypesSettings() {
       toast.error(editing ? '更新類型失敗' : '新增類型失敗', { description: result.error });
       return;
     }
-    toast.success(editing ? '已更新供應商類型' : '已新增供應商類型');
+    toast.success(
+      editing ? '已更新供應商類型，支出頁會顯示最新名稱' : '已新增供應商類型',
+    );
     setModalOpen(false);
     setEditing(null);
+    if (returnAfter && jump) applyLocationHash(jump.returnTo);
   };
 
   const handleToggleActive = async (type: SupplierType) => {
@@ -103,12 +121,28 @@ export function SupplierTypesSettings() {
             className="w-full pl-9 pr-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
           />
         </div>
-        <Button size="sm" className="ml-auto bg-teal-600 hover:bg-teal-700 text-white" onClick={openCreate}>
+        <Button size="sm" className="ml-auto bg-teal-600 hover:bg-teal-700 text-white" onClick={() => openCreate(false)}>
           <Plus size={14} className="mr-1.5" />
           新增類型
         </Button>
       </div>
       {error ? <p className="text-[12px] text-red-600">{error}</p> : null}
+
+      {showNotFound && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12px] text-amber-900">
+          <span>
+            查無「{targetTypeName}」這個供應商類型，已帶入搜尋。新增後請確認分類，
+            再用「儲存並返回」回到{jump?.returnLabel ?? '來源頁'}。
+          </span>
+          <button
+            type="button"
+            onClick={() => openCreate(true)}
+            className="inline-flex items-center gap-1 rounded border border-amber-300 bg-white px-2.5 py-1 text-[12px] font-medium text-amber-900 transition-colors hover:bg-amber-100"
+          >
+            <Plus size={12} /> 新增「{targetTypeName}」
+          </button>
+        </div>
+      )}
 
       <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card overflow-hidden">
         <table className="w-full text-[13px]">
@@ -136,35 +170,52 @@ export function SupplierTypesSettings() {
               </tr>
             )}
             {!loading &&
-              filtered.map((type) => (
-                <tr key={type.id} className="border-t border-border/50 hover:bg-muted/10 transition-colors duration-200">
-                  <td className="px-4 py-3 text-muted-foreground">{type.categories}</td>
-                  <td className="px-4 py-3 font-medium">{type.displayName}</td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-2">
-                      <Switch
-                        checked={type.isActive}
-                        onCheckedChange={() => void handleToggleActive(type)}
-                      />
-                      <span className={cn('text-[12px]', type.isActive ? 'text-teal-700' : 'text-amber-700')}>
-                        {type.isActive ? '啟用' : '停用'}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        onClick={() => openEdit(type)}
-                        className="p-1 hover:bg-muted rounded transition-colors"
-                        title="編輯"
-                      >
-                        <Pencil size={12} className="text-teal-600" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+              filtered.map((type) => {
+                const isTarget = targetType?.id === type.id;
+                return (
+                  <tr
+                    key={type.id}
+                    ref={isTarget ? targetRowRef : undefined}
+                    className={cn(
+                      'border-t border-border/50 hover:bg-muted/10 transition-colors duration-200',
+                      isTarget && 'bg-amber-50/70',
+                    )}
+                  >
+                    <td className="px-4 py-3 text-muted-foreground">{type.categories}</td>
+                    <td className="px-4 py-3 font-medium">
+                      {type.displayName}
+                      {isTarget && (
+                        <span className="ml-2 rounded-full border border-amber-200 bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                          由支出頁定位
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-2">
+                        <Switch
+                          checked={type.isActive}
+                          onCheckedChange={() => void handleToggleActive(type)}
+                        />
+                        <span className={cn('text-[12px]', type.isActive ? 'text-teal-700' : 'text-amber-700')}>
+                          {type.isActive ? '啟用' : '停用'}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openEdit(type)}
+                          className="p-1 hover:bg-muted rounded transition-colors"
+                          title="編輯"
+                        >
+                          <Pencil size={12} className="text-teal-600" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
           </tbody>
         </table>
       </div>
@@ -225,14 +276,23 @@ export function SupplierTypesSettings() {
               />
             </div>
           </div>
-          <div className="flex justify-end gap-3">
+          <div className="flex flex-wrap justify-end gap-3">
             <Button variant="secondary" disabled={saving} onClick={() => setModalOpen(false)}>
               取消
             </Button>
+            {jump?.hasReturn && (
+              <Button
+                variant="secondary"
+                disabled={saving || !form.displayName.trim()}
+                onClick={() => void handleSave(true)}
+              >
+                儲存並返回{jump.returnLabel}
+              </Button>
+            )}
             <Button
               className="bg-teal-600 hover:bg-teal-700 text-white"
               disabled={saving || !form.displayName.trim()}
-              onClick={() => void handleSave()}
+              onClick={() => void handleSave(false)}
             >
               {saving ? '儲存中…' : '儲存'}
             </Button>
