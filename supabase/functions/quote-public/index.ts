@@ -244,8 +244,11 @@ async function dtoFor(
     .eq("quote_id", quote.id)
     .eq("version", version)
     .order("created_at", { ascending: false });
-  const archived = ((versions || []) as Array<{ pdf_path: string | null; pdf_sha256: string | null; status_at_version: string }>)
-    .find((row) => row.pdf_path && row.status_at_version === status);
+  const versionRows = (versions || []) as Array<{ pdf_path: string | null; pdf_sha256: string | null; status_at_version: string }>;
+  const archived = status === "superseded"
+    ? versionRows.find((row) => row.pdf_path && row.status_at_version === "completed")
+      || versionRows.find((row) => row.pdf_path && row.status_at_version === "customer_signed")
+    : versionRows.find((row) => row.pdf_path && row.status_at_version === status);
   const pdfUrl = archived?.pdf_path ? await signedImageUrl(admin, archived.pdf_path) : null;
   const publicSignatures: PublicSignature[] = [];
   for (const row of (signatures || []) as Array<Record<string, unknown>>) {
@@ -295,7 +298,7 @@ async function snapshotPayload(
   version: number,
   status: string,
 ): Promise<unknown | null> {
-  if (status !== "customer_signed" && status !== "completed") return null;
+  if (status !== "customer_signed" && status !== "completed" && status !== "superseded") return null;
   const { data } = await admin
     .from("quote_versions")
     .select("payload_snapshot, created_at")
@@ -837,20 +840,43 @@ async function handleNewVersion(admin: SupabaseClient, actor: ContentActor, body
       };
   const { data, error } = await admin.from(tableFor(kind)).insert(inserted).select("id").single();
   if (error || !data) fail(500, "db_error", error?.message || "未能建立新版本");
+  const nextId = (data as { id: string }).id;
+  const { data: previousComments } = await admin
+    .from("quote_comments")
+    .select("author_side, author_name, body, item_ref, read_at, created_at")
+    .eq("quote_kind", kind)
+    .eq("quote_id", quote.id);
+  const commentRows = (previousComments || []) as Array<Record<string, unknown>>;
+  if (commentRows.length) {
+    const copied = await admin.from("quote_comments").insert(commentRows.map((row) => ({
+      quote_kind: kind,
+      quote_id: nextId,
+      author_side: row.author_side,
+      author_name: row.author_name,
+      body: row.body,
+      item_ref: row.item_ref,
+      read_at: row.read_at,
+      created_at: row.created_at,
+    })));
+    if (copied.error) fail(500, "db_error", copied.error.message);
+  }
   await patchQuote(admin, kind, quote.id, { status: "superseded" });
   if (status === "sent" || status === "revision" || status === "declined") {
     await admin
       .from("quote_shares")
-      .update({ quote_id: (data as { id: string }).id })
+      .update({ quote_id: nextId })
       .eq("quote_kind", kind)
       .eq("quote_id", quote.id)
       .is("revoked_at", null);
-    await logEvent(admin, kind, (data as { id: string }).id, "resend", actor.displayName || "staff", {
+    await logEvent(admin, kind, nextId, "resend", actor.displayName || "staff", {
       from: quote.id,
     });
   }
-  await logEvent(admin, kind, quote.id, "supersede", actor.displayName || "staff", { next_id: (data as { id: string }).id });
-  return { id: (data as { id: string }).id, version };
+  await logEvent(admin, kind, quote.id, "supersede", actor.displayName || "staff", { next_id: nextId });
+  if (countsTowardQuoteRevenue(status) && quote.project_id) {
+    await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
+  }
+  return { id: nextId, version };
 }
 
 async function handleVoid(admin: SupabaseClient, actor: ContentActor, req: Request, body: Record<string, unknown>) {
@@ -969,7 +995,8 @@ async function handleCounterSign(admin: SupabaseClient, actor: ContentActor, bod
     return { status: "completed", pdf_sha256: null };
   }
   const path = text(body.path, 500);
-  if (!path.startsWith(`pdf/${quote.id}/`)) fail(400, "invalid_file", "PDF 路徑不正確");
+  const expected = `pdf/${quote.id}/v${Number(quote.version) || 1}-completed.pdf`;
+  if (path !== expected) fail(400, "invalid_file", "PDF 路徑不正確");
   const { hash } = await hashStoredPdf(admin, path);
   const version = Number(quote.version) || 1;
   const company = kind === "web"

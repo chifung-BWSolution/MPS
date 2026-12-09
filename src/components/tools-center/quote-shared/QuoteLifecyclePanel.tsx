@@ -155,7 +155,11 @@ export function QuoteLifecyclePanel({
         <QuoteStatusBadge status={status} />
         <span className="text-slate-500">v{context?.quote.version || 1}</span>
         <span className="font-mono text-xs text-slate-500">{context?.quote.quote_no || '尚未編號'}</span>
-        {locked && <span className="text-xs text-amber-700">已發送，內容只讀。要改價請建立新版本。</span>}
+        {locked && (
+          <span className="text-xs text-amber-700">
+            {status === 'superseded' ? '此版本已被新版本取代，內容只讀。' : '已發送，內容只讀。要改價請建立新版本。'}
+          </span>
+        )}
       </div>
 
       {context?.quote.declined_reason && (

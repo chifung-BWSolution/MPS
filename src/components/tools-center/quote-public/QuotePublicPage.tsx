@@ -87,7 +87,7 @@ export function QuotePublicPage() {
   const gallery = dto ? galleryFromPublic(dto) : { images: [], categories: [] };
 
   const download = async () => {
-    if (dto && (status === 'customer_signed' || status === 'completed') && docType === 'quotation') {
+    if (dto && (status === 'customer_signed' || status === 'completed' || status === 'superseded') && docType === 'quotation') {
       const fresh = await quotePublic<PublicQuoteDto>({
         action: 'get',
         token,
@@ -95,11 +95,13 @@ export function QuotePublicPage() {
         origin: getSiteOrigin(),
       });
       setDto(fresh);
-      if (!fresh.pdf_url) throw new Error('留檔 PDF 尚未準備好');
-      const response = await fetch(fresh.pdf_url);
-      if (!response.ok) throw new Error('留檔 PDF 下載失敗');
-      saveBlob(await response.blob(), `${fresh.quote_no || 'quote'}.pdf`);
-      return;
+      if (fresh.pdf_url) {
+        const response = await fetch(fresh.pdf_url);
+        if (!response.ok) throw new Error('留檔 PDF 下載失敗');
+        saveBlob(await response.blob(), `${fresh.quote_no || 'quote'}.pdf`);
+        return;
+      }
+      if (status !== 'superseded') throw new Error('留檔 PDF 尚未準備好');
     }
     const root = previewRef.current;
     if (!root || !dto) throw new Error('預覽尚未準備好');
@@ -206,6 +208,7 @@ export function QuotePublicPage() {
             </div>
             <footer className="mt-6 space-y-1 text-center text-[12px] text-slate-500">
               <p>版本 v{dto.version} · 編號 {dto.quote_no || '—'}</p>
+              {status === 'superseded' && <p>此版本已被新版本取代，下載的是當時留檔。</p>}
               <p>連結有效期至 {dto.expires_at ? new Date(dto.expires_at).toLocaleString('zh-HK') : '—'}</p>
               <p>{SIGNATURE_PDPO_NOTICE}</p>
             </footer>
