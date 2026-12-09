@@ -283,7 +283,7 @@ export function discountedSubtotal(
 ): number {
   if (!enabled || !(value > 0)) return subtotal;
   const discount = type === 'amount' ? value : (subtotal * value) / 100;
-  return subtotal - discount;
+  return Math.max(0, subtotal - discount);
 }
 
 /**
@@ -516,7 +516,7 @@ export function syncLineFromStoredQuote(row: {
     version,
     currency: 'HKD',
     quoteNo: asString(row.no || form.no),
-    oneOff: storedTotal || computed,
+    oneOff: Math.max(0, storedTotal || computed),
     monthly: asNumber(row.monthly ?? form.monthly),
     years: Math.max(0, asNumber(form.years)),
     items: costItems(payload.items, 'title'),

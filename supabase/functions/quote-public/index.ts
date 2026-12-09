@@ -674,7 +674,8 @@ async function handleCommitPdf(admin: SupabaseClient, body: Record<string, unkno
     fail(409, "invalid_state", "尚未完成客戶簽署");
   }
   const path = text(body.path, 500);
-  if (!path.startsWith(`pdf/${quote.id}/`)) fail(400, "invalid_file", "PDF 路徑不正確");
+  const expected = `pdf/${quote.id}/v${Number(quote.version) || 1}-customer.pdf`;
+  if (path !== expected) fail(400, "invalid_file", "PDF 路徑不正確");
   const { hash } = await hashStoredPdf(admin, path);
   await admin.from("quote_versions").insert({
     quote_kind: share.quote_kind,

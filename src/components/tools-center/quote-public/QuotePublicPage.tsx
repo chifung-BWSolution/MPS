@@ -87,10 +87,18 @@ export function QuotePublicPage() {
   const gallery = dto ? galleryFromPublic(dto) : { images: [], categories: [] };
 
   const download = async () => {
-    if (dto?.pdf_url && (status === 'customer_signed' || status === 'completed') && docType === 'quotation') {
-      const response = await fetch(dto.pdf_url);
+    if (dto && (status === 'customer_signed' || status === 'completed') && docType === 'quotation') {
+      const fresh = await quotePublic<PublicQuoteDto>({
+        action: 'get',
+        token,
+        count_view: false,
+        origin: getSiteOrigin(),
+      });
+      setDto(fresh);
+      if (!fresh.pdf_url) throw new Error('留檔 PDF 尚未準備好');
+      const response = await fetch(fresh.pdf_url);
       if (!response.ok) throw new Error('留檔 PDF 下載失敗');
-      saveBlob(await response.blob(), `${dto.quote_no || 'quote'}.pdf`);
+      saveBlob(await response.blob(), `${fresh.quote_no || 'quote'}.pdf`);
       return;
     }
     const root = previewRef.current;

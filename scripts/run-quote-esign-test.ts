@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   buildPublicQuoteDto,
+  discountedSubtotal,
   formatQuoteDocNo,
   publicDtoHasInternalFields,
   quoteMarginTone,
@@ -30,6 +31,7 @@ assert.equal(publicDtoHasInternalFields(dto), false);
 assert.equal(dto.web?.items[0]?.spec_note, 'React');
 assert.equal(formatQuoteDocNo('invoice', '202612', 12), 'INV-202612-0012');
 assert.equal(quoteMarginTone(29.9), 'low');
+assert.equal(discountedSubtotal(100, 'percent', 200, true), 0);
 assert.equal(quoteMarginTone(40), 'high');
 
 const manual = [{ id: 'manual-1', name: '車費', amount: 80, currency: 'HKD', source: 'manual' as const }];

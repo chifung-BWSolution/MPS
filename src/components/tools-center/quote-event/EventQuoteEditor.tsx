@@ -69,12 +69,16 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
     return true;
   };
 
+  const persist = async () => {
+    if (paySum !== 100) throw new Error('付款百分比總和必須為 100%');
+    const saved = await onSave(q);
+    setQ(saved);
+  };
+
   const save = async () => {
-    if (!validate()) return;
     setBusy('save');
     try {
-      const saved = await onSave(q);
-      setQ(saved);
+      await persist();
       toast.success('已儲存');
     } catch (saveError) {
       toast.error(saveError instanceof Error ? saveError.message : '儲存失敗');
@@ -182,6 +186,7 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
           const next = await fetchEventQuote(id);
           onReplaced(next);
         }}
+        prepare={persist}
       />
 
       <div className="flex flex-col xl:flex-row gap-6 items-start">

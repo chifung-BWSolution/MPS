@@ -221,7 +221,7 @@ export function webQuoteTotal(
   items: readonly WebQuoteItem[],
 ): number {
   const subtotal = webQuoteSubtotal(items);
-  return subtotal - webQuoteDiscount(form, subtotal);
+  return Math.max(0, subtotal - webQuoteDiscount(form, subtotal));
 }
 
 function asString(value: unknown, fallback = ''): string {

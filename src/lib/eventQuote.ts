@@ -36,7 +36,7 @@ export function calcTotals(q: Pick<EventQuote, 'items' | 'discount_enabled' | 'd
         ? Number(q.discount_value)
         : (subtotal * Number(q.discount_value)) / 100;
   }
-  return { subtotal, discount, total: subtotal - discount, hasDiscount: discount > 0 };
+  return { subtotal, discount, total: Math.max(0, subtotal - discount), hasDiscount: discount > 0 };
 }
 
 export const PAYEES: Record<string, string> = {

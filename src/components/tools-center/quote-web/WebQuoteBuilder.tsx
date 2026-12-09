@@ -106,32 +106,33 @@ export function WebQuoteBuilder({
     declined_reason: meta.declined_reason,
   });
 
-  const save = async () => {
-    if (!form.no.trim()) {
-      toast.error('請填寫報價編號');
-      return;
-    }
-    setBusy('save');
-    try {
-      const saved = await onSave(buildPayload(form, items));
+  const persist = async () => {
+    if (!form.no.trim()) throw new Error('請填寫報價編號');
+    const write = async (nextForm: WebQuoteFormState) => {
+      const saved = await onSave(buildPayload(nextForm, items));
       setFormState(saved.form);
       setItems(saved.items);
-      toast.success('報價單已儲存');
+      return saved;
+    };
+    try {
+      await write(form);
     } catch (saveError) {
       if (!quote && isUniqueViolation(saveError)) {
         const nextNo = suggestWebQuoteNo([...existingNos, form.no], form.date);
-        const retryForm = { ...form, no: nextNo };
-        try {
-          const saved = await onSave(buildPayload(retryForm, items));
-          setFormState(saved.form);
-          setItems(saved.items);
-          toast.success(`報價編號已自動改為 ${nextNo} 並儲存`);
-        } catch (retryError) {
-          toast.error(retryError instanceof Error ? retryError.message : '儲存失敗');
-        }
-      } else {
-        toast.error(saveError instanceof Error ? saveError.message : '儲存失敗');
+        await write({ ...form, no: nextNo });
+        return;
       }
+      throw saveError instanceof Error ? saveError : new Error('儲存失敗');
+    }
+  };
+
+  const save = async () => {
+    setBusy('save');
+    try {
+      await persist();
+      toast.success('報價單已儲存');
+    } catch (saveError) {
+      toast.error(saveError instanceof Error ? saveError.message : '儲存失敗');
     }
     setBusy('');
   };
@@ -278,6 +279,7 @@ export function WebQuoteBuilder({
           const next = await fetchWebQuote(id);
           onReplaced(next);
         }}
+        prepare={persist}
       />
 
       <div className="grid grid-cols-1 xl:grid-cols-[480px_1fr] gap-6 items-start">

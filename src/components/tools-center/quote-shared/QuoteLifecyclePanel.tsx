@@ -49,6 +49,7 @@ export function QuoteLifecyclePanel({
   onStatus,
   onReplaced,
   onOverlay,
+  prepare,
 }: {
   kind: QuoteKind;
   quoteId?: string;
@@ -66,6 +67,7 @@ export function QuoteLifecyclePanel({
   }) => void;
   onReplaced: (id: string) => Promise<void>;
   onOverlay: (overlay: QuotePreviewOverlay) => void;
+  prepare?: () => Promise<void>;
 }) {
   const { systemUser } = useAuth();
   const projects = useQuotationClientProjects();
@@ -173,6 +175,7 @@ export function QuoteLifecyclePanel({
               type="button"
               disabled={!!busy}
               onClick={() => void run('send', async () => {
+                if (prepare) await prepare();
                 const sent = await quotePublic<{ token: string }>({
                   action: 'staff_send',
                   kind,
