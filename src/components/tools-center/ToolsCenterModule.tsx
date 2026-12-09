@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings } from '@/lib/permissions';
@@ -9,56 +9,25 @@ import {
   isFilmPromptResultView,
 } from '@/lib/filmPromptRoute';
 import { CROSSPOST_BASE_HASH, isCrosspostResultView } from '@/lib/crosspostRoute';
+import { lazyNamed } from '@/lib/lazyNamed';
 import { ToolHeaderActionsContext } from './ToolHeaderActions';
 
-const ToolsModule = lazy(() =>
-  import('@/components/tools/ToolsModule').then((m) => ({ default: m.ToolsModule })),
-);
-const TrainingModule = lazy(() =>
-  import('@/components/training/TrainingModule').then((m) => ({ default: m.TrainingModule })),
-);
-const AiCaptionTool = lazy(() =>
-  import('./AiCaptionTool').then((m) => ({ default: m.AiCaptionTool })),
-);
-const AltPilotPage = lazy(() =>
-  import('./alt-pilot/AltPilotPage').then((m) => ({ default: m.AltPilotPage })),
-);
-const CrosspostModule = lazy(() =>
-  import('./crosspost/CrosspostModule').then((m) => ({ default: m.CrosspostModule })),
-);
-const PromptLibrary = lazy(() =>
-  import('./PromptLibrary').then((m) => ({ default: m.PromptLibrary })),
-);
-const ReaddyFramerWorkbench = lazy(() =>
-  import('./readdy-framer/ReaddyFramerWorkbench').then((m) => ({ default: m.ReaddyFramerWorkbench })),
-);
-const ContentAutomationCenter = lazy(() =>
-  import('./content/ContentAutomationCenter').then((m) => ({ default: m.ContentAutomationCenter })),
-);
-const SeoRadarTool = lazy(() =>
-  import('./seo-radar/SeoRadarTool').then((m) => ({ default: m.SeoRadarTool })),
-);
-const HotspotRadarTool = lazy(() =>
-  import('./hotspot-radar/HotspotRadarTool').then((m) => ({ default: m.HotspotRadarTool })),
-);
-const CopyStudioTool = lazy(() =>
-  import('./copy-studio/CopyStudioTool').then((m) => ({ default: m.CopyStudioTool })),
-);
-const StoryboardPromptTool = lazy(() =>
-  import('./storyboard-prompt/StoryboardPromptTool').then((m) => ({ default: m.StoryboardPromptTool })),
-);
-const VideoPromptTool = lazy(() =>
-  import('./video-prompt/VideoPromptTool').then((m) => ({ default: m.VideoPromptTool })),
-);
-const VoPromptTool = lazy(() =>
-  import('./vo-prompt/VoPromptTool').then((m) => ({ default: m.VoPromptTool })),
-);
-const QuoteEventTool = lazy(() =>
-  import('./quote-event/QuoteEventTool').then((m) => ({ default: m.QuoteEventTool })),
-);
-const QuoteWebTool = lazy(() =>
-  import('./quote-web/QuoteWebTool').then((m) => ({ default: m.QuoteWebTool })),
-);
+const ToolsModule = lazyNamed(() => import('@/components/tools/ToolsModule'), 'ToolsModule');
+const TrainingModule = lazyNamed(() => import('@/components/training/TrainingModule'), 'TrainingModule');
+const AiCaptionTool = lazyNamed(() => import('./AiCaptionTool'), 'AiCaptionTool');
+const AltPilotPage = lazyNamed(() => import('./alt-pilot/AltPilotPage'), 'AltPilotPage');
+const CrosspostModule = lazyNamed(() => import('./crosspost/CrosspostModule'), 'CrosspostModule');
+const PromptLibrary = lazyNamed(() => import('./PromptLibrary'), 'PromptLibrary');
+const ReaddyFramerWorkbench = lazyNamed(() => import('./readdy-framer/ReaddyFramerWorkbench'), 'ReaddyFramerWorkbench');
+const ContentAutomationCenter = lazyNamed(() => import('./content/ContentAutomationCenter'), 'ContentAutomationCenter');
+const SeoRadarTool = lazyNamed(() => import('./seo-radar/SeoRadarTool'), 'SeoRadarTool');
+const HotspotRadarTool = lazyNamed(() => import('./hotspot-radar/HotspotRadarTool'), 'HotspotRadarTool');
+const CopyStudioTool = lazyNamed(() => import('./copy-studio/CopyStudioTool'), 'CopyStudioTool');
+const StoryboardPromptTool = lazyNamed(() => import('./storyboard-prompt/StoryboardPromptTool'), 'StoryboardPromptTool');
+const VideoPromptTool = lazyNamed(() => import('./video-prompt/VideoPromptTool'), 'VideoPromptTool');
+const VoPromptTool = lazyNamed(() => import('./vo-prompt/VoPromptTool'), 'VoPromptTool');
+const QuoteEventTool = lazyNamed(() => import('./quote-event/QuoteEventTool'), 'QuoteEventTool');
+const QuoteWebTool = lazyNamed(() => import('./quote-web/QuoteWebTool'), 'QuoteWebTool');
 
 function ToolFallback() {
   return (

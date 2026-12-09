@@ -34,11 +34,6 @@ import {
 } from '@/lib/readdyFramerProgress';
 import type { FramerSiteSnapshot } from '@/types/readdyFramer';
 import { sendEmail } from '@/lib/resendApi';
-import {
-  cancelReaddyConversionRun,
-  conversionWorkerIsMissing,
-  enqueueReaddyConversion,
-} from '@/lib/readdyFramerApi';
 
 export type ReaddyConversionJobView = {
   phase: 'idle' | 'running' | 'success' | 'failed';
@@ -475,11 +470,14 @@ export function ReaddyConversionJobProvider({ children }: { children: ReactNode 
     }
 
     void (async () => {
+      let conversionWorkerIsMissing: (error: unknown) => boolean = () => false;
       try {
-        const queued = await enqueueReaddyConversion(input);
+        const api = await import('@/lib/readdyFramerApi');
+        conversionWorkerIsMissing = api.conversionWorkerIsMissing;
+        const queued = await api.enqueueReaddyConversion(input);
         runIdRef.current = queued.run_id;
         if (cancelRef.current) {
-          void cancelReaddyConversionRun(queued.run_id).catch(() => undefined);
+          void api.cancelReaddyConversionRun(queued.run_id).catch(() => undefined);
         }
         setView((prev) => (prev.runId === localRunId ? { ...prev, runId: queued.run_id } : prev));
         const mailNotice = shouldSendReaddyConversionEmail(input.sendEmail)
@@ -537,7 +535,12 @@ export function ReaddyConversionJobProvider({ children }: { children: ReactNode 
   const cancel = useCallback(() => {
     if (!runningRef.current) return;
     cancelRef.current = true;
-    if (runIdRef.current) void cancelReaddyConversionRun(runIdRef.current).catch(() => undefined);
+    const runId = runIdRef.current;
+    if (runId) {
+      void import('@/lib/readdyFramerApi')
+        .then(({ cancelReaddyConversionRun }) => cancelReaddyConversionRun(runId))
+        .catch(() => undefined);
+    }
     setView((prev) => ({ ...prev, currentLabel: '正在中止，進行中的頁面寫完後會停下來' }));
   }, []);
 

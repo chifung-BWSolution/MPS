@@ -1,15 +1,14 @@
-import * as XLSX from 'xlsx';
-
 export type XlsxCell = string | number;
 export type XlsxRow = Record<string, XlsxCell>;
 
 /** Trigger a browser download of `rows` as an .xlsx workbook. */
-export function downloadXlsx(
+export async function downloadXlsx(
   filename: string,
   sheetName: string,
   rows: XlsxRow[],
   options?: { moneyColumns?: string[] },
 ) {
+  const XLSX = await import('xlsx');
   const sheet = XLSX.utils.json_to_sheet(rows);
   const keys = rows.length > 0 ? Object.keys(rows[0]) : [];
   if (keys.length > 0) {

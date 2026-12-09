@@ -1,5 +1,5 @@
-import { useState, useMemo, useEffect, useRef, type ReactNode } from 'react';
-import { Search, Plus, FileText, MessageSquare, ArrowLeft, Link2, Save, X, DollarSign, User, Pencil, Clock, FolderOpen, Wallet, Banknote, PieChart, CalendarDays, ShieldCheck } from 'lucide-react';
+import { Suspense, useState, useMemo, useEffect, useRef, type ReactNode } from 'react';
+import { Search, Plus, FileText, MessageSquare, ArrowLeft, Link2, Save, X, DollarSign, User, Pencil, Clock, FolderOpen, Wallet, Banknote, PieChart, CalendarDays, ShieldCheck, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
@@ -28,8 +28,7 @@ import {
   readQuotationClientPage,
   type InvoiceReceiptDocKind,
 } from '@/lib/quotationProjectNavigation';
-import { InvoiceEditor } from '@/components/quotation/InvoiceEditor';
-import { ReceiptEditor } from '@/components/quotation/ReceiptEditor';
+import { lazyNamed } from '@/lib/lazyNamed';
 import { ClientFormModal } from '@/components/crm/ClientFormModal';
 import { ClientWebsiteSelectField } from '@/components/quotation/ClientWebsiteSelectField';
 import { MediaPublicationsField } from '@/components/quotation/MediaPublicationsField';
@@ -100,6 +99,9 @@ import {
   withServicePeriodDate,
   type ServicePeriods,
 } from '@/lib/servicePeriods';
+
+const InvoiceEditor = lazyNamed(() => import('@/components/quotation/InvoiceEditor'), 'InvoiceEditor');
+const ReceiptEditor = lazyNamed(() => import('@/components/quotation/ReceiptEditor'), 'ReceiptEditor');
 
 export type PitchingFormValues = {
   clientId: string;
@@ -1289,10 +1291,18 @@ export function PitchingDetail({
   };
 
   if (docEditor) {
-    return docEditor.kind === 'receipt' ? (
-      <ReceiptEditor incomeId={docEditor.incomeId} onBack={closeDocEditor} />
-    ) : (
-      <InvoiceEditor incomeId={docEditor.incomeId} onBack={closeDocEditor} />
+    const Editor = docEditor.kind === 'receipt' ? ReceiptEditor : InvoiceEditor;
+    return (
+      <Suspense
+        fallback={(
+          <div className="flex items-center gap-2 text-[14px] text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            正在開啟發票…
+          </div>
+        )}
+      >
+        <Editor incomeId={docEditor.incomeId} onBack={closeDocEditor} />
+      </Suspense>
     );
   }
 

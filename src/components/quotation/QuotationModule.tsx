@@ -1,14 +1,18 @@
-import { CRMModule } from '@/components/crm/CRMModule';
-import { PitchingModule } from '@/components/quotation/PitchingModule';
-import { ProjectModule } from '@/components/quotation/ProjectModule';
-import { AsanaPendingModule } from '@/components/quotation/AsanaPendingModule';
-import { ImportantDatesModule } from '@/components/quotation/ImportantDatesModule';
-import { QuotationDocTypesSettings } from '@/components/quotation/QuotationDocTypesSettings';
-import { QuotationProjectTypesSettings } from '@/components/quotation/QuotationProjectTypesSettings';
-import { QuotationDocsList } from '@/components/quotation/QuotationDocsList';
-import { QuotationBvAllocationPage } from '@/components/quotation/QuotationBvAllocationPage';
+import { Suspense } from 'react';
+import { Loader2 } from 'lucide-react';
 import { QuotationSectionProvider } from '@/context/QuotationSectionContext';
+import { lazyNamed } from '@/lib/lazyNamed';
 import type { QuotationSectionModule } from '@/lib/quotationSectionScope';
+
+const CRMModule = lazyNamed(() => import('@/components/crm/CRMModule'), 'CRMModule');
+const PitchingModule = lazyNamed(() => import('@/components/quotation/PitchingModule'), 'PitchingModule');
+const ProjectModule = lazyNamed(() => import('@/components/quotation/ProjectModule'), 'ProjectModule');
+const AsanaPendingModule = lazyNamed(() => import('@/components/quotation/AsanaPendingModule'), 'AsanaPendingModule');
+const ImportantDatesModule = lazyNamed(() => import('@/components/quotation/ImportantDatesModule'), 'ImportantDatesModule');
+const QuotationDocTypesSettings = lazyNamed(() => import('@/components/quotation/QuotationDocTypesSettings'), 'QuotationDocTypesSettings');
+const QuotationProjectTypesSettings = lazyNamed(() => import('@/components/quotation/QuotationProjectTypesSettings'), 'QuotationProjectTypesSettings');
+const QuotationDocsList = lazyNamed(() => import('@/components/quotation/QuotationDocsList'), 'QuotationDocsList');
+const QuotationBvAllocationPage = lazyNamed(() => import('@/components/quotation/QuotationBvAllocationPage'), 'QuotationBvAllocationPage');
 
 function QuotationSectionPages({ subModule }: { subModule?: string }) {
   if (subModule === 'asana-pending') {
@@ -66,6 +70,15 @@ function QuotationSectionPages({ subModule }: { subModule?: string }) {
   return <QuotationDocsList />;
 }
 
+function SectionFallback() {
+  return (
+    <div className="flex items-center gap-2 text-[14px] text-muted-foreground">
+      <Loader2 className="h-4 w-4 animate-spin" />
+      正在開啟頁面…
+    </div>
+  );
+}
+
 export function QuotationModule({
   subModule,
   sectionModule = 'quotation',
@@ -75,7 +88,9 @@ export function QuotationModule({
 }) {
   return (
     <QuotationSectionProvider moduleId={sectionModule}>
-      <QuotationSectionPages subModule={subModule} />
+      <Suspense fallback={<SectionFallback />}>
+        <QuotationSectionPages subModule={subModule} />
+      </Suspense>
     </QuotationSectionProvider>
   );
 }

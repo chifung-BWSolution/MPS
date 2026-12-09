@@ -375,10 +375,10 @@ export function FacebookAdsModule() {
     });
   };
 
-  const downloadTable = () => {
+  const downloadTable = async () => {
     if (filtered.length === 0) return;
     try {
-      downloadXlsx(
+      await downloadXlsx(
         `facebook-ads_${range.from}_${range.to}.xlsx`,
         'Facebook Ads',
         filtered.map((c) => ({

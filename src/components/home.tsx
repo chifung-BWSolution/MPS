@@ -1,58 +1,26 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { Loader2 } from 'lucide-react';
 import { AppProvider, useApp } from '@/context/AppContext';
 import { ReaddyConversionJobProvider } from '@/context/ReaddyConversionJobContext';
 import { ReaddyConversionJobNotice } from '@/components/tools-center/readdy-framer/ReaddyConversionJobNotice';
 import { AppLayout } from '@/components/layout/AppLayout';
+import { lazyNamed } from '@/lib/lazyNamed';
 
-// Each module is its own file so the first paint does not wait on one multi-megabyte
-// script. A single ~9MB entry was stalling in transit and Chrome aborted it with
-// net::ERR_HTTP2_PING_FAILED, which left the homepage blank.
-const DashboardModule = lazy(() =>
-  import('@/components/dashboard/DashboardModule').then((m) => ({ default: m.DashboardModule })),
-);
-const DayReportModule = lazy(() =>
-  import('@/components/day-report/DayReportModule').then((m) => ({ default: m.DayReportModule })),
-);
-const QuotationModule = lazy(() =>
-  import('@/components/quotation/QuotationModule').then((m) => ({ default: m.QuotationModule })),
-);
-const ProjectModule = lazy(() =>
-  import('@/components/project/ProjectModule').then((m) => ({ default: m.ProjectModule })),
-);
-const WebsiteModule = lazy(() =>
-  import('@/components/website/WebsiteModule').then((m) => ({ default: m.WebsiteModule })),
-);
-const ArticlesModule = lazy(() =>
-  import('@/components/articles/ArticlesModule').then((m) => ({ default: m.ArticlesModule })),
-);
-const MarketingModule = lazy(() =>
-  import('@/components/marketing/MarketingModule').then((m) => ({ default: m.MarketingModule })),
-);
-const VideoModule = lazy(() =>
-  import('@/components/video/VideoModule').then((m) => ({ default: m.VideoModule })),
-);
-const GraphicDesignPage = lazy(() =>
-  import('@/components/graphic-design/GraphicDesignPage').then((m) => ({ default: m.GraphicDesignPage })),
-);
-const TalentModule = lazy(() =>
-  import('@/components/talent/TalentModule').then((m) => ({ default: m.TalentModule })),
-);
-const SupplierModule = lazy(() =>
-  import('@/components/supplier/SupplierModule').then((m) => ({ default: m.SupplierModule })),
-);
-const ReportModule = lazy(() =>
-  import('@/components/report/ReportModule').then((m) => ({ default: m.ReportModule })),
-);
-const ToolsCenterModule = lazy(() =>
-  import('@/components/tools-center/ToolsCenterModule').then((m) => ({ default: m.ToolsCenterModule })),
-);
-const FinanceModule = lazy(() =>
-  import('@/components/finance/FinanceModule').then((m) => ({ default: m.FinanceModule })),
-);
-const SettingsModule = lazy(() =>
-  import('@/components/settings/SettingsModule').then((m) => ({ default: m.SettingsModule })),
-);
+const DashboardModule = lazyNamed(() => import('@/components/dashboard/DashboardModule'), 'DashboardModule');
+const DayReportModule = lazyNamed(() => import('@/components/day-report/DayReportModule'), 'DayReportModule');
+const QuotationModule = lazyNamed(() => import('@/components/quotation/QuotationModule'), 'QuotationModule');
+const ProjectModule = lazyNamed(() => import('@/components/project/ProjectModule'), 'ProjectModule');
+const WebsiteModule = lazyNamed(() => import('@/components/website/WebsiteModule'), 'WebsiteModule');
+const ArticlesModule = lazyNamed(() => import('@/components/articles/ArticlesModule'), 'ArticlesModule');
+const MarketingModule = lazyNamed(() => import('@/components/marketing/MarketingModule'), 'MarketingModule');
+const VideoModule = lazyNamed(() => import('@/components/video/VideoModule'), 'VideoModule');
+const GraphicDesignPage = lazyNamed(() => import('@/components/graphic-design/GraphicDesignPage'), 'GraphicDesignPage');
+const TalentModule = lazyNamed(() => import('@/components/talent/TalentModule'), 'TalentModule');
+const SupplierModule = lazyNamed(() => import('@/components/supplier/SupplierModule'), 'SupplierModule');
+const ReportModule = lazyNamed(() => import('@/components/report/ReportModule'), 'ReportModule');
+const ToolsCenterModule = lazyNamed(() => import('@/components/tools-center/ToolsCenterModule'), 'ToolsCenterModule');
+const FinanceModule = lazyNamed(() => import('@/components/finance/FinanceModule'), 'FinanceModule');
+const SettingsModule = lazyNamed(() => import('@/components/settings/SettingsModule'), 'SettingsModule');
 
 function ModuleFallback() {
   return (

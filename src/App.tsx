@@ -5,18 +5,22 @@ import { Toaster } from "./components/ui/sonner";
 import { useAuth, AuthProvider } from "./context/AuthContext";
 import { LoginPage } from "./components/auth/LoginPage";
 import { Loader2 } from "lucide-react";
-import { TalentInvitePublicPage } from "./components/talent/TalentInvitePublicPage";
-import { TalentSubmissionViewPage } from "./components/talent/TalentSubmissionViewPage";
-import { VolunteerApplyPublicPage } from "./components/marketing/VolunteerApplyPublicPage";
-import { FramerOAuthCallbackPage } from "./components/tools-center/readdy-framer/FramerOAuthCallbackPage";
-import { SocialOAuthCallbackPage } from "./components/tools-center/content/social/accounts/SocialOAuthCallbackPage";
-import { SocialDeliveryPage } from "./components/tools-center/content/social/accounts/SocialDeliveryPage";
-import { AltPilotDemoPage } from "./components/tools-center/alt-pilot/AltPilotDemoPage";
-import { InquiryPublicPage } from "./components/website/InquiryPublicPage";
 import { VersionUpdateBar } from "./components/layout/VersionUpdateBar";
+import { lazyNamed } from "./lib/lazyNamed";
 import { isInquiryPublicHost } from "./lib/siteUrl";
 
 const SHOW_ALT_PILOT_DEMO = import.meta.env.VITE_ALT_PILOT_DEMO === "1";
+
+const TalentInvitePublicPage = lazyNamed(() => import("./components/talent/TalentInvitePublicPage"), "TalentInvitePublicPage");
+const TalentSubmissionViewPage = lazyNamed(() => import("./components/talent/TalentSubmissionViewPage"), "TalentSubmissionViewPage");
+const VolunteerApplyPublicPage = lazyNamed(() => import("./components/marketing/VolunteerApplyPublicPage"), "VolunteerApplyPublicPage");
+const FramerOAuthCallbackPage = lazyNamed(() => import("./components/tools-center/readdy-framer/FramerOAuthCallbackPage"), "FramerOAuthCallbackPage");
+const SocialOAuthCallbackPage = lazyNamed(() => import("./components/tools-center/content/social/accounts/SocialOAuthCallbackPage"), "SocialOAuthCallbackPage");
+const SocialDeliveryPage = lazyNamed(() => import("./components/tools-center/content/social/accounts/SocialDeliveryPage"), "SocialDeliveryPage");
+const InquiryPublicPage = lazyNamed(() => import("./components/website/InquiryPublicPage"), "InquiryPublicPage");
+const AltPilotDemoPage = SHOW_ALT_PILOT_DEMO
+  ? lazyNamed(() => import("./components/tools-center/alt-pilot/AltPilotDemoPage"), "AltPilotDemoPage")
+  : null;
 
 function AuthGuard({ children }: { children: ReactNode }) {
   const { isAuthenticated, isAuthorized, loading, authError } = useAuth();
@@ -92,7 +96,7 @@ function App() {
               }
             />
             {/* Local-only ALT Pilot preview; only present when VITE_ALT_PILOT_DEMO=1 at build time */}
-            {SHOW_ALT_PILOT_DEMO ? (
+            {AltPilotDemoPage ? (
               <Route
                 path="/alt-pilot-demo"
                 element={

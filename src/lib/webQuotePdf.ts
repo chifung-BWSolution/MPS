@@ -1,7 +1,13 @@
-import html2canvas from 'html2canvas';
-import { jsPDF } from 'jspdf';
 import { PAGE, paginate } from '@/lib/webQuotePdfLayout';
 import { canvasToBmpBlob } from '@/lib/canvasBmp';
+
+async function loadCapture() {
+  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+    import('html2canvas'),
+    import('jspdf'),
+  ]);
+  return { html2canvas, jsPDF };
+}
 
 /**
  * BWT 開發報價 PDF（與原版一致）
@@ -31,6 +37,7 @@ async function exportWebQuotePdfClean(
 ): Promise<void> {
   const layout = paginate(el);
   const scale = 2;
+  const { html2canvas, jsPDF } = await loadCapture();
   const source = await html2canvas(el, {
     scale,
     useCORS: true,
@@ -115,6 +122,7 @@ export async function exportWebQuoteImage(
   el.classList.add('quote-pdf-mode');
   try {
     await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    const { html2canvas } = await loadCapture();
     const canvas = await html2canvas(el, {
       scale: 2,
       useCORS: true,

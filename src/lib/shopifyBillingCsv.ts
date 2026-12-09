@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import type * as XLSX from 'xlsx';
 import {
   expenseCreditCardId,
   expenseGroupKey,
@@ -324,7 +324,8 @@ export function parseShopifyBillingRows(rows: unknown[][]): ShopifyBillingParseR
   return { charges, stores };
 }
 
-export function parseShopifyBillingWorkbook(workbook: XLSX.WorkBook): ShopifyBillingParseResult {
+export async function parseShopifyBillingWorkbook(workbook: XLSX.WorkBook): Promise<ShopifyBillingParseResult> {
+  const XLSX = await import('xlsx');
   const first = workbook.SheetNames[0];
   if (!first) return { charges: [], stores: [], error: '檔案沒有工作表' };
   const sheet = workbook.Sheets[first];
@@ -333,7 +334,8 @@ export function parseShopifyBillingWorkbook(workbook: XLSX.WorkBook): ShopifyBil
   return parseShopifyBillingRows(rows);
 }
 
-export function parseShopifyBillingCsvText(text: string): ShopifyBillingParseResult {
+export async function parseShopifyBillingCsvText(text: string): Promise<ShopifyBillingParseResult> {
+  const XLSX = await import('xlsx');
   const workbook = XLSX.read(text.replace(/^\ufeff/, ''), {
     type: 'string',
     raw: false,
@@ -342,7 +344,8 @@ export function parseShopifyBillingCsvText(text: string): ShopifyBillingParseRes
   return parseShopifyBillingWorkbook(workbook);
 }
 
-export function parseShopifyBillingCsvBuffer(buffer: ArrayBuffer): ShopifyBillingParseResult {
+export async function parseShopifyBillingCsvBuffer(buffer: ArrayBuffer): Promise<ShopifyBillingParseResult> {
+  const XLSX = await import('xlsx');
   const workbook = XLSX.read(buffer, { type: 'array', raw: false, cellDates: false });
   return parseShopifyBillingWorkbook(workbook);
 }

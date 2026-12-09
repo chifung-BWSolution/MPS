@@ -142,7 +142,7 @@ export function ShopifyBillingImportDialog({
       return;
     }
     try {
-      const parsed = parseShopifyBillingCsvBuffer(await file.arrayBuffer());
+      const parsed = await parseShopifyBillingCsvBuffer(await file.arrayBuffer());
       if (parsed.error) {
         setFileName(file.name);
         setParseError(parsed.error);

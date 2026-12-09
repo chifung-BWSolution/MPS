@@ -180,7 +180,7 @@ export function WebQuoteBuilder({
         await exportWebQuoteDocx(form, items, appendixImages, categories, filenameBase);
         toast.success('DOCX 已匯出');
       } else if (format === 'xlsx') {
-        exportWebQuoteXlsx(form, items, filenameBase);
+        await exportWebQuoteXlsx(form, items, filenameBase);
         toast.success('XLSX 已匯出');
       } else {
         await exportWebQuoteImage(root, `${filenameBase}.${format}`, format);

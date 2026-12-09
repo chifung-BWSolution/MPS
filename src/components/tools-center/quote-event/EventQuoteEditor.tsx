@@ -92,7 +92,7 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
         await exportEventQuoteDocx(q, q.doc_type, images, categories, filenameBase);
         toast.success('DOCX 已匯出');
       } else if (format === 'xlsx') {
-        exportEventQuoteXlsx(q, q.doc_type, filenameBase);
+        await exportEventQuoteXlsx(q, q.doc_type, filenameBase);
         toast.success('XLSX 已匯出');
       } else {
         await exportQuoteImage(root, `${filenameBase}.${format}`, format);

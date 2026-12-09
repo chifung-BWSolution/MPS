@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import { calcTotals, withTermDefaults } from '@/lib/eventQuote';
 import { BANK, PROJECT_TYPES, defaultTerms, fmt } from '@/lib/webQuoteTemplates';
 import type { EventDocType, EventQuote } from '@/types/eventQuote';
@@ -7,7 +6,8 @@ import type { WebQuoteForm, WebQuoteItem } from '@/types/webQuote';
 type Cell = string | number;
 type Row = Cell[];
 
-function writeWorkbook(rows: Row[], sheetName: string, filename: string, widths: number[]) {
+async function writeWorkbook(rows: Row[], sheetName: string, filename: string, widths: number[]) {
+  const XLSX = await import('xlsx');
   const worksheet = XLSX.utils.aoa_to_sheet(rows);
   worksheet['!cols'] = widths.map((width) => ({ wch: width }));
   const workbook = XLSX.utils.book_new();
@@ -15,11 +15,11 @@ function writeWorkbook(rows: Row[], sheetName: string, filename: string, widths:
   XLSX.writeFile(workbook, filename);
 }
 
-export function exportEventQuoteXlsx(
+export async function exportEventQuoteXlsx(
   quote: EventQuote,
   docType: EventDocType,
   filenameBase: string,
-): void {
+): Promise<void> {
   const q = withTermDefaults(quote);
   const totals = calcTotals(q);
   const docName = docType === 'invoice' ? '發票' : docType === 'receipt' ? '收據' : '報價';
@@ -67,14 +67,14 @@ export function exportEventQuoteXlsx(
     });
   }
 
-  writeWorkbook(rows, docName, `${filenameBase}.xlsx`, [20, 24, 50, 14]);
+  await writeWorkbook(rows, docName, `${filenameBase}.xlsx`, [20, 24, 50, 14]);
 }
 
-export function exportWebQuoteXlsx(
+export async function exportWebQuoteXlsx(
   form: WebQuoteForm,
   items: WebQuoteItem[],
   filenameBase: string,
-): void {
+): Promise<void> {
   const f = { ...defaultTerms(form.type), ...form };
   const template = PROJECT_TYPES[f.type];
   const docType = f.doc_type || 'quotation';
@@ -128,5 +128,5 @@ export function exportWebQuoteXlsx(
     ['月費', fmt(f.monthly)],
   ];
 
-  writeWorkbook(rows, docNameZh, `${filenameBase}.xlsx`, [24, 50, 16]);
+  await writeWorkbook(rows, docNameZh, `${filenameBase}.xlsx`, [24, 50, 16]);
 }

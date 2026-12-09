@@ -373,10 +373,10 @@ export function GoogleAdsModule() {
     });
   };
 
-  const downloadTable = () => {
+  const downloadTable = async () => {
     if (filtered.length === 0) return;
     try {
-      downloadXlsx(
+      await downloadXlsx(
         `google-ads_${range.from}_${range.to}.xlsx`,
         'Google Ads',
         filtered.map((c) => ({

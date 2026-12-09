@@ -1,6 +1,15 @@
-import html2canvas from 'html2canvas';
-import { jsPDF } from 'jspdf';
+import type { jsPDF } from 'jspdf';
 import { canvasToBmpBlob } from '@/lib/canvasBmp';
+
+type Capture = typeof import('html2canvas').default;
+
+async function loadCapture(): Promise<{ html2canvas: Capture; jsPDF: typeof import('jspdf').jsPDF }> {
+  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+    import('html2canvas'),
+    import('jspdf'),
+  ]);
+  return { html2canvas, jsPDF };
+}
 
 /**
  * BWL 活動報價 PDF：A4 分頁引擎（與原版一致）
@@ -10,7 +19,7 @@ import { canvasToBmpBlob } from '@/lib/canvasBmp';
  * - html2canvas 固定 scale 2，座標換算以本體寬度（794px）為基準
  */
 
-const snap = (el: HTMLElement): Promise<HTMLCanvasElement> =>
+const snap = (html2canvas: Capture, el: HTMLElement): Promise<HTMLCanvasElement> =>
   html2canvas(el, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
 
 export async function exportQuotePdf(root: HTMLElement, filename: string): Promise<void> {
@@ -25,6 +34,7 @@ export async function exportQuoteImage(
   format: 'png' | 'jpg' | 'bmp',
 ): Promise<void> {
   await waitForPreviewImages(root);
+  const { html2canvas } = await loadCapture();
   const added = !root.classList.contains('quote-pdf-mode');
   root.classList.add('quote-pdf-mode');
   try {
@@ -77,6 +87,7 @@ export async function buildQuotePdf(
 }
 
 async function buildQuotePdfClean(root: HTMLElement): Promise<jsPDF> {
+  const { html2canvas, jsPDF } = await loadCapture();
   const header = requireElement<HTMLElement>(root, '[data-pdf="header"]');
   const footer = requireElement<HTMLElement>(root, '[data-pdf="footer"]');
   const body = requireElement<HTMLElement>(root, '[data-pdf="body"]');
@@ -104,13 +115,17 @@ async function buildQuotePdfClean(root: HTMLElement): Promise<jsPDF> {
     wrap.appendChild(standalone);
     body.appendChild(wrap);
     try {
-      thc = await snap(standalone);
+      thc = await snap(html2canvas, standalone);
     } finally {
       wrap.remove();
     }
   }
 
-  const [hc, fc, bc] = await Promise.all([snap(header), snap(footer), snap(body)]);
+  const [hc, fc, bc] = await Promise.all([
+    snap(html2canvas, header),
+    snap(html2canvas, footer),
+    snap(html2canvas, body),
+  ]);
 
   const pdf = new jsPDF('p', 'mm', 'a4');
   const W = 210;

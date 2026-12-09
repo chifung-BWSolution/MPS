@@ -51,7 +51,7 @@ const suppliers = [
   },
 ];
 
-const parsed = parseShopifyBillingCsvText(SAMPLE_CSV);
+const parsed = await parseShopifyBillingCsvText(SAMPLE_CSV);
 assert.equal(parsed.error, undefined);
 assert.equal(parsed.charges.length, 3);
 assert.deepEqual(parsed.stores, ['6A Silk']);
@@ -137,12 +137,12 @@ assert.equal(
   '1|application_fee|2026-01-01|29|GemPages Builder',
 );
 
-const invalid = parseShopifyBillingCsvText('foo,bar\n1,2');
+const invalid = await parseShopifyBillingCsvText('foo,bar\n1,2');
 assert.match(invalid.error ?? '', /不是 Shopify 帳單匯出檔/);
 
 const exportPath = 'C:/Users/user/Downloads/charges_export.csv';
 if (existsSync(exportPath)) {
-  const exported = parseShopifyBillingCsvText(readFileSync(exportPath, 'utf8'));
+  const exported = await parseShopifyBillingCsvText(readFileSync(exportPath, 'utf8'));
   assert.equal(exported.error, undefined);
   assert.equal(exported.charges.length, 16);
   assert.equal(exported.charges.filter((row) => row.app.includes('GemPages')).length, 9);
