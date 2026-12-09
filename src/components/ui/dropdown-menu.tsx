@@ -116,7 +116,7 @@ const DropdownMenuCheckboxItem = React.forwardRef<
         <Check className="h-4 w-4" />
       </DropdownMenuPrimitive.ItemIndicator>
     </span>
-    <span className="pointer-events-none flex min-w-0 flex-1 items-center justify-center overflow-hidden">
+    <span className="pointer-events-none flex min-w-0 flex-1 items-center justify-start overflow-hidden">
       <span className="block w-max max-w-full truncate">{children}</span>
     </span>
   </DropdownMenuPrimitive.CheckboxItem>
@@ -143,7 +143,7 @@ const DropdownMenuRadioItem = React.forwardRef<
         <Circle className="h-2 w-2 fill-current" />
       </DropdownMenuPrimitive.ItemIndicator>
     </span>
-    <span className="pointer-events-none flex min-w-0 flex-1 items-center justify-center overflow-hidden">
+    <span className="pointer-events-none flex min-w-0 flex-1 items-center justify-start overflow-hidden">
       <span className="block w-max max-w-full truncate">{children}</span>
     </span>
   </DropdownMenuPrimitive.RadioItem>

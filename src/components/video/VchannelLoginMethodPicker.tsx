@@ -190,7 +190,7 @@ export function VchannelLoginMethodPicker({
                     >
                       <Check className={cn('h-4 w-4 shrink-0', checked ? 'opacity-100' : 'opacity-0')} />
                       <div className="min-w-0 flex-1 overflow-hidden">
-                        <div className={cn('flex min-w-0 justify-center overflow-hidden', !item.isActive && 'opacity-60')}>
+                        <div className={cn('flex min-w-0 justify-start overflow-hidden', !item.isActive && 'opacity-60')}>
                           <span className="block w-max max-w-full truncate" title={item.displayName}>{item.displayName}</span>
                         </div>
                         <div className="text-[11px] text-muted-foreground truncate">

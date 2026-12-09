@@ -218,7 +218,7 @@ export function FramerProjectField({
                 urlValid ? 'border-slate-200 hover:border-slate-300 focus:border-[#0BB59B]' : 'border-amber-300',
               )}
             >
-              <span className="flex min-w-0 flex-1 items-center justify-center gap-1.5 overflow-hidden">
+              <span className="flex min-w-0 flex-1 items-center justify-start gap-1.5 overflow-hidden">
                 {loading && projects.length === 0 ? (
                   <>
                     <Loader2 size={12} className="animate-spin text-[#0BB59B] shrink-0" />

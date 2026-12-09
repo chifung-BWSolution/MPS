@@ -486,7 +486,7 @@ export function SourceConfigPanel({
                     title={selectedRepo?.full_name || undefined}
                     className="flex h-9 w-full min-w-0 items-center justify-between gap-2 overflow-hidden rounded-lg border border-slate-200 bg-white px-3 text-[12px] text-[#101B2D] outline-none transition-colors hover:border-slate-300 focus:border-[#0BB59B] disabled:opacity-60 sm:col-span-2"
                   >
-                    <span className="flex min-w-0 flex-1 items-center justify-center gap-1.5 overflow-hidden">
+                    <span className="flex min-w-0 flex-1 items-center justify-start gap-1.5 overflow-hidden">
                       {githubReposLoading && githubRepos.length === 0 ? (
                         <>
                           <Loader2 size={12} className="animate-spin text-[#0BB59B] shrink-0" />

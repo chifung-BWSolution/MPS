@@ -27,7 +27,7 @@ const SelectTrigger = React.forwardRef<
     )}
     {...props}
   >
-    <span className="pointer-events-none flex h-full min-w-0 flex-1 items-center justify-center overflow-hidden [&>span]:block [&>span]:w-max [&>span]:max-w-full [&>span]:min-w-0 [&>span]:truncate">
+    <span className="pointer-events-none flex h-full min-w-0 flex-1 items-center justify-start overflow-hidden [&>span]:block [&>span]:w-max [&>span]:max-w-full [&>span]:min-w-0 [&>span]:truncate">
       {children}
     </span>
     <SelectPrimitive.Icon asChild>
@@ -135,7 +135,7 @@ const SelectItem = React.forwardRef<
         <Check className="h-4 w-4" />
       </SelectPrimitive.ItemIndicator>
     </span>
-    <span className="pointer-events-none flex min-w-0 flex-1 items-center justify-center overflow-hidden [&>span]:block [&>span]:w-max [&>span]:max-w-full [&>span]:min-w-0 [&>span]:truncate">
+    <span className="pointer-events-none flex min-w-0 flex-1 items-center justify-start overflow-hidden [&>span]:block [&>span]:w-max [&>span]:max-w-full [&>span]:min-w-0 [&>span]:truncate">
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
     </span>
   </SelectPrimitive.Item>
