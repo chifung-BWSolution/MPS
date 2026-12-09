@@ -1,7 +1,6 @@
 import type { ProjectHubRelatedType } from '@/lib/projectsHub';
 
 export const QUOTATION_BV_TABLE = 'quotation_bv';
-export const QUOTATION_BV_WITH_COMPANY_VIEW = 'quotation_bv_with_company';
 export const BV_RATIO_TOTAL = 100;
 export const COMPANY_BV_RATIO = 40;
 export const COMPANY_BV_LABEL = 'Branding Works';

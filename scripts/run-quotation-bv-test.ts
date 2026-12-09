@@ -7,7 +7,6 @@ import {
   BV_SOURCE_RELATED_TYPES,
   COMPANY_BV_LABEL,
   COMPANY_BV_RATIO,
-  QUOTATION_BV_WITH_COMPANY_VIEW,
   STAFF_BV_POOL,
   formatBvRatio,
   isBvSourceRelatedType,
@@ -39,7 +38,6 @@ assert.equal(STAFF_BV_POOL, 60);
 assert.equal(PREVIOUS_STAFF_BV_POOL, 70);
 assert.equal(COMPANY_BV_RATIO + STAFF_BV_POOL, BV_RATIO_TOTAL);
 assert.equal(COMPANY_BV_LABEL, 'Branding Works');
-assert.equal(QUOTATION_BV_WITH_COMPANY_VIEW, 'quotation_bv_with_company');
 assert.equal(parseBvRatio(''), null);
 assert.equal(parseBvRatio(0), null);
 assert.equal(parseBvRatio(100), null);
@@ -271,6 +269,9 @@ assert.match(ratio40Migration, /ROUND\(old_cents \* 60::numeric \/ 70, 0\)/);
 assert.match(ratio40Migration, /ORDER BY remainder DESC, old_cents DESC, id/);
 assert.match(ratio40Migration, /bv_ratio <= 60/);
 assert.doesNotMatch(ratio40Migration, /bv_ratio <= 70/);
+
+const dropViewMigration = read('supabase/migrations/20261126040354_drop_quotation_bv_with_company.sql');
+assert.match(dropViewMigration, /DROP VIEW IF EXISTS public\.quotation_bv_with_company/);
 
 assert.match(hook, /協作者上限/);
 
