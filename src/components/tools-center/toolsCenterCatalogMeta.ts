@@ -1,0 +1,125 @@
+import {
+  FileCheck2,
+  FileCode2,
+  Film,
+  Frame,
+  Layers3,
+  Mic2,
+  PenLine,
+  ScanLine,
+  ScrollText,
+  Share2,
+  Wrench,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+
+export type ToolsCenterToolStatus = 'new' | 'ai' | 'demo' | 'live';
+
+export interface ToolsCenterToolMeta {
+  /** 卡片名稱下方的類型，例如「網站建置 · Framer」。 */
+  subtitle: string;
+  /** 兩行以內的用途說明；實際顯示由卡片截斷。 */
+  description: string;
+  icon: LucideIcon;
+  /** 使用現有 Tailwind 50/600 色階，不新增設計 token。 */
+  iconClass: string;
+  status: ToolsCenterToolStatus;
+  /** 卡片頁腳資訊；之後若接真實目錄資料，可改由資料源提供。 */
+  updatedLabel: string;
+}
+
+export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
+  'readdy-framer': {
+    subtitle: '網站建置 · Framer',
+    description: '把 Readdy 版面轉成可維護的 Framer 頁面；分析、選頁、預覽與寫入一次完成。',
+    icon: Frame,
+    iconClass: 'bg-blue-50 text-blue-600',
+    status: 'live',
+    updatedLabel: '12 月 8 日更新',
+  },
+  'alt-pilot': {
+    subtitle: 'SEO · 圖片優化',
+    description: '掃描網站圖片，生成 ALT 建議，經逐張核對後按站點與連接回填。',
+    icon: ScanLine,
+    iconClass: 'bg-teal-50 text-teal-600',
+    status: 'live',
+    updatedLabel: '12 月 7 日更新',
+  },
+  'social-automation': {
+    subtitle: '內容營運 · 排程發佈',
+    description: '從選題、排期到審批發佈，集中管理網站與社媒的內容待辦。',
+    icon: Share2,
+    iconClass: 'bg-rose-50 text-rose-600',
+    status: 'demo',
+    updatedLabel: '12 月 7 日更新',
+  },
+  crosspost: {
+    subtitle: '社群文案 · 多平台',
+    description: '一份素材，同步產出 IG、FB、Threads、小紅書與 eDM 版本，字數與標籤一次到位。',
+    icon: Layers3,
+    iconClass: 'bg-blue-50 text-blue-600',
+    status: 'ai',
+    updatedLabel: '12 月 6 日更新',
+  },
+  'tone-rewrite': {
+    subtitle: '廣告文案 · 香港用字',
+    description: '用多角度轉寫拆出廣告切角，或用港式語氣校對把文字改對。',
+    icon: PenLine,
+    iconClass: 'bg-violet-50 text-violet-600',
+    status: 'ai',
+    updatedLabel: '12 月 5 日更新',
+  },
+  'quote-event': {
+    subtitle: '活動報價 · BWL',
+    description: '整理 BWL 活動項目、價目表與 AI 拆項，輸出可直接交付的報價文件。',
+    icon: FileCheck2,
+    iconClass: 'bg-amber-50 text-amber-600',
+    status: 'live',
+    updatedLabel: '12 月 3 日更新',
+  },
+  'quote-web': {
+    subtitle: '開發報價 · BWT',
+    description: '把網站與系統開發項目收成清單，附成本明細與 PDF 報價。',
+    icon: FileCode2,
+    iconClass: 'bg-cyan-50 text-cyan-600',
+    status: 'live',
+    updatedLabel: '12 月 3 日更新',
+  },
+  'script-storyboard': {
+    subtitle: '腳本 · 分鏡',
+    description: '把一段靈感展開成可修改的港式分鏡，確認後直接帶去拆鏡。',
+    icon: ScrollText,
+    iconClass: 'bg-indigo-50 text-indigo-600',
+    status: 'new',
+    updatedLabel: '12 月 8 日更新',
+  },
+  'ai-video-prompt': {
+    subtitle: 'AI 影片 · 提示詞',
+    description: '把腳本拆成有序鏡頭，輸出可貼到影片模型的完整與精簡英文提示詞。',
+    icon: Film,
+    iconClass: 'bg-violet-50 text-violet-600',
+    status: 'new',
+    updatedLabel: '12 月 4 日更新',
+  },
+  'cantonese-vo-prompt': {
+    subtitle: '廣東話 · 聲演',
+    description: '為單人廣東話旁白加上 Eleven v3 聲演標籤，原句保持不變。',
+    icon: Mic2,
+    iconClass: 'bg-rose-50 text-rose-600',
+    status: 'new',
+    updatedLabel: '12 月 4 日更新',
+  },
+};
+
+const FALLBACK_META: ToolsCenterToolMeta = {
+  subtitle: '工具中心',
+  description: '此工具暫時沒有目錄說明，仍可開啟使用。',
+  icon: Wrench,
+  iconClass: 'bg-slate-50 text-slate-600',
+  status: 'live',
+  updatedLabel: '已上線',
+};
+
+export function getToolMeta(toolId: string): ToolsCenterToolMeta {
+  return TOOLS_CENTER_TOOL_META[toolId] ?? FALLBACK_META;
+}

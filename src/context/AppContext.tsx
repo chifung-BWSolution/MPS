@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useMemo, ReactNode, useCall
 import { User, UserRole } from '@/types/app';
 import { useAuth } from '@/context/AuthContext';
 import { isQuotationSectionModule } from '@/lib/quotationSectionScope';
+import { TOOLS_CENTER_CATEGORIES } from '@/lib/toolsCenterCatalog';
 import { beginPageNavigation } from '@/lib/supabaseFetch';
 import { applyLocationHash, buildSameOriginHref, installAppNavGestureListener } from '@/lib/appNavigation';
 
@@ -275,11 +276,14 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'tools-center',
     label: '工具中心',
-    collapsibleSections: true,
-    defaultSub: 'social-automation',
+    defaultSub: 'home',
     subMenus: [
-      { id: 'readdy-framer', label: 'Readdy → Framer 轉換', section: '網站營運' },
-      { id: 'alt-pilot', label: 'ALT 助手', section: '網站營運' },
+      // 總覽與四個分類是二級導航。工具本身不再是側欄第三層，
+      // 但仍保留原有 id 與 hidden 路由，讓舊書籤及既有 linkTo 照常運作。
+      { id: 'home', label: '工具總覽', hidden: true },
+      ...TOOLS_CENTER_CATEGORIES.map(({ id, label }) => ({ id, label })),
+      { id: 'readdy-framer', label: 'Readdy → Framer 轉換', section: '網站營運', hidden: true },
+      { id: 'alt-pilot', label: 'ALT 助手', section: '網站營運', hidden: true },
       {
         id: 'social-automation',
         label: '社媒自動化營運',
@@ -287,23 +291,24 @@ export const mainMenuItems: MainMenuItem[] = [
         badge: 'Demo',
         caption: '（非公開）',
         adminOnly: true,
+        hidden: true,
       },
-      { id: 'hotspot-radar', label: '熱點雷達', section: '市場營銷', retired: true },
-      { id: 'crosspost', label: 'AI跨平台一稿多發', section: '市場營銷' },
-      { id: 'tone-rewrite', label: 'AI文案工坊', section: '市場營銷' },
-      { id: 'templates', label: '模板庫', section: '市場營銷', retired: true },
-      { id: 'quote-event', label: '活動項目清單生成', section: '活動策劃' },
-      { id: 'quote-web', label: '開發項目清單生成', section: '活動策劃' },
-      { id: 'ai-caption', label: 'AI 圖片說明生成', section: '媒體設計', retired: true },
-      { id: 'prompt-library', label: 'Prompt 資料庫', section: '媒體設計', retired: true },
-      { id: 'script-storyboard', label: '腳本分鏡生成', section: '影片製作' },
-      { id: 'ai-video-prompt', label: '分鏡提示詞生成', section: '影片製作' },
-      { id: 'cantonese-vo-prompt', label: '聲演提示詞生成', section: '影片製作' },
-      { id: 'seo-radar', label: 'SEO 雷達', section: '廣告助手', retired: true },
-      { id: 'ai-title', label: 'AI SEO標題生成器', section: '廣告助手', retired: true },
-      { id: 'ai-keyword', label: 'AI 關鍵字生成器', section: '廣告助手', retired: true },
-      { id: 'training-modules', label: '培訓模組', section: '學習培訓', retired: true },
-      { id: 'training-progress', label: '培訓進度追蹤', section: '學習培訓', retired: true },
+      { id: 'hotspot-radar', label: '熱點雷達', section: '市場營銷', retired: true, hidden: true },
+      { id: 'crosspost', label: 'AI跨平台一稿多發', section: '市場營銷', hidden: true },
+      { id: 'tone-rewrite', label: 'AI文案工坊', section: '市場營銷', hidden: true },
+      { id: 'templates', label: '模板庫', section: '市場營銷', retired: true, hidden: true },
+      { id: 'quote-event', label: '活動項目清單生成', section: '活動策劃', hidden: true },
+      { id: 'quote-web', label: '開發項目清單生成', section: '活動策劃', hidden: true },
+      { id: 'ai-caption', label: 'AI 圖片說明生成', section: '媒體設計', retired: true, hidden: true },
+      { id: 'prompt-library', label: 'Prompt 資料庫', section: '媒體設計', retired: true, hidden: true },
+      { id: 'script-storyboard', label: '腳本分鏡生成', section: '影片製作', hidden: true },
+      { id: 'ai-video-prompt', label: '分鏡提示詞生成', section: '影片製作', hidden: true },
+      { id: 'cantonese-vo-prompt', label: '聲演提示詞生成', section: '影片製作', hidden: true },
+      { id: 'seo-radar', label: 'SEO 雷達', section: '廣告助手', retired: true, hidden: true },
+      { id: 'ai-title', label: 'AI SEO標題生成器', section: '廣告助手', retired: true, hidden: true },
+      { id: 'ai-keyword', label: 'AI 關鍵字生成器', section: '廣告助手', retired: true, hidden: true },
+      { id: 'training-modules', label: '培訓模組', section: '學習培訓', retired: true, hidden: true },
+      { id: 'training-progress', label: '培訓進度追蹤', section: '學習培訓', retired: true, hidden: true },
     ],
   },
   {

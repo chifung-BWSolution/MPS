@@ -9,8 +9,10 @@ import {
   isFilmPromptResultView,
 } from '@/lib/filmPromptRoute';
 import { CROSSPOST_BASE_HASH, isCrosspostResultView } from '@/lib/crosspostRoute';
+import { isToolsCenterCategoryId } from '@/lib/toolsCenterCatalog';
 import { lazyNamed } from '@/lib/lazyNamed';
 import { ToolHeaderActionsContext } from './ToolHeaderActions';
+import { ToolsCenterCatalog } from './ToolsCenterCatalog';
 
 const ToolsModule = lazyNamed(() => import('@/components/tools/ToolsModule'), 'ToolsModule');
 const TrainingModule = lazyNamed(() => import('@/components/training/TrainingModule'), 'TrainingModule');
@@ -95,6 +97,12 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
       /* ignore */
     }
   };
+
+  // 二級目錄：總覽與四個分類使用同一套卡片牆；工具頁仍然走原本的 id。
+  const catalogCategoryId = isToolsCenterCategoryId(subModule) ? subModule : undefined;
+  if (!subModule || subModule === 'home' || catalogCategoryId) {
+    return <ToolsCenterCatalog categoryId={catalogCategoryId} />;
+  }
 
   if (subModule === 'social-automation') {
     return <ToolSuspense><AdminOnlySocialAutomation /></ToolSuspense>;

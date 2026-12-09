@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { useApp, mainMenuItems, type SubMenuItem } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings, isSuperAdmin } from '@/lib/permissions';
+import { toolsCenterCategoryIdForSubModule } from '@/lib/toolsCenterCatalog';
 import {
   LayoutDashboard,
   FileText,
@@ -161,6 +162,12 @@ export function Sidebar() {
   const currentMenuData = mainMenuItems.find(m => m.id === currentModule);
   const ModuleIcon = moduleIcons[currentModule] || LayoutDashboard;
 
+  // 工具中心：分類頁或工具頁都要高亮所屬分類，總覽則沒有 active 項目。
+  const activeSubModule =
+    currentModule === 'tools-center'
+      ? toolsCenterCategoryIdForSubModule(currentSubModule)
+      : currentSubModule;
+
   const visibleSubItems = (currentMenuData?.subMenus ?? []).filter((subItem) => {
     if (subItem.hidden || subItem.retired) return false;
     if (subItem.adminOnly && !canSeeAdmin) return false;
@@ -256,7 +263,7 @@ export function Sidebar() {
                       key={item.id}
                       subItem={item}
                       currentModule={currentModule}
-                      currentSubModule={currentSubModule}
+                      currentSubModule={activeSubModule}
                       sidebarCollapsed={sidebarCollapsed}
                     />
                   ));
@@ -291,7 +298,7 @@ export function Sidebar() {
                             key={item.id}
                             subItem={item}
                             currentModule={currentModule}
-                            currentSubModule={currentSubModule}
+                            currentSubModule={activeSubModule}
                             sidebarCollapsed={sidebarCollapsed}
                             indented
                           />
@@ -328,7 +335,7 @@ export function Sidebar() {
                     <SidebarSubItem
                       subItem={subItem}
                       currentModule={currentModule}
-                      currentSubModule={currentSubModule}
+                      currentSubModule={activeSubModule}
                       sidebarCollapsed={sidebarCollapsed}
                     />
                   </Fragment>
