@@ -9,9 +9,15 @@ export function normalizeLoginEmail(email: string | null | undefined): string {
 export function scoreWhitelistCandidate(opts: {
   staffActive: boolean;
   emailMatch?: boolean;
+  /** staffs.work_email or staffs.private_email is this login email. */
+  ownsMailbox?: boolean;
+  /** This allowlist row is already linked to the current Auth user. */
+  linkedToSession?: boolean;
 }): number {
   let score = 0;
   if (opts.staffActive) score += 100;
+  if (opts.ownsMailbox) score += 80;
+  if (opts.linkedToSession) score += 40;
   if (opts.emailMatch) score += 30;
   return score;
 }

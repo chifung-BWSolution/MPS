@@ -35,6 +35,13 @@ assert.match(resolveEmail, /CREATE OR REPLACE FUNCTION public\.resolve_users_for
 assert.match(resolveEmail, /lower\(trim\(coalesce\(u\.email, ''\)\)\) = auth_email/);
 assert.match(resolveEmail, /AND auth_user_id IS NULL/);
 
+const relinkSharedLogin = read('supabase/migrations/20261208021000_relink_shared_login_to_active_staff.sql');
+assert.match(relinkSharedLogin, /CREATE OR REPLACE FUNCTION public\.resolve_users_for_auth/);
+assert.match(relinkSharedLogin, /lower\(coalesce\(s\.status, ''\)\) = 'active'/);
+assert.match(relinkSharedLogin, /auth_user_id = NULL/);
+assert.match(relinkSharedLogin, /users_login_email_lower_idx/);
+assert.doesNotMatch(relinkSharedLogin, /IF rec\.id IS NOT NULL THEN\s+RETURN rec;/);
+
 const legacyViews = read('supabase/migrations/20260902083308_auth_legacy_table_views.sql');
 assert.match(legacyViews, /CREATE OR REPLACE VIEW public\.system_users/);
 assert.match(legacyViews, /CREATE OR REPLACE VIEW public\.user_info/);

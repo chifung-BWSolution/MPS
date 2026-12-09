@@ -62,6 +62,7 @@ type StaffDirectoryLite = {
   status: string | null;
   position: string | null;
   work_email: string | null;
+  private_email: string | null;
   work_phone: string | null;
   private_phone: string | null;
   profile_pic_url: string | null;
@@ -70,7 +71,7 @@ type StaffDirectoryLite = {
 };
 
 const STAFFS_LITE_SELECT =
-  'id, display_name, full_name, status, position, work_email, work_phone, private_phone, profile_pic_url, team_name, base_location';
+  'id, display_name, full_name, status, position, work_email, private_email, work_phone, private_phone, profile_pic_url, team_name, base_location';
 
 // Canonical Bubble staffs.id — not the leftover "Lowell Lo (manual)" placeholder.
 const MANUAL_SUPER_ADMIN_STAFF_UUID = '04102dd8-8d0f-4536-82cd-904cc0769227';
@@ -174,9 +175,29 @@ async function profileFromUsersRow(
   return bootstrapSystemUserFromUserInfo(row, email, staff);
 }
 
+function mergeWhitelistRows(rows: Array<UsersWhitelistRow | null | undefined>): UsersWhitelistRow[] {
+  const byId = new Map<string, UsersWhitelistRow>();
+  for (const row of rows) {
+    if (row?.id && !byId.has(row.id)) byId.set(row.id, row);
+  }
+  return [...byId.values()];
+}
+
+function staffOwnsLoginEmail(
+  staff: StaffDirectoryLite | null | undefined,
+  email: string,
+): boolean {
+  if (!email || !staff) return false;
+  return (
+    normalizeLoginEmail(staff.work_email) === email
+    || normalizeLoginEmail(staff.private_email) === email
+  );
+}
+
 /**
  * Resolve the whitelist row for a session.
- * OAuth: users.auth_user_id = auth.users.id (RPC links once if unlinked).
+ * An active staff who owns the login email beats an inactive row that still
+ * holds users.auth_user_id. The RPC moves that link when it is stale.
  * Dev bypass (no Auth UID): email match only — does not write auth_user_id.
  */
 async function findSystemUser(opts: {
@@ -208,35 +229,53 @@ async function findSystemUser(opts: {
 
   const lookupLogic = async (): Promise<{ data: SystemUserProfile | null; error: any }> => {
     try {
+      let staleLinkedRow: UsersWhitelistRow | null = null;
       if (authUserId) {
         const byId = await fetchUsersByAuthUserId(authUserId);
         if (timedOut) return { data: null, error: new Error('Timed out') };
         if (byId.data) {
-          console.log('[Auth:findSystemUser] ✅ users.auth_user_id', {
+          const linkedStaff = await fetchStaffLiteById(byId.data.staff_id);
+          const linkedEmail = normalizeLoginEmail(byId.data.email);
+          const emailAgrees = !normalizedEmail || linkedEmail === normalizedEmail;
+          // Keep the fast path for the person who currently owns this login.
+          // An inactive row that still holds auth_user_id must be compared
+          // with the active colleague who has the same email.
+          if (emailAgrees && isStaffActive(linkedStaff?.status)) {
+            console.log('[Auth:findSystemUser] ✅ users.auth_user_id', {
+              staff_id: byId.data.staff_id,
+            });
+            return { data: await profileFromUsersRow(byId.data, normalizedEmail), error: null };
+          }
+          console.warn('[Auth:findSystemUser] Stale auth_user_id link. Comparing email owners.', {
             staff_id: byId.data.staff_id,
+            staff_status: linkedStaff?.status || null,
+            emailAgrees,
           });
-          return { data: await profileFromUsersRow(byId.data, normalizedEmail), error: null };
-        }
-
-        const linked = await resolveUsersRowForAuthUid();
-        if (timedOut) return { data: null, error: new Error('Timed out') };
-        if (linked.data) {
-          console.log('[Auth:findSystemUser] ✅ resolve_users_for_auth', {
-            staff_id: linked.data.staff_id,
-            auth_user_id: linked.data.auth_user_id,
-          });
-          return { data: await profileFromUsersRow(linked.data, normalizedEmail), error: null };
-        }
-        if (linked.error) {
-          console.warn('[Auth:findSystemUser] resolve_users_for_auth error:', linked.error);
+          staleLinkedRow = byId.data;
+        } else {
+          const linked = await resolveUsersRowForAuthUid();
+          if (timedOut) return { data: null, error: new Error('Timed out') };
+          if (linked.data) {
+            console.log('[Auth:findSystemUser] ✅ resolve_users_for_auth', {
+              staff_id: linked.data.staff_id,
+              auth_user_id: linked.data.auth_user_id,
+            });
+            staleLinkedRow = linked.data;
+          } else if (linked.error) {
+            console.warn('[Auth:findSystemUser] resolve_users_for_auth error:', linked.error);
+          }
         }
       }
 
       if (!normalizedEmail) {
+        if (staleLinkedRow) {
+          return { data: await profileFromUsersRow(staleLinkedRow, normalizedEmail), error: null };
+        }
         return { data: null, error: new Error('Not found in users whitelist') };
       }
 
-      const { data: userMatches, error: usersErr } = await fetchUsersCandidatesByEmail(normalizedEmail);
+      const { data: emailMatches, error: usersErr } = await fetchUsersCandidatesByEmail(normalizedEmail);
+      const userMatches = mergeWhitelistRows([staleLinkedRow, ...emailMatches]);
       console.log('[Auth:findSystemUser] email fallback matches:', {
         count: userMatches.length,
         staff_ids: userMatches.map((r) => r.staff_id),
@@ -262,13 +301,24 @@ async function findSystemUser(opts: {
 
       const staffIds = userMatches.map((r) => r.staff_id).filter(Boolean);
       const staffMap = await loadStaffStatusMap(staffIds);
-      const picked = pickPreferredWhitelistRow(userMatches, (row) => {
+      let picked = pickPreferredWhitelistRow(userMatches, (row) => {
         const staff = staffMap.get(row.staff_id) || null;
         return scoreWhitelistCandidate({
           staffActive: isStaffActive(staff?.status),
           emailMatch: normalizeLoginEmail(row.email) === normalizedEmail,
+          ownsMailbox: staffOwnsLoginEmail(staff, normalizedEmail),
+          linkedToSession: !!authUserId && row.auth_user_id === authUserId,
         });
       });
+
+      if (
+        picked
+        && authUserId
+        && picked.auth_user_id !== authUserId
+      ) {
+        const relinked = await resolveUsersRowForAuthUid();
+        if (relinked.data?.id === picked.id) picked = relinked.data;
+      }
 
       if (picked) {
         const staff = staffMap.get(picked.staff_id) || null;
@@ -817,8 +867,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const { data: uInfo } = await supabase
             .from('users')
             .select('*')
-            .eq('staff_id', sysUser.staff_id)
-            .limit(1)
+            .eq('id', sysUser.id)
             .maybeSingle();
 
           if (uInfo) {

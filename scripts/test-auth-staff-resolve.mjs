@@ -23,6 +23,22 @@ assert.equal(
   scoreWhitelistCandidate({ staffActive: false, emailMatch: true }),
   30,
 );
+assert.equal(
+  scoreWhitelistCandidate({
+    staffActive: true,
+    emailMatch: true,
+    ownsMailbox: true,
+  }),
+  210,
+);
+assert.equal(
+  scoreWhitelistCandidate({
+    staffActive: false,
+    emailMatch: true,
+    linkedToSession: true,
+  }),
+  70,
+);
 
 const inactiveStaff = { id: 'a', staff_id: 's1' };
 const activeStaff = { id: 'b', staff_id: 's2' };
@@ -33,6 +49,18 @@ const picked = pickPreferredWhitelistRow([inactiveStaff, activeStaff], (row) =>
   }),
 );
 assert.equal(picked?.id, 'b');
+
+const inactiveLinked = { id: 'elena' };
+const activeOwner = { id: 'cynthia' };
+const pickedOwner = pickPreferredWhitelistRow([inactiveLinked, activeOwner], (row) =>
+  scoreWhitelistCandidate({
+    staffActive: row.id === 'cynthia',
+    emailMatch: true,
+    ownsMailbox: row.id === 'cynthia',
+    linkedToSession: row.id === 'elena',
+  }),
+);
+assert.equal(pickedOwner?.id, 'cynthia');
 assert.equal(pickPreferredWhitelistRow([], () => 0), null);
 
 console.log('authStaffResolve score tests passed');

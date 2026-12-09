@@ -150,7 +150,34 @@ export async function provisionOneStaffAuth(
     };
   }
 
-  const authUserId = await upsertAuthUser(admin, email, password, row.auth_user_id);
+  // Do not reset the password of an Auth user that already belongs to
+  // someone else who shares this email. That was how an old login kept
+  // winning after the mailbox moved to another staff member.
+  let linkedAuthUserId = row.auth_user_id;
+  if (!linkedAuthUserId) {
+    const existingId = await findAuthUserIdByEmail(admin, email);
+    if (existingId) {
+      const { data: owner, error: ownerError } = await admin
+        .from("users")
+        .select("id")
+        .eq("auth_user_id", existingId)
+        .neq("id", row.id)
+        .maybeSingle();
+      if (ownerError) throw new Error(ownerError.message);
+      if (owner?.id) {
+        return {
+          staff_id: row.staff_id,
+          email,
+          auth_user_id: null,
+          action: "skipped",
+          reason: "email_owned_by_other_user",
+        };
+      }
+      linkedAuthUserId = existingId;
+    }
+  }
+
+  const authUserId = await upsertAuthUser(admin, email, password, linkedAuthUserId);
   if (row.auth_user_id !== authUserId) {
     const { error: linkError } = await admin
       .from("users")
