@@ -228,7 +228,7 @@ export const WebQuotePreview = forwardRef<HTMLDivElement, Props>(function WebQuo
               <div className="border-b border-stone-800 h-16 mb-3 relative">
                 {index === 0 && (form.stamp || overlay?.companyStamped) && <img src="/images/quotes/bw-web-stamp.png" alt="Company stamp" className="absolute left-16 -top-6 w-28 h-28 mix-blend-multiply" />}
                 {index === 1 && overlay?.customerImageUrl && (
-                  <img src={overlay.customerImageUrl} alt="客戶簽名" className="absolute left-1/2 -translate-x-1/2 -top-2 max-h-14 max-w-[70%] object-contain" />
+                  <img crossOrigin="anonymous" src={overlay.customerImageUrl} alt="客戶簽名" className="absolute left-1/2 -translate-x-1/2 -top-2 max-h-14 max-w-[70%] object-contain" />
                 )}
               </div>
               <p>授權簽名及公司蓋章</p>

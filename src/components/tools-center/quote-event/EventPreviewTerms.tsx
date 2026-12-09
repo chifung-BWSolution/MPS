@@ -85,7 +85,7 @@ export function EventPreviewTerms({
           <div className="h-40 flex flex-col justify-end p-2 border-r border-black">
             {overlay?.customerImageUrl ? (
               <div className="mb-1 flex flex-1 flex-col items-center justify-center">
-                <img src={overlay.customerImageUrl} alt="客戶簽名" className="max-h-16 max-w-[70%] object-contain" />
+                <img crossOrigin="anonymous" src={overlay.customerImageUrl} alt="客戶簽名" className="max-h-16 max-w-[70%] object-contain" />
                 <p className="text-[10px] leading-tight text-center">
                   {overlay.customerName}{overlay.customerTitle ? ` · ${overlay.customerTitle}` : ''}
                   {overlay.signedAt ? ` · ${new Date(overlay.signedAt).toLocaleString('zh-HK')}` : ''}
