@@ -191,6 +191,7 @@ export function KolRatingSection({
         .from('kol_rating')
         .select('*')
         .eq('kol_profile_id', kolId)
+        .eq('rating_kind', 'kol')
         .order('created_at', { ascending: false })
         .limit(20);
       if (error) throw error;

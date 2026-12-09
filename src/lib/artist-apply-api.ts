@@ -295,63 +295,124 @@ export async function updateArtistApplyV2(
   }
 
   const { data: existing, error: existingError } = await supabase
-    .from('artist_apply')
-    .select('raw_payload, invite_token')
+    .from('kol_apply')
+    .select('raw_payload, kol_profile_id')
     .eq('id', applyId)
     .maybeSingle();
 
   if (existingError) throw existingError;
   if (!existing) throw new Error('找不到此筆申請資料。');
 
-  const token = inviteToken ?? existing.invite_token ?? null;
+  const token = inviteToken ?? (existing.raw_payload as { inviteToken?: string } | null)?.inviteToken ?? null;
   const updateRow = buildArtistApplyUpdateRow(
     form,
     token,
     (existing.raw_payload as Record<string, unknown> | null) ?? null,
   );
+  const email = form.email.includes('@') ? emptyToNull(form.email) : null;
 
   const { error: updateError } = await supabase
-    .from('artist_apply')
-    .update(updateRow)
+    .from('kol_apply')
+    .update({
+      name: updateRow.name_zh,
+      name_en: updateRow.name_en,
+      email,
+      phone: updateRow.phone,
+      gender: updateRow.gender,
+      height: updateRow.height,
+      weight: updateRow.weight,
+      talent_categories: updateRow.categories,
+      instagram_account: updateRow.instagram_account,
+      raw_payload: updateRow.raw_payload,
+      updated_at: new Date().toISOString(),
+    })
     .eq('id', applyId);
 
   if (updateError) throw updateError;
 
-  await supabase
-    .from('artist_apply_photo')
-    .delete()
-    .eq('artist_apply_id', applyId)
-    .eq('file_role', 'applicant_signature');
+  if (existing.kol_profile_id) {
+    const { error: profileError } = await supabase
+      .from('kol_profile')
+      .update({
+        name: updateRow.name_zh,
+        name_en: updateRow.name_en,
+        email,
+        phone: updateRow.phone,
+        gender: updateRow.gender,
+        height: updateRow.height,
+        weight: updateRow.weight,
+        talent_categories: updateRow.categories,
+        residence_area: residenceToConfirmedRegion(form.residence),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', existing.kol_profile_id);
+    if (profileError) throw profileError;
+  }
+}
 
-  const signaturePhoto = buildPhotoPayload(form).find(p => p.fileRole === 'applicant_signature');
-  if (signaturePhoto) {
-    const { error: photoError } = await supabase.from('artist_apply_photo').insert({
-      artist_apply_id: applyId,
-      file_role: signaturePhoto.fileRole,
-      file_kind: signaturePhoto.fileKind,
-      data_url: signaturePhoto.dataUrl ?? null,
-      mime_type: signaturePhoto.mimeType ?? null,
-      sort_order: signaturePhoto.sortOrder ?? 0,
-      metadata: signaturePhoto.metadata ?? {},
-    });
-    if (photoError) throw photoError;
+export interface ArtistApplicationView {
+  id: string;
+  invite_token: string | null;
+  application_date: string | null;
+  name_zh: string | null;
+  name_en: string | null;
+  display_name: string | null;
+  gender: string | null;
+  birth_date: string | null;
+  age: string | null;
+  phone: string | null;
+  whatsapp: string | null;
+  email: string | null;
+  raw_payload: Record<string, unknown> | null;
+  submitted_at: string;
+}
+
+export async function loadArtistApplication(id: string): Promise<ArtistApplicationView | null> {
+  const select = '*';
+  const first = await supabase.from('kol_apply').select(select).eq('id', id).eq('source', 'artist_form').maybeSingle();
+  if (first.error) throw first.error;
+  let row = first.data as Record<string, any> | null;
+
+  if (!row) {
+    const byApply = await supabase
+      .from('kol_apply')
+      .select(select)
+      .eq('source', 'artist_form')
+      .filter('raw_payload->>legacyArtistApplyId', 'eq', id)
+      .limit(1)
+      .maybeSingle();
+    if (byApply.error) throw byApply.error;
+    row = byApply.data as Record<string, any> | null;
   }
 
-  const confirmedUpdate = {
-    name_zh: updateRow.name_zh,
-    name_en: updateRow.name_en,
-    gender: updateRow.gender,
-    age: updateRow.age,
-    height: updateRow.height,
-    weight: updateRow.weight,
-    region: residenceToConfirmedRegion(form.residence),
-    payload: updateRow.raw_payload,
+  if (!row) {
+    const byLegacy = await supabase
+      .from('kol_apply')
+      .select(select)
+      .eq('source', 'artist_form')
+      .filter('raw_payload->>legacyTalentFormId', 'eq', id)
+      .limit(1)
+      .maybeSingle();
+    if (byLegacy.error) throw byLegacy.error;
+    row = byLegacy.data as Record<string, any> | null;
+  }
+
+  if (!row) return null;
+  const raw = (row.raw_payload || {}) as Record<string, unknown>;
+  return {
+    id: row.id,
+    invite_token: (raw.inviteToken as string) || null,
+    application_date: (raw.applicationDate as string) || null,
+    name_zh: row.name || null,
+    name_en: row.name_en || null,
+    display_name: (raw.displayName as string) || null,
+    gender: row.gender || null,
+    birth_date: (raw.birthDate as string) || null,
+    age: (raw.age as string) || null,
+    phone: row.phone || null,
+    whatsapp: (raw.whatsapp as string) || null,
+    email: row.email || null,
+    raw_payload: raw,
+    submitted_at: row.applied_at,
   };
-
-  const { error: confirmedError } = await supabase
-    .from('confirmed_artist')
-    .update(confirmedUpdate)
-    .eq('artist_apply_id', applyId);
-
-  if (confirmedError) throw confirmedError;
 }

@@ -56,6 +56,7 @@ export async function refreshKolRatingCache(kolProfileId: string): Promise<void>
     .from('kol_rating')
     .select('overall_score, created_at')
     .eq('kol_profile_id', kolProfileId)
+    .eq('rating_kind', 'kol')
     .order('created_at', { ascending: false });
   if (error) throw error;
   const rows = data || [];
@@ -76,6 +77,37 @@ export async function refreshKolRatingCache(kolProfileId: string): Promise<void>
     })
     .eq('id', kolProfileId);
   if (updErr) throw updErr;
+}
+
+/** Interview sliders are 1–10. kol_rating still stores 1–5, with the original scores in detail. */
+export function interviewRatingInsert(
+  profileId: string,
+  rating: {
+    appearance: number;
+    speaking: number;
+    posture: number;
+    personality: number;
+    oncamera: number;
+  },
+  notes: string | null,
+  ratedBy: string | null,
+) {
+  const toFive = (n: number) => Math.max(1, Math.min(5, Math.round(Number(n) / 2)));
+  const draft = {
+    score_professionalism: toFive((rating.appearance + rating.personality) / 2),
+    score_cooperation: toFive(rating.posture),
+    score_content: toFive(rating.oncamera),
+    score_engagement: toFive(rating.speaking),
+  };
+  return {
+    kol_profile_id: profileId,
+    rated_by: ratedBy,
+    ...draft,
+    overall_score: computeOverallScore(draft),
+    notes,
+    rating_kind: 'interview' as const,
+    detail: rating,
+  };
 }
 
 export function starUpgradeWarning(ratingAvg: number | null | undefined): string | null {

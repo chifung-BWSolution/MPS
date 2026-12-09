@@ -46,7 +46,7 @@ export function useRecentActivity() {
       setLoading(true);
 
       try {
-      const [dayReportsRes, confirmedRes, rejectedRes, eventsRes] = await Promise.all([
+      const [dayReportsRes, artistRes, eventsRes] = await Promise.all([
         supabase
           .from('day_reports')
           .select('id, staff_id, report_date, submitted_at, status')
@@ -54,15 +54,11 @@ export function useRecentActivity() {
           .limit(ACTIVITY_LIMIT)
           .abortSignal(signal),
         supabase
-          .from('confirmed_artist')
-          .select('id, name_zh, name_en, confirmed_at')
-          .order('confirmed_at', { ascending: false })
-          .limit(ACTIVITY_LIMIT)
-          .abortSignal(signal),
-        supabase
-          .from('rejected_artist')
-          .select('id, name_zh, name_en, rejected_at')
-          .order('rejected_at', { ascending: false })
+          .from('kol_apply')
+          .select('id, name, name_en, applied_at, reviewed_at, audit_status')
+          .eq('source', 'artist_form')
+          .in('audit_status', ['added_to_db', 'rejected'])
+          .order('applied_at', { ascending: false })
           .limit(ACTIVITY_LIMIT)
           .abortSignal(signal),
         supabase
@@ -99,31 +95,19 @@ export function useRecentActivity() {
         });
       });
 
-      (confirmedRes.data ?? []).forEach(a => {
-        const ts = (a.confirmed_at as string) || '';
+      (artistRes.data ?? []).forEach(a => {
+        const accepted = a.audit_status === 'added_to_db';
+        const ts = ((accepted ? a.reviewed_at : a.reviewed_at) as string) || (a.applied_at as string) || '';
         if (!ts) return;
+        const person = { name_zh: a.name as string | null, name_en: a.name_en as string | null };
         merged.push({
-          id: `ca-${a.id}`,
+          id: `${accepted ? 'ca' : 'ra'}-${a.id}`,
           user: '藝人組',
-          action: `取錄了藝人 ${safeName(a as any)}`,
+          action: accepted ? `取錄了藝人 ${safeName(person)}` : `不錄用藝人 ${safeName(person)}`,
           time: formatRelative(ts),
           occurredAt: ts,
           navModule: 'talent',
-          navSubModule: 'list',
-        });
-      });
-
-      (rejectedRes.data ?? []).forEach(a => {
-        const ts = (a.rejected_at as string) || '';
-        if (!ts) return;
-        merged.push({
-          id: `ra-${a.id}`,
-          user: '藝人組',
-          action: `不錄用藝人 ${safeName(a as any)}`,
-          time: formatRelative(ts),
-          occurredAt: ts,
-          navModule: 'talent',
-          navSubModule: 'interviews',
+          navSubModule: accepted ? 'list' : 'interviews',
         });
       });
 

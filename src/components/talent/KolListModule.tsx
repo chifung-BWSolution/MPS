@@ -126,6 +126,12 @@ export interface KolProfile {
   rating_count?: number | null;
   last_rated_at?: string | null;
   meeting_owner?: string | null;
+  name_en?: string | null;
+  gender?: string | null;
+  height?: string | null;
+  weight?: string | null;
+  talent_categories?: string[] | null;
+  cooperation_stage?: string | null;
 }
 
 type ViewMode = 'gallery' | 'list';

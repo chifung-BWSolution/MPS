@@ -438,6 +438,7 @@ export function KolApplyModule() {
     const { data, error: err } = await supabase
       .from('kol_apply')
       .select('*')
+      .or('source.is.null,source.neq.artist_form')
       .order('applied_at', { ascending: false });
     if (err) {
       setError(err.message);

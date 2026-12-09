@@ -1,34 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { TalentApplicationFormV2 } from '@/components/settings/TalentApplicationFormV2';
-import { supabase } from '@/lib/supabase';
+import { loadArtistApplication, type ArtistApplicationView } from '@/lib/artist-apply-api';
 import { Loader2 } from 'lucide-react';
-
-interface ArtistApplyRow {
-  id: string;
-  invite_token: string | null;
-  application_date: string | null;
-  name_zh: string | null;
-  name_en: string | null;
-  display_name: string | null;
-  gender: string | null;
-  birth_date: string | null;
-  age: string | null;
-  phone: string | null;
-  whatsapp: string | null;
-  email: string | null;
-  raw_payload: Record<string, unknown> | null;
-  submitted_at: string;
-}
-
-interface ArtistApplyPhotoRow {
-  data_url: string | null;
-}
 
 export function TalentSubmissionViewPage() {
   const { id } = useParams<{ id: string }>();
-  const [row, setRow] = useState<ArtistApplyRow | null>(null);
-  const [applicantSignature, setApplicantSignature] = useState<string>('');
+  const [row, setRow] = useState<ArtistApplicationView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,60 +15,15 @@ export function TalentSubmissionViewPage() {
     (async () => {
       if (!id) return;
       setLoading(true);
-      const { data: directData, error: directError } = await supabase
-        .from('artist_apply')
-        .select('*')
-        .eq('id', id)
-        .maybeSingle();
-
-      if (cancelled) return;
-
-      let applyRow = directData as ArtistApplyRow | null;
-      let applyError = directError;
-
-      // Backwards compatibility: old links used talent_form.id. Migrated rows
-      // keep that id under raw_payload.legacyTalentFormId.
-      if (!applyRow && !directError) {
-        const { data: legacyData, error: legacyError } = await supabase
-          .from('artist_apply')
-          .select('*')
-          .filter('raw_payload->>legacyTalentFormId', 'eq', id)
-          .order('submitted_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
+      try {
+        const applyRow = await loadArtistApplication(id);
         if (cancelled) return;
-        applyRow = legacyData as ArtistApplyRow | null;
-        applyError = legacyError;
-      }
-
-      if (applyError) {
-        setError(applyError.message);
-        setLoading(false);
-        return;
-      }
-
-      if (!applyRow) {
-        setRow(null);
-        setError(null);
-        setLoading(false);
-        return;
-      }
-
-      const { data: photoData, error: photoError } = await supabase
-        .from('artist_apply_photo')
-        .select('data_url')
-        .eq('artist_apply_id', applyRow.id)
-        .eq('file_role', 'applicant_signature')
-        .order('created_at', { ascending: false })
-        .limit(1);
-      if (cancelled) return;
-
-      if (photoError) {
-        setError(photoError.message);
-      } else {
         setRow(applyRow);
-        const signatureRow = (photoData?.[0] ?? null) as ArtistApplyPhotoRow | null;
-        setApplicantSignature(signatureRow?.data_url || '');
+        setError(applyRow ? null : null);
+      } catch (err) {
+        if (cancelled) return;
+        setRow(null);
+        setError(err instanceof Error ? err.message : '無法載入表格');
       }
       setLoading(false);
     })();
@@ -135,7 +68,7 @@ export function TalentSubmissionViewPage() {
     phone: row.phone || '',
     whatsapp: row.whatsapp || '',
     email: row.email || '',
-    applicantSignature,
+    applicantSignature: '',
   };
 
   return (

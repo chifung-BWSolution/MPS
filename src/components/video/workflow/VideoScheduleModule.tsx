@@ -84,14 +84,14 @@ export function VideoScheduleModule() {
       try {
         const [staffList, talentRes] = await Promise.all([
           fetchStaffDirectoryOptions(),
-          supabase.from('confirmed_artist').select('id, name_zh, name_en').order('name_zh'),
+          supabase.from('kol_profile').select('id, name, name_en').not('cooperation_stage', 'is', null).order('name'),
         ]);
         if (cancelled) return;
         setStaffOptions(staffList);
         setTalentOptions(
           (talentRes.data ?? []).map(row => ({
             id: row.id as string,
-            displayName: (row.name_zh as string) || (row.name_en as string) || row.id,
+            displayName: (row.name as string) || (row.name_en as string) || row.id,
           })),
         );
       } finally {

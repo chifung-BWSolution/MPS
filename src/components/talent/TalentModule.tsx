@@ -10,7 +10,9 @@ import { supabase } from '@/lib/supabase';
 import { getSiteOrigin } from '@/lib/siteUrl';
 import { useAuth } from '@/context/AuthContext';
 import { TalentApplicationFormV2 } from '@/components/settings/TalentApplicationFormV2';
-import { updateArtistApplyV2, type ArtistApplyV2Form } from '@/lib/artist-apply-api';
+import { loadArtistApplication, updateArtistApplyV2, type ArtistApplyV2Form } from '@/lib/artist-apply-api';
+import { interviewRatingInsert } from '@/components/talent/kolRating';
+import { uploadTalentPhoto } from '@/lib/talentPhoto';
 import {
   createPendingReportItem,
   localDateString,
@@ -46,6 +48,50 @@ const kolResidenceToRegion = (area: string | null | undefined): Region => {
   if (/深圳|SZ/i.test(area)) return 'SZ';
   return 'HK';
 };
+
+function namesConflict(profileName: string | null | undefined, nameZh: string | null | undefined, nameEn: string | null | undefined): boolean {
+  const profile = (profileName || '').trim().toLowerCase();
+  if (!profile) return false;
+  const zh = (nameZh || '').trim().toLowerCase();
+  const en = (nameEn || '').trim().toLowerCase();
+  if (profile === zh || profile === en) return false;
+  if (zh && (profile.includes(zh) || zh.includes(profile))) return false;
+  if (en && (profile.includes(en) || en.includes(profile))) return false;
+  return true;
+}
+
+function profileToConfirmed(p: KolProfile): ConfirmedArtistRow {
+  const payload = (p.raw_payload || {}) as Record<string, any>;
+  return {
+    id: p.id,
+    source_form_id: null,
+    artist_apply_id: typeof payload.legacyArtistApplyId === 'string' ? payload.legacyArtistApplyId : null,
+    invite_token: typeof payload.inviteToken === 'string' ? payload.inviteToken : null,
+    name_zh: p.name ?? null,
+    name_en: p.name_en ?? null,
+    gender: p.gender ?? kolSalutationToGender(p.salutation) ?? null,
+    age: p.age_group ?? null,
+    phone: p.phone ?? null,
+    wechat: null,
+    height: p.height ?? null,
+    weight: p.weight ?? null,
+    region: kolResidenceToRegion(p.residence_area),
+    photo_url: p.photo_url ?? null,
+    categories: p.talent_categories || [],
+    rating: null,
+    overall_rating: p.rating_avg ?? null,
+    interview_notes: null,
+    payload,
+    signature_image: null,
+    source: 'direct',
+    confirmed_at: p.created_at || new Date().toISOString(),
+    cooperation_stage: (p.cooperation_stage as CooperationStage | null) || 'stage3',
+  };
+}
+
+function isRosterProfile(p: KolProfile): boolean {
+  return Boolean(p.cooperation_stage) || Boolean(p.talent_categories && p.talent_categories.length > 0);
+}
 
 const parseKolAge = (ageGroup: string | null | undefined): number | undefined => {
   if (!ageGroup?.trim()) return undefined;
@@ -337,6 +383,7 @@ interface TalentFormRow {
   payload: Record<string, any> | null;
   signature_image: string | null;
   submitted_at: string;
+  kol_profile_id?: string | null;
   status: 'submitted' | 'pending' | 'confirmed' | 'rejected';
   interviewed: boolean;
   interview_rating: TalentRating | null;
@@ -901,7 +948,7 @@ async function fetchModelExperienceKols(): Promise<KolProfile[]> {
     all.push(...chunk);
     if (chunk.length < pageSize) break;
   }
-  return all.filter((k) => hasModelExperience(k.model_experience));
+  return all.filter((k) => hasModelExperience(k.model_experience) && !isRosterProfile(k));
 }
 
 function TalentList() {
@@ -949,52 +996,49 @@ function TalentList() {
       setPhotoUploadError('檔案大小上限為 10MB');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      if (!dataUrl) return;
-      if (rowId.startsWith('ca_')) {
-        const supabaseId = rowId.slice(3);
-        const { error } = await supabase
-          .from('confirmed_artist')
-          .update({ photo_url: dataUrl })
-          .eq('id', supabaseId);
-        if (error) {
-          setPhotoUploadError(`更新失敗：${error.message}`);
-          return;
+    const profileId = rowId.startsWith('ca_')
+      ? rowId.slice(3)
+      : rowId.startsWith('kol_')
+        ? rowId.slice(4)
+        : null;
+    void (async () => {
+      try {
+        const publicUrl = profileId ? await uploadTalentPhoto(profileId, file) : URL.createObjectURL(file);
+        if (profileId) {
+          const { error } = await supabase
+            .from('kol_profile')
+            .update({ photo_url: publicUrl, updated_at: new Date().toISOString() })
+            .eq('id', profileId);
+          if (error) {
+            setPhotoUploadError(`更新失敗：${error.message}`);
+            return;
+          }
+          if (rowId.startsWith('ca_')) {
+            setConfirmed(prev => prev.map(c => c.id === profileId ? { ...c, photo_url: publicUrl } : c));
+          } else {
+            setKolModel(prev => prev.map(k => k.id === profileId ? { ...k, photo_url: publicUrl } : k));
+          }
+        } else {
+          update(rowId, { photoUrl: publicUrl });
         }
-        setConfirmed(prev => prev.map(c => c.id === supabaseId ? { ...c, photo_url: dataUrl } : c));
-      } else if (rowId.startsWith('kol_')) {
-        const kolId = rowId.slice(4);
-        const { error } = await supabase
-          .from('kol_profile')
-          .update({ photo_url: dataUrl })
-          .eq('id', kolId);
-        if (error) {
-          setPhotoUploadError(`更新失敗：${error.message}`);
-          return;
-        }
-        setKolModel(prev => prev.map(k => k.id === kolId ? { ...k, photo_url: dataUrl } : k));
-      } else {
-        update(rowId, { photoUrl: dataUrl });
+        setPhotoPreview(prev => (prev && prev.rowId === rowId ? { ...prev, url: publicUrl } : prev));
+      } catch (err) {
+        setPhotoUploadError(err instanceof Error ? err.message : '更新失敗');
       }
-      setPhotoPreview(prev => (prev && prev.rowId === rowId ? { ...prev, url: dataUrl } : prev));
-    };
-    reader.onerror = () => setPhotoUploadError('讀取檔案失敗');
-    reader.readAsDataURL(file);
+    })();
   };
 
   const reloadConfirmed = async () => {
     try {
       const { data, error } = await supabase
-        .from('confirmed_artist')
+        .from('kol_profile')
         .select('*')
-        .order('confirmed_at', { ascending: false });
+        .order('created_at', { ascending: false });
       if (error) {
         setConfirmedError(error.message);
         setConfirmed([]);
       } else {
-        setConfirmed((data ?? []) as ConfirmedArtistRow[]);
+        setConfirmed(((data ?? []) as KolProfile[]).filter(isRosterProfile).map(profileToConfirmed));
         setConfirmedError(null);
       }
     } catch (err) {
@@ -1011,15 +1055,15 @@ function TalentList() {
       setConfirmedLoading(true);
       try {
         const { data, error } = await supabase
-          .from('confirmed_artist')
+          .from('kol_profile')
           .select('*')
-          .order('confirmed_at', { ascending: false });
+          .order('created_at', { ascending: false });
         if (cancelled) return;
         if (error) {
           setConfirmedError(error.message);
           setConfirmed([]);
         } else {
-          setConfirmed((data ?? []) as ConfirmedArtistRow[]);
+          setConfirmed(((data ?? []) as KolProfile[]).filter(isRosterProfile).map(profileToConfirmed));
           setConfirmedError(null);
         }
       } catch (err) {
@@ -1061,16 +1105,20 @@ function TalentList() {
     let cancelled = false;
     (async () => {
       const { data, error } = await supabase
-        .from('artist_apply')
-        .select('id, invite_token, raw_payload, submitted_at')
-        .order('submitted_at', { ascending: false });
+        .from('kol_apply')
+        .select('id, raw_payload, applied_at')
+        .eq('source', 'artist_form')
+        .order('applied_at', { ascending: false });
       if (cancelled || error || !data) return;
       const tokenMap: Record<string, string> = {};
       const legacyMap: Record<string, string> = {};
-      for (const row of data as { id: string; invite_token: string | null; raw_payload?: Record<string, any> | null }[]) {
-        if (row.invite_token && !tokenMap[row.invite_token]) tokenMap[row.invite_token] = row.id;
+      for (const row of data as { id: string; raw_payload?: Record<string, any> | null }[]) {
+        const token = row.raw_payload?.inviteToken;
+        if (typeof token === 'string' && token && !tokenMap[token]) tokenMap[token] = row.id;
         const legacyId = row.raw_payload?.legacyTalentFormId;
         if (typeof legacyId === 'string' && legacyId) legacyMap[legacyId] = row.id;
+        const legacyApplyId = row.raw_payload?.legacyArtistApplyId;
+        if (typeof legacyApplyId === 'string' && legacyApplyId) legacyMap[legacyApplyId] = row.id;
       }
       setFormIdByToken(tokenMap);
       setFormIdByLegacyId(legacyMap);
@@ -1170,35 +1218,26 @@ function TalentList() {
       // 1) Insert a snapshot into rejected_artist for the confirmed_artist rows
       //    so audit history survives even after we delete the original record.
       if (confirmedTargets.length > 0) {
-        const rejectRows = confirmedTargets.map(t => {
-          const original = confirmed.find(c => `ca_${c.id}` === t.id);
-          return {
-            source_form_id: original?.source_form_id ?? null,
-            invite_token: original?.invite_token ?? null,
-            name_zh: original?.name_zh ?? null,
-            name_en: original?.name_en ?? null,
-            phone: original?.phone ?? null,
-            payload: {
-              from: 'confirmed_artist',
-              confirmed_artist_id: original?.id ?? null,
-              snapshot: original ?? null,
-            },
-            signature_image: original?.signature_image ?? null,
-            reason: '從藝人列表批次不錄用',
-            source: 'after_confirmation',
-          };
-        });
-        const { error: insertErr } = await supabase
-          .from('rejected_artist')
-          .insert(rejectRows);
-        if (insertErr) throw insertErr;
-
         const ids = confirmedTargets.map(t => t.id.replace(/^ca_/, ''));
-        const { error: deleteErr } = await supabase
-          .from('confirmed_artist')
-          .delete()
+        const { error: statusErr } = await supabase
+          .from('kol_apply')
+          .update({
+            audit_status: 'rejected',
+            review_notes: '從藝人列表批次不錄用',
+            reviewed_at: new Date().toISOString(),
+          })
+          .in('kol_profile_id', ids)
+          .eq('source', 'artist_form');
+        if (statusErr) throw statusErr;
+        const { error: hideErr } = await supabase
+          .from('kol_profile')
+          .update({
+            cooperation_stage: null,
+            talent_categories: [],
+            updated_at: new Date().toISOString(),
+          })
           .in('id', ids);
-        if (deleteErr) throw deleteErr;
+        if (hideErr) throw hideErr;
       }
 
       // 2) For legacy in-memory talents we just drop them from local state —
@@ -1230,43 +1269,29 @@ function TalentList() {
       if (talent.id.startsWith('ca_')) {
         const supabaseId = talent.id.slice(3);
         const { error } = await supabase
-          .from('confirmed_artist')
-          .update({ cooperation_stage: stage })
+          .from('kol_profile')
+          .update({ cooperation_stage: stage, updated_at: new Date().toISOString() })
           .eq('id', supabaseId);
         if (error) throw error;
         setConfirmed(prev => prev.map(c =>
           c.id === supabaseId ? { ...c, cooperation_stage: stage } : c,
         ));
       } else if (talent.id.startsWith('kol_')) {
-        // Promote KOL overlay into confirmed_artist so stage changes persist.
         const kolId = talent.id.slice(4);
         const kol = kolModel.find(k => k.id === kolId);
         if (!kol) throw new Error('找不到對應 KOL 資料');
         const { data, error } = await supabase
-          .from('confirmed_artist')
-          .insert({
-            name_zh: kol.name,
-            gender: kolSalutationToGender(kol.salutation) ?? null,
-            age: kol.age_group,
-            phone: kol.phone,
-            region: kolResidenceToRegion(kol.residence_area),
-            photo_url: kol.photo_url || kol.work_photo_url || null,
-            categories: ['photo_model'],
-            payload: {
-              source: 'kol_profile',
-              kol_profile_id: kol.id,
-              instagramAccount: kol.instagram_account,
-              model_experience: kol.model_experience,
-              email: kol.email,
-              residence_area: kol.residence_area,
-            },
-            source: 'direct',
+          .from('kol_profile')
+          .update({
             cooperation_stage: stage,
+            talent_categories: kol.talent_categories?.length ? kol.talent_categories : ['photo_model'],
+            updated_at: new Date().toISOString(),
           })
+          .eq('id', kolId)
           .select('*')
           .single();
         if (error) throw error;
-        setConfirmed(prev => [data as ConfirmedArtistRow, ...prev]);
+        setConfirmed(prev => [profileToConfirmed(data as KolProfile), ...prev.filter(c => c.id !== kolId)]);
         setKolModel(prev => prev.filter(k => k.id !== kolId));
       } else {
         update(talent.id, { cooperationStage: stage });
@@ -1633,7 +1658,7 @@ function TalentList() {
               是否確認不錄用 <span className="font-semibold text-rose-600">{selected.size}</span> 位藝人？
             </p>
             <p className="text-[12px] text-muted-foreground">
-              這些藝人會從藝人列表移除，並儲存至「rejected_artist」作為紀錄。
+              這些藝人會從藝人列表移除，申請狀態會改為不錄用。個人資料仍保留。
             </p>
             {rejectError && (
               <p className="text-[12px] text-rose-600">錯誤：{rejectError}</p>
@@ -1836,60 +1861,22 @@ function TalentSubmissionModal({
   const loadSubmission = async (targetFormId: string) => {
     setLoading(true);
     setError(null);
-    const { data: directData, error: directError } = await supabase
-      .from('artist_apply')
-      .select('*')
-      .eq('id', targetFormId)
-      .maybeSingle();
-
-    let applyRow = directData as SubmissionArtistApplyRow | null;
-    let applyError = directError;
-
-    if (!applyRow && !directError) {
-      const { data: legacyData, error: legacyError } = await supabase
-        .from('artist_apply')
-        .select('*')
-        .filter('raw_payload->>legacyTalentFormId', 'eq', targetFormId)
-        .order('submitted_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      applyRow = legacyData as SubmissionArtistApplyRow | null;
-      applyError = legacyError;
-    }
-
-    if (applyError) {
-      setError(applyError.message);
-      setRow(null);
-      setResolvedApplyId(null);
-      setLoading(false);
-      return;
-    }
-
-    if (!applyRow) {
-      setRow(null);
-      setResolvedApplyId(null);
-      setError('找不到此筆資料');
-      setLoading(false);
-      return;
-    }
-
-    const { data: photoData, error: photoError } = await supabase
-      .from('artist_apply_photo')
-      .select('data_url')
-      .eq('artist_apply_id', applyRow.id)
-      .eq('file_role', 'applicant_signature')
-      .order('created_at', { ascending: false })
-      .limit(1);
-
-    if (photoError) {
-      setError(photoError.message);
-      setRow(null);
-      setResolvedApplyId(null);
-    } else {
+    try {
+      const applyRow = await loadArtistApplication(targetFormId);
+      if (!applyRow) {
+        setRow(null);
+        setResolvedApplyId(null);
+        setError('找不到此筆資料');
+        setLoading(false);
+        return;
+      }
       setRow(applyRow);
       setResolvedApplyId(applyRow.id);
-      const signatureRow = photoData?.[0] as { data_url: string | null } | undefined;
-      setApplicantSignature(signatureRow?.data_url || '');
+      setApplicantSignature('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '無法載入表格');
+      setRow(null);
+      setResolvedApplyId(null);
     }
     setLoading(false);
   };
@@ -2004,20 +1991,50 @@ function CollaborationReviewModal({
   onUpdate: () => void;
   onStageChange: (stage: CooperationStage) => void | Promise<void>;
 }) {
-  const [overlay, setOverlay] = useState<CooperationOverlay>(() => {
-    const existing = loadCooperationOverlay(talent.id);
-    if (existing && existing.collaborations.length > 0) return existing;
-    if (existing) return existing;
-    if (talent.collaborations.length > 0) {
-      const initial = { collaborations: talent.collaborations };
-      saveCooperationOverlay(talent.id, initial);
-      return initial;
+  const [overlay, setOverlay] = useState<CooperationOverlay>({ collaborations: [] });
+  const [selectedId, setSelectedId] = useState('');
+
+  useEffect(() => {
+    const profileId = talent.id.startsWith('ca_')
+      ? talent.id.slice(3)
+      : talent.id.startsWith('kol_')
+        ? talent.id.slice(4)
+        : null;
+    if (!profileId) {
+      const existing = loadCooperationOverlay(talent.id);
+      const initial = existing ?? { collaborations: talent.collaborations };
+      setOverlay(initial);
+      setSelectedId(initial.collaborations[0]?.id ?? '');
+      return;
     }
-    const initial = { collaborations: createMockCollaborations() };
-    saveCooperationOverlay(talent.id, initial);
-    return initial;
-  });
-  const [selectedId, setSelectedId] = useState<string>(() => overlay.collaborations[0]?.id ?? '');
+    let cancelled = false;
+    void (async () => {
+      const { data, error } = await supabase
+        .from('kol_cooperation')
+        .select('id, project_name, cooperation_content, evaluation, cooperated_at, fee')
+        .eq('kol_profile_id', profileId)
+        .order('cooperated_at', { ascending: false });
+      if (cancelled || error) return;
+      const collaborations = ((data ?? []) as {
+        id: string;
+        project_name: string | null;
+        cooperation_content: string | null;
+        evaluation: string | null;
+        cooperated_at: string;
+        fee: string | null;
+      }[]).map(row => ({
+        id: row.id,
+        date: row.cooperated_at,
+        projectTitle: row.project_name || '（未命名項目）',
+        fee: Number(row.fee) || 0,
+        rating: 0,
+        notes: row.cooperation_content || row.evaluation || '',
+      }));
+      setOverlay({ collaborations });
+      setSelectedId(collaborations[0]?.id ?? '');
+    })();
+    return () => { cancelled = true; };
+  }, [talent.id]);
 
   useEffect(() => {
     if (overlay.collaborations.length === 0) {
@@ -2130,14 +2147,29 @@ function TalentInvite() {
     setSubmissionsLoading(true);
     try {
       const { data, error } = await supabase
-        .from('artist_apply')
-        .select('id, invite_token, name_zh, name_en, phone, submitted_at')
-        .order('submitted_at', { ascending: false });
+        .from('kol_apply')
+        .select('id, name, name_en, phone, applied_at, raw_payload')
+        .eq('source', 'artist_form')
+        .order('applied_at', { ascending: false });
       if (error) {
         setSubmissionsError(error.message);
         setSubmissions([]);
       } else {
-        setSubmissions((data ?? []) as SubmittedFormRow[]);
+        setSubmissions(((data ?? []) as {
+          id: string;
+          name: string | null;
+          name_en: string | null;
+          phone: string | null;
+          applied_at: string;
+          raw_payload?: { inviteToken?: string } | null;
+        }[]).map(row => ({
+          id: row.id,
+          invite_token: row.raw_payload?.inviteToken || null,
+          name_zh: row.name,
+          name_en: row.name_en,
+          phone: row.phone,
+          submitted_at: row.applied_at,
+        })));
         setSubmissionsError(null);
       }
     } catch (err) {
@@ -2681,58 +2713,44 @@ function TalentInterviews() {
     setLoading(true);
     try {
       const { data, error } = await supabase
-        .from('artist_apply')
-        .select(
-          'id, invite_token, application_date, name_zh, name_en, gender, age, phone, whatsapp, height, weight, raw_payload, submitted_at, status, interviewed, interview_rating, interview_overall, interview_notes, interview_scheduled_at, audition_media_urls, report_hours'
-        )
-        .neq('status', 'rejected')
-        .neq('status', 'confirmed')
-        .order('submitted_at', { ascending: false });
+        .from('kol_apply')
+        .select('id, name, name_en, gender, phone, height, weight, raw_payload, applied_at, audit_status, interviewed, interview_rating, interview_overall, interview_notes, interview_scheduled_at, audition_media_urls, report_hours, kol_profile_id')
+        .eq('source', 'artist_form')
+        .in('audit_status', ['pending_review', 'auto_passed', 'approved'])
+        .order('applied_at', { ascending: false });
       if (error) {
         setError(error.message);
         setRows([]);
       } else {
         const applyRows = (data ?? []) as any[];
-        const applyIds = applyRows.map(row => row.id);
-        let signaturesByApplyId: Record<string, string> = {};
-
-        if (applyIds.length > 0) {
-          const { data: photoRows, error: photoError } = await supabase
-            .from('artist_apply_photo')
-            .select('artist_apply_id, file_role, data_url')
-            .in('artist_apply_id', applyIds)
-            .eq('file_role', 'applicant_signature');
-          if (photoError) throw photoError;
-          signaturesByApplyId = ((photoRows ?? []) as ArtistApplyPhotoRow[]).reduce<Record<string, string>>((acc, photo) => {
-            if (photo.data_url) acc[photo.artist_apply_id] = photo.data_url;
-            return acc;
-          }, {});
-        }
-
-        setRows(applyRows.map(row => ({
-          id: row.id,
-          invite_token: row.invite_token,
-          fill_date: row.application_date,
-          name_zh: row.name_zh,
-          name_en: row.name_en,
-          gender: row.gender,
-          age: row.age,
-          phone: row.phone,
-          wechat: row.whatsapp,
-          height: row.height,
-          weight: row.weight,
-          payload: row.raw_payload || {},
-          signature_image: signaturesByApplyId[row.id] || null,
-          submitted_at: row.submitted_at,
-          status: row.status,
-          interviewed: row.interviewed,
-          interview_rating: row.interview_rating,
-          interview_overall: row.interview_overall,
-          interview_notes: row.interview_notes,
-          interview_scheduled_at: row.interview_scheduled_at,
-          audition_media_urls: row.audition_media_urls || [],
-          report_hours: row.report_hours != null ? Number(row.report_hours) : null,
-        })) as TalentFormRow[]);
+        setRows(applyRows.map(row => {
+          const raw = row.raw_payload || {};
+          return {
+            id: row.id,
+            invite_token: raw.inviteToken || null,
+            fill_date: raw.applicationDate || null,
+            name_zh: row.name,
+            name_en: row.name_en,
+            gender: row.gender,
+            age: raw.age || null,
+            phone: row.phone,
+            wechat: raw.whatsapp || null,
+            height: row.height,
+            weight: row.weight,
+            payload: raw,
+            signature_image: null,
+            submitted_at: row.applied_at,
+            status: 'submitted',
+            interviewed: row.interviewed,
+            interview_rating: row.interview_rating,
+            interview_overall: row.interview_overall,
+            interview_notes: row.interview_notes,
+            interview_scheduled_at: row.interview_scheduled_at,
+            audition_media_urls: row.audition_media_urls || [],
+            report_hours: row.report_hours != null ? Number(row.report_hours) : null,
+            kol_profile_id: row.kol_profile_id,
+          };
+        }) as TalentFormRow[]);
         setError(null);
       }
     } catch (err) {
@@ -2751,24 +2769,15 @@ function TalentInterviews() {
   const interviewed = rows.filter(r => r.interviewed);
   const scheduledCount = rows.filter(r => r.interview_scheduled_at && !r.interviewed).length;
 
-  // === 不會取錄 — copy snapshot to rejected_artist + flip status ===
-  const handleReject = async (row: TalentFormRow, source: 'direct' | 'after_interview') => {
+  const handleReject = async (row: TalentFormRow, _source: 'direct' | 'after_interview') => {
     if (!confirm(`確定不會取錄「${formDisplayName(row)}」？此筆會從面試安排移除。`)) return;
     try {
-      const { error: insErr } = await supabase.from('rejected_artist').insert({
-        source_form_id: legacyTalentFormId(row),
-        invite_token: row.invite_token,
-        name_zh: row.name_zh,
-        name_en: row.name_en,
-        phone: row.phone,
-        payload: { ...(row.payload || {}), artistApplyId: row.id },
-        signature_image: row.signature_image,
-        source,
-      });
-      if (insErr) throw insErr;
       const { error: updErr } = await supabase
-        .from('artist_apply')
-        .update({ status: 'rejected' })
+        .from('kol_apply')
+        .update({
+          audit_status: 'rejected',
+          reviewed_at: new Date().toISOString(),
+        })
         .eq('id', row.id);
       if (updErr) throw updErr;
       await refresh();
@@ -2777,46 +2786,83 @@ function TalentInterviews() {
     }
   };
 
-  // === 直接取錄 — open classify modal then write confirmed_artist ===
   const handleAccept = async (categoryIds: string[]) => {
     if (!classifyTarget) return;
-    const { row, source } = classifyTarget;
+    const { row } = classifyTarget;
     try {
-      const payload = row.payload || {};
-      const { error: insErr } = await supabase.from('confirmed_artist').insert({
-        source_form_id: legacyTalentFormId(row),
-        artist_apply_id: row.id,
-        invite_token: row.invite_token,
-        name_zh: row.name_zh,
-        name_en: row.name_en,
-        gender: row.gender,
-        age: row.age,
-        phone: row.phone,
-        wechat: row.wechat,
-        height: row.height,
-        weight: row.weight,
-        region:
-          residenceToRegion((payload as any).residence) === 'HK'
-            ? 'HK'
-            : residenceToRegion((payload as any).residence) === 'SZ'
-            ? 'SZ'
-            : 'OTHER',
-        photo_url: null,
-        categories: categoryIds,
-        rating: row.interview_rating,
-        overall_rating: row.interview_overall,
-        interview_notes: row.interview_notes,
-        payload: { ...payload, artistApplyId: row.id },
-        signature_image: row.signature_image,
-        source,
-        cooperation_stage: 'stage3',
-      });
-      if (insErr) throw insErr;
+      const phone = row.phone?.trim() || null;
+      let profileId: string | null = row.kol_profile_id || null;
+      if (!profileId && phone) {
+        const { data: existing, error: findErr } = await supabase
+          .from('kol_profile')
+          .select('id, name, name_en')
+          .eq('phone', phone)
+          .maybeSingle();
+        if (findErr) throw findErr;
+        if (existing) {
+          if (namesConflict(existing.name, row.name_zh, row.name_en) && namesConflict(existing.name_en, row.name_zh, row.name_en)) {
+            throw new Error('此電話已屬於另一位藝人，無法合併');
+          }
+          profileId = existing.id;
+        }
+      }
+
+      if (profileId) {
+        const { error: profileErr } = await supabase
+          .from('kol_profile')
+          .update({
+            name: row.name_zh,
+            name_en: row.name_en,
+            phone,
+            gender: row.gender,
+            height: row.height,
+            weight: row.weight,
+            talent_categories: categoryIds,
+            cooperation_stage: 'stage3',
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', profileId);
+        if (profileErr) throw profileErr;
+      } else {
+        const { data: created, error: insErr } = await supabase
+          .from('kol_profile')
+          .insert({
+            name: row.name_zh,
+            name_en: row.name_en,
+            phone,
+            gender: row.gender,
+            height: row.height,
+            weight: row.weight,
+            talent_categories: categoryIds,
+            cooperation_stage: 'stage3',
+            source_system: 'manual',
+            primary_category: 'other',
+            raw_payload: { ...(row.payload || {}), legacyArtistApplyId: row.id },
+          })
+          .select('id')
+          .single();
+        if (insErr) throw insErr;
+        profileId = created.id;
+      }
+
       const { error: updErr } = await supabase
-        .from('artist_apply')
-        .update({ status: 'confirmed' })
+        .from('kol_apply')
+        .update({
+          audit_status: 'added_to_db',
+          kol_profile_id: profileId,
+          talent_categories: categoryIds,
+          reviewed_at: new Date().toISOString(),
+        })
         .eq('id', row.id);
       if (updErr) throw updErr;
+
+      if (row.interview_rating && profileId) {
+        const { error: ratingErr } = await supabase
+          .from('kol_rating')
+          .insert(interviewRatingInsert(profileId, row.interview_rating, row.interview_notes, null));
+        if (ratingErr) throw ratingErr;
+      }
+
       setClassifyTarget(null);
       await refresh();
     } catch (err) {
@@ -3005,7 +3051,7 @@ function TalentInterviews() {
                   : editing.audition_media_urls || [];
                 const wasInterviewed = editing.interviewed;
                 const { error } = await supabase
-                  .from('artist_apply')
+                  .from('kol_apply')
                   .update({
                     interview_rating: rating,
                     interview_overall: computeOverall(rating),
@@ -3017,6 +3063,12 @@ function TalentInterviews() {
                   })
                   .eq('id', editing.id);
                 if (error) throw error;
+                if (!wasInterviewed && editing.kol_profile_id) {
+                  const { error: ratingErr } = await supabase
+                    .from('kol_rating')
+                    .insert(interviewRatingInsert(editing.kol_profile_id, rating, notes || null, null));
+                  if (ratingErr) throw ratingErr;
+                }
 
                 const artistName = formDisplayName(editing);
                 if (!wasInterviewed) {
