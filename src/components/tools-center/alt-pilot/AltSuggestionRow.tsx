@@ -1,22 +1,8 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
-import {
-  CheckCircle2,
-  Copy,
-  ImageOff,
-  Loader2,
-  Maximize2,
-  RotateCcw,
-  Sparkles,
-} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ImageOff, Loader2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { TableCell, TableRow } from '@/components/ui/table';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
 import { Textarea } from '@/components/ui/textarea';
 import { weaveKeywordIntoAlt } from '@/lib/altActionState.ts';
 import { splitGrokbotKeywordRoles } from '@/lib/altPrompt.ts';
@@ -25,6 +11,7 @@ import { type AltRow } from '@/lib/altTypes.ts';
 import { cn } from '@/lib/utils';
 import { AltIssueHint, AltLocationBadge, AltRiskBadge, AltStatusPill } from './AltBadges';
 import { displayAlt, formatPercent, hasGeneratedAlt, isSelectableRow } from './AltPilotUtils';
+import { AltRowActions } from './AltRowActions';
 
 export interface AltSuggestionRowProps {
   row: AltRow;
@@ -45,39 +32,6 @@ export interface AltSuggestionRowProps {
 
 function hasHardIssue(issues: AltRow['suggestion']): boolean {
   return Boolean(issues?.issues.some((issue) => issue.severity === 'hard'));
-}
-
-function IconAction({
-  label,
-  onClick,
-  disabled,
-  className,
-  children,
-}: {
-  label: string;
-  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
-  disabled?: boolean;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className={cn('h-7 w-7 text-muted-foreground hover:text-white', className)}
-          onClick={onClick}
-          disabled={disabled}
-          aria-label={label}
-        >
-          {children}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
 }
 
 export function AltSuggestionRow({
@@ -114,7 +68,6 @@ export function AltSuggestionRow({
   const keywordRoles = splitGrokbotKeywordRoles(suggestion?.keyword_candidates || []);
   const hotKeywords = keywordRoles.hotKeywords;
   const primaryKeyword = keywordRoles.primary;
-  const hasKeywordInfo = Boolean(primaryKeyword) || hotKeywords.length > 0;
 
   return (
     <TableRow className={cn(selected ? 'bg-[#f0fdfa]/60' : undefined)}>
@@ -267,116 +220,31 @@ export function AltSuggestionRow({
       </TableCell>
 
       <TableCell className="w-[176px] pr-3">
-        <div className="flex items-center justify-end gap-0.5">
-          {hasKeywordInfo ? (
-            <HoverCard openDelay={80} closeDelay={180}>
-              <HoverCardTrigger asChild>
-                <button
-                  type="button"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#0d1a2d]/15 bg-white text-[12px] font-semibold italic leading-none text-[#0d1a2d] hover:border-teal-400 hover:text-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
-                  aria-label="主優化詞與同類圖熱搜詞"
-                >
-                  i
-                </button>
-              </HoverCardTrigger>
-              <HoverCardContent
-                align="end"
-                side="top"
-                className="w-[280px] space-y-2 p-2.5"
-                onClick={(event) => event.stopPropagation()}
-              >
-                {primaryKeyword ? (
-                  <div className="flex flex-wrap items-center gap-1">
-                    <span className="text-[10px] text-muted-foreground">🎯 主優化詞</span>
-                    <span
-                      title={primaryKeyword.reason || primaryKeyword.keyword}
-                      className="rounded-full bg-teal-700 px-1.5 py-0.5 text-[10px] font-medium text-white"
-                    >
-                      {primaryKeyword.keyword}
-                    </span>
-                  </div>
-                ) : null}
-                {hotKeywords.length > 0 ? (
-                  <div className="flex max-h-36 flex-wrap items-center gap-1 overflow-y-auto">
-                    <span className="text-[10px] text-muted-foreground">🔍 同類圖熱搜詞</span>
-                    {hotKeywords.map((candidate) => {
-                      const used = (draft || savedAlt).includes(candidate.keyword);
-                      return (
-                        <button
-                          key={candidate.id}
-                          type="button"
-                          title={candidate.reason || candidate.keyword}
-                          disabled={busy || used}
-                          onClick={() => {
-                            const next = weaveKeywordIntoAlt(draft || savedAlt, candidate.keyword);
-                            setDraft(next);
-                            onDraftChange(next);
-                            onSaveAlt(next);
-                          }}
-                          className={
-                            used
-                              ? 'rounded-full border border-teal-200 bg-[#f0fdfa] px-1.5 py-0.5 text-[10px] text-teal-800'
-                              : 'rounded-full border border-border bg-white px-1.5 py-0.5 text-[10px] text-[#0d1a2d] hover:border-teal-300'
-                          }
-                        >
-                          {used ? '✓ ' : ''}
-                          {candidate.keyword}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : null}
-              </HoverCardContent>
-            </HoverCard>
-          ) : null}
-          <IconAction label="詳情" onClick={onOpenDetail}>
-            <Maximize2 size={13} />
-          </IconAction>
-          <IconAction
-            label="複製 ALT"
-            onClick={() => onCopy(draft.trim() || savedAlt)}
-            disabled={!(draft.trim() || savedAlt)}
-          >
-            <Copy size={13} />
-          </IconAction>
-          {suggestion?.status === 'approved' ? (
-            <IconAction label="解除批准" onClick={onUnapprove} disabled={busy}>
-              <RotateCcw size={13} />
-            </IconAction>
-          ) : (
-            <IconAction
-              label={
-                suggestion?.status === 'failed'
-                  ? '生成失敗，請先重新生成'
-                  : hasHardIssue(suggestion)
-                    ? '有硬性品質問題，修正後才可批准'
-                    : generated && (Boolean(draft.trim()) || Boolean(savedAlt) || Boolean(suggestion?.decorative))
-                      ? directFillEnabled
-                        ? 'GrokBot 批准並自動填入（Shift+點擊僅批准）'
-                        : '批准並由 GrokBot 填入（若未授權將顯示 OAuth 連結）'
-                      : '尚未生成，不能批准'
-              }
-              onClick={(event) => onApprove(draft.trim() || savedAlt, { openFill: !event.shiftKey })}
-              className={directFillEnabled ? 'text-[#0D9488] hover:bg-[#0D9488]' : undefined}
-              disabled={
-                busy ||
-                suggestion?.status === 'failed' ||
-                !generated ||
-                hasHardIssue(suggestion) ||
-                (!draft.trim() && !savedAlt && !suggestion?.decorative)
-              }
-            >
-              <CheckCircle2 size={13} />
-            </IconAction>
-          )}
-          <IconAction
-            label={generated ? '重新生成' : '生成'}
-            onClick={onRegenerate}
-            disabled={busy || !suggestion}
-          >
-            {busy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-          </IconAction>
-        </div>
+        <AltRowActions
+          hasSuggestion={Boolean(suggestion)}
+          alt={draft.trim() || savedAlt}
+          generated={generated}
+          approved={suggestion?.status === 'approved'}
+          failed={failed}
+          hardIssue={hasHardIssue(suggestion)}
+          busy={busy}
+          directFillEnabled={directFillEnabled}
+          allowEmptyApprove={Boolean(suggestion?.decorative)}
+          primaryKeyword={primaryKeyword}
+          hotKeywords={hotKeywords}
+          competitorAlts={keywordRoles.competitorAlts}
+          onOpenDetail={onOpenDetail}
+          onCopy={() => onCopy(draft.trim() || savedAlt)}
+          onApprove={onApprove}
+          onUnapprove={onUnapprove}
+          onRegenerate={onRegenerate}
+          onApplyKeyword={(keyword) => {
+            const next = weaveKeywordIntoAlt(draft || savedAlt, keyword);
+            setDraft(next);
+            onDraftChange(next);
+            onSaveAlt(next);
+          }}
+        />
       </TableCell>
     </TableRow>
   );
