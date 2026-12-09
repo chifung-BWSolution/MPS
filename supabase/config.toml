@@ -46,7 +46,9 @@ enable_confirmations = false
 
 # User access tokens are ES256. The gateway JWT check still uses the retired
 # HS256 secret and rejects a normal logged-in session before this function runs.
-# The function validates the session itself with auth.getUser().
+# The function checks the signature with auth.getClaims(). getUser() is not
+# enough: it rejects a still-valid token once the Auth session row is gone,
+# which is what blocked new OTC2 users from getting a login.
 [functions.provision-staff-auth]
 verify_jwt = false
 

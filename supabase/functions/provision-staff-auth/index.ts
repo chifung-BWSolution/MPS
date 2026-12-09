@@ -46,6 +46,29 @@ function isServiceRoleToken(token: string): boolean {
   }
 }
 
+/**
+ * Access tokens are ES256. getUser() asks GoTrue whether the session row still
+ * exists and returns "Auth session missing!" after that row is gone. The
+ * database API only checks the signature, so the allowlist write succeeds and
+ * this call was the one that 401'd. getClaims() verifies the signature and
+ * expiry locally and does not require the session row.
+ */
+async function callerIsSignedIn(token: string): Promise<boolean> {
+  const userClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const { data, error } = await userClient.auth.getClaims(token);
+  const claims = data?.claims;
+  const role = typeof claims?.role === "string" ? claims.role : "";
+  const sub = typeof claims?.sub === "string" ? claims.sub : "";
+  if (!error && role === "authenticated" && sub) return true;
+  console.warn(
+    "[provision-staff-auth] rejected session:",
+    error?.message || `role=${role || "none"}`,
+  );
+  return false;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders, status: 200 });
@@ -65,16 +88,8 @@ Deno.serve(async (req: Request) => {
     if (!token || !SUPABASE_ANON_KEY) {
       return json(401, { error: "Missing authorization" });
     }
-    const userClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      global: { headers: { Authorization: `Bearer ${token}` } },
-    });
-    // Pass the bearer token explicitly. getUser() with no argument looks for a
-    // stored session, which an edge function does not have.
-    const { data: userData, error: userError } = await userClient.auth.getUser(token);
-    if (userError || !userData.user) {
-      console.warn("[provision-staff-auth] rejected session:", userError?.message || "no user");
-      return json(401, { error: "Invalid session" });
-    }
+    const allowed = await callerIsSignedIn(token);
+    if (!allowed) return json(401, { error: "Invalid session" });
   }
 
   let body: Body = {};
