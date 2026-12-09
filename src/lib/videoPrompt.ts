@@ -247,7 +247,7 @@ export interface VideoCheck {
 }
 
 export interface VideoPromptMeta {
-  provider: "grok" | "gemini" | null;
+  provider: "grok" | "gemini" | "deepseek" | null;
   model: string;
   latencyMs: number;
   generatedAt: string;
@@ -263,7 +263,7 @@ export interface VideoPromptResult {
   warnings: VideoWarning[];
   checks: VideoCheck[];
   exportText: string;
-  provider: "grok" | "gemini" | null;
+  provider: "grok" | "gemini" | "deepseek" | null;
   model: string;
   latencyMs: number;
   generatedAt: string;
@@ -1003,7 +1003,10 @@ function readShotDuration(value: unknown, shotNumber: number): number {
 }
 
 function readMeta(record: Record<string, unknown>): VideoPromptMeta {
-  const provider = record.provider === "grok" || record.provider === "gemini" ? record.provider : null;
+  const provider =
+    record.provider === "grok" || record.provider === "gemini" || record.provider === "deepseek"
+      ? record.provider
+      : null;
   return {
     provider,
     model: typeof record.model === "string" ? record.model : "",

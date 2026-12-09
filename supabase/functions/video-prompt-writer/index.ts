@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { bearerToken, requireActor, SUPABASE_ANON_KEY } from "../_shared/contentAuth.ts";
-import { callGeminiText, callGrokText, ContentLlmError } from "../_shared/contentLlm.ts";
+import { callDeepSeekText, callGeminiText, callGrokText, ContentLlmError } from "../_shared/contentLlm.ts";
+import { opencodeApiKey } from "../_shared/opencode.ts";
 import { GEMINI_4_MODEL, resolveGeminiModel, resolveGrokModel } from "../../../src/lib/llmProviderOrder.ts";
 import {
   decideAccess,
@@ -27,6 +28,8 @@ function toPromptError(error: unknown): PromptModelError {
   if (error instanceof ContentLlmError) {
     if (error.code === "truncated") return new PromptModelError("truncated", error.message);
     if (error.code === "rate_limited") return new PromptModelError("rate_limited", error.message);
+    if (error.code === "billing_required") return new PromptModelError("billing_required", error.message);
+    if (error.code === "auth_invalid") return new PromptModelError("auth_invalid", error.message);
     if (error.code === "timeout") return new PromptModelError("timeout", error.message);
     if (error.code === "bad_json") return new PromptModelError("bad_json", error.message);
     if (error.code === "llm_not_configured") return new PromptModelError("not_configured", error.message);
@@ -34,6 +37,23 @@ function toPromptError(error: unknown): PromptModelError {
   }
   const message = error instanceof Error ? error.message : "AI 呼叫失敗";
   return new PromptModelError("upstream_error", message);
+}
+
+/** 帳務／金鑰錯誤的供應商冷卻 10 分鐘，避免每次請求都白打一次必敗的呼叫。 */
+const PROVIDER_COOLDOWN_MS = 10 * 60_000;
+const providerCooldownUntil = new Map<string, number>();
+
+function isCoolingDown(provider: string): boolean {
+  const until = providerCooldownUntil.get(provider) ?? 0;
+  if (until <= Date.now()) {
+    providerCooldownUntil.delete(provider);
+    return false;
+  }
+  return true;
+}
+
+function markProviderUnavailable(provider: string): void {
+  providerCooldownUntil.set(provider, Date.now() + PROVIDER_COOLDOWN_MS);
 }
 
 async function callModel(call: LlmCall): Promise<LlmRaw> {
@@ -51,7 +71,9 @@ async function callModel(call: LlmCall): Promise<LlmRaw> {
   try {
     const result = call.provider === "grok"
       ? await callGrokText({ ...shared, model: resolveGrokModel(DEFAULT_GROK_MODEL) })
-      : await callGeminiText({ ...shared, model: geminiModel });
+      : call.provider === "gemini"
+      ? await callGeminiText({ ...shared, model: geminiModel })
+      : await callDeepSeekText(shared);
     return {
       rawText: result.rawText,
       finishReason: result.finishReason,
@@ -87,6 +109,9 @@ Deno.serve((req: Request) => handleVideoPromptRequest(req, {
     gemini: Boolean(
       (Deno.env.get("GEMINI_API_KEY") || Deno.env.get("GEMINI_SOCIAL_API_KEY") || "").trim(),
     ),
+    deepseek: Boolean(opencodeApiKey()),
   }),
+  isCoolingDown,
+  markProviderUnavailable,
   callModel,
 }));

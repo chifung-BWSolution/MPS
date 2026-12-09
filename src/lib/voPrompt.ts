@@ -222,7 +222,7 @@ export interface VoWarning {
 }
 
 export interface VoPromptMeta {
-  provider: "grok" | "gemini" | null;
+  provider: "grok" | "gemini" | "deepseek" | null;
   model: string;
   latencyMs: number;
   generatedAt: string;
@@ -238,7 +238,7 @@ export interface VoPromptResult {
   verbatim: { ok: true; message: string };
   warnings: VoWarning[];
   exportText: string;
-  provider: "grok" | "gemini" | null;
+  provider: "grok" | "gemini" | "deepseek" | null;
   model: string;
   latencyMs: number;
   generatedAt: string;
@@ -674,7 +674,10 @@ function readLooseString(
 }
 
 function readMeta(record: Record<string, unknown>): VoPromptMeta {
-  const provider = record.provider === "grok" || record.provider === "gemini" ? record.provider : null;
+  const provider =
+    record.provider === "grok" || record.provider === "gemini" || record.provider === "deepseek"
+      ? record.provider
+      : null;
   return {
     provider,
     model: typeof record.model === "string" ? record.model : "",

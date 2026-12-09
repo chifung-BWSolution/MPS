@@ -274,7 +274,7 @@ export interface StoryboardShot {
 }
 
 export interface StoryboardMeta {
-  provider: "grok" | "gemini";
+  provider: "grok" | "gemini" | "deepseek";
   model: string;
   latencyMs: number;
   generatedAt: string;
@@ -714,7 +714,10 @@ export function revalidateStoryboardResult(payload: unknown, input: StoryboardIn
     throw new StoryboardError("duration", "各鏡秒數總和必須精確等於目前目標片長。");
   }
   assertNoJargon([title, logline, ...shots.map((shot) => shot.visualDescription)]);
-  const provider = record.provider === "grok" || record.provider === "gemini" ? record.provider : null;
+  const provider =
+    record.provider === "grok" || record.provider === "gemini" || record.provider === "deepseek"
+      ? record.provider
+      : null;
   if (!provider || typeof record.model !== "string" || !record.model.trim()) {
     throw new StoryboardError("schema", "缺少模型紀錄。");
   }

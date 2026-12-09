@@ -1,6 +1,12 @@
 import { fetchWithAiUsage } from "./ai-usage.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {
+  callOpencodeCompletion,
+  OpencodeError,
+  opencodeApiKey,
+  opencodeModel,
+} from "./opencode.ts";
+import {
   DEFAULT_CONTENT_MODEL,
   estimateLlmCostUsd,
 } from "../../../src/lib/contentFormat.ts";
@@ -35,6 +41,8 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 export type ContentLlmErrorCode =
   | "llm_not_configured"
   | "rate_limited"
+  | "billing_required"
+  | "auth_invalid"
   | "timeout"
   | "bad_json"
   | "truncated"
@@ -197,6 +205,22 @@ export async function callGeminiJson<T = unknown>(
     });
   }
 
+  if (response.status === 402) {
+    throw new ContentLlmError(
+      "billing_required",
+      "Gemini 預付額度已用盡（402）；請充值或更換 API key，重試無效",
+      { retryable: false },
+    );
+  }
+
+  if (response.status === 401 || response.status === 403) {
+    throw new ContentLlmError(
+      "auth_invalid",
+      `Gemini API key 無效或無權限（${response.status}）`,
+      { retryable: false },
+    );
+  }
+
   if (!response.ok) {
     throw new ContentLlmError(
       "upstream_error",
@@ -273,10 +297,17 @@ async function callGrokJson(
     });
     const raw = await response.text().catch(() => "");
     if (!response.ok) {
+      const code: ContentLlmErrorCode = response.status === 402
+        ? "billing_required"
+        : response.status === 401 || response.status === 403
+        ? "auth_invalid"
+        : response.status === 429
+        ? "rate_limited"
+        : "upstream_error";
       throw new ContentLlmError(
-        response.status === 429 || response.status === 402 ? "rate_limited" : "upstream_error",
+        code,
         `Grok 回應 ${response.status}：${raw.slice(0, 180)}`,
-        { retryable: response.status === 429 || response.status === 402 || response.status >= 500 },
+        { retryable: response.status === 429 || response.status >= 500 },
       );
     }
     const payload = JSON.parse(raw) as {
@@ -509,8 +540,14 @@ export async function callGrokText(options: TextGenerationOptions): Promise<Text
       model,
     });
     const raw = await response.text().catch(() => "");
-    if (response.status === 429 || response.status === 402) {
-      throw new ContentLlmError("rate_limited", `Grok 額度或速率上限（${response.status}）`, { retryable: true });
+    if (response.status === 402) {
+      throw new ContentLlmError("billing_required", "Grok 預付額度已用盡（402）", { retryable: false });
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new ContentLlmError("auth_invalid", `Grok API key 無效或無權限（${response.status}）`, { retryable: false });
+    }
+    if (response.status === 429) {
+      throw new ContentLlmError("rate_limited", "Grok 額度或速率上限（429）", { retryable: true });
     }
     if (!response.ok) {
       throw new ContentLlmError(
@@ -599,18 +636,34 @@ export async function callGeminiText(options: TextGenerationOptions): Promise<Te
   });
   try {
     let response = await send(apiKey);
-    // GEMINI_API_KEY 失效（401）時改用系統內已實測可用的社媒 key，只在這一步補救；
+    // GEMINI_API_KEY 失效（401／403）時改用系統內已實測可用的社媒 key，只在這一步補救；
     // 正常情況仍然只用 GEMINI_API_KEY，不會把一般流量轉去社媒 key。
-    if (response.status === 401) {
+    if (response.status === 401 || response.status === 403) {
       const fallbackKey = socialKey && socialKey !== apiKey ? socialKey : "";
       if (fallbackKey) {
-        console.warn(`[content-llm] ${ENV_API_KEY} 回 401，改用 GEMINI_SOCIAL_API_KEY 重試`);
+        console.warn(`[content-llm] ${ENV_API_KEY} 回 ${response.status}，改用 GEMINI_SOCIAL_API_KEY 重試`);
+        await response.body?.cancel();
         response = await send(fallbackKey);
       }
     }
     const raw = await response.text().catch(() => "");
-    if (response.status === 429 || response.status === 402) {
-      throw new ContentLlmError("rate_limited", `Gemini 額度或速率上限（${response.status}）`, { retryable: true });
+    // 402 是預付額度用盡：Google 明確要求不要重試，必須充值或換 key。
+    if (response.status === 402) {
+      throw new ContentLlmError(
+        "billing_required",
+        "Gemini 預付額度已用盡（402）；請充值或更換 API key，重試無效",
+        { retryable: false },
+      );
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new ContentLlmError(
+        "auth_invalid",
+        `Gemini API key 無效或無權限（${response.status}）；請更新 GEMINI_API_KEY`,
+        { retryable: false },
+      );
+    }
+    if (response.status === 429) {
+      throw new ContentLlmError("rate_limited", "Gemini 額度或速率上限（429）", { retryable: true });
     }
     if (!response.ok) {
       throw new ContentLlmError(
@@ -653,5 +706,61 @@ export async function callGeminiText(options: TextGenerationOptions): Promise<Te
     );
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * DeepSeek（OpenCode Go）文字 JSON 呼叫：第三棒備援。
+ * 走 OpenAI 相容端點，只支援 json_object，沒有 responseSchema。
+ */
+export async function callDeepSeekText(options: TextGenerationOptions): Promise<TextGenerationResult> {
+  const apiKey = opencodeApiKey();
+  if (!apiKey) {
+    throw new ContentLlmError("llm_not_configured", "缺少 OPENCODE_GO_API_KEY", { retryable: false });
+  }
+  const model = options.model || opencodeModel();
+  const timeoutMs = Math.max(5_000, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const startedAt = Date.now();
+  try {
+    const result = await callOpencodeCompletion({
+      system: options.systemPrompt || "只輸出合法 JSON，不要 Markdown。",
+      prompt: options.prompt,
+      model,
+      apiKey,
+      timeoutMs,
+      maxTokens: options.maxOutputTokens ?? 8_192,
+      temperature: options.temperature ?? 0.2,
+      usage: { feature: options.usageFeature, operation: options.usageOperation },
+    });
+    assertNotTruncated(result.finishReason, options.rejectTruncation);
+    if (!result.text) {
+      throw new ContentLlmError("bad_json", "DeepSeek 回傳空白內容", { retryable: true });
+    }
+    return {
+      rawText: result.text,
+      finishReason: result.finishReason,
+      model,
+      usage: usageFromCounts(model, result.tokensIn, result.tokensOut),
+      latencyMs: Date.now() - startedAt,
+    };
+  } catch (error) {
+    if (error instanceof ContentLlmError) throw error;
+    if (error instanceof OpencodeError) {
+      if (error.kind === "billing_required") {
+        throw new ContentLlmError("billing_required", error.message, { retryable: false });
+      }
+      if (error.kind === "rate_limited") {
+        throw new ContentLlmError("rate_limited", error.message, { retryable: true });
+      }
+      if (error.kind === "timeout") {
+        throw new ContentLlmError("timeout", error.message, { retryable: true });
+      }
+      throw new ContentLlmError("upstream_error", error.message, { retryable: true });
+    }
+    throw new ContentLlmError(
+      "upstream_error",
+      `DeepSeek 連線失敗：${error instanceof Error ? error.message : String(error)}`,
+      { retryable: true },
+    );
   }
 }

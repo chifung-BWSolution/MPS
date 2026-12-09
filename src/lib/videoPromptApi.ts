@@ -40,6 +40,11 @@ export class VideoPromptRequestError extends Error {
 
 const CLIENT_TIMEOUT_MS = 135_000;
 
+/** 帳務／金鑰類錯誤重試同一條路徑不會成功，結果頁不應再給「再試一次」。 */
+export function isNonRetryableAiError(code: string): boolean {
+  return code === 'billing_required' || code === 'auth_invalid';
+}
+
 export async function checkVideoPromptService(): Promise<VideoPromptServiceStatus> {
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
   if (!supabaseUrl) return 'unknown';
@@ -122,7 +127,7 @@ export async function rewriteStoryboardShot(
   const data = await postPrompt('storyboard_shot_rewrite', validated.input, options.signal);
   const record = asDataRecord(data);
   const meta: StoryboardMeta = {
-    provider: record?.provider === 'gemini' ? 'gemini' : 'grok',
+    provider: record?.provider === 'gemini' || record?.provider === 'deepseek' ? record.provider : 'grok',
     model: typeof record?.model === 'string' ? record.model : '',
     latencyMs: typeof record?.latencyMs === 'number' ? record.latencyMs : 0,
     generatedAt: typeof record?.generatedAt === 'string' ? record.generatedAt : '',
@@ -223,6 +228,12 @@ function fallbackMessage(code: string): string {
       return '登入已逾時，請重新整理。';
     case 'rate_limited':
       return 'AI 額度暫時用盡，請稍後再試。';
+    case 'billing_required':
+      return 'AI 額度或帳單已用盡，重試無效；請充值或更換 API key。';
+    case 'auth_invalid':
+      return 'AI API key 已失效，請聯絡管理員更新。';
+    case 'llm_unavailable':
+      return 'AI 供應商暫時不可用，請稍後再試。';
     case 'timeout':
       return '生成逾時，請重試。';
     case 'truncated':

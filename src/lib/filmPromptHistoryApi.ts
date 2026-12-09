@@ -9,7 +9,7 @@ export interface FilmPromptRecord {
   title: string;
   input: unknown;
   result: unknown;
-  provider: 'grok' | 'gemini' | null;
+  provider: 'grok' | 'gemini' | 'deepseek' | null;
   model: string | null;
   createdAt: string;
   createdByName: string | null;
@@ -20,7 +20,7 @@ export interface SaveFilmPromptInput {
   title: string;
   input: unknown;
   result: unknown;
-  provider: 'grok' | 'gemini' | null;
+  provider: 'grok' | 'gemini' | 'deepseek' | null;
   model: string | null;
   createdBy?: string | null;
   createdByName?: string | null;
@@ -69,7 +69,10 @@ function defaultFilmPromptTitle(kind: FilmPromptKind): string {
 
 function mapRow(row: FilmPromptRow): FilmPromptRecord | null {
   if (row.kind !== 'storyboard' && row.kind !== 'video' && row.kind !== 'vo') return null;
-  const provider = row.llm_provider === 'grok' || row.llm_provider === 'gemini' ? row.llm_provider : null;
+  const provider =
+    row.llm_provider === 'grok' || row.llm_provider === 'gemini' || row.llm_provider === 'deepseek'
+      ? row.llm_provider
+      : null;
   return {
     id: row.id,
     kind: row.kind,

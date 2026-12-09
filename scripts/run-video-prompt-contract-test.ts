@@ -40,6 +40,7 @@ function post(body: unknown): Request {
 
 const allow: VideoPromptDeps['authorize'] = async () => ({ ok: true });
 const both = () => ({ grok: true, gemini: true });
+const allThree = () => ({ grok: true, gemini: true, deepseek: true });
 const geminiOnly = () => ({ grok: false, gemini: true });
 
 function shotsInput() {
@@ -151,7 +152,10 @@ function assertUsage(calls: LlmCall[], operation: LlmCall['operation']): void {
   for (const call of calls) {
     assert.equal(call.feature, VIDEO_PROMPT_FEATURE);
     assert.equal(call.operation, operation);
-    assert.equal(call.provider === 'grok' || call.provider === 'gemini', true);
+    assert.equal(
+      call.provider === 'grok' || call.provider === 'gemini' || call.provider === 'deepseek',
+      true,
+    );
   }
 }
 
@@ -296,6 +300,77 @@ for (const code of ['rate_limited', 'timeout', 'upstream_error'] as const) {
   assert.deepEqual(flow.calls.map((call) => call.provider), ['grok', 'gemini']);
 }
 
+// Gemini 帳務／金鑰失效 → 第三棒 DeepSeek 接手；三個工具共用同一條鏈
+const billingFallback = scripted([
+  () => { throw new PromptModelError('rate_limited', 'Grok 429'); },
+  () => { throw new PromptModelError('billing_required', 'Gemini 預付額度已用盡（402）'); },
+  () => success(voRaw(), 'deepseek-v4.1-flash'),
+]);
+const markedProviders: string[] = [];
+const billingFellBack = await run({
+  authorize: allow,
+  configured: allThree,
+  markProviderUnavailable: (provider) => { markedProviders.push(provider); },
+  callModel: billingFallback.callModel,
+}, {
+  operation: 'vo',
+  input: { source: VO_SOURCE },
+});
+assert.equal(billingFellBack.status, 200);
+assert.equal((billingFellBack.payload.data as { provider?: string }).provider, 'deepseek');
+assert.deepEqual(billingFallback.calls.map((call) => call.provider), ['grok', 'gemini', 'deepseek']);
+assert.deepEqual(markedProviders, ['gemini']);
+// 前端 revalidate 也要接受 deepseek，否則生成成功卻被當成壞回應。
+assert.equal(revalidateVoResult(billingFellBack.payload.data, { source: VO_SOURCE }).provider, 'deepseek');
+
+// 冷卻中的供應商直接跳過，不會每次都白打一次必敗呼叫
+const cooledFlow = scripted([
+  () => { throw new PromptModelError('timeout', 'Grok 逾時'); },
+  () => success(voRaw(), 'deepseek-v4.1-flash'),
+]);
+const cooledResult = await run({
+  authorize: allow,
+  configured: allThree,
+  isCoolingDown: (provider) => provider === 'gemini',
+  callModel: cooledFlow.callModel,
+}, {
+  operation: 'vo',
+  input: { source: VO_SOURCE },
+});
+assert.equal(cooledResult.status, 200);
+assert.deepEqual(cooledFlow.calls.map((call) => call.provider), ['grok', 'deepseek']);
+
+// 三個供應商都被冷卻：誠實回 503，不要假裝在生成
+let cooledCalls = 0;
+const allCooled = await run({
+  authorize: allow,
+  configured: allThree,
+  isCoolingDown: () => true,
+  callModel: async () => {
+    cooledCalls += 1;
+    throw new PromptModelError('timeout', '不應呼叫模型');
+  },
+}, { operation: 'shots', input: shotsInput() });
+assert.equal(allCooled.status, 503);
+assert.equal(allCooled.payload.code, 'llm_unavailable');
+assert.equal(cooledCalls, 0);
+
+// 全部都是帳務／金鑰問題：回 402 billing_required，不給「再試一次」的假希望
+const allBilling = scripted([
+  () => { throw new PromptModelError('auth_invalid', 'Grok API key 無效'); },
+  () => { throw new PromptModelError('billing_required', 'Gemini 402'); },
+  () => { throw new PromptModelError('billing_required', 'DeepSeek 402'); },
+]);
+const allBillingResult = await run({
+  authorize: allow,
+  configured: allThree,
+  callModel: allBilling.callModel,
+}, { operation: 'shots', input: shotsInput() });
+assert.equal(allBillingResult.status, 402);
+assert.equal(allBillingResult.payload.code, 'billing_required');
+assert.equal(allBillingResult.payload.data, undefined);
+assert.match(allBillingResult.payload.error || '', /402|失效/);
+
 // 全部失敗：具體錯誤，沒有假結果
 const limited = scripted([
   () => { throw new PromptModelError('rate_limited', 'Gemini 429'); },
@@ -357,7 +432,10 @@ assert.match(indexSource, /callGrokText/);
 assert.match(indexSource, /resolveGrokModel/);
 assert.match(indexSource, /XAI_API_KEY/);
 assert.match(indexSource, /call\.provider === "grok"/);
-assert.match(handlerSource, /\["grok", "gemini"\]/);
+assert.match(indexSource, /callDeepSeekText/);
+assert.match(indexSource, /opencodeApiKey/);
+assert.match(handlerSource, /PROMPT_PROVIDER_ORDER/);
+assert.match(handlerSource, /"deepseek"/);
 assert.equal(handlerSource.includes('["gemini"]'), false);
 assert.equal(/higgsfield|elevenlabs\.io/i.test(indexSource), false);
 assert.equal(/higgsfield|elevenlabs\.io/i.test(handlerSource), false);

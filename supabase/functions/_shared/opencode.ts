@@ -19,7 +19,7 @@ import { fetchWithAiUsage } from "./ai-usage.ts";
 export const DEFAULT_OPENCODE_BASE_URL = "https://opencode.ai/zen/go/v1";
 export const DEFAULT_OPENCODE_MODEL = "deepseek-v4.1-flash";
 
-export type OpencodeErrorKind = "rate_limited" | "timeout" | "upstream_error";
+export type OpencodeErrorKind = "rate_limited" | "billing_required" | "timeout" | "upstream_error";
 
 export class OpencodeError extends Error {
   readonly kind: OpencodeErrorKind;
@@ -75,7 +75,17 @@ export interface OpencodeChatOptions {
   usage?: { feature: string; operation: string };
 }
 
-export async function callOpencodeChat(options: OpencodeChatOptions): Promise<string> {
+export interface OpencodeCompletion {
+  text: string;
+  finishReason: string | null;
+  model: string;
+  tokensIn: number;
+  tokensOut: number;
+  latencyMs: number;
+}
+
+/** 完整結果：文字之外還有 finish_reason 與 token 用量，供截斷判斷與成本估算使用。 */
+export async function callOpencodeCompletion(options: OpencodeChatOptions): Promise<OpencodeCompletion> {
   const {
     system,
     prompt,
@@ -87,6 +97,7 @@ export async function callOpencodeChat(options: OpencodeChatOptions): Promise<st
     usage,
   } = options;
 
+  const startedAt = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -124,10 +135,18 @@ export async function callOpencodeChat(options: OpencodeChatOptions): Promise<st
 
     const rawText = await response.text().catch(() => "");
 
-    if (response.status === 429 || response.status === 402) {
+    // 402 是帳單額度用盡（不可重試），不是速率上限；兩者要分開，呼叫端才知道要不要換供應商。
+    if (response.status === 402) {
+      throw new OpencodeError(
+        "billing_required",
+        "DeepSeek（OpenCode Go）預付額度已用盡（402）",
+        response.status,
+      );
+    }
+    if (response.status === 429) {
       throw new OpencodeError(
         "rate_limited",
-        `DeepSeek（OpenCode Go）額度或速率上限（${response.status}）`,
+        "DeepSeek（OpenCode Go）額度或速率上限（429）",
         response.status,
       );
     }
@@ -151,12 +170,26 @@ export async function callOpencodeChat(options: OpencodeChatOptions): Promise<st
     }
 
     const choices = Array.isArray(payload.choices) ? payload.choices : [];
-    const first = (choices[0] ?? {}) as { message?: { content?: unknown } };
+    const first = (choices[0] ?? {}) as {
+      finish_reason?: unknown;
+      message?: { content?: unknown };
+    };
     const content = typeof first.message?.content === "string" ? first.message.content.trim() : "";
     if (!content) {
       throw new OpencodeError("upstream_error", "DeepSeek（OpenCode Go）回傳空白內容", 502);
     }
-    return content;
+    const usageBody = (payload.usage ?? {}) as {
+      prompt_tokens?: unknown;
+      completion_tokens?: unknown;
+    };
+    return {
+      text: content,
+      finishReason: typeof first.finish_reason === "string" ? first.finish_reason : null,
+      model,
+      tokensIn: Number(usageBody.prompt_tokens) || 0,
+      tokensOut: Number(usageBody.completion_tokens) || 0,
+      latencyMs: Date.now() - startedAt,
+    };
   } catch (error) {
     if (error instanceof OpencodeError) throw error;
     if (error instanceof Error && error.name === "AbortError") {
@@ -176,4 +209,9 @@ export async function callOpencodeChat(options: OpencodeChatOptions): Promise<st
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function callOpencodeChat(options: OpencodeChatOptions): Promise<string> {
+  const result = await callOpencodeCompletion(options);
+  return result.text;
 }

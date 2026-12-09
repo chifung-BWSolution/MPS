@@ -15,6 +15,7 @@ import {
   type VoPromptResult as VoPromptResultData,
 } from '@/lib/voPrompt';
 import { cn } from '@/lib/utils';
+import { isNonRetryableAiError } from '@/lib/videoPromptApi';
 import { AiOutputFeedbackBar } from '@/components/feedback/AiOutputFeedbackBar';
 import { CopyButton } from '../shared/CopyButton';
 import { downloadUtf8Text } from '../shared/downloadText';
@@ -84,6 +85,7 @@ export function VoPromptResultPage({
   onRetry: () => void;
   onCancel: () => void;
 }) {
+  const canRetry = !error || !isNonRetryableAiError(error.code);
   return (
     <div className="space-y-5">
       {/* 返回編輯在頁首左側；複製、下載與重新生成直接放進頁首右側。 */}
@@ -127,10 +129,16 @@ export function VoPromptResultPage({
           title="這次沒有生成完成"
           description={error.message}
         >
-          <button type="button" onClick={onRetry} className={RESULT_PRIMARY_BUTTON}>
-            <RefreshCw size={13} />
-            再試一次
-          </button>
+          {canRetry ? (
+            <button type="button" onClick={onRetry} className={RESULT_PRIMARY_BUTTON}>
+              <RefreshCw size={13} />
+              再試一次
+            </button>
+          ) : (
+            <p className="text-[12px] leading-relaxed text-rose-800">
+              這是帳務或 API key 問題，重試不會成功；請聯絡管理員更新 key 或充值後再試。
+            </p>
+          )}
           <button type="button" onClick={onBack} className={RESULT_SECONDARY_BUTTON}>
             返回編輯
           </button>

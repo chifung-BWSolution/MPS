@@ -26,6 +26,7 @@ import {
   type StoryboardShot,
 } from '@/lib/storyboardPrompt';
 import { VIDEO_SHOT_COUNT_MAX, countCodePoints } from '@/lib/videoPrompt';
+import { isNonRetryableAiError } from '@/lib/videoPromptApi';
 import { CopyButton } from '../shared/CopyButton';
 import { downloadUtf8Text } from '../shared/downloadText';
 import { ToolHeaderActions } from '../ToolHeaderActions';
@@ -77,6 +78,7 @@ export function StoryboardResultPage({
 }) {
   const handoff = result ? validateStoryboardForHandoff(result) : null;
   const atCap = (result?.shots.length ?? 0) >= VIDEO_SHOT_COUNT_MAX;
+  const canRetry = !error || !isNonRetryableAiError(error.code);
 
   return (
     <div className="space-y-4">
@@ -119,10 +121,16 @@ export function StoryboardResultPage({
 
       {!result && !generating && error ? (
         <ResultStateCard tone="error" icon={<AlertTriangle size={22} />} title="這次沒有生成完成" description={error.message}>
-          <button type="button" onClick={onRetry} className={RESULT_PRIMARY_BUTTON}>
-            <RefreshCw size={13} />
-            再試一次
-          </button>
+          {canRetry ? (
+            <button type="button" onClick={onRetry} className={RESULT_PRIMARY_BUTTON}>
+              <RefreshCw size={13} />
+              再試一次
+            </button>
+          ) : (
+            <p className="text-[12px] leading-relaxed text-rose-800">
+              這是帳務或 API key 問題，重試不會成功；請聯絡管理員更新 key 或充值後再試。
+            </p>
+          )}
         </ResultStateCard>
       ) : null}
 

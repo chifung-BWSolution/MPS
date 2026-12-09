@@ -77,6 +77,8 @@ export const LLM_PRICING: Record<string, { input: number; output: number }> = {
   'grok-4.20-0309-reasoning': { input: 3, output: 15 },
   'grok-4.20-0309-non-reasoning': { input: 0.2, output: 0.5 },
   'grok-4.20-multi-agent-0309': { input: 3, output: 15 },
+  // OpenCode Go（Zen）DeepSeek：與 ai-usage／ALT 助手使用的估算價一致。
+  'deepseek-v4.1-flash': { input: 0.15, output: 0.6 },
 };
 
 export function estimateLlmCostUsd(

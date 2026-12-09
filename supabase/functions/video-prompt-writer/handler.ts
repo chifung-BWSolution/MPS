@@ -48,12 +48,17 @@ type PromptOperation = "shots" | "vo" | "storyboard" | "storyboard_shot_rewrite"
 
 const NO_REPAIR = new Set([
   "rate_limited",
+  "billing_required",
+  "auth_invalid",
   "timeout",
   "upstream_error",
   "truncated",
   "not_configured",
   "invalid_input",
 ]);
+
+/** 三個影片工具共用同一條備援鏈：Grok → Gemini → DeepSeek。 */
+export const PROMPT_PROVIDER_ORDER = ["grok", "gemini", "deepseek"] as const;
 
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -99,7 +104,7 @@ export function decideAccess(input: {
 }
 
 export interface LlmCall {
-  provider: "grok" | "gemini";
+  provider: "grok" | "gemini" | "deepseek";
   systemPrompt: string;
   userPrompt: string;
   timeoutMs: number;
@@ -116,7 +121,15 @@ export interface LlmRaw {
 }
 
 export class PromptModelError extends Error {
-  readonly code: "rate_limited" | "timeout" | "upstream_error" | "truncated" | "not_configured" | "bad_json";
+  readonly code:
+    | "rate_limited"
+    | "billing_required"
+    | "auth_invalid"
+    | "timeout"
+    | "upstream_error"
+    | "truncated"
+    | "not_configured"
+    | "bad_json";
 
   constructor(
     code: PromptModelError["code"],
@@ -130,8 +143,11 @@ export class PromptModelError extends Error {
 
 export interface VideoPromptDeps {
   authorize: (req: Request) => Promise<AccessDecision | AccessRejection>;
-  configured: () => { grok: boolean; gemini: boolean };
+  configured: () => { grok: boolean; gemini: boolean; deepseek?: boolean };
   callModel: (call: LlmCall) => Promise<LlmRaw>;
+  /** 最近回帳務／金鑰錯誤的供應商先跳過，避免每次請求都白打一次必敗的呼叫。 */
+  isCoolingDown?: (provider: LlmCall["provider"]) => boolean;
+  markProviderUnavailable?: (provider: LlmCall["provider"], code: string) => void;
   now?: () => number;
   isoNow?: () => string;
   budgetMs?: number;
@@ -254,9 +270,13 @@ async function runJob(options: {
   deadline: number;
 }): Promise<Response> {
   const configured = options.deps.configured();
-  const providers = (["grok", "gemini"] as const).filter((provider) => configured[provider]);
-  if (providers.length === 0) {
+  const available = PROMPT_PROVIDER_ORDER.filter((provider) => configured[provider]);
+  if (available.length === 0) {
     return fail(503, "llm_not_configured", "系統未設定 AI，請聯絡管理員。");
+  }
+  const providers = available.filter((provider) => !options.deps.isCoolingDown?.(provider));
+  if (providers.length === 0) {
+    return fail(503, "llm_unavailable", "AI 供應商暫時不可用（金鑰或額度問題），請稍後再試。");
   }
 
   const messages = messagesFor(options.operation, options.input);
@@ -294,6 +314,9 @@ async function runJob(options: {
           continue;
         }
         failures.push(failure);
+        if (failure.code === "billing_required" || failure.code === "auth_invalid") {
+          options.deps.markProviderUnavailable?.(provider, failure.code);
+        }
         if (failure.code === "truncated") return failureResponse(failures);
         break;
       }
@@ -366,7 +389,7 @@ function compileOperation(
   operation: PromptOperation,
   input: VideoPromptInput | VoPromptInput | StoryboardInput | StoryboardShotRewriteInput,
   rawText: string,
-  meta: { provider: "grok" | "gemini"; model: string; latencyMs: number; generatedAt: string; finishReason: string | null },
+  meta: { provider: "grok" | "gemini" | "deepseek"; model: string; latencyMs: number; generatedAt: string; finishReason: string | null },
 ): unknown {
   if (operation === "shots") {
     return compileVideoPromptFromRaw(input as VideoPromptInput, rawText, meta as VideoPromptMeta);
@@ -409,6 +432,12 @@ function readFailure(error: unknown): Failure {
 
 function failureResponse(failures: Failure[]): Response {
   const detail = failures.map((failure) => failure.message).filter(Boolean).join("；").slice(0, 400) || "AI 暫時無法使用";
+  if (
+    failures.length > 0 &&
+    failures.every((failure) => failure.code === "billing_required" || failure.code === "auth_invalid")
+  ) {
+    return fail(402, "billing_required", `AI 額度或 API key 已失效，重試無效（${detail}）`);
+  }
   if (failures.length > 0 && failures.every((failure) => failure.code === "rate_limited")) {
     return fail(429, "rate_limited", `AI 額度暫時用盡，請稍後再試（${detail}）`);
   }
