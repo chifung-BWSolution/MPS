@@ -86,6 +86,7 @@ function App() {
             {/* Public inquiry form built in 表格設定 — no auth */}
             <Route path="/inquiry/:linkId" element={<InquiryPublicPage />} />
             <Route path="/quote/view/:token" element={<QuotePublicPage />} />
+            <Route path="/quote/sign/:token" element={<QuotePublicPage signMode />} />
             {/* Framer MCP OAuth popup callback — renders in app origin so Supabase text/plain override is bypassed */}
             <Route path="/framer-oauth-callback" element={<FramerOAuthCallbackPage />} />
             {/* 社群平台 OAuth popup callback：需要登入 session 才能把 token 加密落庫 */}

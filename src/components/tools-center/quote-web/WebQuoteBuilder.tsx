@@ -278,7 +278,7 @@ export function WebQuoteBuilder({
         customerName={form.client}
         title={form.title}
         previewRef={previewRef}
-        onOverlay={setOverlay}
+        onOverlay={(next) => setOverlay((prev) => ({ ...prev, ...next }))}
         onStatus={(patch) => setMeta((prev) => ({
           ...prev,
           status: patch.status ?? prev.status,

@@ -226,6 +226,9 @@ export type PublicQuoteDto = {
   comments: PublicComment[];
   pdf_url: string | null;
   pdf_sha256: string | null;
+  /** 已開立發票／收據後，對應文件的留檔 PDF（簽名短時連結）。 */
+  invoice_pdf_url: string | null;
+  receipt_pdf_url: string | null;
 };
 
 function asString(value: unknown): string {
@@ -315,6 +318,8 @@ export function buildPublicQuoteDto(input: {
   comments?: PublicComment[];
   pdfUrl?: string | null;
   pdfSha256?: string | null;
+  invoicePdfUrl?: string | null;
+  receiptPdfUrl?: string | null;
 }): PublicQuoteDto {
   const payload = asRecord(input.payload);
   const status = normalizeQuoteStatus(input.status);
@@ -343,6 +348,8 @@ export function buildPublicQuoteDto(input: {
     comments: input.comments || [],
     pdf_url: input.pdfUrl || null,
     pdf_sha256: input.pdfSha256 || null,
+    invoice_pdf_url: input.invoicePdfUrl || null,
+    receipt_pdf_url: input.receiptPdfUrl || null,
   } satisfies PublicQuoteDto;
 
   if (input.kind === 'event') {

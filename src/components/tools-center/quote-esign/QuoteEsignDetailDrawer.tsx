@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { Eye, EyeOff, X } from 'lucide-react';
 import { EventQuotePreview } from '../quote-event/EventQuotePreview';
 import { WebQuotePreview } from '../quote-web/WebQuotePreview';
 import { QuoteLifecyclePanel, type StaffContext } from '../quote-shared/QuoteLifecyclePanel';
@@ -48,6 +48,7 @@ export function QuoteEsignDetailDrawer({
   const previewRef = useRef<HTMLDivElement>(null);
   const [context, setContext] = useState<StaffContext | null>(null);
   const [overlay, setOverlay] = useState<QuotePreviewOverlay>({});
+  const [showPreview, setShowPreview] = useState(false);
   const [meta, setMeta] = useState<QuoteMeta>({
     status: normalizeQuoteStatus(status),
     version,
@@ -118,17 +119,62 @@ export function QuoteEsignDetailDrawer({
               <span className="truncate">{displayCustomer || '未填客戶'}</span>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="關閉詳情"
-            className="shrink-0 rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-[#0d1a2d]"
-          >
-            <X size={18} />
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setShowPreview((value) => !value)}
+              disabled={!context}
+              aria-pressed={showPreview}
+              className="inline-flex items-center gap-1 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2 py-1.5 text-[11.5px] font-medium text-slate-600 transition-colors hover:border-teal-300 hover:text-teal-700 disabled:opacity-40"
+            >
+              {showPreview ? <EyeOff size={13} /> : <Eye size={13} />}
+              {showPreview ? '收起預覽' : '預覽'}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="關閉詳情"
+              className="shrink-0 rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-[#0d1a2d]"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </header>
 
         <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+          {showPreview && (eventQuote || webQuote) && (
+            <div className="space-y-1">
+              <p className="px-1 text-[11px] text-slate-500">
+                報價預覽（客戶簽名／公司章會即時反映；縮小顯示，PDF 仍以原尺寸輸出）
+              </p>
+              <div className="max-h-[70vh] overflow-auto rounded-xl border border-[rgba(13,26,45,0.08)] bg-[#ececea] p-3">
+                <div style={{ width: 794, zoom: 0.64 }}>
+                  {eventQuote && (
+                    <EventQuotePreview
+                      q={eventQuote}
+                      images={gallery.images}
+                      categories={gallery.categories}
+                      docType={docType}
+                      overlay={{ ...overlay, docType }}
+                    />
+                  )}
+                  {webQuote && (
+                    <WebQuotePreview
+                      form={{
+                        ...webQuote.form,
+                        doc_type: docType,
+                        stamp: overlay.companyStamped || false,
+                      }}
+                      items={webQuote.items}
+                      appendixImages={gallery.images}
+                      categories={gallery.categories}
+                      overlay={{ ...overlay, docType }}
+                    />
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
           {!context && (
             <p className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-4 py-3 text-[12px] text-slate-500">
               正在讀取簽署狀態與分享連結…

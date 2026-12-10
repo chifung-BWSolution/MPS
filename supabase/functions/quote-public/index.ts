@@ -250,6 +250,10 @@ async function dtoFor(
       || versionRows.find((row) => row.pdf_path && row.status_at_version === "customer_signed")
     : versionRows.find((row) => row.pdf_path && row.status_at_version === status);
   const pdfUrl = archived?.pdf_path ? await signedImageUrl(admin, archived.pdf_path) : null;
+  const invoiceRow = versionRows.find((row) => row.pdf_path && row.status_at_version === "invoice");
+  const receiptRow = versionRows.find((row) => row.pdf_path && row.status_at_version === "receipt");
+  const invoicePdfUrl = invoiceRow?.pdf_path ? await signedImageUrl(admin, invoiceRow.pdf_path) : null;
+  const receiptPdfUrl = receiptRow?.pdf_path ? await signedImageUrl(admin, receiptRow.pdf_path) : null;
   const publicSignatures: PublicSignature[] = [];
   for (const row of (signatures || []) as Array<Record<string, unknown>>) {
     const side = row.side === "company" ? "company" : "customer";
@@ -288,6 +292,8 @@ async function dtoFor(
     comments: ((comments || []) as PublicComment[]),
     pdfUrl,
     pdfSha256: archived?.pdf_sha256 || null,
+    invoicePdfUrl,
+    receiptPdfUrl,
   });
 }
 
@@ -506,6 +512,8 @@ Deno.serve(async (req) => {
     if (action === "staff_mark_read") return okJson(await handleMarkRead(admin, body));
     if (action === "staff_link_project") return okJson(await handleLink(admin, actor, body));
     if (action === "staff_upload_url") return okJson(await handleStaffUpload(admin, body));
+    if (action === "staff_document_upload_url") return okJson(await handleStaffDocumentUploadUrl(admin, body));
+    if (action === "staff_commit_document_pdf") return okJson(await handleStaffCommitDocumentPdf(admin, actor, body));
     if (action === "staff_counter_sign") return okJson(await handleCounterSign(admin, actor, body));
     if (action === "staff_convert_invoice" || action === "staff_convert_receipt") {
       return okJson(await handleStaffConvert(admin, actor, body, action === "staff_convert_receipt" ? "receipt" : "invoice"));
@@ -974,6 +982,83 @@ async function handleStaffUpload(admin: SupabaseClient, body: Record<string, unk
   if (normalizeQuoteStatus(quote.status) !== "customer_signed") fail(409, "invalid_state", "客戶尚未簽署");
   const path = `pdf/${quote.id}/v${Number(quote.version) || 1}-completed.pdf`;
   return uploadTicket(admin, path);
+}
+
+function requireDocKind(body: Record<string, unknown>): "invoice" | "receipt" {
+  const docKind = text(body.doc_type, 20);
+  if (docKind !== "invoice" && docKind !== "receipt") fail(400, "invalid_doc_type", "文件類型不正確");
+  return docKind;
+}
+
+async function handleStaffDocumentUploadUrl(admin: SupabaseClient, body: Record<string, unknown>) {
+  const kind = requireKind(body);
+  const docKind = requireDocKind(body);
+  const quote = await readQuote(admin, kind, requireId(body));
+  const status = normalizeQuoteStatus(quote.status);
+  if (!invoiceUnlocked(status, quote.invoice_trigger)) fail(409, "invoice_locked", "尚未到達可開立文件的狀態");
+  const number = docKind === "invoice" ? quote.invoice_no : quote.receipt_no;
+  if (!number) fail(409, "number_required", "請先取得文件編號");
+  const version = Number(quote.version) || 1;
+  const path = `pdf/${quote.id}/v${version}-${docKind}-${Date.now()}.pdf`;
+  return uploadTicket(admin, path);
+}
+
+async function handleStaffCommitDocumentPdf(
+  admin: SupabaseClient,
+  actor: ContentActor,
+  body: Record<string, unknown>,
+) {
+  const kind = requireKind(body);
+  const docKind = requireDocKind(body);
+  const quote = await readQuote(admin, kind, requireId(body));
+  const number = docKind === "invoice" ? quote.invoice_no : quote.receipt_no;
+  if (!number) fail(409, "number_required", "請先取得文件編號");
+  const version = Number(quote.version) || 1;
+  const path = text(body.path, 500);
+  const prefix = `pdf/${quote.id}/v${version}-${docKind}-`;
+  if (!path.startsWith(prefix) || !path.endsWith(".pdf")) fail(400, "invalid_file", "PDF 路徑不正確");
+  const { hash } = await hashStoredPdf(admin, path);
+  const record = quote.payload && typeof quote.payload === "object" && !Array.isArray(quote.payload)
+    ? (quote.payload as Record<string, unknown>)
+    : {};
+  const snapshot = {
+    ...record,
+    doc_type: docKind,
+    ...(docKind === "invoice" ? { invoice_no: number } : { receipt_no: number }),
+  };
+  const { data: existing } = await admin
+    .from("quote_versions")
+    .select("id")
+    .eq("quote_kind", kind)
+    .eq("quote_id", quote.id)
+    .eq("version", version)
+    .eq("status_at_version", docKind)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (existing?.id) {
+    const { error } = await admin
+      .from("quote_versions")
+      .update({ pdf_path: path, pdf_sha256: hash, payload_snapshot: snapshot })
+      .eq("id", existing.id);
+    if (error) fail(500, "db_error", error.message);
+  } else {
+    const { error } = await admin.from("quote_versions").insert({
+      quote_kind: kind,
+      quote_id: quote.id,
+      version,
+      payload_snapshot: snapshot,
+      pdf_path: path,
+      pdf_sha256: hash,
+      status_at_version: docKind,
+    });
+    if (error) fail(500, "db_error", error.message);
+  }
+  await logEvent(admin, kind, quote.id, `${docKind}_pdf`, actor.displayName || "staff", {
+    path,
+    pdf_sha256: hash,
+  });
+  return { pdf_sha256: hash };
 }
 
 async function handleCounterSign(admin: SupabaseClient, actor: ContentActor, body: Record<string, unknown>) {

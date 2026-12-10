@@ -184,7 +184,7 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
         customerName={q.customer_name}
         title={q.title}
         previewRef={previewRef}
-        onOverlay={setOverlay}
+        onOverlay={(next) => setOverlay((prev) => ({ ...prev, ...next }))}
         onStatus={(patch) => setQ((prev) => ({
           ...prev,
           status: patch.status === undefined ? prev.status : patch.status,

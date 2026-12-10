@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -35,8 +35,10 @@ const INVALID: Record<string, string> = {
   link_void: '此報價單已作廢，請聯繫專員',
 };
 
-export function QuotePublicPage() {
+export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
   const { token = '' } = useParams();
+  const navigate = useNavigate();
+  const autoSignOpened = useRef(false);
   const previewRef = useRef<HTMLDivElement>(null);
   const [dto, setDto] = useState<PublicQuoteDto | null>(null);
   const [error, setError] = useState('');
@@ -85,6 +87,27 @@ export function QuotePublicPage() {
 
   const status = normalizeQuoteStatus(dto?.status);
   const gallery = dto ? galleryFromPublic(dto) : { images: [], categories: [] };
+
+  // 專屬簽名頁：接受按鈕會導航到 /quote/sign/:token，載入後自動打開簽名對話框。
+  // 已簽署／已完結／非 sent 狀態直接回首頁，不重開簽名。
+  useEffect(() => {
+    if (!signMode || loading || busy || !dto) return;
+    if (status !== 'sent') {
+      // 直接開啟簽名頁但這張已簽／已完結：回首頁；剛完成簽署則交由 sign() 在 PDF 留檔後導航。
+      if (!autoSignOpened.current) navigate(`/quote/view/${token}`, { replace: true });
+      return;
+    }
+    if (!autoSignOpened.current) {
+      autoSignOpened.current = true;
+      setMode('accept');
+    }
+  }, [signMode, loading, busy, dto, status, navigate, token]);
+
+  const downloadFile = async (url: string, filename: string) => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('文件下載失敗');
+    saveBlob(await response.blob(), filename);
+  };
 
   const download = async () => {
     if (dto && (status === 'customer_signed' || status === 'completed' || status === 'superseded') && docType === 'quotation') {
@@ -148,6 +171,7 @@ export function QuotePublicPage() {
       await uploadQuoteFile(pdfTicket.path, pdfTicket.token, blob, 'application/pdf');
       await quotePublic({ action: 'commit_customer_pdf', token, path: pdfTicket.path });
       await load(false);
+      if (signMode) navigate(`/quote/view/${token}`, { replace: true });
     }
   };
 
@@ -155,7 +179,10 @@ export function QuotePublicPage() {
     <div className="min-h-screen bg-[#f5f8fc] text-[#0d1a2d]">
       <div className="sticky top-0 z-30 border-b border-[rgba(13,26,45,0.08)] bg-[#f5f8fc]/95 backdrop-blur">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-2 px-4 py-3">
-          <Button type="button" disabled={busy || status !== 'sent'} onClick={() => setMode('accept')}>
+          <Button type="button" disabled={busy || status !== 'sent'} onClick={() => {
+            if (signMode) setMode('accept');
+            else navigate(`/quote/sign/${token}`);
+          }}>
             Accept
           </Button>
           <Button type="button" variant="outline" disabled={busy || (status !== 'sent' && status !== 'revision')} onClick={() => setMode('decline')}>
@@ -172,6 +199,36 @@ export function QuotePublicPage() {
           >
             Download as PDF
           </Button>
+          {dto?.invoice_pdf_url && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void downloadFile(
+                  dto.invoice_pdf_url as string,
+                  `${dto.invoice_no || 'invoice'}.pdf`,
+                ).catch((err) => setError(messageOf(err)))
+              }
+            >
+              下載發票
+            </Button>
+          )}
+          {dto?.receipt_pdf_url && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void downloadFile(
+                  dto.receipt_pdf_url as string,
+                  `${dto.receipt_no || 'receipt'}.pdf`,
+                ).catch((err) => setError(messageOf(err)))
+              }
+            >
+              下載收據
+            </Button>
+          )}
         </div>
       </div>
 
@@ -208,6 +265,10 @@ export function QuotePublicPage() {
             </div>
             <footer className="mt-6 space-y-1 text-center text-[12px] text-slate-500">
               <p>版本 v{dto.version} · 編號 {dto.quote_no || '—'}</p>
+              {dto.invoice_no && <p>發票號：{dto.invoice_no}</p>}
+              {dto.receipt_no && <p>收據號：{dto.receipt_no}</p>}
+              {dto.invoice_no && !dto.invoice_pdf_url && <p>發票 PDF 準備中，請稍後重新整理。</p>}
+              {dto.receipt_no && !dto.receipt_pdf_url && <p>收據 PDF 準備中，請稍後重新整理。</p>}
               {status === 'superseded' && <p>此版本已被新版本取代，下載的是當時留檔。</p>}
               <p>連結有效期至 {dto.expires_at ? new Date(dto.expires_at).toLocaleString('zh-HK') : '—'}</p>
               <p>{SIGNATURE_PDPO_NOTICE}</p>

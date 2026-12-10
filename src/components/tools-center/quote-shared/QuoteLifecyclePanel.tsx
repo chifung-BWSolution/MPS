@@ -266,7 +266,28 @@ export function QuoteLifecyclePanel({
               origin: getSiteOrigin(),
             });
             toast.success('已補章並回傳');
-            await load();
+            if (fresh.share && !fresh.share.customer_email) {
+              const completedUrl = `${getSiteOrigin()}/quote/view/${fresh.share.token}`;
+              try {
+                await navigator.clipboard.writeText(completedUrl);
+                toast.success('客戶未設電郵，已複製客戶連結');
+              } catch {
+                toast.info('客戶未設電郵，請按「複製連結」回傳給客戶');
+              }
+            }
+            // 預設 on_completed：補章完成後自動開立發票並產生 PDF；失敗仍保留已完成的補章狀態。
+            if (fresh.quote.invoice_trigger === 'on_completed' && !fresh.quote.invoice_no) {
+              try {
+                await issue('invoice', { companyStamped: true, auto: true });
+              } catch (error) {
+                toast.error(
+                  `已補章，但自動發票失敗：${error instanceof Error ? error.message : '未知錯誤'}；可在詳情按「轉發票」重試`,
+                );
+                await load();
+              }
+            } else {
+              await load();
+            }
           })}
           >
             {busy === 'stamp' ? <Loader2 className="w-4 h-4 animate-spin" /> : '補蓋公司章並回傳'}
@@ -278,13 +299,13 @@ export function QuoteLifecyclePanel({
               await issue('invoice');
             })}
             >
-              轉發票
+              {context.quote.invoice_no ? '重新產生發票 PDF' : '轉發票'}
             </Button>
             <Button type="button" variant="outline" disabled={!!busy} onClick={() => void run('receipt', async () => {
               await issue('receipt');
             })}
             >
-              轉收據
+              {context.quote.receipt_no ? '重新產生收據 PDF' : '轉收據'}
             </Button>
           </>
         )}
@@ -413,21 +434,62 @@ export function QuoteLifecyclePanel({
     </section>
   );
 
-  async function issue(docKind: 'invoice' | 'receipt') {
+  async function issue(
+    docKind: 'invoice' | 'receipt',
+    options?: { companyStamped?: boolean; auto?: boolean },
+  ) {
     const result = await quotePublic<{ invoice_no?: string; receipt_no?: string }>({
       action: docKind === 'invoice' ? 'staff_convert_invoice' : 'staff_convert_receipt',
       kind,
       quote_id: quoteId,
     });
     const number = docKind === 'invoice' ? result.invoice_no : result.receipt_no;
+    if (!number) throw new Error('未能取得文件編號');
+    const companyStamped =
+      options?.companyStamped
+      ?? (status === 'completed' || context?.dto.signatures.some((item) => item.side === 'company') === true);
+    const customer = context?.dto.signatures.find((item) => item.side === 'customer');
     onOverlay({
       docType: docKind,
       documentNo: number,
-      companyStamped: status === 'completed' || context?.dto.signatures.some((item) => item.side === 'company') === true,
-      customerImageUrl: context?.dto.signatures.find((item) => item.side === 'customer')?.image_url,
+      companyStamped,
+      customerImageUrl: customer?.image_url,
+      customerName: customer?.signer_name,
+      customerTitle: customer?.signer_title,
+      signedAt: customer?.signed_at,
     });
     onStatus(docKind === 'invoice' ? { invoiceNo: number } : { receiptNo: number });
-    toast.success(`已取號 ${number}`);
+
+    // 等文件類型（quotation → invoice/receipt）與文件編號真正渲染到 A4 預覽後才截圖。
+    await waitForPaint();
+
+    // 取號後立即用同一份 A4 預覽生成文件 PDF，上傳留檔，公開頁才能下載發票／收據。
+    try {
+      const blob = await capturePdf();
+      const ticket = await quotePublic<{ path: string; token: string }>({
+        action: 'staff_document_upload_url',
+        kind,
+        quote_id: quoteId,
+        doc_type: docKind,
+      });
+      await uploadQuoteFile(ticket.path, ticket.token, blob, 'application/pdf');
+      await quotePublic({
+        action: 'staff_commit_document_pdf',
+        kind,
+        quote_id: quoteId,
+        doc_type: docKind,
+        path: ticket.path,
+      });
+      toast.success(
+        options?.auto
+          ? `已補章並自動開立${docKind === 'invoice' ? '發票' : '收據'} ${number}`
+          : `已取號 ${number}，PDF 已產生`,
+      );
+    } catch (error) {
+      toast.error(
+        `已取號 ${number}，但 PDF 產生失敗：${error instanceof Error ? error.message : '未知錯誤'}；可按「重新產生」再試`,
+      );
+    }
     await load();
   }
 }

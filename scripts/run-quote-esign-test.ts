@@ -40,6 +40,28 @@ const dto = buildPublicQuoteDto({
 
 assert.equal(publicDtoHasInternalFields(dto), false);
 assert.equal(dto.web?.items[0]?.spec_note, 'React');
+assert.equal(dto.invoice_pdf_url, null);
+assert.equal(dto.receipt_pdf_url, null);
+
+const dtoWithDocuments = buildPublicQuoteDto({
+  kind: 'web',
+  status: 'completed',
+  version: 2,
+  quoteNo: 'QUO-1',
+  expiresAt: null,
+  currency: 'HKD',
+  invoiceNo: 'INV-202612-0001',
+  receiptNo: 'REC-202612-0001',
+  payload: {
+    form: { client: '客戶', title: '系統', no: 'QUO-1', discountType: 'percent', discountValue: 0 },
+    items: [{ title: '前端', bullets: '畫面', price: 1000, cost: 400 }],
+  },
+  invoicePdfUrl: 'https://example.test/invoice.pdf',
+  receiptPdfUrl: 'https://example.test/receipt.pdf',
+});
+assert.equal(dtoWithDocuments.invoice_pdf_url, 'https://example.test/invoice.pdf');
+assert.equal(dtoWithDocuments.receipt_pdf_url, 'https://example.test/receipt.pdf');
+assert.equal(publicDtoHasInternalFields(dtoWithDocuments), false);
 assert.equal(formatQuoteDocNo('invoice', '202612', 12), 'INV-202612-0012');
 assert.equal(quoteMarginTone(29.9), 'low');
 assert.equal(discountedSubtotal(100, 'percent', 200, true), 0);
