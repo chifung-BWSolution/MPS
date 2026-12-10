@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings } from '@/lib/permissions';
 import { ArrowLeft, Loader2 } from 'lucide-react';
@@ -73,6 +74,7 @@ function useCurrentHash(): string {
 }
 
 export function ToolsCenterModule({ subModule }: { subModule?: string }) {
+  const { layoutTheme } = useApp();
   const [headerActionsEl, setHeaderActionsEl] = useState<HTMLDivElement | null>(null);
   const hash = useCurrentHash();
   // 有獨立結果頁的工具（分鏡／聲演／跨平台）收起大標題，把「返回編輯」放到左上角。
@@ -193,8 +195,8 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
   return (
     <ToolHeaderActionsContext.Provider value={headerActionsEl}>
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          {resultView ? (
+        {resultView ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
             <button
               type="button"
               onClick={backToCompose}
@@ -203,18 +205,36 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
               <ArrowLeft size={13} />
               返回編輯
             </button>
-          ) : (
+            <div
+              ref={setHeaderActionsEl}
+              className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-3 empty:hidden"
+            />
+          </div>
+        ) : layoutTheme === 'modern' ? (
+          <PageHero
+            kicker="工具中心"
+            title={title}
+            description={subtitle}
+            actions={
+              <div
+                ref={setHeaderActionsEl}
+                className="flex flex-wrap items-center justify-end gap-2 empty:hidden"
+              />
+            }
+          />
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
             <div className="min-w-0">
               <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
               <p className="mt-1 text-[14px] text-muted-foreground">{subtitle}</p>
             </div>
-          )}
-          {/* 工具自己的提示文字／模型用量／歷史紀錄按鈕都由 ToolHeaderActions portal 到這裡 */}
-          <div
-            ref={setHeaderActionsEl}
-            className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-3 empty:hidden"
-          />
-        </div>
+            {/* 工具自己的提示文字／模型用量／歷史紀錄按鈕都由 ToolHeaderActions portal 到這裡 */}
+            <div
+              ref={setHeaderActionsEl}
+              className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-3 empty:hidden"
+            />
+          </div>
+        )}
         <ToolSuspense>{renderContent()}</ToolSuspense>
       </div>
     </ToolHeaderActionsContext.Provider>
