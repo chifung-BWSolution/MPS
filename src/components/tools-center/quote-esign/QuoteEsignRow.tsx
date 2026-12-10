@@ -1,0 +1,105 @@
+import { Copy, MessageSquare } from 'lucide-react';
+import { toast } from 'sonner';
+import { fmtC } from '@/lib/eventQuote';
+import { QuoteStatusBadge } from '../quote-shared/QuoteStatusBadge';
+import type { QuoteInboxRow } from '@/lib/quoteInbox';
+import { quoteRelativeTime } from '@/lib/quoteInbox';
+import { getSiteOrigin } from '@/lib/siteUrl';
+
+const KIND_META = {
+  event: { label: 'BWL', className: 'bg-amber-50 text-amber-700 border-amber-200' },
+  web: { label: 'BWT', className: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
+} as const;
+
+export function quotePublicUrl(row: QuoteInboxRow): string {
+  return row.share ? `${getSiteOrigin()}/quote/view/${row.share.token}` : '';
+}
+
+export function QuoteEsignRow({
+  row,
+  onOpen,
+  actionLabel = '開啟',
+  now,
+}: {
+  row: QuoteInboxRow;
+  onOpen: (row: QuoteInboxRow) => void;
+  actionLabel?: string;
+  now?: number;
+}) {
+  const kind = KIND_META[row.kind];
+  const expired = row.share?.expiresAt
+    ? new Date(row.share.expiresAt).getTime() < (now ?? Date.now())
+    : false;
+  // 已過期／已撤銷的連結不提供複製，避免把失效連結發給客戶；請先在詳情延期或建新版本。
+  const url = row.share && !expired ? quotePublicUrl(row) : '';
+  const copyLink = async () => {
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success('已複製客戶連結');
+    } catch {
+      toast.error('瀏覽器未允許複製，請手動選取連結');
+    }
+  };
+
+  return (
+    <div className="group flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-slate-50 sm:gap-4 sm:px-5">
+      <span
+        className={`inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[10px] font-bold leading-none ${kind.className}`}
+        title={row.kind === 'event' ? '活動報價（BWL）' : '開發報價（BWT）'}
+      >
+        {kind.label}
+      </span>
+
+      <button type="button" onClick={() => onOpen(row)} className="min-w-0 flex-1 text-left">
+        <p className="truncate text-[14px] font-semibold text-[#0d1a2d]">
+          {row.title || '未命名報價'}
+        </p>
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-muted-foreground">
+          <QuoteStatusBadge status={row.status} />
+          <span>v{row.version}</span>
+          <span className="font-mono">{row.quoteNo || '尚未編號'}</span>
+          <span className="truncate">{row.customerName || '未填客戶'}</span>
+          <span>· {quoteRelativeTime(row.updatedAt, now)}</span>
+          {row.unreadComments > 0 && (
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-600 px-1.5 py-px text-[10px] font-semibold leading-4 text-white">
+              <MessageSquare size={9} />
+              {row.unreadComments > 99 ? '99+' : row.unreadComments}
+            </span>
+          )}
+        </p>
+      </button>
+
+      <div className="hidden shrink-0 text-right sm:block">
+        <p className="text-[13px] font-semibold tabular-nums text-[#0d1a2d]">
+          {fmtC(row.currency, row.amount)}
+        </p>
+        {row.monthly > 0 && (
+          <p className="text-[11px] text-muted-foreground">
+            + {fmtC(row.currency, row.monthly)}／月
+          </p>
+        )}
+      </div>
+
+      {url && (
+        <button
+          type="button"
+          onClick={() => void copyLink()}
+          className="shrink-0 rounded-md p-2 text-slate-400 transition-colors hover:bg-white hover:text-teal-700"
+          title="複製客戶連結"
+          aria-label="複製客戶連結"
+        >
+          <Copy size={15} />
+        </button>
+      )}
+
+      <button
+        type="button"
+        onClick={() => onOpen(row)}
+        className="inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2.5 text-[12px] font-medium text-[#0d1a2d] transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700"
+      >
+        {actionLabel}
+      </button>
+    </div>
+  );
+}

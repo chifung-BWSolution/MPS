@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Copy, Loader2, Search, Trash2 } from 'lucide-react';
+import { Copy, FileSignature, Loader2, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { AppLink } from '@/components/AppLink';
 import { Input } from '@/components/ui/input';
 import { calcTotals, fmtC } from '@/lib/eventQuote';
 import { isPayloadLocked, normalizeQuoteStatus } from '@/lib/quoteEsign';
@@ -147,6 +148,18 @@ export function EventQuoteList({
                   <Copy className="w-4 h-4" />
                 )}
               </button>
+              {quote.id && (
+                <AppLink
+                  module="tools-center"
+                  subModule="quote-esign"
+                  query={`open=event:${quote.id}`}
+                  className="p-2 text-slate-400 transition-colors hover:text-emerald-700"
+                  title="在簽署台打開"
+                  aria-label={`在簽署台打開 ${quote.title || '報價單'}`}
+                >
+                  <FileSignature className="w-4 h-4" />
+                </AppLink>
+              )}
               {!isPayloadLocked(normalizeQuoteStatus(quote.status)) && (
               <button
                 type="button"

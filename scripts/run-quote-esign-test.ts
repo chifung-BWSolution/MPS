@@ -9,6 +9,17 @@ import {
   syncLineFromStoredQuote,
   syncQuoteBudget,
 } from '../src/lib/quoteEsign.ts';
+import {
+  buildInboxRows,
+  countInboxRows,
+  filterInboxRows,
+  groupInboxRows,
+  parseQuoteEsignHash,
+  quoteEsignQuery,
+  quoteInboxGroup,
+  quoteRelativeTime,
+  sortInboxRows,
+} from '../src/lib/quoteInbox.ts';
 
 const dto = buildPublicQuoteDto({
   kind: 'web',
@@ -106,5 +117,192 @@ const [hashA, hashB, hashA2] = await Promise.all([sha256Hex(bytes), sha256Hex(ot
 assert.equal(hashA, hashA2);
 assert.notEqual(hashA, hashB);
 assert.equal(hashA.length, 64);
+
+// ------------------------------------------------------------
+// 報價簽署台：兩表正規化、待辦分組、深連結
+// ------------------------------------------------------------
+const now = Date.parse('2026-12-10T12:00:00.000Z');
+const inboxRows = buildInboxRows({
+  events: [
+    {
+      id: 'e1',
+      customer_name: '甲客戶',
+      title: '開幕活動',
+      quote_date: '2026-12-01',
+      currency: 'HKD',
+      status: 'draft',
+      version: 1,
+      payload: { items: [{ name: '場地', price: 1000, cost: 300 }], discount_enabled: false },
+      updated_at: '2026-12-10T11:00:00.000Z',
+    },
+    {
+      id: 'e2',
+      customer_name: '甲客戶',
+      title: '逾期活動',
+      currency: 'HKD',
+      status: 'sent',
+      version: 1,
+      payload: { items: [{ name: '佈置', price: 2000 }] },
+      updated_at: '2026-12-09T10:00:00.000Z',
+    },
+    {
+      id: 'e3',
+      customer_name: '乙客戶',
+      title: '待補章活動',
+      quote_date: '2026-12-10',
+      status: 'customer_signed',
+      version: 2,
+      quote_no: 'BWL-2612-001',
+      payload: { items: [{ name: '攝影', price: 3000 }] },
+      updated_at: '2026-12-10T09:00:00.000Z',
+    },
+    {
+      id: 'e4',
+      customer_name: '乙客戶',
+      title: '已開發票',
+      status: 'completed',
+      invoice_no: 'INV-202612-0001',
+      payload: { items: [{ name: '燈光', price: 500 }] },
+      updated_at: '2026-12-08T09:00:00.000Z',
+    },
+    {
+      id: 'e5',
+      customer_name: '丙客戶',
+      title: '已作廢',
+      status: 'voided',
+      payload: { items: [] },
+      updated_at: '2026-12-07T09:00:00.000Z',
+    },
+    {
+      id: 'e6',
+      customer_name: '戊客戶',
+      title: '連結已撤銷',
+      status: 'sent',
+      version: 1,
+      payload: { items: [{ name: '主持', price: 1200 }] },
+      updated_at: '2026-12-10T08:00:00.000Z',
+    },
+    {
+      id: 'e7',
+      customer_name: '己客戶',
+      title: '只開收據',
+      status: 'completed',
+      receipt_no: 'REC-202612-0001',
+      payload: { items: [{ name: '印刷', price: 400 }] },
+      updated_at: '2026-12-05T09:00:00.000Z',
+    },
+  ],
+  webs: [
+    {
+      id: 'w1',
+      no: 'BWT-2612-01',
+      client: '乙客戶',
+      total: 5000,
+      monthly: 200,
+      status: 'revision',
+      version: 1,
+      payload: { form: { title: '官網改版', years: 1 }, items: [{ title: '設計', price: 5000 }] },
+      updated_at: '2026-12-10T10:00:00.000Z',
+    },
+    {
+      id: 'w2',
+      no: 'BWT-2612-02',
+      client: '丁客戶',
+      total: 8000,
+      monthly: 0,
+      status: 'completed',
+      version: 1,
+      payload: { form: { title: '系統開發' }, items: [{ title: '開發', price: 8000 }] },
+      updated_at: '2026-12-06T10:00:00.000Z',
+    },
+  ],
+  shares: [
+    {
+      quote_kind: 'event',
+      quote_id: 'e2',
+      token: 'token-e2',
+      expires_at: '2026-12-09T00:00:00.000Z',
+      created_at: '2026-12-01T00:00:00.000Z',
+    },
+    {
+      quote_kind: 'event',
+      quote_id: 'e2',
+      token: 'token-revoked',
+      expires_at: '2026-12-30T00:00:00.000Z',
+      revoked_at: '2026-12-05T00:00:00.000Z',
+      created_at: '2026-12-05T00:00:00.000Z',
+    },
+    {
+      quote_kind: 'web',
+      quote_id: 'w1',
+      token: 'token-w1',
+      expires_at: '2026-12-20T00:00:00.000Z',
+      created_at: '2026-12-02T00:00:00.000Z',
+    },
+  ],
+  unreadCounts: { 'event:e3': 2 },
+});
+
+assert.equal(inboxRows.length, 9);
+const byId = (kind: 'event' | 'web', id: string) =>
+  inboxRows.find((row) => row.kind === kind && row.id === id)!;
+assert.equal(byId('event', 'e1').amount, 1000);
+assert.equal(byId('event', 'e2').share?.token, 'token-e2', '已撤銷連結不應蓋過有效連結');
+assert.equal(byId('event', 'e3').share, null);
+assert.equal(byId('event', 'e3').unreadComments, 2);
+assert.equal(byId('web', 'w1').amount, 5000);
+assert.equal(byId('web', 'w1').monthly, 200);
+assert.equal(byId('web', 'w1').title, '官網改版');
+assert.equal(byId('event', 'e3').quoteNo, 'BWL-2612-001');
+
+assert.equal(quoteInboxGroup(byId('event', 'e1'), now), 'to_send');
+assert.equal(quoteInboxGroup(byId('event', 'e2'), now), 'overdue');
+assert.equal(quoteInboxGroup(byId('event', 'e3'), now), 'stamp');
+assert.equal(quoteInboxGroup(byId('event', 'e4'), now), null);
+assert.equal(quoteInboxGroup(byId('event', 'e5'), now), null);
+assert.equal(quoteInboxGroup(byId('event', 'e6'), now), 'to_send', 'sent 但沒有有效連結 → 待發送');
+assert.equal(quoteInboxGroup(byId('event', 'e7'), now), 'to_invoice', 'completed 但只有收據 → 仍待發票');
+assert.equal(quoteInboxGroup(byId('web', 'w1'), now), 'revision');
+assert.equal(quoteInboxGroup(byId('web', 'w2'), now), 'to_invoice');
+
+const groups = groupInboxRows(inboxRows, now);
+assert.deepEqual(groups.map((group) => group.id), ['stamp', 'revision', 'overdue', 'to_send', 'to_invoice']);
+assert.deepEqual(groups.find((group) => group.id === 'to_send')?.rows.map((row) => row.id), ['e1', 'e6']);
+assert.equal(countInboxRows(inboxRows, now), 7);
+
+assert.deepEqual(filterInboxRows(inboxRows, { search: '官網' }).map((row) => row.id), ['w1']);
+assert.deepEqual(
+  filterInboxRows(inboxRows, { kind: 'event', status: 'completed' }).map((row) => row.id),
+  ['e4', 'e7'],
+);
+assert.equal(filterInboxRows(inboxRows, { project: 'unlinked' }).length, inboxRows.length);
+assert.deepEqual(
+  filterInboxRows(inboxRows, { from: '2026-12-09' }).map((row) => row.id),
+  ['e3'],
+  '日期篩選不應把沒有報價日期的舊資料當成符合',
+);
+assert.deepEqual(sortInboxRows(inboxRows, 'amount').map((row) => row.amount).slice(0, 2), [8000, 5000]);
+
+const uuid = '123e4567-e89b-12d3-a456-426614174000';
+assert.deepEqual(parseQuoteEsignHash(`#tools-center/quote-esign?open=event:${uuid}&project=proj-1`), {
+  open: { kind: 'event', id: uuid },
+  project: 'proj-1',
+});
+assert.deepEqual(parseQuoteEsignHash('#tools-center/quote-esign?open=bogus:123'), {
+  open: null,
+  project: null,
+});
+assert.deepEqual(parseQuoteEsignHash('#tools-center/quote-esign'), { open: null, project: null });
+assert.deepEqual(
+  parseQuoteEsignHash(`#tools-center/quote-esign?${quoteEsignQuery({ kind: 'event', id: uuid }, 'proj 1')}`),
+  { open: { kind: 'event', id: uuid }, project: 'proj 1' },
+  'quoteEsignQuery 產生的 query 必須可以被 parseQuoteEsignHash 解回',
+);
+assert.equal(quoteEsignQuery({ kind: 'web', id: uuid }, null), `open=web%3A${uuid}`);
+
+assert.equal(quoteRelativeTime('2026-12-10T11:59:30.000Z', now), '剛剛');
+assert.equal(quoteRelativeTime('2026-12-10T11:30:00.000Z', now), '30 分鐘前');
+assert.equal(quoteRelativeTime('2026-12-08T12:00:00.000Z', now), '2 天前');
+assert.equal(quoteRelativeTime('', now), '—');
 
 console.log('quote esign checks passed');

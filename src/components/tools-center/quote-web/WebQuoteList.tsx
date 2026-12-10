@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Loader2, Search, Trash2 } from 'lucide-react';
+import { FileSignature, Loader2, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { AppLink } from '@/components/AppLink';
 import { Input } from '@/components/ui/input';
 import { isPayloadLocked, normalizeQuoteStatus } from '@/lib/quoteEsign';
 import { fetchUnreadCounts } from '@/lib/quoteEsignApi';
@@ -114,6 +115,18 @@ export function WebQuoteList({
                   {quote.quote_date || quote.form.date}
                 </span>
               </button>
+              {quote.id && (
+                <AppLink
+                  module="tools-center"
+                  subModule="quote-esign"
+                  query={`open=web:${quote.id}`}
+                  className="p-1 text-slate-400 transition-colors hover:text-emerald-700"
+                  title="在簽署台打開"
+                  aria-label={`在簽署台打開 ${quote.no || '報價單'}`}
+                >
+                  <FileSignature className="w-4 h-4" />
+                </AppLink>
+              )}
               {!isPayloadLocked(normalizeQuoteStatus(quote.status)) && (
               <button
                 type="button"

@@ -1,6 +1,7 @@
 import {
   FileCheck2,
   FileCode2,
+  FileSignature,
   Film,
   Frame,
   Layers3,
@@ -84,6 +85,14 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     iconClass: 'bg-cyan-50 text-cyan-600',
     status: 'live',
     updatedLabel: '12 月 3 日更新',
+  },
+  'quote-esign': {
+    subtitle: '報價簽署 · 交付',
+    description: '集中處理已發出報價的待辦：補章、作廢、新版本、關聯專案與轉發票。',
+    icon: FileSignature,
+    iconClass: 'bg-emerald-50 text-emerald-600',
+    status: 'new',
+    updatedLabel: '12 月 10 日更新',
   },
   'script-storyboard': {
     subtitle: '腳本 · 分鏡',

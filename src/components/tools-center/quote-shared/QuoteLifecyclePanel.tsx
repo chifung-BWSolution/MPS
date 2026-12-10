@@ -24,7 +24,7 @@ import { webQuotePdfBlob } from '@/lib/webQuotePdf';
 import { QuoteStatusBadge } from './QuoteStatusBadge';
 import { waitForPaint, waitForPreviewImages } from './waitForPreview';
 
-type StaffContext = {
+export type StaffContext = {
   quote: {
     status: string;
     version: number;
@@ -49,6 +49,7 @@ export function QuoteLifecyclePanel({
   onStatus,
   onReplaced,
   onOverlay,
+  onContext,
   prepare,
 }: {
   kind: QuoteKind;
@@ -67,6 +68,8 @@ export function QuoteLifecyclePanel({
   }) => void;
   onReplaced: (id: string) => Promise<void>;
   onOverlay: (overlay: QuotePreviewOverlay) => void;
+  /** 簽署台詳情抽屜用：把 staff_context 的完整快照交給外殼畫預覽。 */
+  onContext?: (context: StaffContext) => void;
   prepare?: () => Promise<void>;
 }) {
   const { systemUser } = useAuth();
@@ -84,6 +87,7 @@ export function QuoteLifecyclePanel({
     if (!quoteId) return;
     const next = await quotePublic<StaffContext>({ action: 'staff_context', kind, quote_id: quoteId });
     setContext(next);
+    onContext?.(next);
     setEmail(next.share?.customer_email || '');
     const customer = next.dto.signatures.find((item) => item.side === 'customer');
     onOverlay({

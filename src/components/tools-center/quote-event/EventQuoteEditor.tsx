@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
-import { ArrowLeft, Eye, Loader2, Printer, Save, Sparkles } from 'lucide-react';
+import { ArrowLeft, Eye, FileSignature, Loader2, Printer, Save, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
+import { AppLink } from '@/components/AppLink';
 import { Button } from '@/components/ui/button';
 import { emptyQuote, normalizeEventQuote, withTermDefaults } from '@/lib/eventQuote';
 import { exportQuoteImage, exportQuotePdf, waitForPreviewImages } from '@/lib/eventQuotePdf';
@@ -145,6 +146,17 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
         <span className="text-sm font-semibold text-[#0d1a2d] truncate max-w-[240px]">
           {q.title || '未命名報價'}
         </span>
+        {q.id && (
+          <AppLink
+            module="tools-center"
+            subModule="quote-esign"
+            query={`open=event:${q.id}`}
+            className="inline-flex items-center gap-1 text-[12px] font-medium text-emerald-700 no-underline hover:underline"
+          >
+            <FileSignature className="w-3.5 h-3.5" />
+            在簽署台打開
+          </AppLink>
+        )}
         <div className="flex-1" />
         <Button variant="outline" onClick={() => setAiOpen(true)} disabled={locked}>
           <Sparkles className="w-4 h-4 mr-1" />AI 助手

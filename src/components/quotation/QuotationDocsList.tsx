@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { ExternalLink, FileText, FolderOpen, Pencil, Plus, Search } from 'lucide-react';
+import { ExternalLink, FileSignature, FileText, FolderOpen, Pencil, Plus, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { AppLink } from '@/components/AppLink';
 import { useQuotationClientProjects } from '@/hooks/useQuotationClientProjects';
 import { useQuotationDocTypes } from '@/hooks/useQuotationDocTypes';
 import { useQuotationDocsList } from '@/hooks/useQuotationDocs';
@@ -249,10 +250,18 @@ export function QuotationDocsList() {
           ))}
         </select>
         <span className="text-[12px] text-muted-foreground">共 {filtered.length} 份</span>
+        <AppLink
+          module="tools-center"
+          subModule="quote-esign"
+          className="ml-auto flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-emerald-700 no-underline hover:bg-emerald-50 transition-colors"
+          title="集中處理已發出報價的簽署與待辦"
+        >
+          <FileSignature size={14} /> 報價簽署台
+        </AppLink>
         <button
           type="button"
           onClick={openCreate}
-          className="ml-auto flex items-center gap-1.5 px-3 py-2 bg-teal-600 text-white rounded-md text-[13px] font-medium hover:bg-teal-700 transition-colors active:scale-[0.97]"
+          className="flex items-center gap-1.5 px-3 py-2 bg-teal-600 text-white rounded-md text-[13px] font-medium hover:bg-teal-700 transition-colors active:scale-[0.97]"
         >
           <Plus size={14} /> 新增文件
         </button>

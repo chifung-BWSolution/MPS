@@ -41,7 +41,7 @@ export type ToolsCenterRoute = ToolsCenterCategoryId | 'home';
 export const TOOLS_CENTER_TOOL_IDS_BY_CATEGORY: Record<ToolsCenterCategoryId, readonly string[]> = {
   'website-ops': ['readdy-framer', 'alt-pilot'],
   marketing: ['social-automation', 'crosspost', 'tone-rewrite'],
-  'event-planning': ['quote-event', 'quote-web'],
+  'event-planning': ['quote-event', 'quote-web', 'quote-esign'],
   'video-production': ['script-storyboard', 'ai-video-prompt', 'cantonese-vo-prompt'],
 };
 

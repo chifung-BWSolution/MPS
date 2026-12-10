@@ -45,6 +45,13 @@ function quoteKindFromRef(quoteRef?: string): 'event' | 'web' | null {
   return null;
 }
 
+/** quote_ref = `${kind}:${quoteId}:v${version}:${index}`；拆出簽署台深連結需要的前兩段。 */
+function quoteRefTarget(quoteRef?: string): { kind: 'event' | 'web'; id: string } | null {
+  const [kind, id] = String(quoteRef || '').split(':');
+  if ((kind === 'event' || kind === 'web') && id) return { kind, id };
+  return null;
+}
+
 export function PitchingBudgetTab({
   income,
   expenses,
@@ -201,46 +208,58 @@ export function PitchingBudgetTab({
             </div>
           ) : (
             <div className="space-y-2">
-              {shownExpenses.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-3 rounded-md border border-border/60 px-3 py-2.5"
-                >
-                  <div className="min-w-0">
-                    <p className="text-[13px] font-medium truncate">
-                      {item.name}
-                      {item.source === 'quote' && (
-                        <a
-                          href={quoteToolHash(quoteKindFromRef(item.quote_ref) || 'event')}
-                          className="ml-2 text-[11px] text-teal-700"
-                        >
-                          報價
-                        </a>
+              {shownExpenses.map((item) => {
+                const target = quoteRefTarget(item.quote_ref);
+                return (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 rounded-md border border-border/60 px-3 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-medium truncate">
+                        {item.name}
+                        {item.source === 'quote' && (
+                          <a
+                            href={quoteToolHash(quoteKindFromRef(item.quote_ref) || 'event')}
+                            className="ml-2 text-[11px] text-teal-700"
+                          >
+                            報價
+                          </a>
+                        )}
+                        {item.source === 'quote' && target && (
+                          <a
+                            href={`#tools-center/quote-esign?open=${target.kind}:${encodeURIComponent(target.id)}`}
+                            className="ml-2 text-[11px] text-emerald-700"
+                            title="在報價簽署台打開這張報價"
+                          >
+                            簽署
+                          </a>
+                        )}
+                        {isRecurringQuoteIncomeNote(item) && (
+                          <span className="ml-2 text-[11px] text-slate-500">月費備註</span>
+                        )}
+                      </p>
+                      {item.notes && (
+                        <p className="text-[11px] text-muted-foreground truncate mt-0.5">{item.notes}</p>
                       )}
-                      {isRecurringQuoteIncomeNote(item) && (
-                        <span className="ml-2 text-[11px] text-slate-500">月費備註</span>
-                      )}
-                    </p>
-                    {item.notes && (
-                      <p className="text-[11px] text-muted-foreground truncate mt-0.5">{item.notes}</p>
-                    )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[13px] font-semibold tabular-nums">
+                        {formatMoney(item.amount)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void removeExpense(item.id)}
+                        disabled={saving}
+                        className="p-1 rounded hover:bg-rose-50 text-muted-foreground hover:text-rose-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        title="刪除"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-[13px] font-semibold tabular-nums">
-                      {formatMoney(item.amount)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void removeExpense(item.id)}
-                      disabled={saving}
-                      className="p-1 rounded hover:bg-rose-50 text-muted-foreground hover:text-rose-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                      title="刪除"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
               <p className="text-[12px] text-muted-foreground text-right pt-1">
                 合計 {formatMoney(expenseTotal)}
               </p>

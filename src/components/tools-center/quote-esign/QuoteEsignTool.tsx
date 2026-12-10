@@ -1,0 +1,198 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Files, Inbox as InboxIcon, RefreshCw, Settings2 } from 'lucide-react';
+import { useQuoteInbox } from '@/hooks/useQuoteInbox';
+import { QuoteMissingSchema } from '../quote-shared/QuoteMissingSchema';
+import { FeatureTabs } from '../FeatureTabs';
+import { countInboxRows, parseQuoteEsignHash, quoteEsignQuery, type QuoteInboxRow } from '@/lib/quoteInbox';
+import type { QuoteKind } from '@/lib/quoteEsign';
+import { QuoteEsignDetailDrawer } from './QuoteEsignDetailDrawer';
+import { QuoteEsignInbox } from './QuoteEsignInbox';
+import { QuoteEsignList } from './QuoteEsignList';
+import { QuoteEsignSettings } from './QuoteEsignSettings';
+
+type Tab = 'inbox' | 'all' | 'settings';
+
+function readEsignLink(): { open: { kind: QuoteKind; id: string } | null; project: string | null } {
+  if (typeof window === 'undefined') return { open: null, project: null };
+  return parseQuoteEsignHash(window.location.hash);
+}
+
+/**
+ * 抽屜開關只改 hash query，用 replaceState：
+ * - 不會每開／關一次就多一筆 history（否則「上一頁」會把抽屜重開）
+ * - 不會觸發 AppContext 的頁面導航與 in-flight GET 中止
+ * 深連結仍可直接分享／重新載入。
+ */
+function replaceEsignHash(
+  open: { kind: QuoteKind; id: string } | null,
+  project: string | null,
+): void {
+  if (typeof window === 'undefined') return;
+  const query = quoteEsignQuery(open, project);
+  const path = query ? `tools-center/quote-esign?${query}` : 'tools-center/quote-esign';
+  try {
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${window.location.search}#${path}`,
+    );
+  } catch {
+    window.location.hash = `#${path}`;
+  }
+}
+
+/**
+ * 工具中心 → 活動策劃 → 報價簽署台（quote-esign）
+ *
+ * 只處理「報價發出之後」的生命週期：待辦、全部報價、簽署設定。
+ * 開單與 AI 拆項仍在 quote-event / quote-web。
+ */
+export function QuoteEsignTool() {
+  const state = useQuoteInbox();
+  const [tab, setTab] = useState<Tab>('inbox');
+  const [open, setOpen] = useState<{ kind: QuoteKind; id: string } | null>(() => readEsignLink().open);
+  const [projectFilter, setProjectFilter] = useState<string | null>(() => readEsignLink().project);
+
+  // 深連結：?open=event:<id> / ?project=<projectId>。
+  // 頁內開關抽屜用 replaceState（見上），所以只有外部 hash 變更（上一頁／貼上網址）才需要在這裡同步。
+  useEffect(() => {
+    const sync = () => {
+      const parsed = readEsignLink();
+      setOpen(parsed.open);
+      setProjectFilter(parsed.project);
+    };
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
+
+  const now = Date.now();
+  const scopedRows = useMemo(
+    () => (projectFilter ? state.rows.filter((row) => row.projectId === projectFilter) : state.rows),
+    [state.rows, projectFilter],
+  );
+  const todoCount = useMemo(() => countInboxRows(scopedRows, now), [scopedRows, now]);
+
+  const openRow = (row: QuoteInboxRow) => {
+    const next = { kind: row.kind, id: row.id };
+    setOpen(next);
+    replaceEsignHash(next, projectFilter);
+  };
+
+  const closeDrawer = () => {
+    setOpen(null);
+    replaceEsignHash(null, projectFilter);
+    void state.reload();
+  };
+
+  const replaceWithVersion = (id: string) => {
+    if (!open) return;
+    const next = { kind: open.kind, id };
+    setOpen(next);
+    replaceEsignHash(next, projectFilter);
+    void state.reload();
+  };
+
+  const openRowData = open
+    ? state.rows.find((row) => row.kind === open.kind && row.id === open.id)
+    : undefined;
+
+  const tabs = useMemo(
+    () => [
+      { id: 'inbox' as const, label: '待辦', icon: InboxIcon, badge: todoCount },
+      { id: 'all' as const, label: '全部報價', icon: Files },
+      { id: 'settings' as const, label: '簽署設定', icon: Settings2 },
+    ],
+    [todoCount],
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-[32px] font-bold tracking-tight text-[#0d1a2d]">報價簽署台</h1>
+          <p className="mt-1 text-[14px] text-muted-foreground">
+            集中處理已發出報價的待辦：補章、作廢、新版本、關聯專案與轉發票；開單仍在原報價工具。
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {state.lastLoadedAt && (
+            <span className="text-[11px] text-slate-400">
+              更新於 {new Date(state.lastLoadedAt).toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit' })}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => void state.reload()}
+            disabled={state.loading}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2.5 text-[12px] font-medium text-[#0d1a2d] transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700 disabled:opacity-50"
+          >
+            <RefreshCw size={13} className={state.loading ? 'animate-spin' : undefined} />
+            重新整理
+          </button>
+        </div>
+      </div>
+
+      {state.missingSchema ? (
+        <QuoteMissingSchema message="簽署功能尚未啟用：請先執行 supabase/migrations/20261209153000_quote_esign_v2.sql，建立生命週期欄位與簽署相關資料表。" />
+      ) : (
+        <>
+          <FeatureTabs items={tabs} value={tab} onChange={(next) => setTab(next as Tab)} ariaLabel="報價簽署台分頁" />
+
+          {projectFilter && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-teal-100 bg-teal-50 px-3 py-2 text-[12px] text-teal-800">
+              <span>只顯示已關聯此專案的報價。</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setProjectFilter(null);
+                  replaceEsignHash(open, null);
+                }}
+                className="font-medium underline hover:text-teal-900"
+              >
+                清除專案篩選
+              </button>
+            </div>
+          )}
+
+          {state.signingTablesMissing && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800">
+              留言資料表尚未建立，待辦會缺少未讀留言數；請先執行 migration。
+            </p>
+          )}
+
+          {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+
+          {tab === 'inbox' && (
+            <QuoteEsignInbox rows={scopedRows} loading={state.loading} onOpen={openRow} now={now} />
+          )}
+
+          {tab === 'all' && (
+            <QuoteEsignList
+              rows={state.rows}
+              loading={state.loading}
+              onOpen={openRow}
+              projectFilter={projectFilter}
+            />
+          )}
+
+          {tab === 'settings' && <QuoteEsignSettings />}
+        </>
+      )}
+
+      {open && !state.missingSchema && (
+        <QuoteEsignDetailDrawer
+          key={`${open.kind}:${open.id}`}
+          kind={open.kind}
+          quoteId={open.id}
+          title={openRowData?.title || '報價單'}
+          customerName={openRowData?.customerName || ''}
+          status={openRowData?.status || 'draft'}
+          version={openRowData?.version || 1}
+          quoteNo={openRowData?.quoteNo || ''}
+          onClose={closeDrawer}
+          onReplaced={replaceWithVersion}
+        />
+      )}
+    </div>
+  );
+}

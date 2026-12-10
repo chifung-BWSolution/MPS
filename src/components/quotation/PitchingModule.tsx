@@ -1,7 +1,8 @@
 import { Suspense, useState, useMemo, useEffect, useRef, type ReactNode } from 'react';
-import { Search, Plus, FileText, MessageSquare, ArrowLeft, Link2, Save, X, DollarSign, User, Pencil, Clock, FolderOpen, Wallet, Banknote, PieChart, CalendarDays, ShieldCheck, Loader2 } from 'lucide-react';
+import { Search, Plus, FileText, MessageSquare, ArrowLeft, Link2, Save, X, DollarSign, User, Pencil, Clock, FolderOpen, Wallet, Banknote, PieChart, CalendarDays, ShieldCheck, Loader2, FileSignature } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { AppLink } from '@/components/AppLink';
 import { useAuth } from '@/context/AuthContext';
 import { useQuotationSection } from '@/context/QuotationSectionContext';
 import { filterBySectionProjectTypes } from '@/lib/quotationSectionScope';
@@ -1349,7 +1350,7 @@ export function PitchingDetail({
             <p className="text-[13px] text-muted-foreground mt-0.5">{record.pitchingId} · {draft.clientName}</p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-3">
           {asanaHref ? (
             <a
               href={asanaHref}
@@ -1377,6 +1378,15 @@ export function PitchingDetail({
           >
             <Pencil size={14} /> 編輯
           </button>
+          <AppLink
+            module="tools-center"
+            subModule="quote-esign"
+            query={`project=${encodeURIComponent(record.id)}`}
+            title="查看此專案已發出報價的簽署狀態"
+            className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-emerald-700 no-underline hover:bg-emerald-50 transition-colors"
+          >
+            <FileSignature size={14} /> 報價簽署
+          </AppLink>
           {/* Status change stays on the detail page for development; will become admin-only later. */}
           <PitchingStatusSelect
             value={draft.status}

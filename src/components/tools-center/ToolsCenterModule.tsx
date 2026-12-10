@@ -30,6 +30,7 @@ const VideoPromptTool = lazyNamed(() => import('./video-prompt/VideoPromptTool')
 const VoPromptTool = lazyNamed(() => import('./vo-prompt/VoPromptTool'), 'VoPromptTool');
 const QuoteEventTool = lazyNamed(() => import('./quote-event/QuoteEventTool'), 'QuoteEventTool');
 const QuoteWebTool = lazyNamed(() => import('./quote-web/QuoteWebTool'), 'QuoteWebTool');
+const QuoteEsignTool = lazyNamed(() => import('./quote-esign/QuoteEsignTool'), 'QuoteEsignTool');
 
 function ToolFallback() {
   return (
@@ -130,6 +131,10 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
 
   if (subModule === 'quote-web') {
     return <ToolSuspense><QuoteWebTool /></ToolSuspense>;
+  }
+
+  if (subModule === 'quote-esign') {
+    return <ToolSuspense><QuoteEsignTool /></ToolSuspense>;
   }
 
   const getTitle = () => {

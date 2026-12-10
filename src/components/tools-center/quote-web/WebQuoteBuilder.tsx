@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
-import { ArrowLeft, Eye, Loader2, Printer, Save } from 'lucide-react';
+import { ArrowLeft, Eye, FileSignature, Loader2, Printer, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { AiOutputFeedbackBar } from '@/components/feedback/AiOutputFeedbackBar';
+import { AppLink } from '@/components/AppLink';
 import { Button } from '@/components/ui/button';
 import { invokeContentFunction } from '@/lib/contentApi';
 import { exportWebQuoteDocx } from '@/lib/quoteDocx';
@@ -241,6 +242,17 @@ export function WebQuoteBuilder({
         <span className="text-sm font-semibold text-[#0d1a2d] truncate max-w-[260px]">
           {form.no} · {form.client || '未填客戶'}
         </span>
+        {quote?.id && (
+          <AppLink
+            module="tools-center"
+            subModule="quote-esign"
+            query={`open=web:${quote.id}`}
+            className="inline-flex items-center gap-1 text-[12px] font-medium text-emerald-700 no-underline hover:underline"
+          >
+            <FileSignature className="w-3.5 h-3.5" />
+            在簽署台打開
+          </AppLink>
+        )}
         <div className="flex-1" />
         <Button variant="outline" onClick={() => setShowA4(true)}>
           <Eye className="w-4 h-4 mr-1" />預覽
