@@ -38,11 +38,24 @@ import {
 } from "../../../src/lib/storyboardPrompt.ts";
 
 export const VIDEO_PROMPT_FEATURE = "video-prompt-writer";
-export const TOTAL_BUDGET_MS = 110_000;
+/**
+ * Grok 優先：第一棒固定 75 秒，確保長分鏡不會被自己的 50 秒上限切斷。
+ * Grok 實測 44–47 秒（含一次修復），DeepSeek（reasoning model）實測 40–55 秒。
+ * 總預算 140 秒仍在 Edge 牆鐘 150 秒內，且留夠時間讓 DeepSeek 接手。
+ */
+export const TOTAL_BUDGET_MS = 140_000;
 const MIN_CALL_MS = 8_000;
-const MAX_CALL_MS = 50_000;
-const MAX_OUTPUT_TOKENS = 8_192;
-const REWRITE_OUTPUT_TOKENS = 1_500;
+/** 供應商瞬時 5xx 後，剩餘時間仍有這麼多才值得原地再打一次。 */
+const UPSTREAM_RETRY_MIN_MS = 20_000;
+/** 每個供應商的單次上限。DeepSeek 是 reasoning model，需要比 Gemini 更長時間。 */
+const PROVIDER_TIMEOUT_MS: Record<"deepseek" | "grok" | "gemini", number> = {
+  grok: 75_000,
+  deepseek: 85_000,
+  gemini: 50_000,
+};
+/** DeepSeek 的 reasoning tokens 也算在 max_tokens 內；8k 會讓長分鏡沒有正文。 */
+const MAX_OUTPUT_TOKENS = 16_384;
+const REWRITE_OUTPUT_TOKENS = 4_096;
 
 type PromptOperation = "shots" | "vo" | "storyboard" | "storyboard_shot_rewrite";
 
@@ -57,8 +70,8 @@ const NO_REPAIR = new Set([
   "invalid_input",
 ]);
 
-/** 三個影片工具共用同一條備援鏈：Grok → Gemini → DeepSeek。 */
-export const PROMPT_PROVIDER_ORDER = ["grok", "gemini", "deepseek"] as const;
+/** 三個影片工具共用同一條備援鏈：Grok → DeepSeek（OpenCode Go）→ Gemini。 */
+export const PROMPT_PROVIDER_ORDER = ["grok", "deepseek", "gemini"] as const;
 
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -287,13 +300,17 @@ async function runJob(options: {
   for (const provider of providers) {
     let userPrompt = messages.user;
     let repaired = false;
+    let retriedUpstream = false;
     while (true) {
       const remaining = options.deadline - options.now();
       if (remaining < MIN_CALL_MS) {
         failures.push({ code: "timeout", message: "生成時間不足，請重試。" });
         break;
       }
-      const timeoutMs = Math.min(MAX_CALL_MS, Math.max(MIN_CALL_MS, remaining - 1_000));
+      const timeoutMs = Math.min(
+        PROVIDER_TIMEOUT_MS[provider],
+        Math.max(MIN_CALL_MS, remaining - 1_000),
+      );
       let raw: LlmRaw;
       try {
         raw = await options.deps.callModel({
@@ -308,6 +325,22 @@ async function runJob(options: {
         });
       } catch (error) {
         const failure = readFailure(error);
+        // xAI 的 500「Internal error during token generation」是瞬時故障：同一個 prompt
+        // 立刻再打一次多數會成功，比整條請求失敗好；只在時間還夠時做一次。
+        if (
+          failure.code === "upstream_error" &&
+          !retriedUpstream &&
+          options.deadline - options.now() >= UPSTREAM_RETRY_MIN_MS
+        ) {
+          retriedUpstream = true;
+          console.warn(JSON.stringify({
+            event: "video_prompt.upstream_retry",
+            operation: options.operation,
+            provider,
+            message: failure.message.slice(0, 180),
+          }));
+          continue;
+        }
         if (canRepair(failure.code) && !repaired) {
           repaired = true;
           userPrompt = repairPrompt(options.operation, messages.user, failure.message);

@@ -38,7 +38,8 @@ export class VideoPromptRequestError extends Error {
   }
 }
 
-const CLIENT_TIMEOUT_MS = 135_000;
+/** Edge 內部預算是 140 秒；客戶端要等它先收尾，否則會先 abort 掉正常的長分鏡生成。 */
+const CLIENT_TIMEOUT_MS = 155_000;
 
 /** 帳務／金鑰類錯誤重試同一條路徑不會成功，結果頁不應再給「再試一次」。 */
 export function isNonRetryableAiError(code: string): boolean {

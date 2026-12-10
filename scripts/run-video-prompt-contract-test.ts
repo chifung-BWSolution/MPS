@@ -14,6 +14,8 @@ import {
 } from '../src/lib/storyboardPrompt.ts';
 import { revalidateVoResult, segmentVoSource } from '../src/lib/voPrompt.ts';
 import {
+  PROMPT_PROVIDER_ORDER,
+  TOTAL_BUDGET_MS,
   VIDEO_PROMPT_FEATURE,
   decideAccess,
   handleVideoPromptRequest,
@@ -283,11 +285,11 @@ assert.equal(truncatedResult.payload.ok, false);
 assert.equal(truncatedResult.payload.data, undefined);
 assert.deepEqual(truncated.calls.map((call) => call.provider), ['grok']);
 
-// Grok 429／逾時／5xx 自動改叫 Gemini，成功就採用備援結果
-for (const code of ['rate_limited', 'timeout', 'upstream_error'] as const) {
+// Grok 429／逾時 直接改叫 Gemini，成功就採用備援結果
+for (const code of ['rate_limited', 'timeout'] as const) {
   const flow = scripted([
     () => {
-      throw new PromptModelError(code, code === 'upstream_error' ? 'Grok 回應 502' : code);
+      throw new PromptModelError(code, code);
     },
     () => success(voRaw(), 'gemini-4-hydrogen'),
   ]);
@@ -300,10 +302,58 @@ for (const code of ['rate_limited', 'timeout', 'upstream_error'] as const) {
   assert.deepEqual(flow.calls.map((call) => call.provider), ['grok', 'gemini']);
 }
 
-// Gemini 帳務／金鑰失效 → 第三棒 DeepSeek 接手；三個工具共用同一條鏈
+// 供應商瞬時 5xx：先原地重試同一個供應商一次，成功就唔會浪費整條請求
+const upstreamRetry = scripted([
+  () => { throw new PromptModelError('upstream_error', 'Grok 回應 500：Internal error during token generation'); },
+  () => success(voRaw(), 'grok-4.5'),
+]);
+const upstreamRetried = await run({ authorize: allow, configured: both, callModel: upstreamRetry.callModel }, {
+  operation: 'vo',
+  input: { source: VO_SOURCE },
+});
+assert.equal(upstreamRetried.payload.ok, true);
+assert.equal((upstreamRetried.payload.data as { provider?: string }).provider, 'grok');
+assert.deepEqual(upstreamRetry.calls.map((call) => call.provider), ['grok', 'grok']);
+
+// 同一個供應商連續兩次 5xx 才換下一個
+const upstreamTwice = scripted([
+  () => { throw new PromptModelError('upstream_error', 'Grok 回應 500'); },
+  () => { throw new PromptModelError('upstream_error', 'Grok 回應 500'); },
+  () => success(voRaw(), 'gemini-4-hydrogen'),
+]);
+const upstreamTwiceResult = await run({ authorize: allow, configured: both, callModel: upstreamTwice.callModel }, {
+  operation: 'vo',
+  input: { source: VO_SOURCE },
+});
+assert.equal(upstreamTwiceResult.payload.ok, true);
+assert.equal((upstreamTwiceResult.payload.data as { provider?: string }).provider, 'gemini');
+assert.deepEqual(upstreamTwice.calls.map((call) => call.provider), ['grok', 'grok', 'gemini']);
+
+// Grok 是第一棒：成功就唔會再叫 DeepSeek／Gemini；三個工具共用同一條鏈
+assert.equal(PROMPT_PROVIDER_ORDER[0], 'grok');
+// reasoning tokens 也計入 max_tokens；總預算要夠第一棒跑完再留時間接手。
+assert.equal(TOTAL_BUDGET_MS, 140_000);
+const grokFirst = scripted([
+  () => success(voRaw(), 'grok-4.5'),
+]);
+const grokFirstResult = await run({
+  authorize: allow,
+  configured: allThree,
+  callModel: grokFirst.callModel,
+}, {
+  operation: 'vo',
+  input: { source: VO_SOURCE },
+});
+assert.equal(grokFirstResult.status, 200);
+assert.equal((grokFirstResult.payload.data as { provider?: string }).provider, 'grok');
+assert.deepEqual(grokFirst.calls.map((call) => call.provider), ['grok']);
+assert.equal(grokFirst.calls[0].maxOutputTokens, 16_384);
+// Grok 優先：第一棒要有 75 秒，長分鏡不會被自己的上限切斷。
+assert.equal(grokFirst.calls[0].timeoutMs, 75_000);
+
+// Grok 帳務失效 → DeepSeek 接手；失效的供應商會被標記冷卻
 const billingFallback = scripted([
-  () => { throw new PromptModelError('rate_limited', 'Grok 429'); },
-  () => { throw new PromptModelError('billing_required', 'Gemini 預付額度已用盡（402）'); },
+  () => { throw new PromptModelError('billing_required', 'Grok 402'); },
   () => success(voRaw(), 'deepseek-v4.1-flash'),
 ]);
 const markedProviders: string[] = [];
@@ -318,8 +368,8 @@ const billingFellBack = await run({
 });
 assert.equal(billingFellBack.status, 200);
 assert.equal((billingFellBack.payload.data as { provider?: string }).provider, 'deepseek');
-assert.deepEqual(billingFallback.calls.map((call) => call.provider), ['grok', 'gemini', 'deepseek']);
-assert.deepEqual(markedProviders, ['gemini']);
+assert.deepEqual(billingFallback.calls.map((call) => call.provider), ['grok', 'deepseek']);
+assert.deepEqual(markedProviders, ['grok']);
 // 前端 revalidate 也要接受 deepseek，否則生成成功卻被當成壞回應。
 assert.equal(revalidateVoResult(billingFellBack.payload.data, { source: VO_SOURCE }).provider, 'deepseek');
 
@@ -358,8 +408,8 @@ assert.equal(cooledCalls, 0);
 // 全部都是帳務／金鑰問題：回 402 billing_required，不給「再試一次」的假希望
 const allBilling = scripted([
   () => { throw new PromptModelError('auth_invalid', 'Grok API key 無效'); },
-  () => { throw new PromptModelError('billing_required', 'Gemini 402'); },
   () => { throw new PromptModelError('billing_required', 'DeepSeek 402'); },
+  () => { throw new PromptModelError('billing_required', 'Gemini 402'); },
 ]);
 const allBillingResult = await run({
   authorize: allow,
@@ -369,6 +419,7 @@ const allBillingResult = await run({
 assert.equal(allBillingResult.status, 402);
 assert.equal(allBillingResult.payload.code, 'billing_required');
 assert.equal(allBillingResult.payload.data, undefined);
+assert.deepEqual(allBilling.calls.map((call) => call.provider), ['grok', 'deepseek', 'gemini']);
 assert.match(allBillingResult.payload.error || '', /402|失效/);
 
 // 全部失敗：具體錯誤，沒有假結果
@@ -398,6 +449,7 @@ assert.equal(timedOutResult.payload.data, undefined);
 
 const upstream = scripted([
   () => { throw new PromptModelError('upstream_error', 'Gemini 回應 502'); },
+  () => { throw new PromptModelError('upstream_error', 'Gemini 回應 502'); },
 ]);
 const upstreamResult = await run({ authorize: allow, configured: geminiOnly, callModel: upstream.callModel }, {
   operation: 'shots',
@@ -406,6 +458,7 @@ const upstreamResult = await run({ authorize: allow, configured: geminiOnly, cal
 assert.equal(upstreamResult.status, 502);
 assert.equal(upstreamResult.payload.code, 'upstream_error');
 assert.match(upstreamResult.payload.error || '', /502/);
+assert.deepEqual(upstream.calls.map((call) => call.provider), ['gemini', 'gemini']);
 
 const badBoth = scripted([
   () => ({ rawText: 'nope', finishReason: 'stop', model: 'gemini-4-hydrogen' }),
@@ -596,7 +649,7 @@ const rewriteResult = await run({ authorize: allow, configured: both, callModel:
   input: rewriteInput(),
 });
 assert.equal(rewriteResult.status, 200);
-assert.equal(rewriteOk.calls[0].maxOutputTokens, 1_500);
+assert.equal(rewriteOk.calls[0].maxOutputTokens, 4_096);
 assert.equal(rewriteOk.calls[0].operation, 'storyboard_shot_rewrite');
 assert.match(String((rewriteResult.payload.data as { visualDescription?: string }).visualDescription), /門縫/);
 assert.equal((rewriteResult.payload.data as { durationSeconds?: number }).durationSeconds, undefined);
