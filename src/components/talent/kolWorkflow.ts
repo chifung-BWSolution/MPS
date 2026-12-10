@@ -44,6 +44,78 @@ export function categoryBadgeLabel(
   return CATEGORY_LABELS[cat] ?? CATEGORY_LABELS.other;
 }
 
+// ---------------------------------------------------------------------
+// 現代版面的「全部KOL」藥丸篩選
+// ---------------------------------------------------------------------
+//
+// 側欄不再有 美食／美容／新美容 三個入口；改成一個「全部KOL」＋三組藥丸，
+// 每組只表達一個維度（類型／來源／狀態），組內多選＝OR、跨組＝AND。
+// 舊的四個 workflowView 保留給「經典」版面，行為完全不變。
+
+/** 藥丸可選的類型；空選＝不限。'both' 的人會同時落在美食與美容之下。 */
+export const KOL_PILL_CATEGORY_OPTIONS: KolPrimaryCategory[] = ['food', 'beauty', 'other'];
+
+/** 藥丸可選的生命週期狀態；空選＝不限。 */
+export const KOL_PILL_STATUS_OPTIONS: KolLifecycleStatus[] = [
+  'unprocessed',
+  'shortlist',
+  'meeting',
+  'cooperated',
+  'star',
+];
+
+export interface KolPillFilters {
+  /** 空陣列 = 不限類型（多選，組內 OR）。 */
+  categories: KolPrimaryCategory[];
+  /** true = 只看新美容（source_system = beauty18）。 */
+  newBeautyOnly: boolean;
+  /** 空陣列 = 不限狀態（多選，組內 OR）；預設只看未處理。 */
+  statuses: KolLifecycleStatus[];
+}
+
+/** 進入現代「全部KOL」的預設：不限類型、不限來源、只看未處理。 */
+export const DEFAULT_KOL_PILL_FILTERS: KolPillFilters = {
+  categories: [],
+  newBeautyOnly: false,
+  statuses: ['unprocessed'],
+};
+
+/** 現代「全部KOL」的頁頭說明：含新美容，且預設只顯示未處理。 */
+export const MODERN_ALL_VIEW_DESCRIPTION =
+  '全量 KOL 資料庫，含新美容（beauty18）申請；預設只顯示未處理，可點藥丸放寬。';
+
+export const NEW_BEAUTY_SOURCE_LABEL = '新美容';
+
+/**
+ * 藥丸篩選的比對。與 `matchesWorkflowView` 的分別：這裡不綁定視圖語意，
+ * 三個維度各自獨立，而且「全部」真的是全部（含新美容）。
+ */
+export function matchesKolPillFilters(
+  row: KolWorkflowRowWithSource,
+  filters: KolPillFilters
+): boolean {
+  const cat = (row.primary_category || 'other') as KolPrimaryCategory;
+  const status = (row.lifecycle_status || 'unprocessed') as KolLifecycleStatus;
+
+  if (filters.categories.length > 0) {
+    const hit = filters.categories.some((selected) => {
+      if (selected === cat) return true;
+      // 「美食+美容」的人同時算美食也算美容，沿用舊分類頁的歸類方式。
+      if (cat === 'both' && (selected === 'food' || selected === 'beauty')) return true;
+      return false;
+    });
+    if (!hit) return false;
+  }
+
+  if (filters.newBeautyOnly && row.source_system !== 'beauty18') return false;
+
+  if (filters.statuses.length > 0 && !filters.statuses.includes(status)) {
+    return false;
+  }
+
+  return true;
+}
+
 export const VIEW_META: Record<
   KolWorkflowView,
   { title: string; description: string }

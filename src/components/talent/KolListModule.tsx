@@ -48,10 +48,18 @@ import {
   buildLifecyclePatch,
   CATEGORY_LABELS,
   categoryBadgeLabel,
+  DEFAULT_KOL_PILL_FILTERS,
+  KOL_PILL_CATEGORY_OPTIONS,
+  KOL_PILL_STATUS_OPTIONS,
   LIFECYCLE_LABELS,
+  matchesKolPillFilters,
   matchesWorkflowView,
+  MODERN_ALL_VIEW_DESCRIPTION,
+  NEW_BEAUTY_SOURCE_LABEL,
   VIEW_META,
   WORKFLOW_ACTION_LABELS,
+  type KolPillFilters,
+  type KolPrimaryCategory,
   type KolWorkflowView,
 } from '@/components/talent/kolWorkflow';
 import { KolDetailExtras, KolCooperationHistory } from '@/components/talent/KolDetailExtras';
@@ -59,6 +67,7 @@ import { KolCooperationForm } from '@/components/talent/KolCooperationForm';
 import { formatSupabaseError } from '@/components/talent/kolCooperation';
 import { starUpgradeWarning } from '@/components/talent/kolRating';
 import { useAuth } from '@/context/AuthContext';
+import { useApp } from '@/context/AppContext';
 
 // =====================================================================
 // Types
@@ -443,6 +452,7 @@ function KolCard({
   onClick,
   workflowView = 'all',
   showWorkflowBadge = false,
+  showSourceBadge = false,
   selected = false,
   onToggleSelect,
 }: {
@@ -450,6 +460,7 @@ function KolCard({
   onClick: () => void;
   workflowView?: KolWorkflowView;
   showWorkflowBadge?: boolean;
+  showSourceBadge?: boolean;
   selected?: boolean;
   onToggleSelect?: () => void;
 }) {
@@ -507,6 +518,11 @@ function KolCard({
           {showWorkflowBadge && status !== 'unprocessed' && (
             <span className="absolute bottom-1 left-1 px-1 py-0.5 rounded bg-slate-900/75 text-white text-[9px] leading-none">
               {statusLabel}
+            </span>
+          )}
+          {showSourceBadge && row.source_system === 'beauty18' && (
+            <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-teal-600/90 text-white text-[9px] leading-none">
+              {NEW_BEAUTY_SOURCE_LABEL}
             </span>
           )}
         </div>
@@ -767,11 +783,114 @@ function LinkValue({ href, children }: { href: string | null; children: ReactNod
 }
 
 // =====================================================================
+// 現代版面：藥丸篩選（類型 / 來源 / 狀態）
+// =====================================================================
+
+/** 一組藥丸＝一個維度；組內多選 OR，未選任何一顆＝不限。 */
+function PillGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <span className="shrink-0 text-[10.5px] font-bold tracking-wide text-slate-400">
+        {label}
+      </span>
+      <div className="m-chips">{children}</div>
+    </div>
+  );
+}
+
+function toggleIn<T>(list: T[], value: T): T[] {
+  return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
+}
+
+function KolPillFiltersBar({
+  filters,
+  onChange,
+  onReset,
+}: {
+  filters: KolPillFilters;
+  onChange: (next: KolPillFilters) => void;
+  onReset: () => void;
+}) {
+  const isDefault =
+    filters.categories.length === 0 &&
+    !filters.newBeautyOnly &&
+    filters.statuses.length === 1 &&
+    filters.statuses[0] === 'unprocessed';
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+      <PillGroup label="類型">
+        {KOL_PILL_CATEGORY_OPTIONS.map((category) => (
+          <button
+            key={category}
+            type="button"
+            className="m-chip"
+            aria-pressed={filters.categories.includes(category)}
+            onClick={() =>
+              onChange({
+                ...filters,
+                categories: toggleIn<KolPrimaryCategory>(filters.categories, category),
+              })
+            }
+          >
+            {CATEGORY_LABELS[category]}
+          </button>
+        ))}
+      </PillGroup>
+
+      <PillGroup label="來源">
+        <button
+          type="button"
+          className="m-chip"
+          aria-pressed={filters.newBeautyOnly}
+          onClick={() => onChange({ ...filters, newBeautyOnly: !filters.newBeautyOnly })}
+        >
+          {NEW_BEAUTY_SOURCE_LABEL}
+        </button>
+      </PillGroup>
+
+      <PillGroup label="狀態">
+        {KOL_PILL_STATUS_OPTIONS.map((status) => (
+          <button
+            key={status}
+            type="button"
+            className="m-chip"
+            aria-pressed={filters.statuses.includes(status)}
+            onClick={() =>
+              onChange({ ...filters, statuses: toggleIn(filters.statuses, status) })
+            }
+          >
+            {LIFECYCLE_LABELS[status]}
+          </button>
+        ))}
+      </PillGroup>
+
+      <div className="flex items-center gap-2">
+        {!isDefault && (
+          <button
+            type="button"
+            className="m-chip"
+            onClick={onReset}
+            title="回復預設：不限類型、不限來源、只看未處理"
+          >
+            回復預設
+          </button>
+        )}
+        <span className="text-[10px] text-slate-400 whitespace-nowrap">
+          未點亮＝不限（同組可亮多顆）
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// =====================================================================
 // Main module
 // =====================================================================
 
 export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWorkflowView }) {
   const viewMeta = VIEW_META[workflowView];
+  const { layoutTheme } = useApp();
   const { systemUser, user } = useAuth();
   const actorName =
     systemUser?.display_name || user?.email || '同事';
@@ -780,6 +899,9 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState<AdvancedFilters>(emptyFilters);
+  // 現代版面的「全部KOL」用藥丸篩選；經典版面維持原本的四個分類視圖。
+  const [pillFilters, setPillFilters] = useState<KolPillFilters>(DEFAULT_KOL_PILL_FILTERS);
+  const usePills = layoutTheme === 'modern' && workflowView === 'all';
   const [hasPhotoOnly, setHasPhotoOnly] = useState(true);
   const [layoutView, setLayoutView] = useState<ViewMode>('gallery');
   const [page, setPage] = useState(1);
@@ -856,7 +978,11 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
     const igMax = filters.igMax.trim() ? parseInt(filters.igMax, 10) : null;
 
     const list = rows.filter((r) => {
-      if (!matchesWorkflowView(r, workflowView)) return false;
+      if (usePills) {
+        if (!matchesKolPillFilters(r, pillFilters)) return false;
+      } else if (!matchesWorkflowView(r, workflowView)) {
+        return false;
+      }
       if (hasPhotoOnly && !hasPhotoUrl(r)) return false;
       if (q && !(r.name || '').toLowerCase().includes(q)) return false;
       if (filters.ageGroup && r.age_group !== filters.ageGroup) return false;
@@ -891,14 +1017,14 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
     });
 
     return list.sort((a, b) => entryDateSortKey(b) - entryDateSortKey(a));
-  }, [rows, search, filters, hasPhotoOnly, workflowView]);
+  }, [rows, search, filters, hasPhotoOnly, workflowView, usePills, pillFilters]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
 
   useEffect(() => {
     setPage(1);
-  }, [search, filters, hasPhotoOnly, workflowView]);
+  }, [search, filters, hasPhotoOnly, workflowView, pillFilters]);
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
@@ -1141,7 +1267,7 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
           <div>
             <h1 className="text-[32px] font-bold tracking-tight">{viewMeta.title}</h1>
             <p className="text-[14px] text-muted-foreground mt-1">
-              {viewMeta.description}
+              {usePills ? MODERN_ALL_VIEW_DESCRIPTION : viewMeta.description}
               {' · '}
               共 {rows.length} 位 · 本頁符合 {filtered.length} 位
               {filtered.length > 0 && (
@@ -1172,6 +1298,14 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
             </Button>
           </div>
         </div>
+
+        {usePills && (
+          <KolPillFiltersBar
+            filters={pillFilters}
+            onChange={setPillFilters}
+            onReset={() => setPillFilters(DEFAULT_KOL_PILL_FILTERS)}
+          />
+        )}
 
         {/* 固定兩行：每欄均分寬度，不 wrap 到第三行 */}
         <div className="space-y-1.5">
@@ -1326,6 +1460,10 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
                 setSearch('');
                 setFilters(emptyFilters());
                 setHasPhotoOnly(true);
+                // 「清除」＝把所有條件歸零：連藥丸也不點亮（狀態也一併放寬）。
+                if (usePills) {
+                  setPillFilters({ categories: [], newBeautyOnly: false, statuses: [] });
+                }
               }}
             >
               清除
@@ -1384,6 +1522,11 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
         <div className="flex flex-col items-center justify-center py-20 text-slate-500 gap-2">
           <UserRound size={28} className="opacity-50" />
           <p className="text-[14px]">沒有符合條件的 KOL</p>
+          {usePills && (
+            <p className="text-[12px] text-slate-400">
+              試試放寬「狀態」藥丸，或取消下方的「有照片」。
+            </p>
+          )}
         </div>
       ) : (
         <>
@@ -1395,6 +1538,7 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
                   row={row}
                   workflowView={workflowView}
                   showWorkflowBadge={workflowView === 'all'}
+                  showSourceBadge={usePills}
                   selected={selectedIds.has(row.id)}
                   onToggleSelect={() => {
                     setSelectedIds((prev) => {
@@ -1414,6 +1558,12 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
                 <thead className="bg-slate-50 text-slate-600">
                   <tr>
                     <th className="text-left font-medium px-3 py-2">姓名</th>
+                    {usePills && (
+                      <>
+                        <th className="text-left font-medium px-3 py-2">類型</th>
+                        <th className="text-left font-medium px-3 py-2">來源</th>
+                      </>
+                    )}
                     <th className="text-left font-medium px-3 py-2">性別</th>
                     <th className="text-left font-medium px-3 py-2">年齡層</th>
                     <th className="text-left font-medium px-3 py-2">電話</th>
@@ -1431,6 +1581,22 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
                       onClick={() => openDetail(row)}
                     >
                       <td className="px-3 py-2 font-medium">{row.name || '—'}</td>
+                      {usePills && (
+                        <>
+                          <td className="px-3 py-2 text-slate-600">
+                            {categoryBadgeLabel(row.primary_category, workflowView)}
+                          </td>
+                          <td className="px-3 py-2">
+                            {row.source_system === 'beauty18' ? (
+                              <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[11px] font-medium text-teal-700">
+                                {NEW_BEAUTY_SOURCE_LABEL}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                        </>
+                      )}
                       <td className="px-3 py-2 text-slate-600">{genderLabel(row.salutation)}</td>
                       <td className="px-3 py-2 text-slate-600">{row.age_group || '—'}</td>
                       <td className="px-3 py-2 text-slate-600">{row.phone || '—'}</td>
