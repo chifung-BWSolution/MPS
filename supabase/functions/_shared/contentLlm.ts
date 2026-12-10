@@ -373,9 +373,11 @@ export async function generateArticleWithLlm(
       const remaining = budgetMs - (Date.now() - startedAt);
       if (remaining < 8_000) break;
       // 欠費的 Grok 盡快失敗，把剩餘時間留給 Gemini。
+      // Grok 4.5 是 reasoning model：實測同一篇 800–1200 字文章要 30 秒以上。
+      // 舊的 8 秒上限會讓它每次都在出文前被自己中止。
       const timeoutMs = provider === "gemini"
         ? Math.min(45_000, remaining)
-        : Math.min(8_000, remaining);
+        : Math.min(60_000, remaining);
       const attemptPrompt = lengthHint ? `${prompt}\n\n${lengthHint}` : prompt;
       try {
         const result = provider === "grok"
@@ -436,7 +438,8 @@ export async function askTextLlmJson(
   for (const provider of steps) {
     const remaining = budgetMs - (Date.now() - startedAt);
     if (remaining < 6_000) break;
-    const attemptMs = Math.min(provider === "gemini" ? 20_000 : 12_000, remaining);
+    // Grok 要先思考再出 JSON，12 秒不足以完成一次短 JSON；給它 45 秒。
+    const attemptMs = Math.min(provider === "gemini" ? 20_000 : 45_000, remaining);
     try {
       const result = provider === "grok"
         ? await callGrokJson(prompt, attemptMs)

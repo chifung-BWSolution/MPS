@@ -92,6 +92,12 @@ export async function fetchWithAiUsage(url: string, init: RequestInit, call: AiC
   try {
     response = await fetch(url, init);
   } catch (error) {
+    const detail = error instanceof Error ? error : new Error(String(error));
+    // AbortError 是呼叫端 timeout，不是網路斷線；分開寫 console 才查得到。
+    const aborted = detail.name === "AbortError";
+    console.warn(
+      `[ai-usage] ${call.provider} ${call.model} ${aborted ? "aborted (timeout)" : "network_error"}：${detail.message}`,
+    );
     await persistInBackground(storeUsage(call, createdAt, "network_error"));
     throw error;
   }

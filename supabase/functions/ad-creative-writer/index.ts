@@ -32,9 +32,11 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-const TOTAL_BUDGET_MS = 110_000;
+const TOTAL_BUDGET_MS = 120_000;
 const MIN_CALL_MS = 8_000;
 const MAX_CALL_MS = 50_000;
+/** Grok 實測 40 秒以上，必須有自己的上限，不能沿用 Gemini 的短線。 */
+const MAX_GROK_MS = 60_000;
 const RETRY_MIN_REMAINING_MS = 18_000;
 const MAX_RETRY_MS = 25_000;
 const MAX_OUTPUT_TOKENS = 8_192;
@@ -347,9 +349,11 @@ async function attemptProvider(options: AttemptOptions): Promise<ProviderResult>
     }
 
     const isRetry = attempt > 0;
-    const firstCallCap = provider === "gemini" ? MAX_CALL_MS : 15_000;
+    // Grok 4.5 是 reasoning model：實測一次廣告切角矩陣要 40 秒以上，舊的 15 秒上限
+    // 等於每次都自己中止。重試同樣是一次完整生成，所以兩者共用同一個上限。
+    const callCap = provider === "gemini" ? MAX_CALL_MS : MAX_GROK_MS;
     const timeoutMs = Math.min(
-      isRetry ? MAX_RETRY_MS : firstCallCap,
+      isRetry ? Math.max(callCap, MAX_RETRY_MS) : callCap,
       Math.max(MIN_CALL_MS, remaining - 3_000),
     );
 
