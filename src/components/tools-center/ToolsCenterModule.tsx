@@ -4,16 +4,14 @@ import { PageHero } from '@/components/layout/modern/PageHero';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings } from '@/lib/permissions';
 import { ArrowLeft, Loader2 } from 'lucide-react';
-import {
-  filmPromptKindForSubModule,
-  filmPromptRouteConfig,
-  isFilmPromptResultView,
-} from '@/lib/filmPromptRoute';
+import { filmPromptKindForSubModule } from '@/lib/filmPromptRoute';
 import { CROSSPOST_BASE_HASH, isCrosspostResultView } from '@/lib/crosspostRoute';
 import { isToolsCenterCategoryId } from '@/lib/toolsCenterCatalog';
 import { lazyNamed } from '@/lib/lazyNamed';
+import { useWindowHash } from '@/hooks/useWindowHash';
 import { ToolHeaderActionsContext } from './ToolHeaderActions';
 import { ToolsCenterCatalog } from './ToolsCenterCatalog';
+import { FilmPromptToolPage } from './film-prompt/FilmPromptToolPage';
 
 const ToolsModule = lazyNamed(() => import('@/components/tools/ToolsModule'), 'ToolsModule');
 const TrainingModule = lazyNamed(() => import('@/components/training/TrainingModule'), 'TrainingModule');
@@ -26,9 +24,6 @@ const ContentAutomationCenter = lazyNamed(() => import('./content/ContentAutomat
 const SeoRadarTool = lazyNamed(() => import('./seo-radar/SeoRadarTool'), 'SeoRadarTool');
 const HotspotRadarTool = lazyNamed(() => import('./hotspot-radar/HotspotRadarTool'), 'HotspotRadarTool');
 const CopyStudioTool = lazyNamed(() => import('./copy-studio/CopyStudioTool'), 'CopyStudioTool');
-const StoryboardPromptTool = lazyNamed(() => import('./storyboard-prompt/StoryboardPromptTool'), 'StoryboardPromptTool');
-const VideoPromptTool = lazyNamed(() => import('./video-prompt/VideoPromptTool'), 'VideoPromptTool');
-const VoPromptTool = lazyNamed(() => import('./vo-prompt/VoPromptTool'), 'VoPromptTool');
 const QuoteEventTool = lazyNamed(() => import('./quote-event/QuoteEventTool'), 'QuoteEventTool');
 const QuoteWebTool = lazyNamed(() => import('./quote-web/QuoteWebTool'), 'QuoteWebTool');
 const QuoteEsignTool = lazyNamed(() => import('./quote-esign/QuoteEsignTool'), 'QuoteEsignTool');
@@ -61,33 +56,16 @@ function AdminOnlySocialAutomation() {
   return <ContentAutomationCenter />;
 }
 
-/** 結果頁會收起大標題，所以要跟著 hash（`?result=`）重新渲染。 */
-function useCurrentHash(): string {
-  const [hash, setHash] = useState(() => (typeof window === 'undefined' ? '' : window.location.hash));
-  useEffect(() => {
-    const sync = () => setHash(window.location.hash);
-    sync();
-    window.addEventListener('hashchange', sync);
-    return () => window.removeEventListener('hashchange', sync);
-  }, []);
-  return hash;
-}
-
 export function ToolsCenterModule({ subModule }: { subModule?: string }) {
   const { layoutTheme } = useApp();
   const [headerActionsEl, setHeaderActionsEl] = useState<HTMLDivElement | null>(null);
-  const hash = useCurrentHash();
-  // 有獨立結果頁的工具（分鏡／聲演／跨平台）收起大標題，把「返回編輯」放到左上角。
-  const resultView = isFilmPromptResultView(subModule, hash)
-    || (subModule === 'crosspost' && isCrosspostResultView(hash));
+  const hash = useWindowHash();
+  // 分鏡／聲演工具由共用頁面元件負責（工具中心與影片製作同一份實作）。
+  const filmPromptKind = filmPromptKindForSubModule(subModule);
+  // 跨平台一稿多發也有獨立結果頁，同樣收起大標題，把「返回編輯」放到左上角。
+  const resultView = subModule === 'crosspost' && isCrosspostResultView(hash);
 
-  const resultBackHash = (() => {
-    if (!resultView) return null;
-    const kind = filmPromptKindForSubModule(subModule);
-    if (kind) return filmPromptRouteConfig(kind).baseHash;
-    if (subModule === 'crosspost') return CROSSPOST_BASE_HASH;
-    return null;
-  })();
+  const resultBackHash = resultView ? CROSSPOST_BASE_HASH : null;
 
   const backToCompose = () => {
     if (!resultBackHash || typeof window === 'undefined') return;
@@ -105,6 +83,10 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
   const catalogCategoryId = isToolsCenterCategoryId(subModule) ? subModule : undefined;
   if (!subModule || subModule === 'home' || catalogCategoryId) {
     return <ToolsCenterCatalog categoryId={catalogCategoryId} />;
+  }
+
+  if (filmPromptKind) {
+    return <FilmPromptToolPage kind={filmPromptKind} hostModule="tools-center" kicker="工具中心" />;
   }
 
   if (subModule === 'social-automation') {
@@ -149,9 +131,6 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
       case 'ai-caption': return { title: 'AI 圖片說明生成', subtitle: '上傳圖片，自動生成 Alt Text、標題及 SEO 描述。' };
       case 'tone-rewrite': return { title: 'AI文案工坊', subtitle: '兩個子工具：文案多角度轉寫（廣告切角 A/B 矩陣）與語氣校對改寫（港式）；先把賣點轉成多角度版本，再把文字改對。' };
       case 'prompt-library': return { title: 'Prompt 資料庫', subtitle: '儲存、分類及重用 AI 提示詞，支持標籤及公開/私人設定。' };
-      case 'script-storyboard': return { title: '腳本分鏡生成', subtitle: '把一段靈感展開成可修改的港式分鏡，確認後直接帶去分鏡提示詞。只生成分鏡文字，不生成影片。' };
-      case 'ai-video-prompt': return { title: '分鏡提示詞生成', subtitle: '把腳本拆成有序鏡頭，輸出可貼到影片模型（兼容 Higgsfield）的完整與精簡英文提示詞，並附繁體中文摘要與品質檢查。只生成提示詞，不生成影片。' };
-      case 'cantonese-vo-prompt': return { title: '聲演提示詞生成', subtitle: '為單人廣東話旁白加上 ElevenLabs Eleven v3 聲演標籤，原句保持不變。只生成提示詞，不生成音檔；標籤效果需在平台實測。' };
       case 'templates': return { title: '模板庫', subtitle: '管理報價模板、eDM 模板及工作範本。' };
       case 'training-modules': return { title: '培訓模組', subtitle: '推薦資源、分類篩選及角色對應培訓內容。' };
       case 'training-progress': return { title: '培訓進度追蹤', subtitle: '查看個人培訓進度、完成率及分數記錄。' };
@@ -175,12 +154,6 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
         return <CopyStudioTool />;
       case 'prompt-library':
         return <PromptLibrary />;
-      case 'script-storyboard':
-        return <StoryboardPromptTool />;
-      case 'ai-video-prompt':
-        return <VideoPromptTool />;
-      case 'cantonese-vo-prompt':
-        return <VoPromptTool />;
       case 'templates':
         return <ToolsModule subModule="templates" />;
       case 'training-modules':

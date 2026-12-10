@@ -145,6 +145,13 @@ export function resolveRoute(module: string, sub?: string): { module: string; su
       return { module: 'settings', subModule: legacySettingsSub };
     }
   }
+  // 影片製作的原「AI 創作工具」直達捷徑：舊書籤改落在同一模塊內的原地頁面。
+  if (module === 'video' && (sub === 'link-script-storyboard' || sub === 'link-ai-video-prompt')) {
+    return {
+      module: 'video',
+      subModule: sub === 'link-script-storyboard' ? 'script-storyboard' : 'ai-video-prompt',
+    };
+  }
   // Removed: 待跟進項目 was a mock-only website page
   if (module === 'website' && sub === 'pending') {
     return { module: 'website', subModule: resolveSubModule('website', 'list') };
@@ -321,18 +328,10 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'review', label: '影片審核', section: '製作流程' },
       { id: 'publish', label: '影片發佈', section: '製作流程' },
       { id: 'bwa-projects', label: 'BWA 項目', section: '製作流程', hidden: true },
-      {
-        id: 'link-script-storyboard',
-        label: '腳本分鏡生成',
-        section: 'AI 創作工具',
-        linkTo: { module: 'tools-center', subModule: 'script-storyboard' },
-      },
-      {
-        id: 'link-ai-video-prompt',
-        label: '分鏡提示詞生成',
-        section: 'AI 創作工具',
-        linkTo: { module: 'tools-center', subModule: 'ai-video-prompt' },
-      },
+      // 這兩個 AI 工具在影片製作原地打開（同一份元件、同一組 id），
+      // 工具中心仍保留同樣的入口；確認分鏡帶去下一步也留在影片製作內。
+      { id: 'script-storyboard', label: '腳本分鏡生成', section: 'AI 創作工具' },
+      { id: 'ai-video-prompt', label: '分鏡提示詞生成', section: 'AI 創作工具' },
       {
         id: 'link-cantonese-vo-prompt',
         label: '聲演提示詞生成',

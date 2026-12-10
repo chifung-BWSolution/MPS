@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 
 import { ModelUsagePill } from '@/components/tools-center/ModelUsagePill';
 import { ToolHeaderActions } from '@/components/tools-center/ToolHeaderActions';
+import { useToolHost } from '@/components/tools-center/ToolHostContext';
 import { FilmPromptHistoryView } from '@/components/tools-center/film-prompt/FilmPromptHistoryView';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -61,6 +62,7 @@ function snapshotOf(result: StoryboardResult): string {
 
 export function StoryboardPromptTool() {
   const { user, navigateTo } = useApp();
+  const { module: hostModule } = useToolHost();
   const history = useFilmPromptHistory('storyboard');
   const [route, navigateRoute] = useFilmPromptRoute('storyboard');
   const [mode, setMode] = useState<'compose' | 'history'>('compose');
@@ -316,7 +318,8 @@ export function StoryboardPromptTool() {
       });
     }
     if (!copied) toast.message('未能自動寫入剪貼簿，已直接為你帶入下一步表單');
-    navigateTo('tools-center', 'ai-video-prompt');
+    // 從哪個模塊進來就留在哪裡：工具中心 → 工具中心，影片製作 → 影片製作。
+    navigateTo(hostModule, 'ai-video-prompt');
   };
 
   const modelUsage = useMemo(() => {

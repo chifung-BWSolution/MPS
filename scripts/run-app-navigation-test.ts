@@ -88,13 +88,19 @@ assert.match(appContext, /applyLocationHash/);
 const videoBlock = appContext.slice(appContext.indexOf("id: 'video'"), appContext.indexOf("id: 'talent'"));
 const videoIds = [...videoBlock.matchAll(/id: '([^']+)'/g)].map((match) => match[1]);
 assert.equal(new Set(videoIds).size, videoIds.length, '影片製作側欄 id 不可重複');
-for (const id of ['link-script-storyboard', 'link-ai-video-prompt', 'link-cantonese-vo-prompt']) {
+// 腳本分鏡／分鏡提示詞在影片製作原地打開（不再掛 linkTo），聲演提示詞仍是工具中心捷徑。
+for (const id of ['script-storyboard', 'ai-video-prompt', 'link-cantonese-vo-prompt']) {
   assert.ok(videoIds.includes(id), id);
 }
 assert.match(videoBlock, /section: 'AI 創作工具'/);
-assert.match(videoBlock, /linkTo: \{ module: 'tools-center', subModule: 'script-storyboard' \}/);
-assert.match(videoBlock, /linkTo: \{ module: 'tools-center', subModule: 'ai-video-prompt' \}/);
+assert.doesNotMatch(videoBlock, /linkTo: \{ module: 'tools-center', subModule: 'script-storyboard' \}/);
+assert.doesNotMatch(videoBlock, /linkTo: \{ module: 'tools-center', subModule: 'ai-video-prompt' \}/);
 assert.match(videoBlock, /linkTo: \{ module: 'tools-center', subModule: 'cantonese-vo-prompt' \}/);
+
+// 影片製作要把這兩個工具渲染成原地頁面，而且宿主模塊是 video。
+const videoModule = read('src/components/video/VideoModule.tsx');
+assert.match(videoModule, /<FilmPromptToolPage kind="storyboard" hostModule="video"/);
+assert.match(videoModule, /<FilmPromptToolPage kind="video" hostModule="video"/);
 
 const toolsBlock = appContext.slice(appContext.indexOf("id: 'tools-center'"), appContext.indexOf("id: 'finance'"));
 const toolIds = [...toolsBlock.matchAll(/id: '([^']+)'/g)].map((match) => match[1]);

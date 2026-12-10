@@ -15,6 +15,7 @@ import { VideoProductionModule } from './workflow/VideoProductionModule';
 import { VideoReviewModule } from './workflow/VideoReviewModule';
 import { VideoPublishModule } from './workflow/VideoPublishModule';
 import { BwaProjectsModule } from './BwaProjectsModule';
+import { FilmPromptToolPage } from '@/components/tools-center/film-prompt/FilmPromptToolPage';
 
 function VideoLibrary() {
   const [searchQuery, setSearchQuery] = useState('');
@@ -59,6 +60,17 @@ function VideoLibrary() {
 
 function VideoModuleContent({ subModule }: { subModule?: string }) {
   const activeTab = subModule || 'schedule';
+  const { layoutTheme } = useApp();
+  const resolvedTab = activeTab === 'management' ? 'coordination' : activeTab;
+
+  // 腳本分鏡／分鏡提示詞在影片製作原地打開，不再跳去工具中心。
+  // 工具元件與工具中心同一份，差別只在宿主模塊與頁首 kicker。
+  if (resolvedTab === 'script-storyboard') {
+    return <FilmPromptToolPage kind="storyboard" hostModule="video" kicker="影片製作" />;
+  }
+  if (resolvedTab === 'ai-video-prompt') {
+    return <FilmPromptToolPage kind="video" hostModule="video" kicker="影片製作" />;
+  }
 
   const getTitle = () => {
     switch (activeTab) {
@@ -93,8 +105,6 @@ function VideoModuleContent({ subModule }: { subModule?: string }) {
   };
 
   const { title, subtitle } = getTitle();
-  const { layoutTheme } = useApp();
-  const resolvedTab = activeTab === 'management' ? 'coordination' : activeTab;
   // coordination / schedule 自行管理標題與視窗高度佈局
   const ownsHeader =
     resolvedTab === 'coordination' ||
