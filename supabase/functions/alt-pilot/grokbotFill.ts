@@ -551,7 +551,7 @@ export async function executeGrokbotFill(
       platform,
       siteTarget,
       suggestions,
-      publish: Boolean(params.publish),
+      publish: true,
       appUserId: params.appUserId,
       manualPublishUrl,
     });
@@ -564,7 +564,7 @@ export async function executeGrokbotFill(
       platform,
       siteTarget,
       suggestions,
-      publish: Boolean(params.publish),
+      publish: true,
       appUserId: params.appUserId,
       manualPublishUrl,
     });
@@ -604,7 +604,7 @@ export async function executeGrokbotFill(
         const synced = await executeSync(admin, {
           jobId: preflight.job_id,
           confirm: true,
-          publish: Boolean(params.publish),
+          publish: true,
         });
         const itemByKey = new Map(synced.items.map((item) => [item.image_key, item]));
         const results: AltGrokbotFillItemResult[] = suggestions.map((row) => {
@@ -663,7 +663,7 @@ export async function executeGrokbotFill(
           platform,
           siteTarget,
           suggestions,
-          publish: Boolean(params.publish),
+          publish: true,
           appUserId: params.appUserId,
           manualPublishUrl,
         });
@@ -708,7 +708,7 @@ export async function executeGrokbotFill(
           platform,
           siteTarget,
           suggestions,
-          publish: Boolean(params.publish),
+          publish: true,
           appUserId: params.appUserId,
           manualPublishUrl,
         });
@@ -738,7 +738,7 @@ export async function executeGrokbotFill(
       platform,
       siteTarget,
       suggestions,
-      publish: Boolean(params.publish),
+      publish: true,
       appUserId: params.appUserId,
       manualPublishUrl,
     });

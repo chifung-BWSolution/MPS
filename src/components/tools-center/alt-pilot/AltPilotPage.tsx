@@ -787,7 +787,8 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         run_id: run.id,
         suggestion_ids: ids,
         site_target_id: effectiveSiteTarget?.id,
-        publish: false,
+        // 批准後直接發佈：Shopify 儲存即生效；Framer / Readdy 由 routine 按 Publish。
+        publish: true,
         enqueue_offline: options?.enqueueOffline,
       });
       if (res.status === 'queued' && res.task_id) {
