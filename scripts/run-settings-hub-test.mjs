@@ -155,34 +155,43 @@ assert.match(hub, /SETTINGS_CATALOG/, '卡片牆要由目錄產生');
 assert.match(hub, /module="settings"/, '卡片要導向 #settings/<id>');
 assert.match(hub, /!item\.adminOnly \|\| canSeeAdmin/, '卡片要按權限過濾');
 
-// 6. 版面主題：預設經典、可切換（但切換入口目前暫時關閉）
-assert.equal(DEFAULT_LAYOUT_THEME, 'classic', '第一次進入預設經典版面');
+// 6. 版面主題：預設現代、可切換回經典，且首次進入有提示
+assert.equal(DEFAULT_LAYOUT_THEME, 'modern', '第一次進入預設現代版面');
 assert.equal(isLayoutTheme('modern'), true);
 assert.equal(isLayoutTheme(''), false);
 assert.equal(LAYOUT_THEME_LABELS.modern, '現代');
 assert.equal(LAYOUT_THEME_LABELS.classic, '經典');
 assert.equal(LAYOUT_THEME_STORAGE_KEY.includes('theme'), true);
-// 暫時關閉：不論存過甚麼，一律經典
-assert.equal(LAYOUT_THEME_SWITCH_ENABLED, false, '主題切換入口目前應暫時關閉');
-assert.equal(resolveInitialLayoutTheme(), 'classic', '暫時關閉時初始版面固定經典');
+assert.equal(LAYOUT_THEME_SWITCH_ENABLED, true, '主題切換入口要開放');
+assert.equal(resolveInitialLayoutTheme(), 'modern', '未儲存過主題時初始版面是現代');
 const topNav = read('src/components/layout/TopNav.tsx');
-assert.match(topNav, /LAYOUT_THEME_SWITCH_ENABLED && \(/, '切換按鈕與提示要受旗標控制（關閉時不顯示）');
+assert.match(topNav, /LAYOUT_THEME_SWITCH_ENABLED && \(/, '切換按鈕要受旗標控制');
 assert.match(topNav, /setLayoutTheme/, '頂部導覽保留主題切換實作');
 assert.match(topNav, /LAYOUT_THEME_LABELS\[layoutTheme\]/, '切換按鈕要顯示目前主題');
 assert.match(topNav, /themeIntroVisible/, '第一次進入要顯示浮窗');
-assert.match(topNav, /切換到現代/, '浮窗要提供切換到現代');
-assert.match(topNav, /保留經典/, '浮窗要提供保留經典');
+assert.match(topNav, /已套用現代版面/, '浮窗要說明目前已套用現代版面');
+assert.match(topNav, /切換到\{LAYOUT_THEME_LABELS/, '浮窗要提供切換到另一個主題');
+assert.match(topNav, /保留\{LAYOUT_THEME_LABELS/, '浮窗要提供保留目前主題');
 assert.match(topNav, /左下角「設置」/, '浮窗要說明現代版面的設置入口');
 assert.match(topNav, /右上角搜尋框右邊/, '浮窗要指出主題切換按鈕位置');
 const themeLib = read('src/lib/layoutTheme.ts');
-assert.match(themeLib, /DEFAULT_LAYOUT_THEME: LayoutTheme = 'classic'/, '預設主題必須是經典');
-assert.match(themeLib, /LAYOUT_THEME_SWITCH_ENABLED = false/, '切換入口旗標預設關閉');
+assert.match(themeLib, /DEFAULT_LAYOUT_THEME: LayoutTheme = 'modern'/, '預設主題必須是現代');
+assert.match(themeLib, /LAYOUT_THEME_SWITCH_ENABLED = true/, '切換入口旗標預設開放');
+assert.match(themeLib, /applyLayoutThemeToDocument/, '主題要同步到 <html> 的 class');
 assert.match(themeLib, /localStorage/, '主題選擇要記住');
 assert.match(appContext, /if \(!LAYOUT_THEME_SWITCH_ENABLED\) return;/, '關閉時不接受主題切換');
 assert.match(
   appContext,
   /LAYOUT_THEME_SWITCH_ENABLED && readStoredLayoutTheme\(\) === null/,
-  '關閉時不顯示首次提示',
+  '首次進入才顯示提示',
 );
+
+// 7. 全站現代皮膚：模組內容要掛 .m-page，classic 不掛
+const home = read('src/components/home.tsx');
+assert.match(home, /layoutTheme === 'modern' \? 'm-page/, '模組內容要在 modern 下掛 m-page');
+const css = read('src/index.css');
+assert.match(css, /\.theme-modern \.m-page h1/, '現代皮膚要覆寫頁面標題');
+assert.match(css, /\[class~='shadow-card'\]/, '現代皮膚要覆寫 shadow-card 卡片');
+assert.match(css, /\.theme-modern \.m-page table/, '現代皮膚要覆寫資料表');
 
 console.log('settings hub: ok');

@@ -4,6 +4,8 @@ import {
   Link as LinkIcon, Bot, Sparkles, FileText, X, ClipboardCheck, BarChart3,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { categoryConfig } from '@/data/dayReportDataV2';
@@ -277,6 +279,7 @@ function CategoryHoursList({
 // Main Component
 // ============================
 export function TeamDashboard() {
+  const { layoutTheme } = useApp();
   const { systemUser } = useAuth();
   const { types: dynamicTypes } = useDayReportTypes();
 
@@ -768,17 +771,29 @@ export function TeamDashboard() {
   return (
     <div>
       {/* Sticky: title + 工作檢查|工時分析 */}
-      <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-[24px] font-bold tracking-tight">匯報統計</h1>
-            <p className="text-[13px] text-muted-foreground mt-0.5">
-              {viewTab === 'inspection'
+      <div className={layoutTheme === 'modern' ? 'mb-5 space-y-3' : 'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
+        {layoutTheme === 'modern' ? (
+          <PageHero
+            kicker="工作匯報"
+            title="匯報統計"
+            description={
+              viewTab === 'inspection'
                 ? '按團隊查看每人匯報填寫情況 — 支援周報／月報、人名，以及在職狀態、BU、團隊與職位篩選。'
-                : '按週／月統計工作類別工時與占比 — 可按在職狀態、BU、團隊與職位篩選 · 點擊日期查看當日匯報。'}
-            </p>
+                : '按週／月統計工作類別工時與占比 — 可按在職狀態、BU、團隊與職位篩選 · 點擊日期查看當日匯報。'
+            }
+          />
+        ) : (
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-[24px] font-bold tracking-tight">匯報統計</h1>
+              <p className="text-[13px] text-muted-foreground mt-0.5">
+                {viewTab === 'inspection'
+                  ? '按團隊查看每人匯報填寫情況 — 支援周報／月報、人名，以及在職狀態、BU、團隊與職位篩選。'
+                  : '按週／月統計工作類別工時與占比 — 可按在職狀態、BU、團隊與職位篩選 · 點擊日期查看當日匯報。'}
+              </p>
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-0.5">

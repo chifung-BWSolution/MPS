@@ -9,6 +9,8 @@ import { splitModalChrome } from '@/components/ui/modal-layout';
 import { supabase } from '@/lib/supabase';
 import { getSiteOrigin } from '@/lib/siteUrl';
 import { useAuth } from '@/context/AuthContext';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { TalentApplicationFormV2 } from '@/components/settings/TalentApplicationFormV2';
 import { loadArtistApplication, updateArtistApplyV2, type ArtistApplyV2Form } from '@/lib/artist-apply-api';
 import { interviewRatingInsert } from '@/components/talent/kolRating';
@@ -446,6 +448,17 @@ const legacyTalentFormId = (row: TalentFormRow): string | null => {
 // Shared UI helpers
 // =====================================================================
 function PageHeader({ title, subtitle, action }: { title: string; subtitle: string; action?: React.ReactNode }) {
+  const { layoutTheme } = useApp();
+  if (layoutTheme === 'modern') {
+    return (
+      <PageHero
+        kicker="藝人管理"
+        title={title}
+        description={subtitle}
+        actions={action}
+      />
+    );
+  }
   return (
     <div className="flex items-start justify-between">
       <div>

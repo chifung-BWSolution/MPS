@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Folder, Clock, Loader2 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { AppLink } from '@/components/AppLink';
+import { PageHero, SectionHeader } from '@/components/layout/modern/PageHero';
 import { isModifiedClick } from '@/lib/appNavigation';
 import {
   buildDashboardProjectHref,
@@ -113,7 +114,144 @@ function ProjectCard({ project }: { project: MyProjectRow }) {
   );
 }
 
+/** 現代版「我的項目」：hero 頁頭 + 類型 chips + 項目卡。 */
+function ModernMyProjects() {
+  const { selectedCompanyId, selectedBrandId } = useApp();
+  const { projects, loading, error, stats } = useMyProjectsFromDayReports();
+  const { orgLine } = useProjectOrgLabels();
+  const [typeFilter, setTypeFilter] = useState<'all' | ProjectRelatedType>('all');
+
+  const displayProjects = useMemo(() => {
+    return projects.filter((project) => {
+      if (typeFilter !== 'all' && project.relatedType !== typeFilter) return false;
+      if (selectedCompanyId && project.companyListId !== selectedCompanyId) return false;
+      if (selectedBrandId && project.brandListId !== selectedBrandId) return false;
+      return true;
+    });
+  }, [projects, typeFilter, selectedCompanyId, selectedBrandId]);
+
+  const types = ['all', 'webandsystem', 'quotation_client', 'vchannel'] as const;
+
+  const openProject = (event: MouseEvent<HTMLAnchorElement>, projectId: string) => {
+    if (isModifiedClick(event)) return;
+    event.preventDefault();
+    openDashboardProjectDetail(projectId);
+  };
+
+  return (
+    <div>
+      <PageHero
+        kicker="工作首頁 · 我的項目"
+        title="我的項目"
+        badge={`${displayProjects.length} 個項目`}
+        description="依日報工時顯示您參與的項目，並對比個人與項目總工時。"
+        stats={[
+          { label: '參與項目', value: stats.projectCount, unit: '個', foot: <span>有日報工時</span> },
+          { label: '我的總工時', value: stats.myTotalHours, unit: 'h', foot: <span>所有項目合計</span> },
+          { label: '項目總工時', value: stats.teamTotalHours, unit: 'h', foot: <span>團隊合計</span> },
+          { label: '近 30 天我的工時', value: stats.myRecentHours, unit: 'h', foot: <span>最近 30 天</span> },
+        ]}
+      />
+
+      <section className="m-section">
+        <SectionHeader
+          index="01"
+          title="項目列表"
+          count={displayProjects.length}
+          description="點擊卡片查看該項目的日報工時與團隊貢獻。"
+        />
+        <div className="m-chips" style={{ marginBottom: 10 }}>
+          {types.map((category) => (
+            <button
+              key={category}
+              type="button"
+              className="m-chip"
+              aria-pressed={typeFilter === category}
+              onClick={() => setTypeFilter(category)}
+            >
+              {category === 'all' ? '全部' : relatedTypeLabels[category]}
+            </button>
+          ))}
+        </div>
+
+        {loading ? (
+          <div className="m-empty">載入我的項目工時中…</div>
+        ) : error ? (
+          <div className="m-empty">載入失敗：{error}</div>
+        ) : displayProjects.length === 0 ? (
+          <div className="m-empty">尚無日報工時關聯的項目。先提交日報，項目便會出現在這裡。</div>
+        ) : (
+          <div className="m-grid m-grid-2">
+            {displayProjects.map((project) => {
+              const meta = [orgLine(project.companyListId, project.brandListId), project.clientName]
+                .filter(Boolean)
+                .join(' · ');
+              const pct =
+                project.teamHours > 0
+                  ? Math.min(100, Math.round((project.myHours / project.teamHours) * 100))
+                  : 0;
+              const lastReport = project.myLastReportDate
+                ? new Date(project.myLastReportDate).toLocaleDateString('zh-HK')
+                : '—';
+              const body = (
+                <>
+                  <div className="m-project-top">
+                    <div className="min-w-0">
+                      <h3 className="truncate">{project.name}</h3>
+                      <div className="m-meta truncate">{meta || '—'}</div>
+                    </div>
+                    <span className="m-pct">{pct}%</span>
+                  </div>
+                  <div className="m-track">
+                    <i style={{ width: `${pct}%` }} />
+                  </div>
+                  <div className="m-project-foot">
+                    <span className="m-hours">
+                      {project.myHours}h / {project.teamHours}h
+                    </span>
+                    <span>
+                      {project.contributorCount} 人參與 · {project.myEntryCount} 筆我的紀錄
+                    </span>
+                  </div>
+                  <div className="m-project-foot" style={{ marginTop: 4 }}>
+                    <span className="m-tag teal">{project.relatedTypeLabel}</span>
+                    <span>最近匯報：{lastReport}</span>
+                  </div>
+                </>
+              );
+
+              if (!isProjectHubId(project.id)) {
+                return (
+                  <div key={project.id} className="m-card m-project" title="此項目未建立項目主檔（例如 Asana 任務），暫無詳情頁">
+                    {body}
+                  </div>
+                );
+              }
+              return (
+                <a
+                  key={project.id}
+                  href={buildDashboardProjectHref(project.id)}
+                  onClick={(event) => openProject(event, project.id)}
+                  title={`查看「${project.name}」的日報工時與團隊貢獻`}
+                  className="m-card m-card--hover m-project"
+                >
+                  {body}
+                </a>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
 export function MyProjects() {
+  const { layoutTheme } = useApp();
+  return layoutTheme === 'modern' ? <ModernMyProjects /> : <ClassicMyProjects />;
+}
+
+function ClassicMyProjects() {
   const { selectedCompanyId, selectedBrandId } = useApp();
   const { projects, loading, error, stats } = useMyProjectsFromDayReports();
   const [typeFilter, setTypeFilter] = useState<'all' | ProjectRelatedType>('all');

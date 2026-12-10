@@ -3,6 +3,8 @@ import { ArrowUpDown, Download, Pencil, RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { resolveDateRange, useGoogleAdsData } from '@/hooks/useGoogleAdsData';
 import { useBrands } from '@/hooks/useBrands';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { normalizeGoogleAdsObjectives, type DateRangePreset, type GoogleAdsCampaign } from '@/types/googleAds';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -161,6 +163,8 @@ function readInitialListRange() {
 }
 
 export function GoogleAdsModule() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const [hashQuery, setHashQuery] = useState(() => parseAdsCampaignHashQuery());
 
   useEffect(() => {
@@ -338,6 +342,7 @@ export function GoogleAdsModule() {
   }, [filtered]);
 
   const visibleAccountCount = useMemo(() => countUniqueAccounts(filtered), [filtered]);
+  const cpaMicros = totals.conversions > 0 ? totals.costMicros / totals.conversions : null;
 
   const onSync = async () => {
     const result = await triggerSync();
@@ -422,30 +427,89 @@ export function GoogleAdsModule() {
 
   return (
     <div className="space-y-0">
-      <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
+      {isModern && (
+        <PageHero
+          kicker="行銷管理 · 付費廣告"
+          title="Google Ads"
+          badge="MCC · 每日指標彙總"
+          description={
+            <>
+              依日期區間檢視 MCC Campaign 成效。
+              {lastSync?.finishedAt
+                ? ` 最近同步 ${new Date(lastSync.finishedAt).toLocaleString()}。`
+                : ' 尚未同步。'}
+              {dataMinDate && dataMaxDate ? ` 已同步資料 ${dataMinDate} ~ ${dataMaxDate}。` : ''}
+            </>
+          }
+          search={{
+            value: search,
+            onChange: setSearch,
+            placeholder: '搜尋 campaign / 帳戶 / 網站 / 品牌…',
+            ariaLabel: '搜尋 Campaign',
+          }}
+          stats={[
+            {
+              label: '帳戶',
+              value: visibleAccountCount,
+              unit: '個',
+              foot: <span>MCC 帳戶</span>,
+            },
+            {
+              label: 'Campaigns',
+              value: filtered.length,
+              unit: '個',
+              foot: <span>符合目前篩選</span>,
+            },
+            {
+              label: '花費',
+              value: formatMoneyFromMicros(totals.costMicros),
+              foot: <span>點擊 {totals.clicks.toLocaleString()}</span>,
+            },
+            {
+              label: '轉換',
+              value: totals.conversions.toLocaleString(undefined, { maximumFractionDigits: 1 }),
+              unit: '次',
+              foot: (
+                <span>
+                  CPA {cpaMicros == null ? '—' : formatMoneyFromMicros(cpaMicros)}
+                </span>
+              ),
+            },
+          ]}
+        />
+      )}
+      <div
+        className={
+          isModern
+            ? 'mt-5 mb-4 space-y-3 border-b border-[rgba(13,26,45,0.06)] pb-3 pt-1'
+            : 'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'
+        }
+      >
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-1 min-w-[280px]">
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">帳戶</div>
-              <div className="text-[18px] font-bold">{visibleAccountCount}</div>
-            </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Campaigns</div>
-              <div className="text-[18px] font-bold">{filtered.length}</div>
-            </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Spend</div>
-              <div className="text-[18px] font-bold">{formatMoneyFromMicros(totals.costMicros)}</div>
-            </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Clicks / Conv</div>
-              <div className="text-[18px] font-bold">
-                {totals.clicks.toLocaleString()} /{' '}
-                {totals.conversions.toLocaleString(undefined, { maximumFractionDigits: 1 })}
+          {!isModern && (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-1 min-w-[280px]">
+              <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+                <div className="text-[11px] text-muted-foreground">帳戶</div>
+                <div className="text-[18px] font-bold">{visibleAccountCount}</div>
+              </div>
+              <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+                <div className="text-[11px] text-muted-foreground">Campaigns</div>
+                <div className="text-[18px] font-bold">{filtered.length}</div>
+              </div>
+              <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+                <div className="text-[11px] text-muted-foreground">Spend</div>
+                <div className="text-[18px] font-bold">{formatMoneyFromMicros(totals.costMicros)}</div>
+              </div>
+              <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+                <div className="text-[11px] text-muted-foreground">Clicks / Conv</div>
+                <div className="text-[18px] font-bold">
+                  {totals.clicks.toLocaleString()} /{' '}
+                  {totals.conversions.toLocaleString(undefined, { maximumFractionDigits: 1 })}
+                </div>
               </div>
             </div>
-          </div>
-          <div className="flex items-center gap-2">
+          )}
+          <div className={`flex items-center gap-2 ${isModern ? 'ml-auto' : ''}`}>
             <Button
               variant="outline"
               size="sm"
@@ -501,15 +565,17 @@ export function GoogleAdsModule() {
               {range.from} → {range.to}
             </span>
           )}
-          <div className="relative flex-1 min-w-[180px] max-w-sm">
-            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜尋 campaign / 帳戶 / 網站 / 品牌 / 目標…"
-              className="pl-8 h-9 text-[13px] bg-white"
-            />
-          </div>
+          {!isModern && (
+            <div className="relative flex-1 min-w-[180px] max-w-sm">
+              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="搜尋 campaign / 帳戶 / 網站 / 品牌 / 目標…"
+                className="pl-8 h-9 text-[13px] bg-white"
+              />
+            </div>
+          )}
           <Select value={brandFilter} onValueChange={setBrandFilter}>
             <SelectTrigger className="w-[170px] h-9 text-[13px] bg-white">
               <SelectValue placeholder="品牌" />
@@ -591,9 +657,15 @@ export function GoogleAdsModule() {
         </div>
       </div>
 
-      <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md shadow-card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-[13px]">
+      <div
+        className={
+          isModern
+            ? 'm-tablewrap'
+            : 'bg-white border border-[rgba(13,26,45,0.08)] rounded-md shadow-card overflow-hidden'
+        }
+      >
+        <div className={isModern ? 'm-table-scroll' : 'overflow-x-auto'}>
+          <table className={isModern ? 'm-table' : 'w-full text-[13px]'}>
             <thead className="bg-slate-50 border-b border-slate-200 text-muted-foreground">
               <tr>
                 <SortableTh label="帳戶" sortKey="account" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />

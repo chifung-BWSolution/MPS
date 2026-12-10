@@ -13,6 +13,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { Ga4TrafficDetail } from './Ga4TrafficDetail';
 
 type SortKey =
@@ -113,6 +115,8 @@ function readInitialListRange() {
 }
 
 export function Ga4TrafficModule() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const [hashQuery, setHashQuery] = useState(() => parseGa4TrafficHashQuery());
 
   useEffect(() => {
@@ -256,15 +260,50 @@ export function Ga4TrafficModule() {
 
   return (
     <div className="space-y-0">
-      <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
+      {isModern && (
+        <PageHero
+          kicker="網站系統 · 網站流量"
+          title="網站流量"
+          badge="GA4 · 每日指標彙總"
+          description={`依日期區間檢視各網站 GA4 成效（每日指標彙總）。${
+            dataMinDate && dataMaxDate ? ` 已同步 ${dataMinDate} ~ ${dataMaxDate}。` : ''
+          }`}
+          search={{
+            value: search,
+            onChange: setSearch,
+            placeholder: '搜尋網站 / property / 帳戶…',
+            ariaLabel: '搜尋網站、property 或帳戶',
+          }}
+          stats={[
+            { label: 'Properties', value: filtered.length, unit: '個', foot: <span>符合目前篩選</span> },
+            { label: 'Users', value: totals.users.toLocaleString(), unit: '人', foot: <span>區間合計</span> },
+            {
+              label: 'Sessions',
+              value: totals.sessions.toLocaleString(),
+              unit: '次',
+              foot: <span>區間合計</span>,
+            },
+            {
+              label: 'Pageviews',
+              value: totals.pageviews.toLocaleString(),
+              unit: '次',
+              foot: <span>區間合計</span>,
+            },
+          ]}
+        />
+      )}
+      <div className={isModern ? 'mt-5 mb-4 space-y-3 border-b border-[rgba(13,26,45,0.06)] pb-3' : 'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-[32px] font-bold tracking-tight">網站流量</h1>
-            <p className="text-[14px] text-muted-foreground mt-1">
-              依日期區間檢視各網站 GA4 成效（每日指標彙總）。點擊列開啟詳情。
-            </p>
-          </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-1 min-w-[280px] max-w-3xl">
+          {!isModern && (
+            <div>
+              <h1 className="text-[32px] font-bold tracking-tight">網站流量</h1>
+              <p className="text-[14px] text-muted-foreground mt-1">
+                依日期區間檢視各網站 GA4 成效（每日指標彙總）。點擊列開啟詳情。
+              </p>
+            </div>
+          )}
+          {!isModern && (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-1 min-w-[280px] max-w-3xl">
             <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <div className="text-[11px] text-muted-foreground">Properties</div>
               <div className="text-[18px] font-bold">{filtered.length}</div>
@@ -282,7 +321,8 @@ export function Ga4TrafficModule() {
               <div className="text-[18px] font-bold">{totals.pageviews.toLocaleString()}</div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          )}
+          <div className={`flex items-center gap-2 ${isModern ? 'ml-auto' : ''}`}>
             <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>
               重新載入
             </Button>
@@ -329,15 +369,17 @@ export function Ga4TrafficModule() {
               {range.from} → {range.to}
             </span>
           )}
-          <div className="relative flex-1 min-w-[180px] max-w-sm">
-            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜尋網站 / property / 帳戶…"
-              className="pl-8 h-9 text-[13px] bg-white"
-            />
-          </div>
+          {!isModern && (
+            <div className="relative flex-1 min-w-[180px] max-w-sm">
+              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="搜尋網站 / property / 帳戶…"
+                className="pl-8 h-9 text-[13px] bg-white"
+              />
+            </div>
+          )}
           <Select value={accountFilter} onValueChange={setAccountFilter}>
             <SelectTrigger className="w-[200px] h-9 text-[13px] bg-white">
               <SelectValue placeholder="帳戶" />

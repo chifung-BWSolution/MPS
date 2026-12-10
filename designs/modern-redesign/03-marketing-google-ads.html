@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MPS 現代版面原型 · 行銷管理 / Google Ads</title>
+<link rel="stylesheet" href="./modern.css" />
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="i-grid" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></g>
+    <g id="i-report" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 12h6M9 16h6"/></g>
+    <g id="i-dollar" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5v19"/><path d="M17 6.2c-1.3-1.1-3.1-1.7-5-1.7-2.9 0-4.6 1.4-4.6 3.5 0 4.4 9.8 2.4 9.8 7 0 2.1-1.9 3.5-5 3.5-2.2 0-4.1-.7-5.2-1.9"/></g>
+    <g id="i-code" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 8 4 12l4.5 4M15.5 8 20 12l-4.5 4"/></g>
+    <g id="i-globe" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.4 2.3 3.6 5.2 3.6 8.5S14.4 18.2 12 20.5C9.6 18.2 8.4 15.3 8.4 12S9.6 5.8 12 3.5z"/></g>
+    <g id="i-megaphone" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5 17 5v14L4 13.5z"/><path d="M7 12.6V18a2 2 0 0 0 4 0v-3.6"/><path d="M20 8.5v7"/></g>
+    <g id="i-video" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="14" rx="2.4"/><path d="m16 10 5-3v10l-5-3"/></g>
+    <g id="i-users" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c.4-3.2 2.6-5.2 5.5-5.2s5.1 2 5.5 5.2"/><path d="M16 5.2a3.2 3.2 0 0 1 0 6.2"/><path d="M17.5 14.8c2 .5 3.3 2.3 3.6 5.2"/></g>
+    <g id="i-wrench" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 3.5a5 5 0 0 0-4.6 7L4 17.4V20h2.6l6.9-6.9a5 5 0 0 0 7-4.6l-3 3-3.6-3.6z"/></g>
+    <g id="i-card" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="19" height="13" rx="2.4"/><path d="M2.5 10h19"/><path d="M6 14.5h4"/></g>
+    <g id="i-settings" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.9 1.9M7.4 16.6l-1.9 1.9M18.5 18.5l-1.9-1.9M7.4 7.4 5.5 5.5"/></g>
+    <g id="i-search" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></g>
+    <g id="i-bell" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6z"/><path d="M10 18.5a2.2 2.2 0 0 0 4 0"/></g>
+    <g id="i-clock" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></g>
+    <g id="i-arrow-ur" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8.5 7H17v8.5"/></g>
+    <g id="i-check" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 12.5 5 5 10-11"/></g>
+    <g id="i-plus" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></g>
+    <g id="i-refresh" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.4 5.7"/><path d="M20 5v6h-6"/></g>
+    <g id="i-chevron" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 10 5 5 5-5"/></g>
+    <g id="i-spark" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3.5 13.7 10.3 20.5 12 13.7 13.7 12 20.5 10.3 13.7 3.5 12 10.3 10.3z"/></g>
+    <g id="i-sort" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9 12 5l4 4M8 15l4 4 4-4"/></g>
+    <g id="i-download" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></g>
+    <g id="i-wallet" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6.5A2.5 2.5 0 0 1 4 18.5z"/><path d="M4 8h16"/><circle cx="16.5" cy="13.5" r="1.4"/></g>
+    <g id="i-target" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.6"/><circle cx="12" cy="12" r="1"/></g>
+    <g id="i-bolt" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3 5 13.5h6L11 21l8-10.5h-6z"/></g>
+  </defs>
+</svg>
+
+<header class="topbar">
+  <div class="brand"><div class="brand-mark">M</div><span class="brand-name">行銷專案系統</span></div>
+  <nav class="modnav" aria-label="主模組">
+    <a href="./01-dashboard.html"><svg class="icon"><use href="#i-grid"/></svg>工作首頁</a>
+    <a href="#"><svg class="icon"><use href="#i-report"/></svg>工作匯報</a>
+    <a href="#"><svg class="icon"><use href="#i-dollar"/></svg>市場項目</a>
+    <a href="#"><svg class="icon"><use href="#i-code"/></svg>開發項目</a>
+    <a href="#"><svg class="icon"><use href="#i-globe"/></svg>網站系統</a>
+    <a href="./03-marketing-google-ads.html" aria-current="page"><svg class="icon"><use href="#i-megaphone"/></svg>行銷管理</a>
+    <a href="#"><svg class="icon"><use href="#i-video"/></svg>影片製作</a>
+    <a href="#"><svg class="icon"><use href="#i-users"/></svg>藝人管理</a>
+    <a href="./02-tools-center.html"><svg class="icon"><use href="#i-wrench"/></svg>工具中心</a>
+    <a href="#"><svg class="icon"><use href="#i-card"/></svg>會計財務</a>
+    <a href="#"><svg class="icon"><use href="#i-settings"/></svg>系統設定</a>
+  </nav>
+  <div class="topbar-right">
+    <div class="searchbar"><svg class="icon"><use href="#i-search"/></svg><span>搜尋</span><kbd>⌘K</kbd></div>
+    <button class="iconbtn" aria-label="通知"><svg class="icon"><use href="#i-bell"/></svg><span class="dot"></span></button>
+    <button class="avatar"><span class="avatar-img">陳</span><span class="avatar-name">陳曉彤</span><span class="avatar-tag">PM</span></button>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <div class="sidebar-mark"><svg class="icon"><use href="#i-megaphone"/></svg></div>
+      <div><b>行銷管理</b><span>7 個頁面 · 2 個分組</span></div>
+    </div>
+    <div class="sidebar-body">
+      <div class="sidebar-label">付費廣告</div>
+      <nav class="snav">
+        <a href="./03-marketing-google-ads.html" aria-current="page"><svg class="icon"><use href="#i-dollar"/></svg>Google Ads</a>
+        <a href="#"><svg class="icon"><use href="#i-megaphone"/></svg>Facebook Ads</a>
+        <a href="#"><svg class="icon"><use href="#i-spark"/></svg>廣告成本趨勢</a>
+        <a href="#"><svg class="icon"><use href="#i-target"/></svg>廣告點擊趨勢</a>
+        <a href="#"><svg class="icon"><use href="#i-bolt"/></svg>廣告比較圖表</a>
+        <a href="#"><svg class="icon"><use href="#i-clock"/></svg>廣告變更記錄</a>
+      </nav>
+      <div class="sidebar-label" style="margin-top:10px">內容與設計</div>
+      <nav class="snav">
+        <a href="#"><svg class="icon"><use href="#i-globe"/></svg>反向連結 Backlinks</a>
+      </nav>
+    </div>
+    <div class="sidebar-foot">
+      <nav class="snav" style="margin-bottom:6px"><a href="#"><svg class="icon"><use href="#i-settings"/></svg>設置</a></nav>
+      <div style="height:1px;background:var(--line-soft);margin:4px 6px 8px"></div>
+      <div class="sidebar-user"><span class="avatar-img">陳</span><div><b>陳曉彤</b><span>專案經理 · 管理層</span></div></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="wrap">
+
+      <section class="hero">
+        <div class="hero-top">
+          <div>
+            <span class="kicker">行銷管理 · 付費廣告</span>
+            <h1 class="hero-title">Google Ads<span class="hero-dot"></span><span class="badge"><svg class="icon"><use href="#i-check"/></svg>MCC · 每日指標彙總</span></h1>
+            <p class="hero-desc">依日期區間檢視 MCC Campaign 成效。資料由每日 cron 同步，<strong>最近同步 12 月 10 日 06:00</strong>；下列數字為 11 月 11 日至 12 月 10 日。</p>
+          </div>
+          <div class="hero-actions">
+            <label class="hero-search">
+              <svg class="icon"><use href="#i-search"/></svg>
+              <input type="search" placeholder="搜尋 Campaign、帳戶或標籤…" />
+              <kbd>⌘K</kbd>
+            </label>
+            <div class="hero-cta-row">
+              <button class="btn btn-primary"><svg class="icon"><use href="#i-refresh"/></svg>同步最新數據</button>
+              <button class="btn btn-ghost"><svg class="icon"><use href="#i-download"/></svg>匯出 XLSX</button>
+              <span class="hero-note">4 小時前同步</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-stats">
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="#i-wallet"/></svg>花費 · 30 日</div>
+            <div class="stat-value">HK$70,170</div>
+            <div class="stat-foot"><span class="trend up">+8.6%</span>較上期</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="#i-target"/></svg>點擊</div>
+            <div class="stat-value">24,118</div>
+            <div class="stat-foot"><span class="trend up">+12.3%</span>CTR 4.8%</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="#i-check"/></svg>轉換</div>
+            <div class="stat-value">386<small>次</small></div>
+            <div class="stat-foot"><span class="trend up">+5.1%</span>較上期</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="#i-bolt"/></svg>CPA</div>
+            <div class="stat-value">HK$182</div>
+            <div class="stat-foot"><span class="trend up">-2.8%</span>成本下降</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <div>
+            <h2><span class="section-index">01</span>Campaign 成效<span class="section-count">7</span></h2>
+            <p>7 個 Campaign · 3 個 MCC 帳戶。點欄位可排序，右側標籤與預算沿用現有後台設定。</p>
+          </div>
+          <a class="section-link" href="#">欄位設定<span class="icon"><use href="#i-arrow-ur"/></span></a>
+        </div>
+
+        <div class="toolbar" style="margin-bottom:10px">
+          <div class="chips">
+            <button class="chip" aria-pressed="false">7 日</button>
+            <button class="chip" aria-pressed="true">30 日</button>
+            <button class="chip" aria-pressed="false">90 日</button>
+            <button class="chip" aria-pressed="false">自訂</button>
+          </div>
+          <span style="width:1px;height:22px;background:var(--line)"></span>
+          <button class="select">品牌：全部<svg class="icon icon-sm"><use href="#i-chevron"/></svg></button>
+          <button class="select">帳戶：3 個<svg class="icon icon-sm"><use href="#i-chevron"/></svg></button>
+          <button class="select">狀態：全部<svg class="icon icon-sm"><use href="#i-chevron"/></svg></button>
+          <label class="toolbar-search">
+            <svg class="icon icon-sm"><use href="#i-search"/></svg>
+            <input type="search" placeholder="搜尋 Campaign 名稱…" />
+          </label>
+          <span class="spacer"></span>
+          <span style="font-size:10.5px;color:var(--muted-2)">資料截至 12 月 9 日</span>
+        </div>
+
+        <div class="tablewrap">
+          <div class="table-scroll">
+            <table class="data data--campaign">
+              <thead>
+                <tr>
+                  <th>狀態</th>
+                  <th><span class="sort">Campaign<svg class="icon"><use href="#i-sort"/></svg></span></th>
+                  <th>帳戶 / 品牌</th>
+                  <th>類型</th>
+                  <th class="num"><span class="sort">每日預算<svg class="icon"><use href="#i-sort"/></svg></span></th>
+                  <th class="num"><span class="sort">花費<svg class="icon"><use href="#i-sort"/></svg></span></th>
+                  <th class="num"><span class="sort">點擊<svg class="icon"><use href="#i-sort"/></svg></span></th>
+                  <th class="num">CTR</th>
+                  <th class="num"><span class="sort">轉換<svg class="icon"><use href="#i-sort"/></svg></span></th>
+                  <th class="num">CPA</th>
+                  <th>標籤</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><span class="status on">ENABLED</span></td>
+                  <td><strong>BMS 美容療程 – 搜尋</strong><span class="cell-sub">高意圖 · 港島區</span></td>
+                  <td><span class="cell-main"><span class="cell-dot" style="background:#0d9488"></span>BMS<span class="cell-sub">MCC-8812</span></span></td>
+                  <td>搜尋</td>
+                  <td class="num">HK$600</td>
+                  <td class="num"><strong>HK$18,420</strong></td>
+                  <td class="num">5,218</td>
+                  <td class="num">6.8%</td>
+                  <td class="num">96</td>
+                  <td class="num">HK$192</td>
+                  <td><span class="tag teal">美容</span> <span class="tag blue">高意圖</span></td>
+                </tr>
+                <tr>
+                  <td><span class="status on">ENABLED</span></td>
+                  <td><strong>FDS 家私定制 – 搜尋</strong><span class="cell-sub">客廳 / 睡房 · 全港</span></td>
+                  <td><span class="cell-main"><span class="cell-dot" style="background:#3b6ff5"></span>FDS<span class="cell-sub">MCC-8812</span></span></td>
+                  <td>搜尋</td>
+                  <td class="num">HK$450</td>
+                  <td class="num"><strong>HK$14,860</strong></td>
+                  <td class="num">3,942</td>
+                  <td class="num">5.4%</td>
+                  <td class="num">61</td>
+                  <td class="num">HK$244</td>
+                  <td><span class="tag violet">家私</span></td>
+                </tr>
+                <tr>
+                  <td><span class="status on">ENABLED</span></td>
+                  <td><strong>FDS 客廳方案 – 展示</strong><span class="cell-sub">再行銷 · 30 日</span></td>
+                  <td><span class="cell-main"><span class="cell-dot" style="background:#3b6ff5"></span>FDS<span class="cell-sub">MCC-8812</span></span></td>
+                  <td>多媒體</td>
+                  <td class="num">HK$300</td>
+                  <td class="num"><strong>HK$9,240</strong></td>
+                  <td class="num">4,880</td>
+                  <td class="num">1.9%</td>
+                  <td class="num">28</td>
+                  <td class="num">HK$330</td>
+                  <td><span class="tag">品牌</span></td>
+                </tr>
+                <tr>
+                  <td><span class="status pause">PAUSED</span></td>
+                  <td><strong>FCCD 午市套餐 – 搜尋</strong><span class="cell-sub">已暫停 16 天</span></td>
+                  <td><span class="cell-main"><span class="cell-dot" style="background:#e0476f"></span>FCCD<span class="cell-sub">MCC-9041</span></span></td>
+                  <td>搜尋</td>
+                  <td class="num">HK$380</td>
+                  <td class="num"><strong>HK$8,110</strong></td>
+                  <td class="num">2,706</td>
+                  <td class="num">6.1%</td>
+                  <td class="num">44</td>
+                  <td class="num">HK$184</td>
+                  <td><span class="tag rose">餐飲</span></td>
+                </tr>
+                <tr>
+                  <td><span class="status on">ENABLED</span></td>
+                  <td><strong>BMS 會員系統 – 搜尋</strong><span class="cell-sub">B2B · 美容院</span></td>
+                  <td><span class="cell-main"><span class="cell-dot" style="background:#0d9488"></span>BMS<span class="cell-sub">MCC-8812</span></span></td>
+                  <td>搜尋</td>
+                  <td class="num">HK$250</td>
+                  <td class="num"><strong>HK$7,680</strong></td>
+                  <td class="num">1,904</td>
+                  <td class="num">7.2%</td>
+                  <td class="num">52</td>
+                  <td class="num">HK$148</td>
+                  <td><span class="tag blue">系統</span> <span class="tag teal">高意圖</span></td>
+                </tr>
+                <tr>
+                  <td><span class="status on">ENABLED</span></td>
+                  <td><strong>品牌形象 – 影片</strong><span class="cell-sub">YouTube · 可跳過</span></td>
+                  <td><span class="cell-main"><span class="cell-dot" style="background:#e0476f"></span>FCCD<span class="cell-sub">MCC-9041</span></span></td>
+                  <td>影片</td>
+                  <td class="num">HK$220</td>
+                  <td class="num"><strong>HK$6,540</strong></td>
+                  <td class="num">2,118</td>
+                  <td class="num">2.4%</td>
+                  <td class="num">19</td>
+                  <td class="num">HK$344</td>
+                  <td><span class="tag">品牌</span></td>
+                </tr>
+                <tr>
+                  <td><span class="status pause">PAUSED</span></td>
+                  <td><strong>聖誕活動 – 展示</strong><span class="cell-sub">已完結 · 待歸檔</span></td>
+                  <td><span class="cell-main"><span class="cell-dot" style="background:#d99119"></span>商場客戶<span class="cell-sub">MCC-7715</span></span></td>
+                  <td>多媒體</td>
+                  <td class="num">HK$200</td>
+                  <td class="num"><strong>HK$5,320</strong></td>
+                  <td class="num">3,350</td>
+                  <td class="num">2.1%</td>
+                  <td class="num">86</td>
+                  <td class="num">HK$62</td>
+                  <td><span class="tag">活動</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="table-foot">
+            <span>顯示 7 / 7 個 Campaign · 花費合計 HK$70,170 · 轉換合計 386</span>
+            <div class="pager">
+              <button aria-current="true">1</button>
+              <button>2</button>
+              <button>3</button>
+              <button>下頁</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="section split">
+        <div class="card panel">
+          <div class="panel-head">
+            <h3><span class="section-index">02</span> 品牌花費分佈</h3>
+            <span class="hint">30 日 · 相對比例</span>
+          </div>
+          <div class="bars">
+            <div class="bar-row">
+              <span class="name">BMS</span>
+              <span class="bar-track"><i style="width:100%;background:linear-gradient(90deg,#2dd4bf,#0d9488)"></i></span>
+              <span class="val">HK$26,100</span>
+            </div>
+            <div class="bar-row">
+              <span class="name">FDS</span>
+              <span class="bar-track"><i style="width:92%;background:linear-gradient(90deg,#7aa2ff,#3b6ff5)"></i></span>
+              <span class="val">HK$24,100</span>
+            </div>
+            <div class="bar-row">
+              <span class="name">FCCD</span>
+              <span class="bar-track"><i style="width:56%;background:linear-gradient(90deg,#f4688f,#d83f68)"></i></span>
+              <span class="val">HK$14,650</span>
+            </div>
+            <div class="bar-row">
+              <span class="name">商場客戶</span>
+              <span class="bar-track"><i style="width:20%;background:linear-gradient(90deg,#f3b74a,#d99119)"></i></span>
+              <span class="val">HK$5,320</span>
+            </div>
+          </div>
+          <div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);display:flex;align-items:center;justify-content:space-between;font-size:10.8px;color:var(--muted)">
+            <span>最高 CPA：品牌形象 – 影片 HK$344</span>
+            <a class="section-link" href="#">成本趨勢<span class="icon"><use href="#i-arrow-ur"/></span></a>
+          </div>
+        </div>
+
+        <div class="card panel">
+          <div class="panel-head">
+            <h3><span class="section-index">03</span> 帳戶健康</h3>
+            <span class="hint">自動檢查</span>
+          </div>
+          <div class="feed" style="padding:0">
+            <div class="feed-row">
+              <span class="feed-dot" style="background:#0f9d76"></span>
+              <span><b>同步正常</b><span class="what" style="display:block">最近同步 12 月 10 日 06:00</span></span>
+            </div>
+            <div class="feed-row">
+              <span class="feed-dot" style="background:#0f9d76"></span>
+              <span><b>3 個 MCC 帳戶</b><span class="what" style="display:block">權限與 token 均在有效期內</span></span>
+            </div>
+            <div class="feed-row">
+              <span class="feed-dot" style="background:#d99a1b"></span>
+              <span><b>2 個 Campaign CPA 高於目標</b><span class="what" style="display:block">品牌形象 – 影片、FDS 客廳方案</span></span>
+            </div>
+            <div class="feed-row" style="border-bottom:0">
+              <span class="feed-dot" style="background:#8494a7"></span>
+              <span><b>2 個已暫停 Campaign</b><span class="what" style="display:block">閒置超過 14 天，可考慮歸檔</span></span>
+            </div>
+          </div>
+          <div style="margin-top:10px;display:flex;gap:7px">
+            <button class="btn btn-ghost btn-small">檢視預警</button>
+            <button class="btn btn-ghost btn-small">管理標籤</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="note">
+        <svg class="icon"><use href="#i-spark"/></svg>
+        <span>原型示範：數字為 mock 資料；正式落地時沿用 <b>useGoogleAdsData</b> 的 accounts / campaigns / lastSync，以及現有排序、標籤與日期區間邏輯。</span>
+      </div>
+
+    </div>
+  </main>
+</div>
+
+<div class="proto-tag">MPS <b>modern</b> 原型 · 03 Google Ads</div>
+
+<script>
+  document.querySelectorAll('.chips').forEach((group) => {
+    group.querySelectorAll('.chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        group.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', 'false'));
+        chip.setAttribute('aria-pressed', 'true');
+      });
+    });
+  });
+</script>
+</body>
+</html>

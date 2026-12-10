@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { applyLocationHash, appHrefClickProps } from '@/lib/appNavigation';
 import { FINANCE_PROJECT_TYPE_OPTIONS } from '@/lib/financeProjectType';
 import { financeRowHref } from '@/lib/financeLedgers';
@@ -34,6 +36,12 @@ export function FinancePageFrame({
   toolbar?: ReactNode;
   children: ReactNode;
 }) {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
+  const syncedLabel = lastSyncedAt
+    ? `最後更新 ${new Date(lastSyncedAt).toLocaleString('zh-HK', { hour12: false })}`
+    : undefined;
+
   const header = (
     <>
       <div>
@@ -52,7 +60,18 @@ export function FinancePageFrame({
 
   return (
     <div className="space-y-6">
-      {sticky ? (
+      {isModern ? (
+        <>
+          <PageHero
+            kicker="會計財務"
+            title={title}
+            badge={syncedLabel}
+            description={description}
+          />
+          {stats ? <div className="mt-4">{stats}</div> : null}
+          {toolbar ? <div className="mt-3">{toolbar}</div> : null}
+        </>
+      ) : sticky ? (
         <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
           {header}
         </div>

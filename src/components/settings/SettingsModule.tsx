@@ -14,7 +14,8 @@ import { StaffDirectory } from './StaffDirectory';
 import { UserManagement } from './UserManagement';
 import { SettingsHub } from './SettingsHub';
 import { useAuth } from '@/context/AuthContext';
-import { mainMenuItems } from '@/context/AppContext';
+import { mainMenuItems, useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { supabase } from '@/lib/supabase';
 import { canAccessSettings } from '@/lib/permissions';
 import { lazyNamed } from '@/lib/lazyNamed';
@@ -61,6 +62,7 @@ const MODULE_SETTING_PAGE_BY_ID: Record<string, ComponentType> = {
 };
 
 function ModuleSettingPage({ item }: { item: SettingsCatalogItem }) {
+  const { layoutTheme } = useApp();
   const Page = MODULE_SETTING_PAGE_BY_ID[item.id];
   const body = Page ? (
     <Suspense
@@ -83,10 +85,14 @@ function ModuleSettingPage({ item }: { item: SettingsCatalogItem }) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-[32px] font-bold tracking-tight">{item.label}</h1>
-        <p className="text-[14px] text-muted-foreground mt-1">{item.description}</p>
-      </div>
+      {layoutTheme === 'modern' ? (
+        <PageHero kicker="系統設定" title={item.label} description={item.description} />
+      ) : (
+        <div>
+          <h1 className="text-[32px] font-bold tracking-tight">{item.label}</h1>
+          <p className="text-[14px] text-muted-foreground mt-1">{item.description}</p>
+        </div>
+      )}
       {body}
     </div>
   );
@@ -94,6 +100,7 @@ function ModuleSettingPage({ item }: { item: SettingsCatalogItem }) {
 
 export function SettingsModule({ subModule }: { subModule?: string }) {
   const { systemUser } = useAuth();
+  const { layoutTheme } = useApp();
   const activeTab = subModule || 'profile';
 
   // 左下角「設置」入口：集中過來的模組設定總覽。
@@ -156,10 +163,14 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
-        <p className="text-[14px] text-muted-foreground mt-1">{subtitle}</p>
-      </div>
+      {layoutTheme === 'modern' ? (
+        <PageHero kicker="系統設定" title={title} description={subtitle} />
+      ) : (
+        <div>
+          <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
+          <p className="text-[14px] text-muted-foreground mt-1">{subtitle}</p>
+        </div>
+      )}
 
       {/* Content */}
       {activeTab === 'companies' ? (

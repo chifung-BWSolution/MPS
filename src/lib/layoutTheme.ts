@@ -1,12 +1,12 @@
 /**
  * 版面主題：經典 / 現代。
  *
- * - 經典（classic，預設）：原本的導航與設置入口 — 各模組側欄保留自己的
+ * - 經典（classic）：原本的導航與設置入口 — 各模組側欄保留自己的
  *   「設置／設定」項，設置頁住在原模組路由。
- * - 現代（modern）：本次改動 — 各模組設置集中到左下角「設置」入口，
- *   以仿工具中心的卡片牆呈現，路由搬到 `#settings/*`。
+ * - 現代（modern）：各模組設置集中到左下角「設置」入口，並套用
+ *   designs/modern-redesign 的頁頭與卡片版面（`.theme-modern` 作用域）。
  *
- * 選擇存 localStorage；第一次進入沒有記錄時預設經典，並顯示一次介紹浮窗。
+ * 選擇存 localStorage；第一次進入沒有記錄時預設現代，並顯示一次介紹浮窗。
  * `resolveRoute` 會讀這裡的 active theme 決定轉址方向（React 與非 React
  * 呼叫端共用）。
  */
@@ -15,14 +15,16 @@ export type LayoutTheme = 'classic' | 'modern';
 /**
  * 主題切換入口是否開放。
  *
- * 目前暫時關閉：一律使用「經典」版面，不顯示右上角的切換按鈕與首次進入
- * 的提示浮窗；「現代」版面的程式碼仍然保留，之後把這個常數改成 `true`
- * 就會恢復切換入口。
+ * 已開放：右上角會顯示「現代／經典」切換按鈕，第一次進入也會顯示一次說明。
+ * 若要暫時收起，把這個常數改回 `false` 即可，程式碼與已選主題都會保留。
  */
-export const LAYOUT_THEME_SWITCH_ENABLED = false;
+export const LAYOUT_THEME_SWITCH_ENABLED = true;
 
 export const LAYOUT_THEME_STORAGE_KEY = 'mps.layout-theme';
-export const DEFAULT_LAYOUT_THEME: LayoutTheme = 'classic';
+export const DEFAULT_LAYOUT_THEME: LayoutTheme = 'modern';
+
+/** 套在 <html> 上的 class；現代版面的所有樣式都掛在它下面。 */
+export const MODERN_THEME_CLASS = 'theme-modern';
 
 export const LAYOUT_THEME_LABELS: Record<LayoutTheme, string> = {
   classic: '經典',
@@ -55,7 +57,7 @@ export function writeStoredLayoutTheme(theme: LayoutTheme): void {
 
 let activeTheme: LayoutTheme | null = null;
 
-/** 目前生效的主題；切換入口關閉時固定經典。 */
+/** 目前生效的主題；切換入口關閉時固定現代。 */
 export function getActiveLayoutTheme(): LayoutTheme {
   if (!LAYOUT_THEME_SWITCH_ENABLED) return DEFAULT_LAYOUT_THEME;
   return activeTheme ?? readStoredLayoutTheme() ?? DEFAULT_LAYOUT_THEME;
@@ -70,4 +72,16 @@ export function resolveInitialLayoutTheme(): LayoutTheme {
 /** 由 AppProvider 在狀態初始化／切換時呼叫，讓 `resolveRoute` 即時跟上。 */
 export function setActiveLayoutTheme(theme: LayoutTheme): void {
   activeTheme = LAYOUT_THEME_SWITCH_ENABLED ? theme : DEFAULT_LAYOUT_THEME;
+  applyLayoutThemeToDocument(activeTheme);
+}
+
+/**
+ * 把主題寫到 <html>：modern 時加 `theme-modern`，讓 index.css 只在那個
+ * 作用域內套用現代 token；classic 時移除，原有樣式逐像素不變。
+ */
+export function applyLayoutThemeToDocument(theme: LayoutTheme): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  root.classList.toggle(MODERN_THEME_CLASS, theme === 'modern');
+  root.dataset.layoutTheme = theme;
 }

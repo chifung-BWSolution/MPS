@@ -45,11 +45,13 @@ function SidebarSubItem({
   currentModule,
   currentSubModule,
   sidebarCollapsed,
+  modern,
 }: {
   subItem: SubMenuItem;
   currentModule: string;
   currentSubModule: string;
   sidebarCollapsed: boolean;
+  modern?: boolean;
 }) {
   const isSubActive = !subItem.linkTo && currentSubModule === subItem.id;
   const itemTitle = [subItem.label, subItem.badge, subItem.caption].filter(Boolean).join(' ');
@@ -64,8 +66,12 @@ function SidebarSubItem({
         className={cn(
           'w-full flex items-center gap-2.5 py-2 rounded-md text-[13px] font-medium transition-all duration-200 no-underline px-3',
           isSubActive
-            ? 'bg-teal-50 text-teal-700 border border-teal-100'
-            : 'text-[#0d1a2d]/70 hover:bg-[#f5f8fc] hover:text-[#0d1a2d]',
+            ? modern
+              ? 'bg-[#e6f6f4] text-teal-700 shadow-[inset_3px_0_0_#0d9488]'
+              : 'bg-teal-50 text-teal-700 border border-teal-100'
+            : modern
+              ? 'text-[#0d1a2d]/72 hover:bg-[#f4f8fb] hover:text-[#0d1a2d]'
+              : 'text-[#0d1a2d]/70 hover:bg-[#f5f8fc] hover:text-[#0d1a2d]',
           sidebarCollapsed && 'justify-center px-0'
         )}
         title={sidebarCollapsed || subItem.badge || subItem.caption ? itemTitle : undefined}
@@ -167,7 +173,7 @@ export function Sidebar() {
     <aside
       className={cn(
         'fixed left-0 top-[calc(48px+var(--app-banner-h))] bottom-0 bg-white border-r border-[rgba(13,26,45,0.08)] flex flex-col z-40 transition-all duration-200',
-        sidebarCollapsed ? 'w-[60px]' : 'w-[220px]'
+        sidebarCollapsed ? 'w-[60px]' : isModernTheme ? 'w-[224px]' : 'w-[220px]'
       )}
     >
       {/* Current Module Header */}
@@ -175,9 +181,16 @@ export function Sidebar() {
         {!sidebarCollapsed ? (
           <>
             <ModuleIcon size={18} className="text-teal-600 shrink-0" />
-            <span className="font-semibold text-[14px] text-[#0d1a2d] truncate">
-              {isSettingsContext ? '設置' : currentMenuData?.label || '主頁'}
-            </span>
+            <div className="min-w-0">
+              <span className="block font-semibold text-[14px] text-[#0d1a2d] truncate">
+                {isSettingsContext ? '設置' : currentMenuData?.label || '主頁'}
+              </span>
+              {isModernTheme && (
+                <span className="block text-[10px] text-muted-foreground">
+                  {visibleSubItems.length} 個頁面
+                </span>
+              )}
+            </div>
           </>
         ) : (
           <ModuleIcon size={18} className="text-teal-600 mx-auto" />
@@ -212,6 +225,7 @@ export function Sidebar() {
                 currentModule={currentModule}
                 currentSubModule={activeSubModule}
                 sidebarCollapsed={sidebarCollapsed}
+                modern={isModernTheme}
               />
             ))}
           </ul>
@@ -234,7 +248,9 @@ export function Sidebar() {
             className={cn(
               'w-full flex items-center gap-2.5 py-2 rounded-md text-[13px] font-medium transition-all duration-200 no-underline px-3',
               isSettingsContext
-                ? 'bg-teal-50 text-teal-700 border border-teal-100'
+                ? isModernTheme
+                  ? 'bg-[#e6f6f4] text-teal-700 shadow-[inset_3px_0_0_#0d9488]'
+                  : 'bg-teal-50 text-teal-700 border border-teal-100'
                 : 'text-[#0d1a2d]/70 hover:bg-[#f5f8fc] hover:text-[#0d1a2d]',
               sidebarCollapsed && 'justify-center px-0'
             )}

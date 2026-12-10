@@ -4,6 +4,8 @@ import {
   Monitor, Pencil, RefreshCw, Video,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { supabase } from '@/lib/supabase';
 import { fetchStaffNameMap } from '@/components/day-report/staffNameLookup';
 import { fetchDepartmentMap } from '@/components/day-report/departmentLookup';
@@ -224,6 +226,7 @@ function HoursBarRow({
 // Component
 // ============================
 export function ProjectAnalysis({ mode = 'team' }: { mode?: Mode }) {
+  const { layoutTheme } = useApp();
   const [periodType, setPeriodType] = useState<PeriodType>('week');
   const [typeFilter, setTypeFilter] = useState<ProfileTypeFilter>('all');
   const [anchorDate, setAnchorDate] = useState(() => new Date());
@@ -507,19 +510,31 @@ export function ProjectAnalysis({ mode = 'team' }: { mode?: Mode }) {
 
   return (
     <div>
-      <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-[24px] font-bold tracking-tight">
-              {mode === 'team' ? '項目分析' : '工作報表'}
-            </h1>
-            <p className="text-[13px] text-muted-foreground mt-0.5">
-              {mode === 'team'
+      <div className={layoutTheme === 'modern' ? 'mb-5 space-y-3' : 'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
+        {layoutTheme === 'modern' ? (
+          <PageHero
+            kicker="工作匯報"
+            title={mode === 'team' ? '項目分析' : '工作報表'}
+            description={
+              mode === 'team'
                 ? '按項目統計人員投入工時與占比 — 可按在職狀態、BU、團隊、職位，以及項目類型篩選，支援按天／週／月。'
-                : '按個人統計參與項目的工時與占比 — 依部門分組，可按在職狀態、BU、團隊、職位，以及項目類型篩選。'}
-            </p>
+                : '按個人統計參與項目的工時與占比 — 依部門分組，可按在職狀態、BU、團隊、職位，以及項目類型篩選。'
+            }
+          />
+        ) : (
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-[24px] font-bold tracking-tight">
+                {mode === 'team' ? '項目分析' : '工作報表'}
+              </h1>
+              <p className="text-[13px] text-muted-foreground mt-0.5">
+                {mode === 'team'
+                  ? '按項目統計人員投入工時與占比 — 可按在職狀態、BU、團隊、職位，以及項目類型篩選，支援按天／週／月。'
+                  : '按個人統計參與項目的工時與占比 — 依部門分組，可按在職狀態、BU、團隊、職位，以及項目類型篩選。'}
+              </p>
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex flex-wrap rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-0.5">

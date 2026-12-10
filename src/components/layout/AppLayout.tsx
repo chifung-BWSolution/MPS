@@ -9,18 +9,25 @@ interface AppLayoutProps {
 }
 
 export function AppLayout({ children }: AppLayoutProps) {
-  const { sidebarCollapsed } = useApp();
+  const { sidebarCollapsed, layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
 
   return (
-    <div className="min-h-screen bg-[#f5f8fc]">
+    <div className={isModern ? 'min-h-screen bg-[#f4f8fb]' : 'min-h-screen bg-[#f5f8fc]'}>
       <FloatingFeedbackDock />
       <TopNav />
       <Sidebar />
       <main
-        className={`pt-[calc(48px+var(--app-banner-h))] min-h-screen transition-all duration-200 ${sidebarCollapsed ? 'pl-[60px]' : 'pl-[220px]'}`}
+        className={`pt-[calc(48px+var(--app-banner-h))] min-h-screen transition-all duration-200 ${
+          sidebarCollapsed
+            ? 'pl-[60px]'
+            : isModern
+              ? 'pl-[224px]'
+              : 'pl-[220px]'
+        }`}
       >
-        <div className="p-6">
-          {children}
+        <div className={isModern ? 'px-[26px] pb-11 pt-5' : 'p-6'}>
+          <div className={isModern ? 'm-wrap' : undefined}>{children}</div>
         </div>
       </main>
     </div>

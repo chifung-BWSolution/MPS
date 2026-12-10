@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { ExternalLink, FileSignature, FileText, FolderOpen, Pencil, Plus, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { AppLink } from '@/components/AppLink';
 import { useQuotationClientProjects } from '@/hooks/useQuotationClientProjects';
 import { useQuotationDocTypes } from '@/hooks/useQuotationDocTypes';
@@ -36,6 +38,7 @@ function expiryBadge(status: ReturnType<typeof quotationDocExpiryStatus>) {
 }
 
 export function QuotationDocsList() {
+  const { layoutTheme } = useApp();
   const { allowedTypes } = useQuotationSection();
   const { rows, loading, error, addDoc, updateDoc } = useQuotationDocsList();
   const { types } = useQuotationDocTypes();
@@ -218,12 +221,20 @@ export function QuotationDocsList() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-[32px] font-bold tracking-tight">報價單列表</h1>
-        <p className="text-[14px] text-muted-foreground mt-1">
-          管理已上傳的報價單文件，並可連結到客戶項目。
-        </p>
-      </div>
+      {layoutTheme === 'modern' ? (
+        <PageHero
+          kicker="市場項目 · 報價與財務"
+          title="報價單列表"
+          description="管理已上傳的報價單文件，並可連結到客戶項目。"
+        />
+      ) : (
+        <div>
+          <h1 className="text-[32px] font-bold tracking-tight">報價單列表</h1>
+          <p className="text-[14px] text-muted-foreground mt-1">
+            管理已上傳的報價單文件，並可連結到客戶項目。
+          </p>
+        </div>
+      )}
 
       <div className="flex items-center gap-3 flex-wrap">
         <div className="flex items-center gap-2 px-3 py-1.5 border border-border rounded-md text-sm flex-1 max-w-[280px] bg-white">

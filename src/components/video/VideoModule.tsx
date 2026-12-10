@@ -1,6 +1,8 @@
 import { useState, useMemo } from 'react';
 import { Play, Search } from 'lucide-react';
 import { getAllVideos } from '@/data/marketingData';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { VideoWorkflowProvider } from '@/hooks/useVideoWorkflow';
 import { VideoListModule } from './VideoListModule';
 import { VideoManagementModule } from './VideoManagementModule';
@@ -91,6 +93,7 @@ function VideoModuleContent({ subModule }: { subModule?: string }) {
   };
 
   const { title, subtitle } = getTitle();
+  const { layoutTheme } = useApp();
   const resolvedTab = activeTab === 'management' ? 'coordination' : activeTab;
   // coordination / schedule 自行管理標題與視窗高度佈局
   const ownsHeader =
@@ -104,12 +107,16 @@ function VideoModuleContent({ subModule }: { subModule?: string }) {
   return (
     <div className={ownsHeader ? '' : 'space-y-6'}>
       {!ownsHeader && (
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
-            <p className="text-[14px] text-muted-foreground mt-1">{subtitle}</p>
+        layoutTheme === 'modern' ? (
+          <PageHero kicker="影片製作" title={title} description={subtitle} />
+        ) : (
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
+              <p className="text-[14px] text-muted-foreground mt-1">{subtitle}</p>
+            </div>
           </div>
-        </div>
+        )
       )}
 
       {resolvedTab === 'schedule' && <VideoScheduleModule />}

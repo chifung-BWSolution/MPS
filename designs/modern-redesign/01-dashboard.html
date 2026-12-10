@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MPS 現代版面原型 · 工作首頁 / 儀表板</title>
+<link rel="stylesheet" href="./modern.css" />
+</head>
+<body>
+
+<!-- 圖示 sprite：全部手繪線性圖示，正式落地時換成 lucide-react 對應圖示 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="i-grid" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/>
+      <rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/>
+    </g>
+    <g id="i-report" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 12h6M9 16h6"/>
+    </g>
+    <g id="i-dollar" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2.5v19"/><path d="M17 6.2c-1.3-1.1-3.1-1.7-5-1.7-2.9 0-4.6 1.4-4.6 3.5 0 4.4 9.8 2.4 9.8 7 0 2.1-1.9 3.5-5 3.5-2.2 0-4.1-.7-5.2-1.9"/>
+    </g>
+    <g id="i-code" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8.5 8 4 12l4.5 4M15.5 8 20 12l-4.5 4"/>
+    </g>
+    <g id="i-globe" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.4 2.3 3.6 5.2 3.6 8.5S14.4 18.2 12 20.5C9.6 18.2 8.4 15.3 8.4 12S9.6 5.8 12 3.5z"/>
+    </g>
+    <g id="i-megaphone" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 10.5 17 5v14L4 13.5z"/><path d="M7 12.6V18a2 2 0 0 0 4 0v-3.6"/><path d="M20 8.5v7"/>
+    </g>
+    <g id="i-video" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="5" width="13" height="14" rx="2.4"/><path d="m16 10 5-3v10l-5-3"/>
+    </g>
+    <g id="i-users" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c.4-3.2 2.6-5.2 5.5-5.2s5.1 2 5.5 5.2"/><path d="M16 5.2a3.2 3.2 0 0 1 0 6.2"/><path d="M17.5 14.8c2 .5 3.3 2.3 3.6 5.2"/>
+    </g>
+    <g id="i-wrench" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15.5 3.5a5 5 0 0 0-4.6 7L4 17.4V20h2.6l6.9-6.9a5 5 0 0 0 7-4.6l-3 3-3.6-3.6z"/>
+    </g>
+    <g id="i-card" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2.5" y="5.5" width="19" height="13" rx="2.4"/><path d="M2.5 10h19"/><path d="M6 14.5h4"/>
+    </g>
+    <g id="i-settings" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.9 1.9M7.4 16.6l-1.9 1.9M18.5 18.5l-1.9-1.9M7.4 7.4 5.5 5.5"/>
+    </g>
+    <g id="i-search" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+      <circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/>
+    </g>
+    <g id="i-bell" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6z"/><path d="M10 18.5a2.2 2.2 0 0 0 4 0"/>
+    </g>
+    <g id="i-folder" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 6.5h6l2 2.5h10V19a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19z"/>
+    </g>
+    <g id="i-clock" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>
+    </g>
+    <g id="i-arrow-ur" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7 17 17 7"/><path d="M8.5 7H17v8.5"/>
+    </g>
+    <g id="i-check" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m4.5 12.5 5 5 10-11"/>
+    </g>
+    <g id="i-plus" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+      <path d="M12 5v14M5 12h14"/>
+    </g>
+    <g id="i-refresh" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 11a8 8 0 1 0-2.4 5.7"/><path d="M20 5v6h-6"/>
+    </g>
+    <g id="i-chevron" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m7 10 5 5 5-5"/>
+    </g>
+    <g id="i-spark" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+      <path d="M12 3.5 13.7 10.3 20.5 12 13.7 13.7 12 20.5 10.3 13.7 3.5 12 10.3 10.3z"/>
+    </g>
+    <g id="i-flame" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 21c3.6 0 6-2.4 6-5.6 0-2.4-1.2-4.2-2.6-5.8-1-1.1-2-2.2-2.4-3.6-.2-.9-1.4-1-1.8-.2-.8 1.7-1 3-1 4.3 0 1.4.5 2.4.5 2.4S9 11.2 8 12.9A7.3 7.3 0 0 0 6 17c0 2.4 2.4 4 6 4z"/>
+    </g>
+    <g id="i-clipboard" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3h6v1.5"/><path d="M9 10h6M9 14h4"/>
+    </g>
+  </defs>
+</svg>
+
+<!-- ============================================================ 頂欄 -->
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark">M</div>
+    <span class="brand-name">行銷專案系統</span>
+  </div>
+
+  <nav class="modnav" aria-label="主模組">
+    <a href="./01-dashboard.html" aria-current="page"><svg class="icon"><use href="#i-grid"/></svg>工作首頁</a>
+    <a href="./02-tools-center.html"><svg class="icon"><use href="#i-report"/></svg>工作匯報</a>
+    <a href="#"><svg class="icon"><use href="#i-dollar"/></svg>市場項目</a>
+    <a href="#"><svg class="icon"><use href="#i-code"/></svg>開發項目</a>
+    <a href="#"><svg class="icon"><use href="#i-globe"/></svg>網站系統</a>
+    <a href="./03-marketing-google-ads.html"><svg class="icon"><use href="#i-megaphone"/></svg>行銷管理</a>
+    <a href="#"><svg class="icon"><use href="#i-video"/></svg>影片製作</a>
+    <a href="#"><svg class="icon"><use href="#i-users"/></svg>藝人管理</a>
+    <a href="./02-tools-center.html"><svg class="icon"><use href="#i-wrench"/></svg>工具中心</a>
+    <a href="#"><svg class="icon"><use href="#i-card"/></svg>會計財務</a>
+    <a href="#"><svg class="icon"><use href="#i-settings"/></svg>系統設定</a>
+  </nav>
+
+  <div class="topbar-right">
+    <div class="searchbar"><svg class="icon"><use href="#i-search"/></svg><span>搜尋</span><kbd>⌘K</kbd></div>
+    <button class="iconbtn" aria-label="通知"><svg class="icon"><use href="#i-bell"/></svg><span class="dot"></span></button>
+    <button class="avatar">
+      <span class="avatar-img">陳</span>
+      <span class="avatar-name">陳曉彤</span>
+      <span class="avatar-tag">PM</span>
+    </button>
+  </div>
+</header>
+
+<div class="shell">
+  <!-- ========================================================== 側欄 -->
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <div class="sidebar-mark"><svg class="icon"><use href="#i-grid"/></svg></div>
+      <div><b>工作首頁</b><span>02 個頁面</span></div>
+    </div>
+
+    <div class="sidebar-body">
+      <div class="sidebar-label">工作台</div>
+      <nav class="snav">
+        <a href="./01-dashboard.html" aria-current="page"><svg class="icon"><use href="#i-grid"/></svg>儀表板</a>
+        <a href="#"><svg class="icon"><use href="#i-folder"/></svg>我的項目<span class="count">6</span></a>
+      </nav>
+
+      <div class="sidebar-label" style="margin-top:10px">今日待辦</div>
+      <nav class="snav">
+        <a href="#"><svg class="icon"><use href="#i-report"/></svg>提交日報<span class="count">3</span></a>
+        <a href="#"><svg class="icon"><use href="#i-clock"/></svg>待跟進報價<span class="count">2</span></a>
+      </nav>
+    </div>
+
+    <div class="sidebar-foot">
+      <nav class="snav" style="margin-bottom:6px">
+        <a href="#"><svg class="icon"><use href="#i-settings"/></svg>設置</a>
+      </nav>
+      <div style="height:1px;background:var(--line-soft);margin:4px 6px 8px"></div>
+      <div class="sidebar-user">
+        <span class="avatar-img">陳</span>
+        <div><b>陳曉彤</b><span>專案經理 · 管理層</span></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ========================================================== 主內容 -->
+  <main class="main">
+    <div class="wrap">
+
+      <!-- Hero 頁頭 -->
+      <section class="hero">
+        <div class="hero-top">
+          <div>
+            <span class="kicker">工作首頁 · 儀表板</span>
+            <h1 class="hero-title">儀表板<span class="hero-dot"></span><span class="badge"><svg class="icon"><use href="#i-check"/></svg>MPS · 行銷專案系統</span></h1>
+            <p class="hero-desc">歡迎回來，<strong>曉彤</strong>。今日有 <strong>3 份日報</strong>待提交、<strong>2 個項目</strong>本週到期；下列數據更新至 12 月 10 日 18:40。</p>
+          </div>
+
+          <div class="hero-actions">
+            <label class="hero-search">
+              <svg class="icon"><use href="#i-search"/></svg>
+              <input type="search" placeholder="搜尋項目、報價、客戶…" />
+              <kbd>⌘K</kbd>
+            </label>
+            <div class="hero-cta-row">
+              <button class="btn btn-primary"><svg class="icon"><use href="#i-plus"/></svg>提交日報</button>
+              <button class="btn btn-ghost">我的項目</button>
+              <span class="hero-note">本週已提交 <b>4 / 5</b></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-stats">
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="#i-globe"/></svg>上線網站</div>
+            <div class="stat-value">12<small>個</small></div>
+            <div class="stat-foot"><span class="trend up">+2</span>本月新增</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="#i-video"/></svg>影片總數</div>
+            <div class="stat-value">48<small>支</small></div>
+            <div class="stat-foot"><span class="trend up">+8</span>較上月</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="#i-clock"/></svg>本月投入工時</div>
+            <div class="stat-value">1,284<small>h</small></div>
+            <div class="stat-foot"><span class="trend up">+12.4%</span>較上月</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="#i-clipboard"/></svg>團隊日報待提交</div>
+            <div class="stat-value">3<small>份</small></div>
+            <div class="stat-foot"><span class="trend down">2 位</span>同事未交</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 快捷入口 -->
+      <section class="section">
+        <div class="section-head">
+          <div>
+            <h2><span class="section-index">01</span>快捷入口<span class="section-count">4</span></h2>
+            <p>最常做的四件事，直接跳到對應頁面。</p>
+          </div>
+          <a class="section-link" href="#">自訂<span class="icon"><use href="#i-arrow-ur"/></span></a>
+        </div>
+
+        <div class="grid grid-4">
+          <a class="card quick" href="#">
+            <span class="quick-icon tint-teal"><svg class="icon icon-lg"><use href="#i-report"/></svg></span>
+            <span><b>提交日報</b><span>今日 23:59 前</span></span>
+            <svg class="icon icon-arrow"><use href="#i-arrow-ur"/></svg>
+          </a>
+          <a class="card quick" href="#">
+            <span class="quick-icon tint-amber"><svg class="icon icon-lg"><use href="#i-dollar"/></svg></span>
+            <span><b>報價單列表</b><span>2 份待簽署</span></span>
+            <svg class="icon icon-arrow"><use href="#i-arrow-ur"/></svg>
+          </a>
+          <a class="card quick" href="#">
+            <span class="quick-icon tint-blue"><svg class="icon icon-lg"><use href="#i-folder"/></svg></span>
+            <span><b>市場項目</b><span>6 個進行中</span></span>
+            <svg class="icon icon-arrow"><use href="#i-arrow-ur"/></svg>
+          </a>
+          <a class="card quick" href="#">
+            <span class="quick-icon tint-rose"><svg class="icon icon-lg"><use href="#i-video"/></svg></span>
+            <span><b>上傳影片</b><span>1 支待審核</span></span>
+            <svg class="icon icon-arrow"><use href="#i-arrow-ur"/></svg>
+          </a>
+        </div>
+      </section>
+
+      <!-- 專案進度 + 動態 -->
+      <div class="section split">
+        <div>
+          <div class="section-head">
+            <div>
+              <h2><span class="section-index">02</span>即時專案進度<span class="section-count">6</span></h2>
+              <p>依近 30 天日報工時排序，列出你參與且已有工時的項目。</p>
+            </div>
+            <a class="section-link" href="#">查看全部<span class="icon"><use href="#i-arrow-ur"/></span></a>
+          </div>
+
+          <div class="grid grid-2">
+            <a class="card project" href="#">
+              <div class="project-top">
+                <div>
+                  <h3>FDS 家私定制官網改版</h3>
+                  <div class="meta">網站與系統 · FDS 家私定制</div>
+                </div>
+                <span class="pct">30%</span>
+              </div>
+              <div class="track"><i style="width:30%"></i></div>
+              <div class="project-foot">
+                <span class="hours">38h / 126h</span>
+                <span>最近匯報：12 月 9 日</span>
+              </div>
+            </a>
+
+            <a class="card project" href="#">
+              <div class="project-top">
+                <div>
+                  <h3>BMS 會員系統第二期</h3>
+                  <div class="meta">網站與系統 · BMS 美容管理</div>
+                </div>
+                <span class="pct">34%</span>
+              </div>
+              <div class="track"><i style="width:34%"></i></div>
+              <div class="project-foot">
+                <span class="hours">62h / 184h</span>
+                <span>最近匯報：12 月 10 日</span>
+              </div>
+            </a>
+
+            <a class="card project" href="#">
+              <div class="project-top">
+                <div>
+                  <h3>2026 品牌形象影片</h3>
+                  <div class="meta">影片製作 · FCCD 餐飲</div>
+                </div>
+                <span class="pct">25%</span>
+              </div>
+              <div class="track"><i style="width:25%"></i></div>
+              <div class="project-foot">
+                <span class="hours">24h / 96h</span>
+                <span>最近匯報：12 月 8 日</span>
+              </div>
+            </a>
+
+            <a class="card project" href="#">
+              <div class="project-top">
+                <div>
+                  <h3>聖誕活動 Landing Page</h3>
+                  <div class="meta">活動策劃 · 商場客戶</div>
+                </div>
+                <span class="pct">25%</span>
+              </div>
+              <div class="track"><i style="width:25%"></i></div>
+              <div class="project-foot">
+                <span class="hours">12h / 48h</span>
+                <span>最近匯報：12 月 7 日</span>
+              </div>
+            </a>
+          </div>
+
+          <div class="card panel" style="margin-top:12px">
+            <div class="panel-head">
+              <h3>本週工時分佈</h3>
+              <span class="hint">32.5h · 較上週 <b style="color:var(--ok)">+4.2h</b></span>
+            </div>
+            <div class="week">
+              <div class="col"><b>4.5h</b><i class="bar" style="height:56px"></i><span>一</span></div>
+              <div class="col"><b>6h</b><i class="bar" style="height:74px"></i><span>二</span></div>
+              <div class="col today"><b>5.5h</b><i class="bar" style="height:68px"></i><span>三</span></div>
+              <div class="col"><b>7h</b><i class="bar" style="height:86px"></i><span>四</span></div>
+              <div class="col"><b>6.5h</b><i class="bar" style="height:80px"></i><span>五</span></div>
+              <div class="col"><b>2h</b><i class="bar" style="height:26px"></i><span>六</span></div>
+              <div class="col"><b>1h</b><i class="bar" style="height:14px"></i><span>日</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stack">
+          <div class="card panel">
+            <div class="panel-head">
+              <h3>今日待辦</h3>
+              <span class="hint">3 項</span>
+            </div>
+            <div class="feed" style="padding:0">
+              <div class="feed-row">
+                <span class="feed-dot"></span>
+                <span><b>提交今日日報</b><span class="what" style="display:block">今天 23:59 前</span></span>
+              </div>
+              <div class="feed-row">
+                <span class="feed-dot" style="background:#d99a1b"></span>
+                <span><b>跟進 QT-2026-0181</b><span class="what" style="display:block">已發出 5 天，客戶未簽署</span></span>
+              </div>
+              <div class="feed-row" style="border-bottom:0">
+                <span class="feed-dot" style="background:#3b6ff5"></span>
+                <span><b>FDS 改版驗收會議</b><span class="what" style="display:block">12 月 12 日 10:30 · 會議室 B</span></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="panel" style="padding-bottom:6px">
+              <div class="panel-head">
+                <h3>近期活動</h3>
+                <a class="section-link" href="#">全部<span class="icon"><use href="#i-arrow-ur"/></span></a>
+              </div>
+            </div>
+            <div class="feed">
+              <div class="feed-row">
+                <span class="feed-dot"></span>
+                <span><b>陳曉彤</b><span class="what"> 提交了「FDS 官網改版」日報 · 2h</span></span>
+                <span class="feed-time">10 分鐘前</span>
+              </div>
+              <div class="feed-row">
+                <span class="feed-dot"></span>
+                <span><b>李浩然</b><span class="what"> 更新報價單 QT-2026-0187（HK$48,600）</span></span>
+                <span class="feed-time">32 分鐘前</span>
+              </div>
+              <div class="feed-row">
+                <span class="feed-dot"></span>
+                <span><b>黃嘉欣</b><span class="what"> 上傳「BMS 功能導覽」到影片審核</span></span>
+                <span class="feed-time">1 小時前</span>
+              </div>
+              <div class="feed-row">
+                <span class="feed-dot" style="background:#3b6ff5"></span>
+                <span><b>系統</b><span class="what"> 同步 Google Ads 12 月 9 日數據</span></span>
+                <span class="feed-time">2 小時前</span>
+              </div>
+              <div class="feed-row" style="border-bottom:0">
+                <span class="feed-dot"></span>
+                <span><b>周子謙</b><span class="what"> 新增客戶「雅居室內設計」</span></span>
+                <span class="feed-time">昨天 18:20</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="note">
+        <svg class="icon"><use href="#i-spark"/></svg>
+        <span>原型示範：數字為 mock 資料，只為驗證版面與資訊層級；正式落地時沿用現有 <b>useDashboardOverviewStats</b>、<b>useProjects</b>、<b>useRecentActivity</b> 的資料源。</span>
+      </div>
+
+    </div>
+  </main>
+</div>
+
+<div class="proto-tag">MPS <b>modern</b> 原型 · 01 儀表板</div>
+
+<script>
+  // chips / 按鈕的互動只為原型展示
+  document.querySelectorAll('.chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const group = chip.closest('.chips');
+      if (!group) return;
+      group.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', 'false'));
+      chip.setAttribute('aria-pressed', 'true');
+    });
+  });
+</script>
+</body>
+</html>

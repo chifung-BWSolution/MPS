@@ -11,6 +11,7 @@ import {
 } from '@/lib/settingsCatalog';
 import {
   LAYOUT_THEME_SWITCH_ENABLED,
+  applyLayoutThemeToDocument,
   getActiveLayoutTheme,
   readStoredLayoutTheme,
   resolveInitialLayoutTheme,
@@ -41,7 +42,7 @@ export interface SubMenuItem {
   caption?: string;
   /** Super Admin only. Check users.role_tag, not the collapsed systemUser.role. */
   superAdminOnly?: boolean;
-  /** 只在「經典」主題出現（現代主題把這些設置頁集中到「設置」）。 */
+  /** 只在「經典」主題出現（現代主題把設置頁集中到「設置」，KOL 分類頁則併進「全部KOL」的藥丸篩選）。 */
   classicOnly?: boolean;
 }
 
@@ -114,6 +115,15 @@ export function resolveRoute(module: string, sub?: string): { module: string; su
   }
   if (module === 'settings' && (sub === 'fcc-asana-mail' || sub === 'bw-asana-mail')) {
     return { module: 'website', subModule: 'asana-inquiries' };
+  }
+  // 現代版面把 KOL 分類頁併進「全部KOL」的藥丸篩選；舊書籤直接落在全部KOL。
+  // 經典版面保留原網址與原行為。
+  if (
+    getActiveLayoutTheme() !== 'classic' &&
+    module === 'talent' &&
+    (sub === 'kol-food' || sub === 'kol-beauty' || sub === 'kol-new-beauty')
+  ) {
+    return { module: 'talent', subModule: 'kol-list' };
   }
   // 模組設置的轉址方向隨版面主題相反：
   // - 現代：舊模組網址 → #settings/*（集中設置）
@@ -342,9 +352,11 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'invite', label: '新增藝人', section: '藝人' },
       { id: 'interviews', label: '面試安排', section: '藝人' },
       { id: 'kol-list', label: '全部KOL', section: 'KOL' },
-      { id: 'kol-food', label: '美食KOL', section: 'KOL' },
-      { id: 'kol-beauty', label: '美容KOL', section: 'KOL' },
-      { id: 'kol-new-beauty', label: '新美容KOL', section: 'KOL' },
+      // 現代版面把這三頁併進「全部KOL」的藥丸篩選（類型／來源／狀態），
+      // 只保留「全部KOL」一個入口；經典版面仍保留原本的分類頁。
+      { id: 'kol-food', label: '美食KOL', section: 'KOL', classicOnly: true },
+      { id: 'kol-beauty', label: '美容KOL', section: 'KOL', classicOnly: true },
+      { id: 'kol-new-beauty', label: '新美容KOL', section: 'KOL', classicOnly: true },
       { id: 'kol-cooperated', label: '已合作KOL', section: 'KOL' },
       { id: 'kol-apply', label: 'KOL申請列表', section: 'KOL' },
     ],
@@ -486,7 +498,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setActiveLayoutTheme(initialTheme);
     return initialTheme;
   });
-  // 切換入口暫時關閉：不顯示首次提示，也不接受切換。
+  // 切換入口已開放：第一次進入（未儲存過主題）顯示一次說明浮窗。
   const [themeIntroVisible, setThemeIntroVisible] = useState(
     () => LAYOUT_THEME_SWITCH_ENABLED && readStoredLayoutTheme() === null,
   );
@@ -500,10 +512,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const dismissThemeIntro = useCallback(() => {
-    // 保留目前主題（預設經典），記住已看過提示。
+    // 保留目前主題（預設現代），記住已看過提示。
     writeStoredLayoutTheme(getActiveLayoutTheme());
     setThemeIntroVisible(false);
   }, []);
+
+  // 把主題同步到 <html class="theme-modern">；classic 時移除，原有樣式不變。
+  useEffect(() => {
+    applyLayoutThemeToDocument(layoutTheme);
+  }, [layoutTheme]);
 
   const [currentModule, setCurrentModule] = useState(() => {
     const { mod, sub } = parseHash();

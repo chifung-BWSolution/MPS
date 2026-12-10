@@ -14,6 +14,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { GscReportDetail } from './GscReportDetail';
 
 type SortKey = 'website' | 'property' | 'permission' | 'clicks' | 'impressions' | 'ctr' | 'position' | 'synced';
@@ -103,6 +105,8 @@ function readInitialListRange() {
 }
 
 export function GscReportModule() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const [hashQuery, setHashQuery] = useState(() => parseGscReportHashQuery());
 
   useEffect(() => {
@@ -225,15 +229,49 @@ export function GscReportModule() {
 
   return (
     <div className="space-y-0">
-      <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
+      {isModern && (
+        <PageHero
+          kicker="網站系統 · Search Console"
+          title="Search Console"
+          badge="GSC · Search Analytics"
+          description={`依日期區間檢視各 GSC 資源的搜尋成效（Clicks、Impressions、CTR、Position）。${
+            dataMinDate && dataMaxDate ? ` 已同步 ${dataMinDate} ~ ${dataMaxDate}。` : ''
+          }`}
+          search={{
+            value: search,
+            onChange: setSearch,
+            placeholder: '搜尋網站 / GSC 資源…',
+            ariaLabel: '搜尋網站或 GSC 資源',
+          }}
+          stats={[
+            { label: 'Properties', value: filtered.length, unit: '個', foot: <span>符合目前篩選</span> },
+            { label: 'Clicks', value: totals.clicks.toLocaleString(), unit: '次', foot: <span>區間合計</span> },
+            {
+              label: 'Impressions',
+              value: totals.impressions.toLocaleString(),
+              unit: '次',
+              foot: <span>區間合計</span>,
+            },
+            {
+              label: 'CTR / Pos.',
+              value: formatGscCtr(totals.ctr),
+              foot: <span>{formatGscPosition(totals.position)}</span>,
+            },
+          ]}
+        />
+      )}
+      <div className={isModern ? 'mt-5 mb-4 space-y-3 border-b border-[rgba(13,26,45,0.06)] pb-3' : 'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-[32px] font-bold tracking-tight">Search Console</h1>
-            <p className="text-[14px] text-muted-foreground mt-1">
-              依日期區間檢視各 GSC 資源的搜尋成效（Clicks、Impressions、CTR、Position）。點擊列開啟詳情。
-            </p>
-          </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-1 min-w-[280px] max-w-3xl">
+          {!isModern && (
+            <div>
+              <h1 className="text-[32px] font-bold tracking-tight">Search Console</h1>
+              <p className="text-[14px] text-muted-foreground mt-1">
+                依日期區間檢視各 GSC 資源的搜尋成效（Clicks、Impressions、CTR、Position）。點擊列開啟詳情。
+              </p>
+            </div>
+          )}
+          {!isModern && (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-1 min-w-[280px] max-w-3xl">
             <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <div className="text-[11px] text-muted-foreground">Properties</div>
               <div className="text-[18px] font-bold">{filtered.length}</div>
@@ -256,7 +294,8 @@ export function GscReportModule() {
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          )}
+          <div className={`flex items-center gap-2 ${isModern ? 'ml-auto' : ''}`}>
             <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>
               重新載入
             </Button>
@@ -303,15 +342,17 @@ export function GscReportModule() {
               {range.from} → {range.to}
             </span>
           )}
-          <div className="relative flex-1 min-w-[180px] max-w-sm">
-            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜尋網站 / GSC 資源…"
-              className="pl-8 h-9 text-[13px] bg-white"
-            />
-          </div>
+          {!isModern && (
+            <div className="relative flex-1 min-w-[180px] max-w-sm">
+              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="搜尋網站 / GSC 資源…"
+                className="pl-8 h-9 text-[13px] bg-white"
+              />
+            </div>
+          )}
           <Select value={websiteFilter} onValueChange={setWebsiteFilter}>
             <SelectTrigger className="w-[200px] h-9 text-[13px] bg-white">
               <SelectValue placeholder="網站" />

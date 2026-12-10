@@ -247,9 +247,8 @@ export function TopNav() {
           />
         </div>
 
-        {/* 版面主題切換：經典（原樣）／現代（設置集中到左下角「設置」）。
-            目前功能暫時關閉，按鈕與首次提示都不顯示；開啟只需把
-            LAYOUT_THEME_SWITCH_ENABLED 改成 true。 */}
+        {/* 版面主題切換：現代（預設，新的頁頭與卡片版面）／經典（原樣）。
+            旗標在 src/lib/layoutTheme.ts；關閉時按鈕與首次提示都不顯示。 */}
         {LAYOUT_THEME_SWITCH_ENABLED && (
           <div className="relative shrink-0">
           <button
@@ -280,7 +279,9 @@ export function TopNav() {
               <span className="absolute -top-[5px] right-4 h-2 w-2 rotate-45 border-l border-t border-border bg-white" />
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-[13px] font-semibold text-[#0d1a2d]">試用現代版面</p>
+                  <p className="text-[13px] font-semibold text-[#0d1a2d]">
+                    {layoutTheme === 'modern' ? '已套用現代版面' : '試用現代版面'}
+                  </p>
                   <p className="mt-0.5 text-[11px] text-muted-foreground">
                     目前使用「{LAYOUT_THEME_LABELS[layoutTheme]}」版面。
                   </p>
@@ -296,7 +297,7 @@ export function TopNav() {
               </div>
 
               <p className="mt-2 text-[12px] leading-relaxed text-[#0d1a2d]/70">
-                現代版面把各模組的設定集中到左下角「設置」，用卡片牆一次瀏覽全部設定；經典版面保留原本各模組側欄的設置項，兩者可隨時切換。
+                現代版面使用新的頁頭與卡片版面，並把各模組的設定集中到左下角「設置」；經典版面保留原本各模組側欄的設置項，兩者可隨時切換。
               </p>
 
               <div className="mt-2 flex items-start gap-1.5 rounded-md bg-teal-50 px-2.5 py-2 text-[11px] leading-relaxed text-teal-800">
@@ -313,14 +314,14 @@ export function TopNav() {
                   onClick={dismissThemeIntro}
                   className="inline-flex h-7 items-center rounded-md border border-[rgba(13,26,45,0.12)] px-2.5 text-[11px] font-medium text-[#0d1a2d]/70 transition-colors hover:bg-muted"
                 >
-                  保留經典
+                  保留{LAYOUT_THEME_LABELS[layoutTheme]}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setLayoutTheme('modern')}
+                  onClick={() => setLayoutTheme(layoutTheme === 'modern' ? 'classic' : 'modern')}
                   className="inline-flex h-7 items-center rounded-md bg-teal-600 px-2.5 text-[11px] font-medium text-white transition-colors hover:bg-teal-700"
                 >
-                  切換到現代
+                  切換到{LAYOUT_THEME_LABELS[layoutTheme === 'modern' ? 'classic' : 'modern']}
                 </button>
               </div>
             </div>

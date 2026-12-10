@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { GoogleAdsModule } from './GoogleAdsModule';
 import { FacebookAdsModule } from './FacebookAdsModule';
 import { AdsCostTrendModule } from './AdsCostTrendModule';
@@ -12,6 +14,7 @@ import { AdsEmailAlertModule } from './AdsEmailAlertModule';
 import { parseAdsCampaignHashQuery } from '@/lib/adsCampaignNavigation';
 
 export function MarketingModule({ subModule }: { subModule?: string }) {
+  const { layoutTheme } = useApp();
   const activeTab = subModule || 'google-ads';
   const [adsDetailOpen, setAdsDetailOpen] = useState(
     () =>
@@ -54,15 +57,21 @@ export function MarketingModule({ subModule }: { subModule?: string }) {
     activeTab === 'ads-cost-trend' ||
     activeTab === 'ads-click-trend' ||
     activeTab === 'ads-email-alert' ||
-    activeTab === 'ads-data-sync';
+    activeTab === 'ads-data-sync' ||
+    // Google Ads 在現代版面自帶 hero 頁頭，避免出現兩個標題。
+    (layoutTheme === 'modern' && activeTab === 'google-ads');
 
   return (
     <div className="space-y-6">
       {!hidePageHeader && (
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">{subtitle}</p>
-        </div>
+        layoutTheme === 'modern' ? (
+          <PageHero kicker="行銷管理" title={title} description={subtitle} />
+        ) : (
+          <div>
+            <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
+            <p className="text-[14px] text-muted-foreground mt-1">{subtitle}</p>
+          </div>
+        )
       )}
 
       {activeTab === 'google-ads' && <GoogleAdsModule />}

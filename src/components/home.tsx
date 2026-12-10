@@ -27,7 +27,7 @@ function ModuleFallback() {
 }
 
 function ModuleRouter() {
-  const { currentModule, currentSubModule } = useApp();
+  const { currentModule, currentSubModule, layoutTheme } = useApp();
 
   let page;
   switch (currentModule) {
@@ -68,7 +68,11 @@ function ModuleRouter() {
       page = <DashboardModule />;
   }
 
-  return <Suspense fallback={<ModuleFallback />}>{page}</Suspense>;
+  return (
+    <Suspense fallback={<ModuleFallback />}>
+      <div className={layoutTheme === 'modern' ? 'm-page min-w-0' : 'min-w-0'}>{page}</div>
+    </Suspense>
+  );
 }
 
 function Home() {

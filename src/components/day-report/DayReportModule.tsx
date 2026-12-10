@@ -1,6 +1,8 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { AlertTriangle, ChevronLeft, ChevronRight, Link, Sparkles, Users, BarChart3, Calendar, FileText, Bot, Eye, Loader2, Shield } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { Calendar as DayPickerCalendar } from '@/components/ui/calendar';
@@ -1119,6 +1121,7 @@ function MonthlyReport() {
 // Main Module Export
 // ============================
 export function DayReportModule({ subModule }: { subModule?: string }) {
+  const { layoutTheme } = useApp();
   const getTitle = () => {
     switch (subModule) {
       case 'submit': return { title: '提交匯報', subtitle: '支援香港/深圳雙辦公室 · 本週與上週匯報總覽 · 常用項目快速填入 · 週六加班匯報 · 多日假期申報 · AI 追蹤 · 8h驗證。' };
@@ -1158,12 +1161,16 @@ export function DayReportModule({ subModule }: { subModule?: string }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-[24px] font-bold tracking-tight">{title}</h1>
-          <p className="text-[13px] text-muted-foreground mt-0.5">{subtitle}</p>
+      {layoutTheme === 'modern' ? (
+        <PageHero kicker="工作匯報" title={title} description={subtitle} />
+      ) : (
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-[24px] font-bold tracking-tight">{title}</h1>
+            <p className="text-[13px] text-muted-foreground mt-0.5">{subtitle}</p>
+          </div>
         </div>
-      </div>
+      )}
       {renderContent()}
     </div>
   );

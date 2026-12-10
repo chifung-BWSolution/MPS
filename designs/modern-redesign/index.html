@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MPS · 現代版面原型（modern theme）</title>
+<link rel="stylesheet" href="./modern.css" />
+<style>
+  .landing { max-width: 1120px; margin: 0 auto; padding: 46px 26px 60px; }
+  .landing h1 { margin: 10px 0 0; font-size: 40px; line-height: 1.1; letter-spacing: -0.04em; font-weight: 700; }
+  .landing .lead { max-width: 720px; margin: 12px 0 0; font-size: 14px; line-height: 1.75; color: var(--muted); }
+  .decisions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 18px; }
+  .decisions span { font-size: 10.5px; font-weight: 600; color: #3f5d70; border: 1px solid var(--line-strong); background: #fff; border-radius: 999px; padding: 4px 9px; }
+  .decisions span b { color: var(--teal-700); }
+  .previews { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 30px; }
+  .preview { display: flex; flex-direction: column; overflow: hidden; }
+  .preview img { display: block; width: 100%; height: 210px; object-fit: cover; object-position: top; border-bottom: 1px solid var(--line); }
+  .preview .body { padding: 12px 14px 14px; }
+  .preview b { display: flex; align-items: center; gap: 6px; font-size: 13.4px; }
+  .preview b .n { font-size: 9.5px; font-weight: 700; color: var(--teal); letter-spacing: 0.1em; }
+  .preview p { margin: 5px 0 0; font-size: 11.2px; line-height: 1.6; color: var(--muted); }
+  .foot { margin-top: 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 11px; color: var(--muted-2); }
+  .foot a { color: var(--teal-700); font-weight: 600; }
+  @media (max-width: 900px) { .previews { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<div class="landing">
+  <span class="kicker">MPS Layout Redesign · v1 · 2026-12-10</span>
+  <h1>現代版面原型</h1>
+  <p class="lead">
+    以 <strong>MPS 的外觀</strong>（深海軍藍＋teal＋Space Grotesk）承接 <strong>OTC-APPstore 的頁面構成</strong>：
+    大標題頁頭、四格數據 tile、分類區段與卡片列。殼層與 IA 維持原樣，classic 主題原樣保留。
+  </p>
+
+  <div class="decisions">
+    <span>樣式：<b>MPS 外觀 ＋ APPstore 佈局</b></span>
+    <span>導航：<b>保留現有 IA</b></span>
+    <span>品牌：<b>teal 主色</b></span>
+    <span>尺度：<b>12–16px 圓角 · 28–36px 標題</b></span>
+    <span>主題：<b>modern 為預設，classic 可切換</b></span>
+    <span>深色：<b>本輪不做</b></span>
+  </div>
+
+  <div class="previews">
+    <a class="card preview" href="./01-dashboard.html">
+      <img src="./shot-01-dashboard.png" alt="儀表板原型預覽" />
+      <span class="body">
+        <b><span class="n">01</span>工作首頁 · 儀表板</b>
+        <p>Full hero（4 個 KPI tile）＋快捷入口＋項目進度卡＋今日待辦／近期動態。</p>
+      </span>
+    </a>
+    <a class="card preview" href="./02-tools-center.html">
+      <img src="./shot-02-tools-center.png" alt="工具中心原型預覽" />
+      <span class="body">
+        <b><span class="n">02</span>工具中心</b>
+        <p>Hero＋場景 chips＋四個分類區段卡片牆；工具卡有狀態、用途與上架時間。</p>
+      </span>
+    </a>
+    <a class="card preview" href="./03-marketing-google-ads.html">
+      <img src="./shot-03-marketing-google-ads.png" alt="Google Ads 原型預覽" />
+      <span class="body">
+        <b><span class="n">03</span>行銷管理 · Google Ads</b>
+        <p>Hero＋日期／帳戶／狀態工具列＋Campaign 表格＋品牌花費與帳戶健康。</p>
+      </span>
+    </a>
+  </div>
+
+  <div class="note" style="margin-top:24px">
+    <span>數字為 mock，只驗證版面；工具名稱、分類與選單結構取自 toolsCenterCatalog.ts、mainMenuItems。完整規格見 <a href="./design-spec-modern.md">design-spec-modern.md</a>。</span>
+  </div>
+
+  <div class="foot">
+    <span>截圖：1600px 全頁 · 由 <code>node designs/modern-redesign/build-shots.mjs</code> 產生</span>
+    <span>·</span>
+    <a href="./design-spec-modern.md">設計規格</a>
+  </div>
+</div>
+</body>
+</html>

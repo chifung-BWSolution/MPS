@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MPS 現代版面原型 · 工具中心</title>
+<link rel="stylesheet" href="./modern.css" />
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="i-grid" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></g>
+    <g id="i-report" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 12h6M9 16h6"/></g>
+    <g id="i-dollar" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5v19"/><path d="M17 6.2c-1.3-1.1-3.1-1.7-5-1.7-2.9 0-4.6 1.4-4.6 3.5 0 4.4 9.8 2.4 9.8 7 0 2.1-1.9 3.5-5 3.5-2.2 0-4.1-.7-5.2-1.9"/></g>
+    <g id="i-code" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 8 4 12l4.5 4M15.5 8 20 12l-4.5 4"/></g>
+    <g id="i-globe" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.4 2.3 3.6 5.2 3.6 8.5S14.4 18.2 12 20.5C9.6 18.2 8.4 15.3 8.4 12S9.6 5.8 12 3.5z"/></g>
+    <g id="i-megaphone" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5 17 5v14L4 13.5z"/><path d="M7 12.6V18a2 2 0 0 0 4 0v-3.6"/><path d="M20 8.5v7"/></g>
+    <g id="i-video" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="14" rx="2.4"/><path d="m16 10 5-3v10l-5-3"/></g>
+    <g id="i-users" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c.4-3.2 2.6-5.2 5.5-5.2s5.1 2 5.5 5.2"/><path d="M16 5.2a3.2 3.2 0 0 1 0 6.2"/><path d="M17.5 14.8c2 .5 3.3 2.3 3.6 5.2"/></g>
+    <g id="i-wrench" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 3.5a5 5 0 0 0-4.6 7L4 17.4V20h2.6l6.9-6.9a5 5 0 0 0 7-4.6l-3 3-3.6-3.6z"/></g>
+    <g id="i-card" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="19" height="13" rx="2.4"/><path d="M2.5 10h19"/><path d="M6 14.5h4"/></g>
+    <g id="i-settings" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.9 1.9M7.4 16.6l-1.9 1.9M18.5 18.5l-1.9-1.9M7.4 7.4 5.5 5.5"/></g>
+    <g id="i-search" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></g>
+    <g id="i-bell" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6z"/><path d="M10 18.5a2.2 2.2 0 0 0 4 0"/></g>
+    <g id="i-clock" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></g>
+    <g id="i-arrow-ur" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8.5 7H17v8.5"/></g>
+    <g id="i-check" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 12.5 5 5 10-11"/></g>
+    <g id="i-plus" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></g>
+    <g id="i-spark" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3.5 13.7 10.3 20.5 12 13.7 13.7 12 20.5 10.3 13.7 3.5 12 10.3 10.3z"/></g>
+    <g id="i-frame" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/></g>
+    <g id="i-scan" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M3.5 12h17"/></g>
+    <g id="i-share" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.4"/><circle cx="5.5" cy="18" r="2.4"/><circle cx="18.5" cy="18" r="2.4"/><path d="m10.4 7.1-3.6 8.6M13.6 7.1l3.6 8.6M8 18h8"/></g>
+    <g id="i-layers" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 16.5 9 5 9-5"/></g>
+    <g id="i-pen" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-4.2L16.3 4.5a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.2 19z"/><path d="m14.5 6.5 3 3"/></g>
+    <g id="i-file-check" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h5"/><path d="m9 14 2 2 4-4"/></g>
+    <g id="i-file-code" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h5"/><path d="m11 12-2 2.5 2 2.5M14 12l2 2.5-2 2.5"/></g>
+    <g id="i-file-sign" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 15.5c1.3-.9 2 1 3.2 0s1.9 1 3.1 0"/></g>
+    <g id="i-scroll" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h9a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M9.5 9h6M9.5 12.5h6M9.5 16h4"/></g>
+    <g id="i-film" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.2"/><path d="M8 5v14M16 5v14"/><path d="M3 9.5h5M3 14.5h5M16 9.5h5M16 14.5h5"/></g>
+    <g id="i-mic" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="10" rx="3"/><path d="M6 11a6 6 0 0 0 12 0"/><path d="M12 17v4M9 21h6"/></g>
+    <g id="i-flame" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c3.6 0 6-2.4 6-5.6 0-2.4-1.2-4.2-2.6-5.8-1-1.1-2-2.2-2.4-3.6-.2-.9-1.4-1-1.8-.2-.8 1.7-1 3-1 4.3 0 1.4.5 2.4.5 2.4S9 11.2 8 12.9A7.3 7.3 0 0 0 6 17c0 2.4 2.4 4 6 4z"/></g>
+  </defs>
+</svg>
+
+<header class="topbar">
+  <div class="brand"><div class="brand-mark">M</div><span class="brand-name">行銷專案系統</span></div>
+  <nav class="modnav" aria-label="主模組">
+    <a href="./01-dashboard.html"><svg class="icon"><use href="#i-grid"/></svg>工作首頁</a>
+    <a href="#"><svg class="icon"><use href="#i-report"/></svg>工作匯報</a>
+    <a href="#"><svg class="icon"><use href="#i-dollar"/></svg>市場項目</a>
+    <a href="#"><svg class="icon"><use href="#i-code"/></svg>開發項目</a>
+    <a href="#"><svg class="icon"><use href="#i-globe"/></svg>網站系統</a>
+    <a href="./03-marketing-google-ads.html"><svg class="icon"><use href="#i-megaphone"/></svg>行銷管理</a>
+    <a href="#"><svg class="icon"><use href="#i-video"/></svg>影片製作</a>
+    <a href="#"><svg class="icon"><use href="#i-users"/></svg>藝人管理</a>
+    <a href="./02-tools-center.html" aria-current="page"><svg class="icon"><use href="#i-wrench"/></svg>工具中心</a>
+    <a href="#"><svg class="icon"><use href="#i-card"/></svg>會計財務</a>
+    <a href="#"><svg class="icon"><use href="#i-settings"/></svg>系統設定</a>
+  </nav>
+  <div class="topbar-right">
+    <div class="searchbar"><svg class="icon"><use href="#i-search"/></svg><span>搜尋</span><kbd>⌘K</kbd></div>
+    <button class="iconbtn" aria-label="通知"><svg class="icon"><use href="#i-bell"/></svg><span class="dot"></span></button>
+    <button class="avatar"><span class="avatar-img">陳</span><span class="avatar-name">陳曉彤</span><span class="avatar-tag">PM</span></button>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <div class="sidebar-mark"><svg class="icon"><use href="#i-wrench"/></svg></div>
+      <div><b>工具中心</b><span>11 個工具 · 4 分類</span></div>
+    </div>
+    <div class="sidebar-body">
+      <div class="sidebar-label">工具分類 / 04</div>
+      <nav class="snav">
+        <a href="#cat-website"><svg class="icon"><use href="#i-globe"/></svg>網站營運<span class="count">2</span></a>
+        <a href="#cat-marketing"><svg class="icon"><use href="#i-megaphone"/></svg>市場營銷<span class="count">3</span></a>
+        <a href="#cat-event"><svg class="icon"><use href="#i-dollar"/></svg>活動策劃<span class="count">3</span></a>
+        <a href="#cat-video"><svg class="icon"><use href="#i-video"/></svg>影片製作<span class="count">3</span></a>
+      </nav>
+      <div class="sidebar-label" style="margin-top:10px">本週</div>
+      <nav class="snav">
+        <a href="#"><svg class="icon"><use href="#i-flame"/></svg>最近使用<span class="count">4</span></a>
+      </nav>
+    </div>
+    <div class="sidebar-foot">
+      <nav class="snav" style="margin-bottom:6px"><a href="#"><svg class="icon"><use href="#i-settings"/></svg>設置</a></nav>
+      <div style="height:1px;background:var(--line-soft);margin:4px 6px 8px"></div>
+      <div class="sidebar-user"><span class="avatar-img">陳</span><div><b>陳曉彤</b><span>專案經理 · 管理層</span></div></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="wrap">
+
+      <section class="hero">
+        <div class="hero-top">
+          <div>
+            <span class="kicker">工具中心 · 工作台</span>
+            <h1 class="hero-title">工具中心<span class="hero-dot"></span><span class="badge"><svg class="icon"><use href="#i-check"/></svg>11 個工具 · 4 個工作場景</span></h1>
+            <p class="hero-desc">由選題、製作到交付，把日常會用到的 AI 與流程工具集中在同一個工作台。本月<strong>新上架 4 個</strong>；全站共 <strong>3 個 AI 工具</strong>。</p>
+          </div>
+          <div class="hero-actions">
+            <label class="hero-search">
+              <svg class="icon"><use href="#i-search"/></svg>
+              <input type="search" placeholder="搜尋工具、用途或關鍵字…" />
+              <kbd>⌘K</kbd>
+            </label>
+            <div class="hero-cta-row">
+              <button class="btn btn-primary"><svg class="icon"><use href="#i-plus"/></svg>提出工具需求</button>
+              <button class="btn btn-ghost">使用說明</button>
+              <span class="hero-note">常用：<b>Framer · ALT</b></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-stats">
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="#i-wrench"/></svg>可用工具</div>
+            <div class="stat-value">11<small>個</small></div>
+            <div class="stat-foot">橫跨 4 個工作場景</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="#i-globe"/></svg>工具分類</div>
+            <div class="stat-value">4<small>個</small></div>
+            <div class="stat-foot">扁平兩層，沒有第三層</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="#i-spark"/></svg>AI 工具</div>
+            <div class="stat-value">3<small>個</small></div>
+            <div class="stat-foot"><span class="trend up">+2</span>本月新增</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="#i-flame"/></svg>新上架</div>
+            <div class="stat-value">4<small>個</small></div>
+            <div class="stat-foot">12 月共 4 個</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <div>
+            <h2>按工作場景瀏覽</h2>
+            <p>先選場景，再從卡片挑工具；工具本身不再佔一層側欄。</p>
+          </div>
+          <a class="section-link" href="#">全部展開<span class="icon"><use href="#i-arrow-ur"/></span></a>
+        </div>
+        <div class="chips">
+          <button class="chip" aria-pressed="true">全部<span class="count">11</span></button>
+          <button class="chip" aria-pressed="false">網站營運<span class="count">2</span></button>
+          <button class="chip" aria-pressed="false">市場營銷<span class="count">3</span></button>
+          <button class="chip" aria-pressed="false">活動策劃<span class="count">3</span></button>
+          <button class="chip" aria-pressed="false">影片製作<span class="count">3</span></button>
+        </div>
+      </section>
+
+      <!-- 01 網站營運 -->
+      <section class="section" id="cat-website">
+        <div class="section-head">
+          <div>
+            <h2><span class="section-index">01</span>網站營運<span class="section-count">2</span></h2>
+            <p>由建站、上線到搜尋能見度，把網站營運收進同一條流程。</p>
+          </div>
+          <a class="section-link" href="#">查看全部<span class="icon"><use href="#i-arrow-ur"/></span></a>
+        </div>
+
+        <div class="grid grid-3">
+          <a class="card tool" href="#" style="--tool-glow:rgba(59,111,245,.16);--tool-shadow:rgba(59,111,245,.32)">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#5b8cff,#2f5ee8)"><svg class="icon"><use href="#i-frame"/></svg></span>
+              <span class="tool-status live">已上線</span>
+            </div>
+            <h3>Readdy → Framer 轉換</h3>
+            <div class="sub">網站建置 · Framer</div>
+            <p>把 Readdy 版面轉成可維護的 Framer 頁面；分析、選頁、預覽與寫入一次完成。</p>
+            <div class="tool-foot"><span>12 月 8 日更新</span><span class="go"><svg class="icon"><use href="#i-arrow-ur"/></svg></span></div>
+          </a>
+
+          <a class="card tool" href="#" style="--tool-glow:rgba(13,148,136,.18);--tool-shadow:rgba(13,148,136,.34)">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#2dd4bf,#0d9488)"><svg class="icon"><use href="#i-scan"/></svg></span>
+              <span class="tool-status live">已上線</span>
+            </div>
+            <h3>ALT 助手</h3>
+            <div class="sub">SEO · 圖片優化</div>
+            <p>掃描網站圖片，生成 ALT 建議，經逐張核對後按站點與連接回填。</p>
+            <div class="tool-foot"><span>12 月 7 日更新</span><span class="go"><svg class="icon"><use href="#i-arrow-ur"/></svg></span></div>
+          </a>
+
+          <a class="card" href="#" style="display:flex;align-items:center;justify-content:center;border-style:dashed;background:rgba(255,255,255,.45);min-height:198px;flex-direction:column;gap:7px;text-align:center;padding:18px">
+            <span class="quick-icon tint-blue" style="width:36px;height:36px;border-radius:11px"><svg class="icon"><use href="#i-plus"/></svg></span>
+            <span style="font-size:12.4px;font-weight:600;color:var(--ink-soft)">網站營運還有 1 個空位</span>
+            <span style="font-size:10.4px;line-height:1.5;color:var(--muted-2);max-width:200px">提出需求後由工具中心評估、排期，並在這裡顯示上架狀態。</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- 02 市場營銷 -->
+      <section class="section" id="cat-marketing">
+        <div class="section-head">
+          <div>
+            <h2><span class="section-index">02</span>市場營銷<span class="section-count">3</span></h2>
+            <p>從選題、文案到跨平台發佈，讓每一份內容更快到位。</p>
+          </div>
+          <a class="section-link" href="#">查看全部<span class="icon"><use href="#i-arrow-ur"/></span></a>
+        </div>
+
+        <div class="grid grid-3">
+          <a class="card tool" href="#" style="--tool-glow:rgba(224,71,111,.18);--tool-shadow:rgba(224,71,111,.32)">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#f4688f,#d83f68)"><svg class="icon"><use href="#i-share"/></svg></span>
+              <span class="tool-status demo">DEMO</span>
+            </div>
+            <h3>社媒自動化營運</h3>
+            <div class="sub">內容營運 · 排程發佈</div>
+            <p>從選題、排期到審批發佈，集中管理網站與社媒的內容待辦。</p>
+            <div class="tool-foot"><span>12 月 7 日更新</span><span class="go"><svg class="icon"><use href="#i-arrow-ur"/></svg></span></div>
+          </a>
+
+          <a class="card tool" href="#" style="--tool-glow:rgba(59,111,245,.16);--tool-shadow:rgba(59,111,245,.32)">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#5b8cff,#3b6ff5)"><svg class="icon"><use href="#i-layers"/></svg></span>
+              <span class="tool-status ai">AI</span>
+            </div>
+            <h3>AI 跨平台一稿多發</h3>
+            <div class="sub">社群文案 · 多平台</div>
+            <p>一份素材，同步產出 IG、FB、Threads、小紅書與 eDM 版本，字數與標籤一次到位。</p>
+            <div class="tool-foot"><span>12 月 6 日更新</span><span class="go"><svg class="icon"><use href="#i-arrow-ur"/></svg></span></div>
+          </a>
+
+          <a class="card tool" href="#" style="--tool-glow:rgba(124,92,252,.18);--tool-shadow:rgba(124,92,252,.32)">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#9b7cfc,#7c5cfc)"><svg class="icon"><use href="#i-pen"/></svg></span>
+              <span class="tool-status ai">AI</span>
+            </div>
+            <h3>AI 文案工坊</h3>
+            <div class="sub">廣告文案 · 香港用字</div>
+            <p>用多角度轉寫拆出廣告切角，或用港式語氣校對把文字改對。</p>
+            <div class="tool-foot"><span>12 月 5 日更新</span><span class="go"><svg class="icon"><use href="#i-arrow-ur"/></svg></span></div>
+          </a>
+        </div>
+      </section>
+
+      <!-- 03 活動策劃 -->
+      <section class="section" id="cat-event">
+        <div class="section-head">
+          <div>
+            <h2><span class="section-index">03</span>活動策劃<span class="section-count">3</span></h2>
+            <p>把活動與開發報價拆得清楚，交得快、也算得準。</p>
+          </div>
+          <a class="section-link" href="#">查看全部<span class="icon"><use href="#i-arrow-ur"/></span></a>
+        </div>
+
+        <div class="grid grid-3">
+          <a class="card tool" href="#" style="--tool-glow:rgba(217,145,25,.18);--tool-shadow:rgba(217,145,25,.32)">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#f3b74a,#d99119)"><svg class="icon"><use href="#i-file-check"/></svg></span>
+              <span class="tool-status live">已上線</span>
+            </div>
+            <h3>活動項目清單生成</h3>
+            <div class="sub">活動報價 · BWL</div>
+            <p>整理 BWL 活動項目、價目表與 AI 拆項，輸出可直接交付的報價文件。</p>
+            <div class="tool-foot"><span>12 月 3 日更新</span><span class="go"><svg class="icon"><use href="#i-arrow-ur"/></svg></span></div>
+          </a>
+
+          <a class="card tool" href="#" style="--tool-glow:rgba(14,116,144,.18);--tool-shadow:rgba(14,116,144,.32)">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#38bdf8,#0e7490)"><svg class="icon"><use href="#i-file-code"/></svg></span>
+              <span class="tool-status live">已上線</span>
+            </div>
+            <h3>開發項目清單生成</h3>
+            <div class="sub">開發報價 · BWT</div>
+            <p>把網站與系統開發項目收成清單，附成本明細與 PDF 報價。</p>
+            <div class="tool-foot"><span>12 月 3 日更新</span><span class="go"><svg class="icon"><use href="#i-arrow-ur"/></svg></span></div>
+          </a>
+
+          <a class="card tool" href="#" style="--tool-glow:rgba(16,163,127,.18);--tool-shadow:rgba(16,163,127,.32)">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#34d399,#0f9d76)"><svg class="icon"><use href="#i-file-sign"/></svg></span>
+              <span class="tool-status new">NEW</span>
+            </div>
+            <h3>報價簽署台</h3>
+            <div class="sub">報價簽署 · 交付</div>
+            <p>集中處理已發出報價的待辦：補章、作廢、新版本、關聯專案與轉發票。</p>
+            <div class="tool-foot"><span>12 月 10 日更新</span><span class="go"><svg class="icon"><use href="#i-arrow-ur"/></svg></span></div>
+          </a>
+        </div>
+      </section>
+
+      <!-- 04 影片製作 -->
+      <section class="section" id="cat-video">
+        <div class="section-head">
+          <div>
+            <h2><span class="section-index">04</span>影片製作<span class="section-count">3</span></h2>
+            <p>從腳本、分鏡到聲演提示詞，沿著創作流程往下走。</p>
+          </div>
+          <a class="section-link" href="#">查看全部<span class="icon"><use href="#i-arrow-ur"/></span></a>
+        </div>
+
+        <div class="grid grid-3">
+          <a class="card tool" href="#" style="--tool-glow:rgba(99,102,241,.18);--tool-shadow:rgba(99,102,241,.32)">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#818cf8,#4f46e5)"><svg class="icon"><use href="#i-scroll"/></svg></span>
+              <span class="tool-status new">NEW</span>
+            </div>
+            <h3>腳本分鏡生成</h3>
+            <div class="sub">腳本 · 分鏡</div>
+            <p>把一段靈感展開成可修改的港式分鏡，確認後直接帶去拆鏡。</p>
+            <div class="tool-foot"><span>12 月 8 日更新</span><span class="go"><svg class="icon"><use href="#i-arrow-ur"/></svg></span></div>
+          </a>
+
+          <a class="card tool" href="#" style="--tool-glow:rgba(124,58,237,.18);--tool-shadow:rgba(124,58,237,.32)">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#a78bfa,#7c3aed)"><svg class="icon"><use href="#i-film"/></svg></span>
+              <span class="tool-status new">NEW</span>
+            </div>
+            <h3>分鏡提示詞生成</h3>
+            <div class="sub">AI 影片 · 提示詞</div>
+            <p>把腳本拆成有序鏡頭，輸出可貼到影片模型的完整與精簡英文提示詞。</p>
+            <div class="tool-foot"><span>12 月 4 日更新</span><span class="go"><svg class="icon"><use href="#i-arrow-ur"/></svg></span></div>
+          </a>
+
+          <a class="card tool" href="#" style="--tool-glow:rgba(225,29,72,.16);--tool-shadow:rgba(225,29,72,.3)">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#fb7185,#e11d48)"><svg class="icon"><use href="#i-mic"/></svg></span>
+              <span class="tool-status new">NEW</span>
+            </div>
+            <h3>聲演提示詞生成</h3>
+            <div class="sub">廣東話 · 聲演</div>
+            <p>為單人廣東話旁白加上 Eleven v3 聲演標籤，原句保持不變。</p>
+            <div class="tool-foot"><span>12 月 4 日更新</span><span class="go"><svg class="icon"><use href="#i-arrow-ur"/></svg></span></div>
+          </a>
+        </div>
+      </section>
+
+      <div class="card" style="margin-top:18px;padding:14px 16px;display:flex;align-items:center;gap:12px;border-style:dashed;background:transparent">
+        <span class="quick-icon tint-teal"><svg class="icon"><use href="#i-plus"/></svg></span>
+        <div style="min-width:0">
+          <b style="display:block;font-size:12.6px">找不到合適的工具？</b>
+          <span style="display:block;font-size:10.8px;color:var(--muted)">提出需求後由工具中心評估、排期，並在這一頁顯示上架狀態。</span>
+        </div>
+        <button class="btn btn-ghost btn-small" style="margin-left:auto">提出工具需求</button>
+      </div>
+
+      <div class="note">
+        <svg class="icon"><use href="#i-spark"/></svg>
+        <span>原型示範：工具名稱、分類與說明沿用 <b>toolsCenterCatalogMeta.ts</b>；卡片連結仍指回 <b>#tools-center/&lt;tool-id&gt;</b>，不新增第三層側欄。</span>
+      </div>
+
+    </div>
+  </main>
+</div>
+
+<div class="proto-tag">MPS <b>modern</b> 原型 · 02 工具中心</div>
+
+<script>
+  document.querySelectorAll('.chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const group = chip.closest('.chips');
+      if (!group) return;
+      group.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', 'false'));
+      chip.setAttribute('aria-pressed', 'true');
+    });
+  });
+</script>
+</body>
+</html>
