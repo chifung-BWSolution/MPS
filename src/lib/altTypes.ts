@@ -931,6 +931,10 @@ export interface AltGrokbotTaskRow {
   created_by: string | null;
   claimed_at: string | null;
   completed_at: string | null;
+  dispatched_at?: string | null;
+  attempts?: number;
+  last_error?: string | null;
+  deadline_at?: string | null;
   created_at: string;
   updated_at: string;
 }

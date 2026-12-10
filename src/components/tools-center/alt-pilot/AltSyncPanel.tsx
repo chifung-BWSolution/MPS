@@ -46,6 +46,21 @@ import { shopifyOAuthButtonVisible } from '@/lib/altActionState.ts';
 import { siteTargetSyncReadiness } from '@/lib/altSiteTargets.ts';
 import { cn } from '@/lib/utils';
 
+const GROKBOT_TASK_LABELS: Record<string, string> = {
+  pending: '已排隊，等待 worker',
+  running: '已派發，等待／正在執行',
+  succeeded: '全部成功',
+  partial: '部分成功',
+  failed: '失敗',
+  cancelled: '已取消',
+};
+
+function grokbotTaskLabel(task: AltGrokbotTaskRow): string {
+  if (task.status === 'running' && !task.claimed_at) return '已派發，等待 Bot 接手';
+  if (task.status === 'running' && task.claimed_at) return '執行中';
+  return GROKBOT_TASK_LABELS[task.status] || task.status;
+}
+
 export interface AltSyncPanelProps {
   run: AltRunRow | null;
   siteTarget: AltSiteTargetRow | null;
@@ -409,7 +424,8 @@ export function AltSyncPanel({
           <div className="rounded-md border border-border bg-[#f8fafc] px-3 py-2 text-[11px]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-medium text-[#0d1a2d]">
-                GrokBot 填入佇列 · {grokbotTask.status} · {grokbotTask.progress?.done ?? 0}/{grokbotTask.progress?.total ?? 0}
+                GrokBot 填入佇列 · {grokbotTaskLabel(grokbotTask)} · {grokbotTask.progress?.done ?? 0}/{grokbotTask.progress?.total ?? 0}
+                {grokbotTask.attempts ? ` · 第 ${grokbotTask.attempts} 次` : ''}
               </p>
               {onRetryGrokbotTask ? (
                 <Button
@@ -423,7 +439,9 @@ export function AltSyncPanel({
                 </Button>
               ) : null}
             </div>
-            {grokbotTask.error ? <p className="mt-1 text-rose-700">{grokbotTask.error}</p> : null}
+            {(grokbotTask.last_error || grokbotTask.error) ? (
+              <p className="mt-1 text-rose-700">{grokbotTask.last_error || grokbotTask.error}</p>
+            ) : null}
             {Array.isArray(grokbotTask.result?.results) ? (
               <ul className="mt-1 space-y-0.5 text-muted-foreground">
                 {(grokbotTask.result.results as Array<{ suggestion_id?: string; status?: string; note?: string }>)

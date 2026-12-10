@@ -382,19 +382,26 @@ async function dispatchCloudGrokBot(
     };
   }
 
-  let response: Response;
-  try {
-    response = await fetch(webhookUrl, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${webhookToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(20_000),
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+  // Task-first：先建立持久化任務，再派發。這樣 webhook 失敗、worker 休眠或
+  // callback 遺失時，頁面仍然有 task 可以顯示「排隊／失敗／超時」。
+  const { data: pendingTask, error: pendingError } = await admin
+    .from("alt_grokbot_tasks")
+    .insert({
+      kind: "fill_alt",
+      run_id: run.id,
+      site_id: run.site_id,
+      site_target_id: siteTarget?.id ?? null,
+      platform,
+      page_url: run.page_url,
+      status: "pending",
+      payload: { ...body, context: body.context.slice(0, 4000) },
+      progress: { done: 0, total: suggestions.length },
+      attempts: 0,
+      created_by: appUserId,
+    })
+    .select("id")
+    .maybeSingle();
+  if (pendingError || !pendingTask?.id) {
     return {
       route: "grok_bot_cloud",
       platform,
@@ -406,42 +413,99 @@ async function dispatchCloudGrokBot(
       worker_online: false,
       summary: { total: suggestions.length, synced: 0, queued: 0, conflict: 0, failed: suggestions.length },
       results,
+      message: `建立 Grok Bot 任務失敗：${pendingError?.message || "沒有 task id"}`,
+    };
+  }
+
+  const taskId = String(pendingTask.id);
+  const callbackUrl = `${(Deno.env.get("SUPABASE_URL") || "").replace(/\/$/, "")}/functions/v1/alt-pilot`;
+  const dispatchBody = {
+    ...body,
+    task_id: taskId,
+    callback_url: callbackUrl,
+    callback_token: webhookToken,
+    context: [
+      body.context,
+      "",
+      "[完成後必要] 用終端機 POST 到 callback_url，body 必須包含：",
+      '{"task_id":"' + taskId + '","results":[{"suggestion_id":"...","image_key":"...","status":"synced|conflict|failed","note":"..."}]}',
+      "Authorization: Bearer <callback_token>。callback 失敗時也要在 chat 回報 callback_failed，不要靜默成功。",
+    ].join("\n"),
+  };
+
+  let response: Response;
+  try {
+    response = await fetch(webhookUrl, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${webhookToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(dispatchBody),
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const now = new Date().toISOString();
+    await admin
+      .from("alt_grokbot_tasks")
+      .update({
+        status: "failed",
+        last_error: `dispatch_failed: ${message.slice(0, 300)}`,
+        completed_at: now,
+        updated_at: now,
+      })
+      .eq("id", taskId);
+    return {
+      route: "grok_bot_cloud",
+      platform,
+      status: "failed",
+      task_id: taskId,
+      job_id: null,
+      oauth_provider: null,
+      oauth_url: null,
+      worker_online: false,
+      summary: { total: suggestions.length, synced: 0, queued: 0, conflict: 0, failed: suggestions.length },
+      results,
       message: `雲端 Grok Bot 沒有連上：${message.slice(0, 160)}`,
     };
   }
 
-  const accepted = response.status === 200;
-  const note = accepted ? "雲端 Grok Bot 已開始執行" : `雲端 Grok Bot 拒絕啟動（HTTP ${response.status}）`;
+  const accepted = response.status >= 200 && response.status < 300;
+  const note = accepted ? "已排隊，等待 Grok Bot 接手" : `Webhook 派發失敗（HTTP ${response.status}）`;
   const queuedResults: AltGrokbotFillItemResult[] = suggestions.map((row) => ({
     suggestion_id: row.id,
     image_key: asString(row.image_key) || row.id,
     status: accepted ? "queued" : "failed",
     note,
   }));
-  let taskId: string | null = null;
-  const { data: created } = await admin
-    .from("alt_grokbot_tasks")
-    .insert({
-      kind: "fill_alt",
-      run_id: run.id,
-      site_id: run.site_id,
-      site_target_id: siteTarget?.id ?? null,
-      platform,
-      page_url: run.page_url,
-      status: accepted ? "running" : "failed",
-      payload: { ...body, context: body.context.slice(0, 4000) },
-      progress: { done: 0, total: suggestions.length },
-      error: accepted ? null : note,
-      created_by: appUserId,
-    })
-    .select("id")
-    .maybeSingle();
-  taskId = asString(created?.id) || null;
+  const now = new Date().toISOString();
   if (accepted) {
+    const deadline = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    await admin
+      .from("alt_grokbot_tasks")
+      .update({
+        status: "running",
+        dispatched_at: now,
+        deadline_at: deadline,
+        attempts: 1,
+        updated_at: now,
+      })
+      .eq("id", taskId);
     await admin
       .from("alt_suggestions")
       .update({ sync_status: "pending" })
       .in("id", suggestions.map((row) => row.id));
+  } else {
+    await admin
+      .from("alt_grokbot_tasks")
+      .update({
+        status: "failed",
+        last_error: `dispatch_failed: HTTP ${response.status}`,
+        completed_at: now,
+        updated_at: now,
+      })
+      .eq("id", taskId);
   }
   return {
     route: "grok_bot_cloud",
@@ -461,7 +525,7 @@ async function dispatchCloudGrokBot(
     },
     results: queuedResults,
     message: accepted
-      ? `已交給雲端 Grok Bot 填入 ${suggestions.length} 張。它會用自己的登入工作階段執行，完成前不會標成已同步。`
+      ? `已排隊（task ${taskId.slice(0, 8)}），等待 Grok Bot 接手；完成前會保持「已派發／執行中」。`
       : note,
   };
 }
@@ -793,4 +857,102 @@ export async function getGrokbotTask(
     throw error;
   }
   return (data as AltGrokbotTaskRow | null) ?? null;
+}
+
+/**
+ * Grok Bot routine 完成後回寫。以 suggestion_id 去重，terminal task 不再覆寫。
+ * 只接受 fill_alt，避免 probe / 其他任務被誤寫。
+ */
+export async function recordGrokbotTaskResult(
+  admin: SupabaseClient,
+  input: {
+    taskId: string;
+    results: Array<{
+      suggestion_id?: string;
+      image_key?: string;
+      status?: string;
+      note?: string;
+    }>;
+  },
+): Promise<{
+  task_id: string;
+  status: string;
+  progress: { done: number; total: number };
+  results: AltGrokbotFillItemResult[];
+}> {
+  const taskId = asString(input.taskId).trim();
+  if (!taskId) throw new Error("缺少 task_id");
+  const task = await getGrokbotTask(admin, taskId);
+  if (!task) throw new Error("找不到 Grok Bot 任務");
+  if (task.kind !== "fill_alt") throw new Error("這個任務不是 ALT 填入任務");
+
+  const terminal = ["succeeded", "partial", "failed", "cancelled"].includes(task.status);
+  const existing = Array.isArray(task.result?.results)
+    ? (task.result.results as AltGrokbotFillItemResult[])
+    : [];
+  if (terminal) {
+    return {
+      task_id: task.id,
+      status: task.status,
+      progress: task.progress || { done: 0, total: 0 },
+      results: existing,
+    };
+  }
+
+  const normalized: AltGrokbotFillItemResult[] = [];
+  for (const item of input.results) {
+    const suggestionId = asString(item.suggestion_id).trim();
+    if (!suggestionId) continue;
+    const status: AltGrokbotFillItemResult["status"] =
+      item.status === "synced" ? "synced" : item.status === "conflict" ? "conflict" : "failed";
+    normalized.push({
+      suggestion_id: suggestionId,
+      image_key: asString(item.image_key).trim() || suggestionId,
+      status,
+      note: asString(item.note).slice(0, 300),
+    });
+  }
+  if (normalized.length === 0) throw new Error("callback 沒有有效結果");
+
+  for (const item of normalized) {
+    await admin
+      .from("alt_suggestions")
+      .update({ sync_status: item.status })
+      .eq("id", item.suggestion_id);
+  }
+
+  const synced = normalized.filter((item) => item.status === "synced").length;
+  const conflict = normalized.filter((item) => item.status === "conflict").length;
+  const failed = normalized.filter((item) => item.status === "failed").length;
+  const status = failed === normalized.length
+    ? "failed"
+    : synced === normalized.length
+      ? "succeeded"
+      : "partial";
+  const now = new Date().toISOString();
+  const lastError =
+    normalized.find((item) => item.status === "conflict")?.note ||
+    normalized.find((item) => item.status === "failed")?.note ||
+    null;
+
+  await admin
+    .from("alt_grokbot_tasks")
+    .update({
+      status,
+      progress: { done: normalized.length, total: normalized.length },
+      result: { results: normalized, conflict },
+      error: lastError,
+      last_error: lastError,
+      claimed_at: task.claimed_at || now,
+      completed_at: now,
+      updated_at: now,
+    })
+    .eq("id", task.id);
+
+  return {
+    task_id: task.id,
+    status,
+    progress: { done: normalized.length, total: normalized.length },
+    results: normalized,
+  };
 }

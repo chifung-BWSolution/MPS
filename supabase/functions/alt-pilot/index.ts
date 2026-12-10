@@ -83,7 +83,7 @@ import {
 import { rendererConfigured, renderPage } from "./renderer.ts";
 import { AltProviderError, type ProviderResult } from "./providers.ts";
 import { runGrokbotSeoBatch } from "./grokbotSeo.ts";
-import { executeGrokbotFill, getGrokbotStatus, getGrokbotTask } from "./grokbotFill.ts";
+import { executeGrokbotFill, getGrokbotStatus, getGrokbotTask, recordGrokbotTaskResult } from "./grokbotFill.ts";
 import { buildLocalEvidence, normalizeLocalEvidenceList } from "../../../src/lib/altEvidence.ts";
 import {
   AltSyncRequestError,
@@ -175,6 +175,16 @@ function isMissingColumn(error: unknown): boolean {
 
 function asString(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
+}
+
+/** Constant-time comparison for webhook callback tokens. */
+function safeEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let index = 0; index < a.length; index += 1) {
+    diff |= a.charCodeAt(index) ^ b.charCodeAt(index);
+  }
+  return diff === 0;
 }
 
 function asNumber(value: unknown, fallback = 0): number {
@@ -2299,9 +2309,35 @@ Deno.serve(async (req: Request) => {
 
   try {
     const admin = adminClient();
-    const auth = await authenticate(admin, req);
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const action = asString(body.action);
+
+    // Worker callback path：唔需要 Supabase 用戶 JWT，只用 webhook token 驗證。
+    if (action === "grokbot_task_result") {
+      const expected = (Deno.env.get("GROK_BOT_FILL_WEBHOOK_TOKEN") || "").trim();
+      const provided = asString(body.token).trim();
+      if (!expected || !safeEqual(provided, expected)) {
+        return errorResponse("unauthorized", "無效的 Grok Bot callback token", 401);
+      }
+      const results = Array.isArray(body.results)
+        ? (body.results as Array<Record<string, unknown>>)
+        : [];
+      try {
+        const data = await recordGrokbotTaskResult(admin, {
+          taskId: asString(body.task_id).trim(),
+          results,
+        });
+        return jsonResponse({ ok: true, data });
+      } catch (callbackError) {
+        return errorResponse(
+          "callback_error",
+          callbackError instanceof Error ? callbackError.message : String(callbackError),
+          400,
+        );
+      }
+    }
+
+    const auth = await authenticate(admin, req);
 
     if (action === "discover") {
       return jsonResponse({ ok: true, data: await handleDiscover(admin, body) });
