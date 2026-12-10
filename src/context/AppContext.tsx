@@ -49,7 +49,15 @@ export interface SubMenuItem {
 export function resolveSubModule(module: string, sub?: string): string {
   const menuItem = mainMenuItems.find(m => m.id === module);
   const defaultSub = menuItem?.defaultSub || menuItem?.subMenus[0]?.id || 'overview';
-  if (!sub) return isQuotationSectionModule(module) ? 'pitching' : defaultSub;
+  // 「總覽」工作區是現代版面才有的入口：經典版面要落回原本的第一個功能頁，
+  // 否則切回經典的人會看到一個新加的空白工作區。
+  if (menuItem?.defaultSub === 'overview' && getActiveLayoutTheme() === 'classic' && (!sub || sub === 'overview')) {
+    const firstFunctional = menuItem.subMenus.find(
+      (item) => item.id !== 'overview' && !item.hidden && !item.retired,
+    );
+    if (firstFunctional) return firstFunctional.id;
+  }
+  if (!sub) return defaultSub;
   // Legacy alias: 影片管理 → 影片統籌
   if (module === 'video' && sub === 'management') return 'coordination';
   // Legacy alias: Google / Facebook Ads 同步 → 廣告數據同步
@@ -269,7 +277,9 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'day-report',
     label: '工作匯報',
+    defaultSub: 'overview',
     subMenus: [
+      { id: 'overview', label: '總覽' },
       { id: 'submit', label: '提交匯報', section: '每日必做' },
       { id: 'today-team', label: '今日團隊', section: '每日必做' },
       { id: 'team-view', label: '匯報統計', section: '管理分析' },
@@ -282,17 +292,25 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'quotation',
     label: '市場項目',
-    subMenus: [...quotationSectionSubMenus, ...marketingSupplierSubMenus],
+    defaultSub: 'overview',
+    subMenus: [
+      { id: 'overview', label: '總覽' },
+      ...quotationSectionSubMenus,
+      ...marketingSupplierSubMenus,
+    ],
   },
   {
     id: 'system-dev',
     label: '開發項目',
-    subMenus: quotationSectionSubMenus,
+    defaultSub: 'overview',
+    subMenus: [{ id: 'overview', label: '總覽' }, ...quotationSectionSubMenus],
   },
   {
     id: 'website',
     label: '網站系統',
+    defaultSub: 'overview',
     subMenus: [
+      { id: 'overview', label: '總覽' },
       { id: 'list', label: '網站列表', section: '站點與數據' },
       { id: 'traffic', label: '網站流量', section: '站點與數據' },
       { id: 'gsc', label: 'Search Console', section: '站點與數據' },
@@ -305,7 +323,9 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'marketing',
     label: '行銷管理',
+    defaultSub: 'overview',
     subMenus: [
+      { id: 'overview', label: '總覽' },
       { id: 'google-ads', label: 'Google Ads', section: '付費廣告' },
       { id: 'facebook-ads', label: 'Facebook Ads', section: '付費廣告' },
       { id: 'ads-cost-trend', label: '廣告成本趨勢', section: '付費廣告' },
@@ -321,7 +341,9 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'video',
     label: '影片製作',
+    defaultSub: 'overview',
     subMenus: [
+      { id: 'overview', label: '總覽' },
       { id: 'coordination', label: '影片統籌', section: '管理模組' },
       { id: 'schedule', label: '拍攝排期', section: '製作流程' },
       { id: 'production', label: '影片製作', section: '製作流程' },
@@ -346,7 +368,9 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'talent',
     label: '藝人管理',
+    defaultSub: 'overview',
     subMenus: [
+      { id: 'overview', label: '總覽' },
       { id: 'list', label: '藝人列表', section: '藝人' },
       { id: 'invite', label: '新增藝人', section: '藝人' },
       { id: 'interviews', label: '面試安排', section: '藝人' },
@@ -402,7 +426,9 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'finance',
     label: '會計財務',
+    defaultSub: 'overview',
     subMenus: [
+      { id: 'overview', label: '總覽' },
       { id: 'receivables', label: '應收未收', section: '應收與收入' },
       { id: 'annual-fees', label: '年度收費', section: '應收與收入' },
       { id: 'bad-debts', label: '壞帳列表', section: '應收與收入' },
@@ -571,13 +597,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => installAppNavGestureListener(), []);
 
-  // 切換主題後，把目前網址重新解析成該主題的有效路由
-  // （例如 #settings/home ⇄ 原本的模組頁、經典 ↔ 現代）。
-  useEffect(() => {
-    const resolved = resolveRoute(currentModule, currentSubModule);
-    if (resolved.module === currentModule && resolved.subModule === currentSubModule) return;
-    window.location.replace(`#${resolved.module}/${resolved.subModule}`);
-  }, [layoutTheme, currentModule, currentSubModule]);
+  // 切換版面主題**不改網址、不換頁**：主題只影響外觀（.theme-modern 的 CSS）
+  // 與少數以主題決定的頁面內容（例如經典版面沒有「總覽」工作區，由
+  // ModuleRouter 在原頁改成該模組的第一個功能頁）。任何「切換後重新解析
+  // 路由」的動作都會把使用者踢離當前頁，所以這裡刻意不做。
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(null);

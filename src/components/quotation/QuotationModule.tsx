@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { Loader2 } from 'lucide-react';
 import { QuotationSectionProvider } from '@/context/QuotationSectionContext';
+import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
 import { lazyNamed } from '@/lib/lazyNamed';
 import type { QuotationSectionModule } from '@/lib/quotationSectionScope';
 
@@ -14,7 +15,17 @@ const QuotationProjectTypesSettings = lazyNamed(() => import('@/components/quota
 const QuotationDocsList = lazyNamed(() => import('@/components/quotation/QuotationDocsList'), 'QuotationDocsList');
 const QuotationBvAllocationPage = lazyNamed(() => import('@/components/quotation/QuotationBvAllocationPage'), 'QuotationBvAllocationPage');
 
-function QuotationSectionPages({ subModule }: { subModule?: string }) {
+function QuotationSectionPages({
+  subModule,
+  sectionModule,
+}: {
+  subModule?: string;
+  sectionModule: QuotationSectionModule;
+}) {
+  if (subModule === 'overview') {
+    return <ModuleWorkspace moduleId={sectionModule} />;
+  }
+
   if (subModule === 'asana-pending') {
     return <AsanaPendingModule />;
   }
@@ -89,7 +100,7 @@ export function QuotationModule({
   return (
     <QuotationSectionProvider moduleId={sectionModule}>
       <Suspense fallback={<SectionFallback />}>
-        <QuotationSectionPages subModule={subModule} />
+        <QuotationSectionPages subModule={subModule} sectionModule={sectionModule} />
       </Suspense>
     </QuotationSectionProvider>
   );

@@ -69,7 +69,7 @@ export function FinancePageFrame({
             description={description}
           />
           {stats ? <div className="mt-4">{stats}</div> : null}
-          {toolbar ? <div className="mt-3">{toolbar}</div> : null}
+          {toolbar ? <div className="m-toolbar mt-3">{toolbar}</div> : null}
         </>
       ) : sticky ? (
         <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
@@ -104,9 +104,9 @@ export function FinanceStatCard({
   accent?: string;
 }) {
   return (
-    <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-      <span className="text-[13px] font-medium text-muted-foreground">{label}</span>
-      <span className={cn('text-[22px] font-bold block mt-1', accent)}>{value}</span>
+    <div className="m-stat-cell rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-5 shadow-card">
+      <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">{label}</span>
+      <span className={cn('m-stat-cell-value mt-1 block text-[22px] font-bold', accent)}>{value}</span>
     </div>
   );
 }

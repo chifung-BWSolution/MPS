@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import { Loader2 } from 'lucide-react';
-import { AppProvider, useApp } from '@/context/AppContext';
+import { AppProvider, useApp, resolveSubModule } from '@/context/AppContext';
 import { ReaddyConversionJobProvider } from '@/context/ReaddyConversionJobContext';
 import { ReaddyConversionJobNotice } from '@/components/tools-center/readdy-framer/ReaddyConversionJobNotice';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -29,40 +29,47 @@ function ModuleFallback() {
 function ModuleRouter() {
   const { currentModule, currentSubModule, layoutTheme } = useApp();
 
+  // 切換版面主題時不改網址：經典版面沒有「總覽」工作區，就在同一頁把內容
+  // 換成該模組原本的第一個功能頁；切回現代又會回到工作區。
+  const subModule =
+    layoutTheme === 'classic' && currentSubModule === 'overview'
+      ? resolveSubModule(currentModule, 'overview')
+      : currentSubModule;
+
   let page;
   switch (currentModule) {
     case 'dashboard':
-      page = <DashboardModule subModule={currentSubModule} />;
+      page = <DashboardModule subModule={subModule} />;
       break;
     case 'day-report':
-      page = <DayReportModule subModule={currentSubModule} />;
+      page = <DayReportModule subModule={subModule} />;
       break;
     case 'quotation':
-      page = <QuotationModule subModule={currentSubModule} sectionModule="quotation" />;
+      page = <QuotationModule subModule={subModule} sectionModule="quotation" />;
       break;
     case 'system-dev':
-      page = <QuotationModule subModule={currentSubModule} sectionModule="system-dev" />;
+      page = <QuotationModule subModule={subModule} sectionModule="system-dev" />;
       break;
     case 'website':
-      page = <WebsiteModule subModule={currentSubModule} />;
+      page = <WebsiteModule subModule={subModule} />;
       break;
     case 'marketing':
-      page = <MarketingModule subModule={currentSubModule} />;
+      page = <MarketingModule subModule={subModule} />;
       break;
     case 'video':
-      page = <VideoModule subModule={currentSubModule} />;
+      page = <VideoModule subModule={subModule} />;
       break;
     case 'talent':
-      page = <TalentModule subModule={currentSubModule} />;
+      page = <TalentModule subModule={subModule} />;
       break;
     case 'tools-center':
-      page = <ToolsCenterModule subModule={currentSubModule} />;
+      page = <ToolsCenterModule subModule={subModule} />;
       break;
     case 'finance':
-      page = <FinanceModule subModule={currentSubModule} />;
+      page = <FinanceModule subModule={subModule} />;
       break;
     case 'settings':
-      page = <SettingsModule subModule={currentSubModule} />;
+      page = <SettingsModule subModule={subModule} />;
       break;
     default:
       page = <DashboardModule />;

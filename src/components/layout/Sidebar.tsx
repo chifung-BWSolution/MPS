@@ -1,4 +1,4 @@
-import { useApp, mainMenuItems, type SubMenuItem } from '@/context/AppContext';
+import { useApp, mainMenuItems, resolveSubModule, type SubMenuItem } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings, isSuperAdmin } from '@/lib/permissions';
 import { toolsCenterCategoryIdForSubModule } from '@/lib/toolsCenterCatalog';
@@ -145,11 +145,18 @@ export function Sidebar() {
   const currentMenuData = mainMenuItems.find(m => m.id === currentModule);
   const ModuleIcon = moduleIcons[currentModule] || LayoutDashboard;
 
+  // 切換版面主題不改網址；經典版面停在 #…/overview 時，內容已換成該模組的
+  // 第一個功能頁，側欄也要跟著高亮那一頁，而不是整排都沒有 active。
+  const currentSubModuleForNav =
+    !isModernTheme && currentSubModule === 'overview'
+      ? resolveSubModule(currentModule, 'overview')
+      : currentSubModule;
+
   // 工具中心：分類頁或工具頁都要高亮所屬分類，總覽則沒有 active 項目。
   const activeSubModule =
     currentModule === 'tools-center'
-      ? toolsCenterCategoryIdForSubModule(currentSubModule)
-      : currentSubModule;
+      ? toolsCenterCategoryIdForSubModule(currentSubModuleForNav)
+      : currentSubModuleForNav;
 
   // 設置情境（設置總覽或集中過來的模組設定頁）：側欄改列「設置」清單。
   // 只有現代主題才有這個情境；經典主題沿用各模組原本的二級菜單。
@@ -161,6 +168,8 @@ export function Sidebar() {
     : currentMenuData?.subMenus ?? [];
   const visibleSubItems = navSubItems.filter((subItem) => {
     if (subItem.hidden || subItem.retired) return false;
+    // 「總覽」工作區只屬於現代版面；經典版面維持原本的第一頁。
+    if (subItem.id === 'overview' && currentMenuData?.defaultSub === 'overview' && !isModernTheme) return false;
     // 經典主題限定的項目（各模組原有的設置頁）在現代主題由「設置」集中。
     if (subItem.classicOnly && isModernTheme) return false;
     if (subItem.adminOnly && !canSeeAdmin) return false;

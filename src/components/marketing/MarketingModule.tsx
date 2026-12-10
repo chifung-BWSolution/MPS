@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '@/context/AppContext';
 import { PageHero } from '@/components/layout/modern/PageHero';
+import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
 import { GoogleAdsModule } from './GoogleAdsModule';
 import { FacebookAdsModule } from './FacebookAdsModule';
 import { AdsCostTrendModule } from './AdsCostTrendModule';
@@ -15,7 +16,7 @@ import { parseAdsCampaignHashQuery } from '@/lib/adsCampaignNavigation';
 
 export function MarketingModule({ subModule }: { subModule?: string }) {
   const { layoutTheme } = useApp();
-  const activeTab = subModule || 'google-ads';
+  const activeTab = subModule || 'overview';
   const [adsDetailOpen, setAdsDetailOpen] = useState(
     () =>
       (activeTab === 'google-ads' || activeTab === 'facebook-ads') &&
@@ -51,8 +52,8 @@ export function MarketingModule({ subModule }: { subModule?: string }) {
   };
 
   const { title, subtitle } = getTitle();
-  const hidePageHeader =
-    adsDetailOpen ||
+  if (activeTab === 'overview') return <ModuleWorkspace moduleId="marketing" />;
+  const hidePageHeader =    adsDetailOpen ||
     activeTab === 'ads-comparison' ||
     activeTab === 'ads-cost-trend' ||
     activeTab === 'ads-click-trend' ||

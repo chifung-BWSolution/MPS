@@ -3,6 +3,7 @@ import { AlertTriangle, ChevronLeft, ChevronRight, Link, Sparkles, Users, BarCha
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
 import { PageHero } from '@/components/layout/modern/PageHero';
+import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { Calendar as DayPickerCalendar } from '@/components/ui/calendar';
@@ -1122,6 +1123,7 @@ function MonthlyReport() {
 // ============================
 export function DayReportModule({ subModule }: { subModule?: string }) {
   const { layoutTheme } = useApp();
+  if (subModule === 'overview') return <ModuleWorkspace moduleId="day-report" />;
   const getTitle = () => {
     switch (subModule) {
       case 'submit': return { title: '提交匯報', subtitle: '支援香港/深圳雙辦公室 · 本週與上週匯報總覽 · 常用項目快速填入 · 週六加班匯報 · 多日假期申報 · AI 追蹤 · 8h驗證。' };

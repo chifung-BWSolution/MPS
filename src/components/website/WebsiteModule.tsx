@@ -11,6 +11,7 @@ import {
   type WebsiteFormData,
 } from '@/components/website/WebsiteFormModal';
 import { useWebsiteProfiles } from '@/hooks/useWebsiteProfiles';
+import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
 import { useQuotationClientProjects } from '@/hooks/useQuotationClientProjects';
 import { useCompanies } from '@/hooks/useCompanies';
 import { useBrands } from '@/hooks/useBrands';
@@ -1389,6 +1390,10 @@ export function WebsiteModule({ subModule }: { subModule?: string }) {
     setDetailId(null);
     setSelectedSite(null);
   };
+
+  if (subModule === 'overview') {
+    return <ModuleWorkspace moduleId="website" />;
+  }
 
   if (subModule === 'traffic') {
     return <Ga4TrafficModule />;

@@ -3,6 +3,7 @@ import { Play, Search } from 'lucide-react';
 import { getAllVideos } from '@/data/marketingData';
 import { useApp } from '@/context/AppContext';
 import { PageHero } from '@/components/layout/modern/PageHero';
+import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
 import { VideoWorkflowProvider } from '@/hooks/useVideoWorkflow';
 import { VideoListModule } from './VideoListModule';
 import { VideoManagementModule } from './VideoManagementModule';
@@ -59,9 +60,11 @@ function VideoLibrary() {
 }
 
 function VideoModuleContent({ subModule }: { subModule?: string }) {
-  const activeTab = subModule || 'schedule';
+  const activeTab = subModule || 'overview';
   const { layoutTheme } = useApp();
   const resolvedTab = activeTab === 'management' ? 'coordination' : activeTab;
+
+  if (resolvedTab === 'overview') return <ModuleWorkspace moduleId="video" />;
 
   // 腳本分鏡／分鏡提示詞在影片製作原地打開，不再跳去工具中心。
   // 工具元件與工具中心同一份，差別只在宿主模塊與頁首 kicker。
