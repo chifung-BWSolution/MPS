@@ -1,0 +1,898 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>工具中心 · 系統一致版</title>
+<style>
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("./assets/space-grotesk-400.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("./assets/space-grotesk-500.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("./assets/space-grotesk-600.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("./assets/space-grotesk-700.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+:root {
+  --ink: #0d1a2d;
+  --muted: #64748b;
+  --muted-2: #94a3b8;
+  --border: rgba(13, 26, 45, 0.08);
+  --border-strong: rgba(13, 26, 45, 0.14);
+  --page: #f5f8fc;
+  --teal: #0d9488;
+  --teal-dark: #0f766e;
+  --navy: #0d1a2d;
+  --sidebar-w: 220px;
+}
+* { box-sizing: border-box; }
+html { background: var(--page); }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font-family: "Space Grotesk", "Microsoft JhengHei", sans-serif;
+  font-size: 15px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+a { color: inherit; text-decoration: none; }
+button, input { font: inherit; }
+button { color: inherit; }
+.icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.icon svg { display: block; width: 100%; height: 100%; }
+
+.app { width: 1600px; min-height: 100vh; margin: 0 auto; background: var(--page); }
+
+/* Top navigation: same 48px dark bar and teal underline as the rest of the app. */
+.topbar {
+  height: 48px;
+  background: var(--navy);
+  display: flex;
+  align-items: stretch;
+  color: #fff;
+  position: relative;
+  z-index: 10;
+  overflow: hidden;
+}
+.brand {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 19px;
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+}
+.brand-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  background: var(--teal);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.brand-name { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+.topnav { display: flex; align-items: stretch; min-width: 0; flex: 1; overflow: hidden; padding: 0 3px; }
+.topnav-item {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 0.18s ease;
+}
+.topnav-item:hover { color: rgba(255, 255, 255, 0.9); }
+.topnav-item.is-active { color: #fff; }
+.topnav-item.is-active::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: #14b8a6;
+}
+.topnav-icon { width: 15px; height: 15px; opacity: 0.9; }
+.topnav-item.is-active .topnav-icon { color: #5eead4; }
+.top-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px;
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+}
+.top-search {
+  width: 118px;
+  height: 27px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 10px;
+}
+.top-search-icon { width: 12px; height: 12px; }
+.icon-button {
+  width: 27px;
+  height: 27px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.7);
+  cursor: pointer;
+}
+.icon-button:hover { background: rgba(255, 255, 255, 0.08); }
+.icon-button .icon { width: 15px; height: 15px; }
+.notification-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #14b8a6;
+  box-shadow: 0 0 0 2px var(--navy);
+}
+.top-user {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-left: 9px;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #ccfbf1;
+  color: #0f766e;
+  font-weight: 700;
+}
+.avatar-top { width: 24px; height: 24px; font-size: 9px; }
+.role-chip {
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: rgba(20, 184, 166, 0.3);
+  color: #99f6e4;
+  font-size: 8px;
+  font-weight: 500;
+}
+
+/* Sidebar: 220px, flat list, teal active state — same as every other module. */
+.shell { display: flex; align-items: stretch; min-height: calc(100vh - 48px); }
+.sidebar {
+  width: var(--sidebar-w);
+  flex: 0 0 var(--sidebar-w);
+  min-height: calc(100vh - 48px);
+  background: #fff;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+}
+.side-head {
+  height: 50px;
+  flex: 0 0 50px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid rgba(13, 26, 45, 0.06);
+}
+.side-module-icon { width: 18px; height: 18px; color: #0d9488; display: grid; place-items: center; }
+.side-module-icon .icon { width: 18px; height: 18px; }
+.side-title { font-size: 14px; font-weight: 600; }
+.side-home-wrap { padding: 8px 8px 0; }
+.back-home {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.back-home:hover { color: #0d9488; background: #f0fdfa; }
+.back-home .icon { width: 14px; height: 14px; }
+.side-nav { padding: 12px 8px 0; display: flex; flex-direction: column; gap: 2px; }
+.side-item {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: rgba(13, 26, 45, 0.7);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.side-item:hover { background: #f5f8fc; color: var(--ink); }
+.side-dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(13, 26, 45, 0.2); flex: 0 0 auto; }
+.side-item.is-active {
+  background: #f0fdfa;
+  color: #0f766e;
+  border-color: #ccfbf1;
+}
+.side-item.is-active .side-dot { background: #14b8a6; }
+.side-spacer { flex: 1; }
+.side-profile {
+  margin: 0 12px;
+  padding: 12px 8px;
+  border-top: 1px solid rgba(13, 26, 45, 0.06);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.avatar-side { width: 32px; height: 32px; font-size: 11px; flex: 0 0 auto; }
+.profile-copy { min-width: 0; }
+.profile-name { font-size: 13px; font-weight: 500; }
+.profile-role { margin-top: 1px; font-size: 11px; color: var(--muted-2); }
+.collapse-button {
+  height: 32px;
+  margin: 0 8px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.collapse-button:hover { background: #f5f8fc; }
+.collapse-button .icon { width: 16px; height: 16px; }
+
+/* Main content uses the same 24px page padding and 32/14 header as other pages. */
+.main {
+  flex: 1;
+  min-width: 0;
+  padding: 24px;
+}
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 28px;
+  min-height: 72px;
+}
+.page-heading { min-width: 0; }
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 7px;
+  color: var(--muted-2);
+  font-size: 11px;
+}
+.breadcrumb a { color: var(--muted); }
+.breadcrumb a:hover { color: var(--teal-dark); }
+.breadcrumb .icon { width: 11px; height: 11px; color: #b6c0cc; }
+.page-head h1 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 32px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+.page-head p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.page-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 9px;
+  color: var(--muted-2);
+  font-size: 11px;
+}
+.meta-sep { width: 1px; height: 10px; background: var(--border-strong); }
+.page-actions { display: flex; align-items: center; gap: 8px; padding-top: 28px; flex: 0 0 auto; }
+.search-field {
+  height: 34px;
+  width: 286px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  background: #fff;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.search-field:focus-within { border-color: #5eead4; box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.1); }
+.search-field .icon { width: 14px; height: 14px; color: var(--muted-2); }
+.search-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.search-field input::placeholder { color: var(--muted-2); }
+.filter-button {
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.filter-button:hover { border-color: #5eead4; color: var(--teal-dark); }
+.filter-button .icon { width: 13px; height: 13px; }
+
+.tool-section { margin-top: 30px; }
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.section-title-group { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.section-dot { width: 6px; height: 6px; border-radius: 50%; }
+.section-title-group h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.section-count { color: var(--muted-2); font-size: 11px; white-space: nowrap; }
+.section-desc {
+  margin: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.section-head::after {
+  content: "";
+  order: 3;
+  height: 1px;
+  flex: 1;
+  background: rgba(13, 26, 45, 0.06);
+}
+.section-link {
+  order: 4;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  color: var(--teal-dark);
+  font-size: 12px;
+  font-weight: 500;
+}
+.section-link:hover { text-decoration: underline; }
+.section-link .icon { width: 12px; height: 12px; }
+
+.tool-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.tool-card {
+  min-height: 204px;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 18px 0;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 2px 6px rgba(0, 20, 40, 0.05);
+  transition: box-shadow 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+.tool-card:hover {
+  border-color: rgba(13, 148, 136, 0.24);
+  box-shadow: 0 4px 12px rgba(0, 20, 40, 0.1);
+  transform: translateY(-1px);
+}
+.tool-card:active { transform: scale(0.997); }
+.tool-card:focus-visible { outline: 2px solid rgba(13, 148, 136, 0.5); outline-offset: 2px; }
+.card-top { display: flex; align-items: flex-start; gap: 11px; min-width: 0; }
+.tool-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+.tool-icon .icon { width: 19px; height: 19px; }
+.tint-blue { background: #eff6ff; color: #2563eb; }
+.tint-teal { background: #f0fdfa; color: #0d9488; }
+.tint-rose { background: #fff1f2; color: #e11d48; }
+.tint-violet { background: #f5f3ff; color: #7c3aed; }
+.tint-amber { background: #fffbeb; color: #d97706; }
+.tint-cyan { background: #ecfeff; color: #0891b2; }
+.tint-indigo { background: #eef2ff; color: #4f46e5; }
+.card-heading { min-width: 0; flex: 1; padding-top: 1px; }
+.card-heading h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 15.5px;
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card-heading p {
+  margin: 2px 0 0;
+  color: var(--muted-2);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status {
+  height: 19px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font-size: 9.5px;
+  line-height: 1;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.status i { width: 4px; height: 4px; border-radius: 50%; background: #10b981; }
+.status.is-new { color: #0f766e; background: #f0fdfa; border-color: #ccfbf1; }
+.status.is-demo { color: #b45309; background: #fffbeb; border-color: #fde68a; }
+.status.is-ai { color: #1d4ed8; background: #eff6ff; border-color: #dbeafe; }
+.status.is-live { color: var(--muted); background: #f8fafc; border-color: #e8edf3; }
+.card-desc {
+  margin: 14px 0 15px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.64;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 41px;
+}
+.card-footer {
+  margin-top: auto;
+  min-height: 43px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid rgba(13, 26, 45, 0.07);
+}
+.updated { display: inline-flex; align-items: center; gap: 4px; color: var(--muted-2); font-size: 10.5px; white-space: nowrap; }
+.updated .icon { width: 11px; height: 11px; }
+.card-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--teal-dark);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.card-link .icon { width: 11px; height: 11px; transition: transform 0.15s ease; }
+.tool-card:hover .card-link .icon { transform: translateX(2px); }
+
+/* Category page */
+.category-view .tool-section { margin-top: 30px; }
+.category-note {
+  margin-top: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.category-note a { color: var(--teal-dark); font-weight: 500; }
+.category-note a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div class="app ">
+
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">M</div>
+      <span class="brand-name">行銷專案系統</span>
+    </div>
+    <nav class="topnav" aria-label="一級導航">
+      
+        <a class="topnav-item " href="#">
+          <span class="icon topnav-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layout-dashboard" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"></rect><rect width="7" height="5" x="14" y="3" rx="1"></rect><rect width="7" height="9" x="14" y="12" rx="1"></rect><rect width="7" height="5" x="3" y="16" rx="1"></rect></svg></span>
+          <span>工作總覽</span>
+        </a>
+        <a class="topnav-item " href="#">
+          <span class="icon topnav-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-text" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="M10 9H8"></path><path d="M16 13H8"></path><path d="M16 17H8"></path></svg></span>
+          <span>工作匯報</span>
+        </a>
+        <a class="topnav-item " href="#">
+          <span class="icon topnav-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-dollar-sign" aria-hidden="true"><line x1="12" x2="12" y1="2" y2="22"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg></span>
+          <span>市場項目</span>
+        </a>
+        <a class="topnav-item " href="#">
+          <span class="icon topnav-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-code-xml" aria-hidden="true"><path d="m18 16 4-4-4-4"></path><path d="m6 8-4 4 4 4"></path><path d="m14.5 4-5 16"></path></svg></span>
+          <span>系統開發</span>
+        </a>
+        <a class="topnav-item " href="#">
+          <span class="icon topnav-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-earth" aria-hidden="true"><path d="M21.54 15H17a2 2 0 0 0-2 2v4.54"></path><path d="M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17"></path><path d="M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05"></path><circle cx="12" cy="12" r="10"></circle></svg></span>
+          <span>網站系統</span>
+        </a>
+        <a class="topnav-item " href="#">
+          <span class="icon topnav-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-megaphone" aria-hidden="true"><path d="m3 11 18-5v12L3 14v-3z"></path><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"></path></svg></span>
+          <span>行銷管理</span>
+        </a>
+        <a class="topnav-item " href="#">
+          <span class="icon topnav-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-video" aria-hidden="true"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"></path><rect x="2" y="6" width="14" height="12" rx="2"></rect></svg></span>
+          <span>影片製作</span>
+        </a>
+        <a class="topnav-item " href="#">
+          <span class="icon topnav-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-palette" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg></span>
+          <span>平面設計</span>
+        </a>
+        <a class="topnav-item " href="#">
+          <span class="icon topnav-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg></span>
+          <span>藝人管理</span>
+        </a>
+        <a class="topnav-item is-active" href="#">
+          <span class="icon topnav-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-wrench" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg></span>
+          <span>工具中心</span>
+        </a>
+        <a class="topnav-item " href="#">
+          <span class="icon topnav-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-credit-card" aria-hidden="true"><rect width="20" height="14" x="2" y="5" rx="2"></rect><line x1="2" x2="22" y1="10" y2="10"></line></svg></span>
+          <span>會計財務</span>
+        </a>
+        <a class="topnav-item " href="#">
+          <span class="icon topnav-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg></span>
+          <span>系統設定</span>
+        </a>
+    </nav>
+    <div class="top-actions">
+      <div class="top-search"><span class="icon top-search-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg></span><span>⌘K 搜尋</span></div>
+      <button class="icon-button" type="button" aria-label="通知">
+        <span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bell" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg></span>
+        <span class="notification-dot"></span>
+      </button>
+      <div class="top-user">
+        <div class="avatar avatar-top">陳</div>
+        <span>陳曉彤</span>
+        <span class="role-chip">管理層</span>
+      </div>
+    </div>
+  </header>
+<div class="shell">
+  
+  <aside class="sidebar">
+    <div class="side-head">
+      <span class="side-module-icon"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-wrench" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg></span></span>
+      <span class="side-title">工具中心</span>
+    </div>
+
+    <div class="side-home-wrap">
+      <a class="back-home" href="#"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-home" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg></span><span>返回首頁</span></a>
+    </div>
+
+    <nav class="side-nav" aria-label="工具分類">
+      
+        <a class="side-item " href="#">
+          <span class="side-dot"></span>
+          <span>網站營運</span>
+        </a>
+        <a class="side-item " href="#">
+          <span class="side-dot"></span>
+          <span>市場營銷</span>
+        </a>
+        <a class="side-item " href="#">
+          <span class="side-dot"></span>
+          <span>活動策劃</span>
+        </a>
+        <a class="side-item " href="#">
+          <span class="side-dot"></span>
+          <span>影片製作</span>
+        </a>
+    </nav>
+
+    <div class="side-spacer"></div>
+
+    <div class="side-profile">
+      <div class="avatar avatar-side">陳</div>
+      <div class="profile-copy">
+        <div class="profile-name">陳曉彤</div>
+        <div class="profile-role">管理層</div>
+      </div>
+    </div>
+    <button class="collapse-button" type="button"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-left" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></span><span>收起選單</span></button>
+  </aside>
+  <main class="main">
+    
+  <div class="page-head">
+    <div class="page-heading">
+      
+      <h1>工具中心</h1>
+      <p>10 個工具，4 個工作場景。由選題、製作到交付，在同一個工作台完成。</p>
+      <div class="page-meta">
+        <span>4 個分類</span><span class="meta-sep"></span><span>10 個工具</span><span class="meta-sep"></span><span>3 個新上架</span>
+      </div>
+    </div>
+    <div class="page-actions">
+      <label class="search-field">
+        <span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg></span>
+        <input type="text" placeholder="搜尋工具、用途或關鍵字…" aria-label="搜尋工具" />
+      </label>
+      <button class="filter-button" type="button"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sliders-horizontal" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"></line><line x1="10" x2="3" y1="4" y2="4"></line><line x1="21" x2="12" y1="12" y2="12"></line><line x1="8" x2="3" y1="12" y2="12"></line><line x1="21" x2="16" y1="20" y2="20"></line><line x1="12" x2="3" y1="20" y2="20"></line><line x1="14" x2="14" y1="2" y2="6"></line><line x1="8" x2="8" y1="10" y2="14"></line><line x1="16" x2="16" y1="18" y2="22"></line></svg></span><span>篩選</span></button>
+    </div>
+  </div>
+    
+  <section class="tool-section" aria-labelledby="section-website">
+    <div class="section-head">
+      <div class="section-title-group">
+        <span class="section-dot" style="background:#3B82F6"></span>
+        <h2 id="section-website">網站營運</h2>
+        <span class="section-count">2 個工具</span>
+      </div>
+      <p class="section-desc">由建站、上線到搜尋能見度，把網站營運收進同一條流程。</p>
+      <a class="section-link" href="#">查看全部 <span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></span></a>
+    </div>
+    <div class="tool-grid">
+      
+  <a class="tool-card" href="#" aria-label="開啟 Readdy → Framer 轉換">
+    <div class="card-top">
+      <div class="tool-icon tint-blue"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-frame" aria-hidden="true"><line x1="22" x2="2" y1="6" y2="6"></line><line x1="22" x2="2" y1="18" y2="18"></line><line x1="6" x2="6" y1="2" y2="22"></line><line x1="18" x2="18" y1="2" y2="22"></line></svg></span></div>
+      <div class="card-heading">
+        <h3>Readdy → Framer 轉換</h3>
+        <p>網站建置 · Framer</p>
+      </div>
+      <span class="status is-live"><i></i>已上線</span>
+    </div>
+    <p class="card-desc">把 Readdy 版面轉成可維護的 Framer 頁面；分析、選頁、預覽與寫入一次完成。</p>
+    <div class="card-footer">
+      <span class="updated"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clock3" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16.5 12"></polyline></svg></span>12 月 8 日更新</span>
+      <span class="card-link">開啟工具 <span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></span></span>
+    </div>
+  </a>
+  <a class="tool-card" href="#" aria-label="開啟 ALT 助手">
+    <div class="card-top">
+      <div class="tool-icon tint-teal"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scan-line" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><path d="M7 12h10"></path></svg></span></div>
+      <div class="card-heading">
+        <h3>ALT 助手</h3>
+        <p>SEO · 圖片優化</p>
+      </div>
+      <span class="status is-live"><i></i>已上線</span>
+    </div>
+    <p class="card-desc">掃描網站圖片，生成 ALT 建議，經逐張核對後按站點與連接回填。</p>
+    <div class="card-footer">
+      <span class="updated"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clock3" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16.5 12"></polyline></svg></span>12 月 7 日更新</span>
+      <span class="card-link">開啟工具 <span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></span></span>
+    </div>
+  </a>
+    </div>
+  </section>
+  <section class="tool-section" aria-labelledby="section-marketing">
+    <div class="section-head">
+      <div class="section-title-group">
+        <span class="section-dot" style="background:#F43F5E"></span>
+        <h2 id="section-marketing">市場營銷</h2>
+        <span class="section-count">3 個工具</span>
+      </div>
+      <p class="section-desc">從選題、文案到跨平台發佈，讓每一份內容更快到位。</p>
+      <a class="section-link" href="#">查看全部 <span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></span></a>
+    </div>
+    <div class="tool-grid">
+      
+  <a class="tool-card" href="#" aria-label="開啟 社媒自動化營運">
+    <div class="card-top">
+      <div class="tool-icon tint-rose"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-share2" aria-hidden="true"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"></line><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"></line></svg></span></div>
+      <div class="card-heading">
+        <h3>社媒自動化營運</h3>
+        <p>內容營運 · 排程發佈</p>
+      </div>
+      <span class="status is-demo">DEMO</span>
+    </div>
+    <p class="card-desc">從選題、排期到審批發佈，集中管理網站與社媒的內容待辦。</p>
+    <div class="card-footer">
+      <span class="updated"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clock3" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16.5 12"></polyline></svg></span>12 月 7 日更新</span>
+      <span class="card-link">開啟工具 <span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></span></span>
+    </div>
+  </a>
+  <a class="tool-card" href="#" aria-label="開啟 AI跨平台一稿多發">
+    <div class="card-top">
+      <div class="tool-icon tint-blue"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layers3" aria-hidden="true"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"></path><path d="m6.08 9.5-3.5 1.6a1 1 0 0 0 0 1.81l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9a1 1 0 0 0 0-1.83l-3.5-1.59"></path><path d="m6.08 14.5-3.5 1.6a1 1 0 0 0 0 1.81l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9a1 1 0 0 0 0-1.83l-3.5-1.59"></path></svg></span></div>
+      <div class="card-heading">
+        <h3>AI跨平台一稿多發</h3>
+        <p>社群文案 · 多平台</p>
+      </div>
+      <span class="status is-ai">AI</span>
+    </div>
+    <p class="card-desc">一份素材，同步產出 IG、FB、Threads、小紅書與 eDM 版本，字數與標籤一次到位。</p>
+    <div class="card-footer">
+      <span class="updated"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clock3" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16.5 12"></polyline></svg></span>12 月 6 日更新</span>
+      <span class="card-link">開啟工具 <span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></span></span>
+    </div>
+  </a>
+  <a class="tool-card" href="#" aria-label="開啟 AI文案工坊">
+    <div class="card-top">
+      <div class="tool-icon tint-violet"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pen-line" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"></path></svg></span></div>
+      <div class="card-heading">
+        <h3>AI文案工坊</h3>
+        <p>廣告文案 · 香港用字</p>
+      </div>
+      <span class="status is-ai">AI</span>
+    </div>
+    <p class="card-desc">用多角度轉寫拆出廣告切角，或用港式語氣校對把文字改對。</p>
+    <div class="card-footer">
+      <span class="updated"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clock3" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16.5 12"></polyline></svg></span>12 月 5 日更新</span>
+      <span class="card-link">開啟工具 <span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></span></span>
+    </div>
+  </a>
+    </div>
+  </section>
+  <section class="tool-section" aria-labelledby="section-event">
+    <div class="section-head">
+      <div class="section-title-group">
+        <span class="section-dot" style="background:#F59E0B"></span>
+        <h2 id="section-event">活動策劃</h2>
+        <span class="section-count">2 個工具</span>
+      </div>
+      <p class="section-desc">把活動與開發報價拆得清楚，交得快、也算得準。</p>
+      <a class="section-link" href="#">查看全部 <span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></span></a>
+    </div>
+    <div class="tool-grid">
+      
+  <a class="tool-card" href="#" aria-label="開啟 活動項目清單生成">
+    <div class="card-top">
+      <div class="tool-icon tint-amber"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-check2" aria-hidden="true"><path d="M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="m3 15 2 2 4-4"></path></svg></span></div>
+      <div class="card-heading">
+        <h3>活動項目清單生成</h3>
+        <p>活動報價 · BWL</p>
+      </div>
+      <span class="status is-live"><i></i>已上線</span>
+    </div>
+    <p class="card-desc">整理 BWL 活動項目、價目表與 AI 拆項，輸出可直接交付的報價文件。</p>
+    <div class="card-footer">
+      <span class="updated"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clock3" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16.5 12"></polyline></svg></span>12 月 3 日更新</span>
+      <span class="card-link">開啟工具 <span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></span></span>
+    </div>
+  </a>
+  <a class="tool-card" href="#" aria-label="開啟 開發項目清單生成">
+    <div class="card-top">
+      <div class="tool-icon tint-cyan"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-code2" aria-hidden="true"><path d="M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="m5 12-3 3 3 3"></path><path d="m9 18 3-3-3-3"></path></svg></span></div>
+      <div class="card-heading">
+        <h3>開發項目清單生成</h3>
+        <p>開發報價 · BWT</p>
+      </div>
+      <span class="status is-live"><i></i>已上線</span>
+    </div>
+    <p class="card-desc">把網站與系統開發項目收成清單，附成本明細與 PDF 報價。</p>
+    <div class="card-footer">
+      <span class="updated"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clock3" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16.5 12"></polyline></svg></span>12 月 3 日更新</span>
+      <span class="card-link">開啟工具 <span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></span></span>
+    </div>
+  </a>
+    </div>
+  </section>
+  <section class="tool-section" aria-labelledby="section-video">
+    <div class="section-head">
+      <div class="section-title-group">
+        <span class="section-dot" style="background:#8B5CF6"></span>
+        <h2 id="section-video">影片製作</h2>
+        <span class="section-count">3 個工具</span>
+      </div>
+      <p class="section-desc">從腳本、分鏡到聲演提示詞，沿著創作流程往下走。</p>
+      <a class="section-link" href="#">查看全部 <span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></span></a>
+    </div>
+    <div class="tool-grid">
+      
+  <a class="tool-card" href="#" aria-label="開啟 腳本分鏡生成">
+    <div class="card-top">
+      <div class="tool-icon tint-indigo"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scroll-text" aria-hidden="true"><path d="M15 12h-5"></path><path d="M15 8h-5"></path><path d="M19 17V5a2 2 0 0 0-2-2H4"></path><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"></path></svg></span></div>
+      <div class="card-heading">
+        <h3>腳本分鏡生成</h3>
+        <p>腳本 · 分鏡</p>
+      </div>
+      <span class="status is-new">NEW</span>
+    </div>
+    <p class="card-desc">把一段靈感展開成可修改的港式分鏡，確認後直接帶去拆鏡。</p>
+    <div class="card-footer">
+      <span class="updated"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clock3" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16.5 12"></polyline></svg></span>12 月 8 日更新</span>
+      <span class="card-link">開啟工具 <span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></span></span>
+    </div>
+  </a>
+  <a class="tool-card" href="#" aria-label="開啟 分鏡提示詞生成">
+    <div class="card-top">
+      <div class="tool-icon tint-violet"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-film" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M7 3v18"></path><path d="M3 7.5h4"></path><path d="M3 12h18"></path><path d="M3 16.5h4"></path><path d="M17 3v18"></path><path d="M17 7.5h4"></path><path d="M17 16.5h4"></path></svg></span></div>
+      <div class="card-heading">
+        <h3>分鏡提示詞生成</h3>
+        <p>AI 影片 · 提示詞</p>
+      </div>
+      <span class="status is-new">NEW</span>
+    </div>
+    <p class="card-desc">把腳本拆成有序鏡頭，輸出可貼到影片模型的完整與精簡英文提示詞。</p>
+    <div class="card-footer">
+      <span class="updated"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clock3" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16.5 12"></polyline></svg></span>12 月 4 日更新</span>
+      <span class="card-link">開啟工具 <span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></span></span>
+    </div>
+  </a>
+  <a class="tool-card" href="#" aria-label="開啟 聲演提示詞生成">
+    <div class="card-top">
+      <div class="tool-icon tint-rose"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-mic-vocal" aria-hidden="true"><path d="m12 8-9.04 9.06a2.82 2.82 0 1 0 3.98 3.98L16 12"></path><circle cx="17" cy="7" r="5"></circle></svg></span></div>
+      <div class="card-heading">
+        <h3>聲演提示詞生成</h3>
+        <p>廣東話 · 聲演</p>
+      </div>
+      <span class="status is-new">NEW</span>
+    </div>
+    <p class="card-desc">為單人廣東話旁白加上 Eleven v3 聲演標籤，原句保持不變。</p>
+    <div class="card-footer">
+      <span class="updated"><span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clock3" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16.5 12"></polyline></svg></span>12 月 4 日更新</span>
+      <span class="card-link">開啟工具 <span class="icon "><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></span></span>
+    </div>
+  </a>
+    </div>
+  </section>
+  </main>
+</div>
+</div>
+</body>
+</html>
