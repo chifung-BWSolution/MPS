@@ -14,16 +14,19 @@ interface Props {
   title: string;
   description?: string;
   confirmLabel?: string;
+  /** 破壞性操作（刪除、作廢）用 destructive；一般確認用 default。 */
+  tone?: 'destructive' | 'default';
   onConfirm: () => void;
   onClose: () => void;
 }
 
-/** 報價工具共用的刪除確認（shadcn AlertDialog） */
+/** 報價工具共用的確認對話框（shadcn AlertDialog） */
 export function QuoteConfirmDialog({
   open,
   title,
   description,
   confirmLabel = '刪除',
+  tone = 'destructive',
   onConfirm,
   onClose,
 }: Props) {
@@ -37,7 +40,7 @@ export function QuoteConfirmDialog({
         <AlertDialogFooter>
           <AlertDialogCancel onClick={onClose}>取消</AlertDialogCancel>
           <AlertDialogAction
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            className={tone === 'destructive' ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90' : undefined}
             onClick={onConfirm}
           >
             {confirmLabel}

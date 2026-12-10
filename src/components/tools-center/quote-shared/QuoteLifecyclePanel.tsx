@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
-import { Copy, Loader2 } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Check, Copy, Info, Loader2, Lock, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/context/AuthContext';
 import { useQuotationClientProjects } from '@/hooks/useQuotationClientProjects';
+import { formatProjectTypes } from '@/data/pitchingData';
+import { fmtC } from '@/lib/eventQuote';
 import { eventQuotePdfBlob } from '@/lib/eventQuotePdf';
 import { getSiteOrigin } from '@/lib/siteUrl';
 import {
@@ -21,6 +23,7 @@ import {
 import { quotePublic, saveBlob, uploadQuoteFile, type PublicQuoteDto } from '@/lib/quoteEsignApi';
 import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
 import { webQuotePdfBlob } from '@/lib/webQuotePdf';
+import { QuoteConfirmDialog } from './QuoteConfirmDialog';
 import { QuoteStatusBadge } from './QuoteStatusBadge';
 import { waitForPaint, waitForPreviewImages } from './waitForPreview';
 
@@ -39,6 +42,88 @@ export type StaffContext = {
   dto: PublicQuoteDto;
 };
 
+/** 抽屜版卡片：白底、細邊框、圓角，取代貫穿全寬的水平分隔線。 */
+function DrawerCard({
+  title,
+  hint,
+  action,
+  children,
+}: {
+  title: string;
+  hint?: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="rounded-[10px] border border-[#e2e8f0] bg-white p-4">
+      <div className="mb-3 flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="text-[13.5px] font-semibold tracking-tight text-[#0d1a2d]">{title}</h3>
+          {hint ? <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-500">{hint}</p> : null}
+        </div>
+        {action ? <div className="shrink-0">{action}</div> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** 報價摘要 2×2 網格中的一格。 */
+function MetaCell({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="rounded-lg bg-[#f8fafc] px-2.5 py-2">
+      <p className="text-[10.5px] text-slate-400">{label}</p>
+      <p className="mt-0.5 truncate text-[12.5px] font-medium text-[#0d1a2d]">{value}</p>
+    </div>
+  );
+}
+
+/** 專案類型短標籤：BWL / BWT / BWG；查不到對照就留白。 */
+function projectTypeTag(value: string | null | undefined): string {
+  const label = formatProjectTypes(value);
+  const matched = label.match(/BWL|BWT|BWG/i);
+  if (matched) return matched[0].toUpperCase();
+  const raw = (value || '').toLowerCase();
+  if (raw.startsWith('bwl')) return 'BWL';
+  if (raw.startsWith('bwt')) return 'BWT';
+  if (raw.startsWith('bwg')) return 'BWG';
+  return '';
+}
+
+function normalizeKey(value: string | null | undefined): string {
+  return (value || '').toLowerCase().replace(/[\s\-_()（）.,/&·]+/g, '');
+}
+
+function shortDate(value: string | null | undefined): string {
+  if (!value) return '—';
+  const [year, month, day] = String(value).slice(0, 10).split('-');
+  return year && month && day ? `${Number(day)}/${Number(month)}/${year}` : String(value).slice(0, 10);
+}
+
+/** 報價總額（活動：項目加總扣折扣；網頁：一次性開發費扣折扣）。 */
+function summaryTotal(dto: PublicQuoteDto): number {
+  const event = dto.event;
+  if (event) {
+    const subtotal = (event.items || []).reduce((sum, item) => sum + (Number(item.price) || 0), 0);
+    const value = Number(event.discount_value) || 0;
+    const discount =
+      event.discount_enabled && value > 0
+        ? event.discount_type === 'amount'
+          ? value
+          : (subtotal * value) / 100
+        : 0;
+    return Math.max(0, subtotal - discount);
+  }
+  const web = dto.web;
+  if (web) {
+    const subtotal = (web.items || []).reduce((sum, item) => sum + (Number(item.price) || 0), 0);
+    const value = Number(web.discount_value) || 0;
+    const discount = value > 0 ? (web.discount_type === 'amount' ? value : Math.round((subtotal * value) / 100)) : 0;
+    return Math.max(0, subtotal - discount);
+  }
+  return 0;
+}
+
 export function QuoteLifecyclePanel({
   kind,
   quoteId,
@@ -51,6 +136,8 @@ export function QuoteLifecyclePanel({
   onOverlay,
   onContext,
   prepare,
+  variant = 'panel',
+  onOpenPreview,
 }: {
   kind: QuoteKind;
   quoteId?: string;
@@ -71,6 +158,10 @@ export function QuoteLifecyclePanel({
   /** 簽署台詳情抽屜用：把 staff_context 的完整快照交給外殼畫預覽。 */
   onContext?: (context: StaffContext) => void;
   prepare?: () => Promise<void>;
+  /** `drawer`：簽署台詳情抽屜的單欄卡片流；`panel`：原報價編輯頁的密集面板。 */
+  variant?: 'panel' | 'drawer';
+  /** 抽屜版「查看完整報價單」：開啟獨立預覽彈窗。 */
+  onOpenPreview?: () => void;
 }) {
   const { systemUser } = useAuth();
   const projects = useQuotationClientProjects();
@@ -80,6 +171,7 @@ export function QuoteLifecyclePanel({
   const [voidReason, setVoidReason] = useState('');
   const [projectQuery, setProjectQuery] = useState('');
   const [busy, setBusy] = useState('');
+  const [confirmSend, setConfirmSend] = useState(false);
   const canVoid = systemUser?.role === 'management' || systemUser?.role === 'system_dev';
   const canStamp = systemUser?.role !== 'accountant';
 
@@ -140,11 +232,12 @@ export function QuoteLifecyclePanel({
   const status = normalizeQuoteStatus(context?.quote.status);
   const locked = isPayloadLocked(status);
   const shareUrl = context?.share ? `${getSiteOrigin()}/quote/view/${context.share.token}` : '';
-  const matches = projects.records.filter((record) => {
+  const matchingProjects = projects.records.filter((record) => {
     const keyword = projectQuery.trim().toLowerCase();
     if (!keyword) return true;
     return `${record.displayName} ${record.clientName} ${record.pitchingId}`.toLowerCase().includes(keyword);
-  }).slice(0, 8);
+  });
+  const matches = matchingProjects.slice(0, 8);
 
   const capturePdf = async () => {
     const root = previewRef.current;
@@ -152,6 +245,655 @@ export function QuoteLifecyclePanel({
     await waitForPreviewImages(root);
     return kind === 'event' ? eventQuotePdfBlob(root) : webQuotePdfBlob(root);
   };
+
+  // ---- 動作（兩種版型共用同一份行為） ----
+
+  const sendQuote = async () => {
+    if (prepare) await prepare();
+    const sent = await quotePublic<{ token: string }>({
+      action: 'staff_send',
+      kind,
+      quote_id: quoteId,
+      customer_email: email,
+    });
+    await navigator.clipboard.writeText(`${getSiteOrigin()}/quote/view/${sent.token}`);
+    toast.success('已發送，連結已複製');
+    await load();
+  };
+
+  const requestSend = () => {
+    const event = context?.dto.event;
+    const missingEventInfo =
+      kind === 'event' && context ? !event?.event_date?.trim() || !event?.event_venue?.trim() : false;
+    if (missingEventInfo) {
+      setConfirmSend(true);
+      return;
+    }
+    void run('send', sendQuote);
+  };
+
+  const copyShare = () => {
+    void navigator.clipboard
+      .writeText(shareUrl)
+      .then(() => toast.success('已複製連結'))
+      .catch(() => toast.error('複製失敗，請手動選取連結'));
+  };
+
+  const extendShare = () =>
+    void run('extend', async () => {
+      await quotePublic({ action: 'staff_extend', kind, quote_id: quoteId, days: 14 });
+      toast.success('已延期 14 天');
+      await load();
+    });
+
+  const revokeShare = () =>
+    void run('revoke', async () => {
+      await quotePublic({ action: 'staff_revoke', kind, quote_id: quoteId });
+      toast.success('連結已撤銷');
+      await load();
+    });
+
+  const createVersion = () =>
+    void run('version', async () => {
+      const created = await quotePublic<{ id: string }>({ action: 'staff_new_version', kind, quote_id: quoteId });
+      toast.success('已建立新版本');
+      await onReplaced(created.id);
+    });
+
+  const counterSign = () =>
+    void run('stamp', async () => {
+      const fresh = await quotePublic<StaffContext>({ action: 'staff_context', kind, quote_id: quoteId });
+      const customer = fresh.dto.signatures.find((item) => item.side === 'customer');
+      setContext(fresh);
+      onOverlay({
+        customerImageUrl: customer?.image_url,
+        customerName: customer?.signer_name,
+        customerTitle: customer?.signer_title,
+        signedAt: customer?.signed_at,
+        companyStamped: true,
+      });
+      await waitForPaint();
+      const blob = await capturePdf();
+      const ticket = await quotePublic<{ path: string; token: string }>({
+        action: 'staff_upload_url',
+        kind,
+        quote_id: quoteId,
+      });
+      await uploadQuoteFile(ticket.path, ticket.token, blob, 'application/pdf');
+      await quotePublic({
+        action: 'staff_counter_sign',
+        kind,
+        quote_id: quoteId,
+        path: ticket.path,
+        origin: getSiteOrigin(),
+      });
+      toast.success('已補章並回傳');
+      if (fresh.share && !fresh.share.customer_email) {
+        const completedUrl = `${getSiteOrigin()}/quote/view/${fresh.share.token}`;
+        try {
+          await navigator.clipboard.writeText(completedUrl);
+          toast.success('客戶未設電郵，已複製客戶連結');
+        } catch {
+          toast.info('客戶未設電郵，請按「複製連結」回傳給客戶');
+        }
+      }
+      // 預設 on_completed：補章完成後自動開立發票並產生 PDF；失敗仍保留已完成的補章狀態。
+      if (fresh.quote.invoice_trigger === 'on_completed' && !fresh.quote.invoice_no) {
+        try {
+          await issue('invoice', { companyStamped: true, auto: true });
+        } catch (error) {
+          toast.error(
+            `已補章，但自動發票失敗：${error instanceof Error ? error.message : '未知錯誤'}；可在詳情按「轉發票」重試`,
+          );
+          await load();
+        }
+      } else {
+        await load();
+      }
+    });
+
+  const downloadArchivedPdf = () =>
+    void run('pdf', async () => {
+      const ticket = await quotePublic<{ url: string; file_name: string }>({
+        action: 'staff_signed_pdf',
+        kind,
+        quote_id: quoteId,
+      });
+      const response = await fetch(ticket.url);
+      if (!response.ok) throw new Error('留檔 PDF 下載失敗');
+      saveBlob(await response.blob(), ticket.file_name);
+    });
+
+  const voidQuote = () =>
+    void run('void', async () => {
+      await quotePublic({
+        action: 'staff_void',
+        kind,
+        quote_id: quoteId,
+        reason: voidReason,
+        origin: getSiteOrigin(),
+      });
+      toast.success('已作廢');
+      await load();
+    });
+
+  const submitComment = () =>
+    void run('comment', async () => {
+      await quotePublic({ action: 'staff_comment', kind, quote_id: quoteId, body: comment });
+      setComment('');
+      await load();
+    });
+
+  const linkProject = (projectId: string) =>
+    void run('link', async () => {
+      await quotePublic({ action: 'staff_link_project', kind, quote_id: quoteId, project_id: projectId });
+      toast.success('已關聯專案');
+      await load();
+    });
+
+  const unlinkProject = () =>
+    void run('unlink', async () => {
+      await quotePublic({ action: 'staff_link_project', kind, quote_id: quoteId, project_id: '' });
+      toast.success('已解除關聯');
+      await load();
+    });
+
+  const createProject = () =>
+    void run('create-project', async () => {
+      const created = await projects.addRecord({
+        clientName: customerName || '未命名客戶',
+        displayName: title || customerName || '報價專案',
+        inquiryDate: new Date().toISOString().slice(0, 10),
+        status: 'initial',
+        projectTypeId: projectTypeSlugForQuote(kind, webType),
+        assignedPm: systemUser?.staff_id || '',
+        assignedPmName: systemUser?.display_name || '',
+        mainPmId: systemUser?.staff_id,
+      });
+      if (created.error || !created.data) throw new Error(created.error?.message || '未能建立專案');
+      await quotePublic({ action: 'staff_link_project', kind, quote_id: quoteId, project_id: created.data.id });
+      toast.success('已建立並關聯專案');
+      await load();
+    });
+
+  if (variant === 'drawer') {
+    const shareExpired = context?.share ? new Date(context.share.expires_at).getTime() < Date.now() : false;
+    const customerSignature = context?.dto.signatures.find((item) => item.side === 'customer');
+    const signed = status === 'customer_signed' || status === 'completed';
+    const customerKey = normalizeKey(customerName || context?.dto.customer_name);
+    const suggestedIds = new Set(
+      customerKey.length >= 2
+        ? projects.records
+            .filter((record) =>
+              [record.clientName, record.companyNameEn, record.companyNameZh].some((value) => {
+                const key = normalizeKey(value);
+                return key.length >= 2 && (key.includes(customerKey) || customerKey.includes(key));
+              }),
+            )
+            .map((record) => record.id)
+        : [],
+    );
+    const linkedProject = projects.records.find((record) => record.id === context?.quote.project_id);
+    const rankProject = (id: string) =>
+      context?.quote.project_id === id ? 0 : suggestedIds.has(id) ? 1 : 2;
+    const drawerProjects = [...matchingProjects].sort((a, b) => rankProject(a.id) - rankProject(b.id)).slice(0, 8);
+    const comments = context?.dto.comments || [];
+    const total = context ? summaryTotal(context.dto) : 0;
+    const currency = context?.dto.currency ?? 'HKD';
+    const summaryItems = context?.dto.event
+      ? context.dto.event.items.map((item) => ({
+          label: [item.category, item.name].filter(Boolean).join(' · '),
+          price: item.price,
+        }))
+      : context?.dto.web
+        ? context.dto.web.items.map((item) => ({ label: item.title, price: item.price }))
+        : [];
+    const docActionsAvailable =
+      (context ? invoiceUnlocked(status, context.quote.invoice_trigger) : false) ||
+      Boolean(context?.dto.pdf_url) ||
+      (canVoid && status !== 'draft' && status !== 'voided' && status !== 'superseded');
+    const sendCardHint =
+      status === 'draft'
+        ? '發出後內容會自動鎖定；客戶可線上確認並補章。'
+        : status === 'revision'
+          ? '客戶要求修改；調整內容後請建立新版本再發送。'
+          : status === 'declined'
+            ? '客戶已拒絕此報價。'
+            : status === 'voided'
+              ? '此報價已作廢。'
+              : status === 'superseded'
+                ? '此版本已被新版本取代，內容只讀。'
+                : '客戶可透過連結確認內容並簽署。';
+
+    return (
+      <div className="space-y-3">
+        {/* A. 簽署任務卡 */}
+        {status === 'draft' ? (
+          <DrawerCard title="發送客戶簽署連結" hint={sendCardHint}>
+            <div className="space-y-1.5">
+              <label htmlFor={`quote-email-${quoteId}`} className="text-[11.5px] font-medium text-slate-600">
+                客戶電郵（補章完成時自動通知）
+              </label>
+              <Input
+                id={`quote-email-${quoteId}`}
+                className="h-9"
+                placeholder="name@company.com"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            </div>
+            <Button type="button" className="mt-3 h-10 w-full rounded-lg" disabled={!!busy} onClick={requestSend}>
+              {busy === 'send' ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              發送簽署連結
+            </Button>
+          </DrawerCard>
+        ) : signed ? (
+          <DrawerCard
+            title="簽署進度"
+            hint={status === 'completed' ? '雙方已完成簽署，文件已存證。' : '客戶已簽署，補蓋公司章後即完成。'}
+          >
+            <div className="space-y-1.5 rounded-lg bg-[#f8fafc] px-3 py-2.5">
+              <div className="flex items-center justify-between gap-3 text-[12px]">
+                <span className="text-slate-500">客戶簽署</span>
+                <span className="truncate font-medium text-[#0d1a2d]">
+                  {customerSignature?.signer_name || context?.dto.customer_name || '—'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3 text-[12px]">
+                <span className="text-slate-500">簽署時間</span>
+                <span className="text-slate-600">
+                  {customerSignature?.signed_at
+                    ? new Date(customerSignature.signed_at).toLocaleString('zh-HK', { hour12: false })
+                    : '—'}
+                </span>
+              </div>
+            </div>
+            {status === 'customer_signed' && canStamp && (
+              <Button type="button" className="mt-3 h-10 w-full rounded-lg" disabled={!!busy} onClick={counterSign}>
+                {busy === 'stamp' ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                補蓋公司章並回傳
+              </Button>
+            )}
+            {context?.share && (
+              <div className="mt-3 flex items-center gap-2">
+                <Input
+                  readOnly
+                  value={shareUrl}
+                  className="h-8 min-w-0 flex-1 font-mono text-[11px] text-slate-500"
+                  onFocus={(event) => event.currentTarget.select()}
+                />
+                <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={copyShare}>
+                  <Copy className="h-3.5 w-3.5" />
+                  複製
+                </Button>
+              </div>
+            )}
+            {canCreateQuoteVersion(status) && (
+              <Button type="button" variant="outline" size="sm" className="mt-2" disabled={!!busy} onClick={createVersion}>
+                建立新版本
+              </Button>
+            )}
+          </DrawerCard>
+        ) : status === 'voided' || status === 'superseded' ? (
+          <DrawerCard title="簽署狀態" hint={sendCardHint}>
+            <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11.5px] leading-relaxed text-slate-600">
+              {status === 'voided' ? '此報價已作廢，客戶連結不再有效。' : '此版本已被新版本取代，內容只讀。'}
+            </p>
+            {canCreateQuoteVersion(status) && (
+              <Button type="button" variant="outline" size="sm" className="mt-3" disabled={!!busy} onClick={createVersion}>
+                建立新版本
+              </Button>
+            )}
+          </DrawerCard>
+        ) : (
+          <DrawerCard title="客戶簽署連結" hint={sendCardHint}>
+            {context?.quote.declined_reason && (
+              <p className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-[11.5px] leading-relaxed whitespace-pre-wrap text-rose-700">
+                拒絕原因：{context.quote.declined_reason}
+              </p>
+            )}
+            {context?.share ? (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                  <span>到期 {shortDate(context.share.expires_at)}</span>
+                  <span>已瀏覽 {context.share.view_count} 次</span>
+                  {context.share.customer_email && (
+                    <span className="truncate">通知至 {context.share.customer_email}</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <Input
+                    readOnly
+                    value={shareUrl}
+                    className="h-9 min-w-0 flex-1 font-mono text-[11px] text-slate-600"
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                  <Button type="button" variant="outline" className="h-9 shrink-0 px-3" onClick={copyShare}>
+                    <Copy className="h-3.5 w-3.5" />
+                    複製
+                  </Button>
+                </div>
+                {shareExpired && (
+                  <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11.5px] leading-relaxed text-amber-800">
+                    客戶連結已過期；先「延期 14 天」再複製連結，或建立新版本。
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" size="sm" disabled={!!busy} onClick={extendShare}>
+                    延期 14 天
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" disabled={!!busy} onClick={revokeShare}>
+                    撤銷連結
+                  </Button>
+                  {canCreateQuoteVersion(status) && (
+                    <Button type="button" variant="outline" size="sm" disabled={!!busy} onClick={createVersion}>
+                      建立新版本
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11.5px] leading-relaxed text-amber-800">
+                  這張報價目前沒有有效連結（可能已撤銷）。請建立新版本，在新版本重新產生連結再發送。
+                </p>
+                {canCreateQuoteVersion(status) && (
+                  <Button type="button" variant="outline" size="sm" disabled={!!busy} onClick={createVersion}>
+                    建立新版本
+                  </Button>
+                )}
+              </div>
+            )}
+          </DrawerCard>
+        )}
+
+        {/* B. 報價摘要卡 */}
+        {context && (
+          <DrawerCard title="報價摘要">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] text-slate-500">
+                  {context.dto.event ? '活動報價' : '開發報價'} · {QUOTE_STATUS_LABEL[status]}
+                </p>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  {context.quote.invoice_no
+                    ? `發票 ${context.quote.invoice_no}`
+                    : context.quote.receipt_no
+                      ? `收據 ${context.quote.receipt_no}`
+                      : '總額'}
+                </p>
+              </div>
+              <p className="shrink-0 text-[21px] font-bold tracking-tight text-[#0d1a2d]">
+                {fmtC(currency, total)}
+              </p>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {context.dto.event ? (
+                <>
+                  <MetaCell label="活動時間" value={context.dto.event.event_time || '—'} />
+                  <MetaCell label="預計人數" value={context.dto.event.attendees || '—'} />
+                </>
+              ) : (
+                <>
+                  <MetaCell
+                    label="月費"
+                    value={context.dto.web?.monthly ? `${fmtC(currency, context.dto.web.monthly)} / 月` : '—'}
+                  />
+                  <MetaCell label="交付期" value={context.dto.web?.delivery || '—'} />
+                </>
+              )}
+              <MetaCell label="負責 PM" value={context.dto.pm || '—'} />
+              <MetaCell label="報價日期" value={shortDate(context.dto.quote_date)} />
+            </div>
+
+            {summaryItems.length > 0 && (
+              <div className="mt-3 space-y-1.5 border-t border-slate-100 pt-3">
+                {summaryItems.slice(0, 3).map((item, index) => (
+                  <div key={`${item.label}-${index}`} className="flex items-start justify-between gap-3 text-[12px]">
+                    <span className="min-w-0 flex-1 truncate text-slate-600">{item.label || '未命名項目'}</span>
+                    <span className="shrink-0 font-medium text-[#0d1a2d]">{fmtC(currency, item.price)}</span>
+                  </div>
+                ))}
+                {summaryItems.length > 3 && (
+                  <p className="text-[11px] text-slate-400">另有 {summaryItems.length - 3} 個項目，請開啟完整報價單查看。</p>
+                )}
+              </div>
+            )}
+
+            {onOpenPreview && (
+              <button
+                type="button"
+                onClick={onOpenPreview}
+                className="mt-3 w-full border-t border-slate-100 pt-3 text-left text-[11.5px] font-medium text-teal-700 transition-colors hover:text-teal-800"
+              >
+                查看完整條款、匯款資料與公章預覽 →
+              </button>
+            )}
+          </DrawerCard>
+        )}
+
+        {/* C. 關聯專案 */}
+        <DrawerCard
+          title="關聯專案"
+          action={
+            <button
+              type="button"
+              disabled={!!busy}
+              onClick={createProject}
+              className="text-[11.5px] font-medium text-teal-700 transition-colors hover:text-teal-800 disabled:opacity-40"
+            >
+              + 一鍵建立新專案
+            </button>
+          }
+        >
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <Input
+              className="h-9 pl-8 text-[12px]"
+              placeholder="搜尋專案名稱、編號或客戶聯絡人…"
+              value={projectQuery}
+              onChange={(event) => setProjectQuery(event.target.value)}
+            />
+          </div>
+
+          <div className="mt-2 max-h-[220px] divide-y divide-slate-50 overflow-y-auto rounded-lg border border-slate-100">
+            {drawerProjects.length === 0 && (
+              <p className="px-3 py-3 text-[11.5px] text-slate-400">找不到符合的專案；可改用「一鍵建立新專案」。</p>
+            )}
+            {drawerProjects.map((record) => {
+              const linked = context?.quote.project_id === record.id;
+              const suggested = suggestedIds.has(record.id);
+              const tag = projectTypeTag(record.projectTypeId);
+              return (
+                <button
+                  key={record.id}
+                  type="button"
+                  className={`block w-full px-3 py-2 text-left transition-colors hover:bg-slate-50 ${linked ? 'bg-teal-50/70' : ''}`}
+                  onClick={() => linkProject(record.id)}
+                >
+                  <div className="flex items-center gap-1.5">
+                    {tag && (
+                      <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                        {tag}
+                      </span>
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[#0d1a2d]">
+                      {record.displayName}
+                    </span>
+                    {linked ? (
+                      <Check className="h-3.5 w-3.5 shrink-0 text-teal-600" />
+                    ) : suggested ? (
+                      <span className="shrink-0 rounded-full bg-teal-50 px-1.5 py-0.5 text-[10px] font-medium text-teal-700">
+                        建議關聯
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="mt-0.5 truncate text-[11.5px] text-slate-500">
+                    {record.clientName}
+                    {record.mainPmName && record.mainPmName !== '—' ? ` · ${record.mainPmName}` : ''}
+                    {record.pitchingId && record.pitchingId !== record.id ? ` · ${record.pitchingId}` : ''}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <p className="truncate text-[11px] text-slate-400">
+              {linkedProject ? `已關聯：${linkedProject.displayName}` : '尚未關聯專案'}
+            </p>
+            {context?.quote.project_id && (
+              <button
+                type="button"
+                disabled={!!busy}
+                onClick={unlinkProject}
+                className="shrink-0 text-[11.5px] text-slate-500 transition-colors hover:text-rose-600 disabled:opacity-40"
+              >
+                解除關聯
+              </button>
+            )}
+          </div>
+        </DrawerCard>
+
+        {/* D. 客戶留言 */}
+        <DrawerCard
+          title="客戶留言與備註"
+          action={
+            <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+              {comments.length}
+            </span>
+          }
+        >
+          {comments.length === 0 ? (
+            <p className="py-1 text-[11.5px] text-slate-400">尚無客戶留言，發送後客戶可在簽署頁直接提問。</p>
+          ) : (
+            <div className="max-h-[240px] space-y-2 overflow-y-auto">
+              {comments.map((item) => (
+                <div
+                  key={item.id}
+                  className={`rounded-lg px-3 py-2 ${item.author_side === 'customer' ? 'bg-slate-50' : 'bg-teal-50/60'}`}
+                >
+                  <p className="flex items-center justify-between gap-3 text-[10.5px] text-slate-500">
+                    <span className="truncate">
+                      {item.author_side === 'customer' ? '客戶' : '同事'} · {item.author_name}
+                    </span>
+                    <span className="shrink-0">
+                      {new Date(item.created_at).toLocaleString('zh-HK', {
+                        month: 'numeric',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: false,
+                      })}
+                    </span>
+                  </p>
+                  <p className="mt-0.5 whitespace-pre-wrap text-[12.5px] leading-relaxed text-slate-700">{item.body}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <Textarea
+            rows={2}
+            className="mt-3 min-h-[64px] text-[12.5px]"
+            value={comment}
+            onChange={(event) => setComment(event.target.value)}
+            placeholder="輸入回覆內容給客戶…"
+          />
+          <div className="mt-2 flex justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!!busy || !comment.trim()}
+              onClick={submitComment}
+            >
+              {busy === 'comment' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+              送出回覆
+            </Button>
+          </div>
+        </DrawerCard>
+
+        {/* E. 單據與作廢（次要操作） */}
+        {docActionsAvailable && (
+          <DrawerCard title="單據與存檔" hint="發票、收據與留檔 PDF 皆由同一份 A4 預覽產生。">
+            <div className="flex flex-wrap gap-2">
+              {context && invoiceUnlocked(status, context.quote.invoice_trigger) && (
+                <>
+                  <Button type="button" variant="outline" size="sm" disabled={!!busy} onClick={() => void run('invoice', async () => {
+                    await issue('invoice');
+                  })}
+                  >
+                    {context.quote.invoice_no ? '重新產生發票 PDF' : '轉發票'}
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" disabled={!!busy} onClick={() => void run('receipt', async () => {
+                    await issue('receipt');
+                  })}
+                  >
+                    {context.quote.receipt_no ? '重新產生收據 PDF' : '轉收據'}
+                  </Button>
+                </>
+              )}
+              {context?.dto.pdf_url && (
+                <Button type="button" variant="outline" size="sm" disabled={!!busy} onClick={downloadArchivedPdf}>
+                  下載留檔 PDF
+                </Button>
+              )}
+            </div>
+
+            {canVoid && status !== 'draft' && status !== 'voided' && status !== 'superseded' && (
+              <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                <p className="text-[11.5px] font-medium text-slate-600">作廢此報價（需填原因）</p>
+                <div className="flex items-center gap-2">
+                  <Input
+                    className="h-9 min-w-0 flex-1"
+                    placeholder="作廢原因"
+                    value={voidReason}
+                    onChange={(event) => setVoidReason(event.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-9 shrink-0 text-rose-600 hover:text-rose-700"
+                    disabled={!!busy || !voidReason.trim()}
+                    onClick={voidQuote}
+                  >
+                    作廢
+                  </Button>
+                </div>
+              </div>
+            )}
+          </DrawerCard>
+        )}
+
+        {/* 底部合規宣告：弱化，不佔主視覺權重 */}
+        <footer className="space-y-1 px-1 pb-1 text-[11px] leading-relaxed text-slate-400">
+          <p className="flex gap-1.5">
+            <Lock className="mt-[2px] h-3 w-3 shrink-0" />
+            <span>存證規範：{SIGNATURE_PDPO_NOTICE}</span>
+          </p>
+          <p className="flex gap-1.5">
+            <Info className="mt-[2px] h-3 w-3 shrink-0" />
+            <span>版本規則：內容發出後即鎖定；如需改價或調整項目，請建立新版本。</span>
+          </p>
+        </footer>
+
+        <QuoteConfirmDialog
+          open={confirmSend}
+          title="報價資料尚未完整"
+          description="此報價單尚未填寫活動日期與地點，確定直接發送？"
+          confirmLabel="仍要發送"
+          tone="default"
+          onConfirm={() => {
+            setConfirmSend(false);
+            void run('send', sendQuote);
+          }}
+          onClose={() => setConfirmSend(false)}
+        />
+      </div>
+    );
+  }
 
   return (
     <section className="rounded-xl border border-[rgba(13,26,45,0.08)] bg-white px-4 py-3 space-y-3">
@@ -179,117 +921,33 @@ export function QuoteLifecyclePanel({
               value={email}
               onChange={(event) => setEmail(event.target.value)}
             />
-            <Button
-              type="button"
-              disabled={!!busy}
-              onClick={() => void run('send', async () => {
-                if (prepare) await prepare();
-                const sent = await quotePublic<{ token: string }>({
-                  action: 'staff_send',
-                  kind,
-                  quote_id: quoteId,
-                  customer_email: email,
-                });
-                await navigator.clipboard.writeText(`${getSiteOrigin()}/quote/view/${sent.token}`);
-                toast.success('已發送，連結已複製');
-                await load();
-              })}
-            >
+            <Button type="button" disabled={!!busy} onClick={requestSend}>
               {busy === 'send' ? <Loader2 className="w-4 h-4 animate-spin" /> : '發送連結'}
             </Button>
           </>
         )}
         {shareUrl && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void navigator.clipboard.writeText(shareUrl).then(() => toast.success('已複製連結'))}
-          >
+          <Button type="button" variant="outline" onClick={copyShare}>
             <Copy className="w-4 h-4 mr-1" />複製連結
           </Button>
         )}
         {context?.share && (
           <>
-            <Button type="button" variant="outline" disabled={!!busy} onClick={() => void run('extend', async () => {
-              await quotePublic({ action: 'staff_extend', kind, quote_id: quoteId, days: 14 });
-              toast.success('已延期 14 天');
-              await load();
-            })}
-            >
+            <Button type="button" variant="outline" disabled={!!busy} onClick={extendShare}>
               延期 14 天
             </Button>
-            <Button type="button" variant="outline" disabled={!!busy} onClick={() => void run('revoke', async () => {
-              await quotePublic({ action: 'staff_revoke', kind, quote_id: quoteId });
-              toast.success('連結已撤銷');
-              await load();
-            })}
-            >
+            <Button type="button" variant="outline" disabled={!!busy} onClick={revokeShare}>
               撤銷連結
             </Button>
           </>
         )}
         {canCreateQuoteVersion(status) && (
-          <Button type="button" variant="outline" disabled={!!busy} onClick={() => void run('version', async () => {
-            const created = await quotePublic<{ id: string }>({ action: 'staff_new_version', kind, quote_id: quoteId });
-            toast.success('已建立新版本');
-            await onReplaced(created.id);
-          })}
-          >
+          <Button type="button" variant="outline" disabled={!!busy} onClick={createVersion}>
             建立新版本
           </Button>
         )}
         {status === 'customer_signed' && canStamp && (
-          <Button type="button" disabled={!!busy} onClick={() => void run('stamp', async () => {
-            const fresh = await quotePublic<StaffContext>({ action: 'staff_context', kind, quote_id: quoteId });
-            const customer = fresh.dto.signatures.find((item) => item.side === 'customer');
-            setContext(fresh);
-            onOverlay({
-              customerImageUrl: customer?.image_url,
-              customerName: customer?.signer_name,
-              customerTitle: customer?.signer_title,
-              signedAt: customer?.signed_at,
-              companyStamped: true,
-            });
-            await waitForPaint();
-            const blob = await capturePdf();
-            const ticket = await quotePublic<{ path: string; token: string }>({
-              action: 'staff_upload_url',
-              kind,
-              quote_id: quoteId,
-            });
-            await uploadQuoteFile(ticket.path, ticket.token, blob, 'application/pdf');
-            await quotePublic({
-              action: 'staff_counter_sign',
-              kind,
-              quote_id: quoteId,
-              path: ticket.path,
-              origin: getSiteOrigin(),
-            });
-            toast.success('已補章並回傳');
-            if (fresh.share && !fresh.share.customer_email) {
-              const completedUrl = `${getSiteOrigin()}/quote/view/${fresh.share.token}`;
-              try {
-                await navigator.clipboard.writeText(completedUrl);
-                toast.success('客戶未設電郵，已複製客戶連結');
-              } catch {
-                toast.info('客戶未設電郵，請按「複製連結」回傳給客戶');
-              }
-            }
-            // 預設 on_completed：補章完成後自動開立發票並產生 PDF；失敗仍保留已完成的補章狀態。
-            if (fresh.quote.invoice_trigger === 'on_completed' && !fresh.quote.invoice_no) {
-              try {
-                await issue('invoice', { companyStamped: true, auto: true });
-              } catch (error) {
-                toast.error(
-                  `已補章，但自動發票失敗：${error instanceof Error ? error.message : '未知錯誤'}；可在詳情按「轉發票」重試`,
-                );
-                await load();
-              }
-            } else {
-              await load();
-            }
-          })}
-          >
+          <Button type="button" disabled={!!busy} onClick={counterSign}>
             {busy === 'stamp' ? <Loader2 className="w-4 h-4 animate-spin" /> : '補蓋公司章並回傳'}
           </Button>
         )}
@@ -312,20 +970,7 @@ export function QuoteLifecyclePanel({
       </div>
 
       {context?.dto.pdf_url && (
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void run('pdf', async () => {
-            const ticket = await quotePublic<{ url: string; file_name: string }>({
-              action: 'staff_signed_pdf',
-              kind,
-              quote_id: quoteId,
-            });
-            const response = await fetch(ticket.url);
-            if (!response.ok) throw new Error('留檔 PDF 下載失敗');
-            saveBlob(await response.blob(), ticket.file_name);
-          })}
-        >
+        <Button type="button" variant="outline" disabled={!!busy} onClick={downloadArchivedPdf}>
           下載留檔 PDF
         </Button>
       )}
@@ -345,43 +990,18 @@ export function QuoteLifecyclePanel({
                 key={record.id}
                 type="button"
                 className={`block w-full px-3 py-2 text-left text-sm hover:bg-slate-50 ${context?.quote.project_id === record.id ? 'bg-teal-50' : ''}`}
-                onClick={() => void run('link', async () => {
-                  await quotePublic({ action: 'staff_link_project', kind, quote_id: quoteId, project_id: record.id });
-                  toast.success('已關聯專案');
-                  await load();
-                })}
+                onClick={() => linkProject(record.id)}
               >
                 {record.displayName} · {record.clientName}
               </button>
             ))}
           </div>
           <div className="flex gap-2">
-            <Button type="button" variant="outline" className="h-8" disabled={!!busy} onClick={() => void run('create-project', async () => {
-              const created = await projects.addRecord({
-                clientName: customerName || '未命名客戶',
-                displayName: title || customerName || '報價專案',
-                inquiryDate: new Date().toISOString().slice(0, 10),
-                status: 'initial',
-                projectTypeId: projectTypeSlugForQuote(kind, webType),
-                assignedPm: systemUser?.staff_id || '',
-                assignedPmName: systemUser?.display_name || '',
-                mainPmId: systemUser?.staff_id,
-              });
-              if (created.error || !created.data) throw new Error(created.error?.message || '未能建立專案');
-              await quotePublic({ action: 'staff_link_project', kind, quote_id: quoteId, project_id: created.data.id });
-              toast.success('已建立並關聯專案');
-              await load();
-            })}
-            >
+            <Button type="button" variant="outline" className="h-8" disabled={!!busy} onClick={createProject}>
               一鍵建立新專案
             </Button>
             {context?.quote.project_id && (
-              <Button type="button" variant="ghost" className="h-8" onClick={() => void run('unlink', async () => {
-                await quotePublic({ action: 'staff_link_project', kind, quote_id: quoteId, project_id: '' });
-                toast.success('已解除關聯');
-                await load();
-              })}
-              >
+              <Button type="button" variant="ghost" className="h-8" onClick={unlinkProject}>
                 解除關聯
               </Button>
             )}
@@ -400,12 +1020,7 @@ export function QuoteLifecyclePanel({
             ))}
           </div>
           <Textarea rows={2} value={comment} onChange={(event) => setComment(event.target.value)} placeholder="回覆客戶" />
-          <Button type="button" variant="outline" className="h-8" disabled={!!busy || !comment.trim()} onClick={() => void run('comment', async () => {
-            await quotePublic({ action: 'staff_comment', kind, quote_id: quoteId, body: comment });
-            setComment('');
-            await load();
-          })}
-          >
+          <Button type="button" variant="outline" className="h-8" disabled={!!busy || !comment.trim()} onClick={submitComment}>
             送出回覆
           </Button>
         </div>
@@ -414,23 +1029,25 @@ export function QuoteLifecyclePanel({
       {canVoid && status !== 'draft' && status !== 'voided' && status !== 'superseded' && (
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
           <Input className="h-9 max-w-sm" placeholder="作廢原因" value={voidReason} onChange={(event) => setVoidReason(event.target.value)} />
-          <Button type="button" variant="outline" disabled={!!busy || !voidReason.trim()} onClick={() => void run('void', async () => {
-            await quotePublic({
-              action: 'staff_void',
-              kind,
-              quote_id: quoteId,
-              reason: voidReason,
-              origin: getSiteOrigin(),
-            });
-            toast.success('已作廢');
-            await load();
-          })}
-          >
+          <Button type="button" variant="outline" disabled={!!busy || !voidReason.trim()} onClick={voidQuote}>
             作廢
           </Button>
         </div>
       )}
       <p className="text-[11px] text-slate-400">{SIGNATURE_PDPO_NOTICE} 狀態：{QUOTE_STATUS_LABEL[status]}</p>
+
+      <QuoteConfirmDialog
+        open={confirmSend}
+        title="報價資料尚未完整"
+        description="此報價單尚未填寫活動日期與地點，確定直接發送？"
+        confirmLabel="仍要發送"
+        tone="default"
+        onConfirm={() => {
+          setConfirmSend(false);
+          void run('send', sendQuote);
+        }}
+        onClose={() => setConfirmSend(false)}
+      />
     </section>
   );
 
