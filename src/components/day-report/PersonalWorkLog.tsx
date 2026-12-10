@@ -372,11 +372,13 @@ export function PersonalWorkLog() {
   return (
     <div>
       <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
-        <div className="text-center">
-          <h1 className="text-[24px] font-bold tracking-tight">個人工作記錄</h1>
-          <p className="text-[13px] text-muted-foreground mt-0.5">
-            按人員列出每筆匯報的日期、項目、工作內容與工時，並顯示每人合計工時。可篩選在職狀態、BU、團隊、職位，以及系統、網站、客戶項目、影片頻道、Asana 項目、自訂或異常。
-          </p>
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-[24px] font-bold tracking-tight">個人工作記錄</h1>
+            <p className="text-[13px] text-muted-foreground mt-0.5">
+              按人員列出每筆匯報的日期、項目、工作內容與工時，並顯示每人合計工時。可篩選在職狀態、BU、團隊、職位，以及系統、網站、客戶項目、影片頻道、Asana 項目、自訂或異常。
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">

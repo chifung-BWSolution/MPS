@@ -175,7 +175,8 @@ assert.deepEqual(
 );
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const nav = readFileSync(join(root, 'src/context/AppContext.tsx'), 'utf8');
+// 電郵預警通知已集中到左下角「設置」（#settings/ads-email-alert）。
+const nav = readFileSync(join(root, 'src/lib/settingsCatalog.ts'), 'utf8');
 const marketing = readFileSync(join(root, 'src/components/marketing/MarketingModule.tsx'), 'utf8');
 const page = readFileSync(join(root, 'src/components/marketing/AdsEmailAlertModule.tsx'), 'utf8');
 const dialog = readFileSync(join(root, 'src/components/marketing/AdsEmailAlertDialog.tsx'), 'utf8');

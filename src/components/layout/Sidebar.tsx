@@ -3,6 +3,11 @@ import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings, isSuperAdmin } from '@/lib/permissions';
 import { toolsCenterCategoryIdForSubModule } from '@/lib/toolsCenterCatalog';
 import {
+  SETTINGS_CATALOG,
+  SETTINGS_HOME_ID,
+  isSettingsContextSubModule,
+} from '@/lib/settingsCatalog';
+import {
   LayoutDashboard,
   FileText,
   DollarSign,
@@ -113,11 +118,22 @@ function getRoleLabel(role: string) {
   }
 }
 
+/** 「設置」情境的側欄清單：總覽 + 各模組集中過來的設定頁。 */
+const SETTINGS_NAV_SUB_ITEMS: SubMenuItem[] = [
+  { id: SETTINGS_HOME_ID, label: '設置總覽' },
+  ...SETTINGS_CATALOG.map((item) => ({
+    id: item.id,
+    label: item.label,
+    adminOnly: item.adminOnly,
+  })),
+];
+
 export function Sidebar() {
-  const { user, currentModule, currentSubModule, sidebarCollapsed, setSidebarCollapsed } = useApp();
+  const { user, currentModule, currentSubModule, sidebarCollapsed, setSidebarCollapsed, layoutTheme } = useApp();
   const { systemUser, userInfo } = useAuth();
   const canSeeAdmin = canAccessSettings(systemUser?.role);
   const canSeeSuperAdmin = isSuperAdmin(userInfo?.role_tag, systemUser?.position);
+  const isModernTheme = layoutTheme === 'modern';
 
   // Get the current module's menu item
   const currentMenuData = mainMenuItems.find(m => m.id === currentModule);
@@ -129,8 +145,18 @@ export function Sidebar() {
       ? toolsCenterCategoryIdForSubModule(currentSubModule)
       : currentSubModule;
 
-  const visibleSubItems = (currentMenuData?.subMenus ?? []).filter((subItem) => {
+  // 設置情境（設置總覽或集中過來的模組設定頁）：側欄改列「設置」清單。
+  // 只有現代主題才有這個情境；經典主題沿用各模組原本的二級菜單。
+  const isSettingsContext =
+    isModernTheme && currentModule === 'settings' && isSettingsContextSubModule(currentSubModule);
+
+  const navSubItems = isSettingsContext
+    ? SETTINGS_NAV_SUB_ITEMS
+    : currentMenuData?.subMenus ?? [];
+  const visibleSubItems = navSubItems.filter((subItem) => {
     if (subItem.hidden || subItem.retired) return false;
+    // 經典主題限定的項目（各模組原有的設置頁）在現代主題由「設置」集中。
+    if (subItem.classicOnly && isModernTheme) return false;
     if (subItem.adminOnly && !canSeeAdmin) return false;
     if (subItem.superAdminOnly && !canSeeSuperAdmin) return false;
     return true;
@@ -150,7 +176,7 @@ export function Sidebar() {
           <>
             <ModuleIcon size={18} className="text-teal-600 shrink-0" />
             <span className="font-semibold text-[14px] text-[#0d1a2d] truncate">
-              {currentMenuData?.label || '主頁'}
+              {isSettingsContext ? '設置' : currentMenuData?.label || '主頁'}
             </span>
           </>
         ) : (
@@ -197,6 +223,28 @@ export function Sidebar() {
           )
         )}
       </nav>
+
+      {/* Settings shortcut — 固定在賬號分割線上方（現代主題） */}
+      {isModernTheme && (
+        <div className="px-2 pb-1">
+          <AppLink
+            module="settings"
+            subModule={SETTINGS_HOME_ID}
+            aria-current={isSettingsContext ? 'page' : undefined}
+            className={cn(
+              'w-full flex items-center gap-2.5 py-2 rounded-md text-[13px] font-medium transition-all duration-200 no-underline px-3',
+              isSettingsContext
+                ? 'bg-teal-50 text-teal-700 border border-teal-100'
+                : 'text-[#0d1a2d]/70 hover:bg-[#f5f8fc] hover:text-[#0d1a2d]',
+              sidebarCollapsed && 'justify-center px-0'
+            )}
+            title={sidebarCollapsed ? '設置' : undefined}
+          >
+            <Settings size={15} className="shrink-0" />
+            {!sidebarCollapsed && <span>設置</span>}
+          </AppLink>
+        </div>
+      )}
 
       {/* User Profile Section */}
       <div className="p-3 border-t border-[rgba(13,26,45,0.06)]">

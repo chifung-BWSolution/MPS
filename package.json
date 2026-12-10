@@ -29,6 +29,7 @@
     "alt-fill-target:test": "node scripts/run-alt-fill-target-test.ts",
     "alt-grokbot:test": "node scripts/run-alt-grokbot-test.ts",
     "supplier-jump:test": "node scripts/run-supplier-quick-jump-test.ts",
+    "settings-hub:test": "node scripts/run-settings-hub-test.mjs",
     "grokbot:bridge": "node scripts/grokbot-bridge/index.mjs"
   },
   "dependencies": {

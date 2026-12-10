@@ -7,9 +7,16 @@
 | `#website/list` | 網站列表 | 查看網站及系統記錄，從列表或卡片進入詳情。 |
 | `#website/traffic` | 網站流量 | 按 GA4 Property 和日期查看網站流量。 |
 | `#website/gsc` | Search Console | 查看 Google Search Console 數據。 |
-| `#website/analytics-connections` | 分析工具連接 | 查看網站與分析工具帳戶或資源的連接。 |
-| `#website/form-settings` | 表格設定 | 設定網站查詢表格。 |
 | `#website/asana-inquiries` | Asana 查詢 | 查看 Asana 查詢；入口限 Super Admin。 |
+
+## 已移入「設置」的頁面
+
+分析工具連接與表格設定集中在側欄左下角「設置」（`#settings/home`）；舊網址自動轉址，功能不變：
+
+| 路徑 | 頁面 | 舊網址 |
+| --- | --- | --- |
+| `#settings/analytics-connections` | 分析工具連接 | `#website/analytics-connections` |
+| `#settings/form-settings` | 表格設定 | `#website/form-settings` |
 
 ## 網站詳情
 

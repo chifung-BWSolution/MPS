@@ -14,8 +14,15 @@
 | `#quotation/important-dates` | 重要日子 | 查看項目相關的重要日子。 |
 | `#finance/receivables` | 項目AR收款 | 跳到會計財務的應收未收頁。 |
 | `#quotation/bv-allocation` | BV 分配 | 查看項目 BV 分配。 |
-| `#quotation/doc-types` | 文件類型 | 管理報價相關文件類型。 |
-| `#quotation/project-types` | 項目類型 | 管理項目類型。 |
+
+## 已移入「設置」的頁面
+
+文件類型與項目類型由兩個入口共用，現集中在側欄左下角「設置」；舊網址（`#quotation/*`、`#system-dev/*`）自動轉址，功能不變。
+
+| 路徑 | 頁面 | 舊網址 |
+| --- | --- | --- |
+| `#settings/doc-types` | 文件類型 | `#quotation/doc-types`、`#system-dev/doc-types` |
+| `#settings/project-types` | 項目類型 | `#quotation/project-types`、`#system-dev/project-types` |
 
 ## 兩個入口的資料範圍
 

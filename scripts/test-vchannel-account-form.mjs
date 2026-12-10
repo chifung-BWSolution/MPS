@@ -14,8 +14,10 @@ const migrationSrc = readFileSync(path.join(root, 'supabase/migrations/202608170
 
 const checks = [
   {
-    name: 'sidebar has 平台帳號 directly under 頻道設定',
-    ok: /id: 'channels', label: '頻道設定', section: '設定'[\s\S]*id: 'accounts', label: '平台帳號', section: '設定'[\s\S]*id: 'login-methods'/.test(contextSrc),
+    name: 'settings catalog keeps 頻道設定 → 平台帳號 → 登入方式 in order',
+    ok: /id: 'channels'[\s\S]*id: 'accounts'[\s\S]*id: 'login-methods'/.test(
+      readFileSync(path.join(root, 'src/lib/settingsCatalog.ts'), 'utf8'),
+    ),
   },
   {
     name: 'VideoModule routes accounts to VideoAccountsList',

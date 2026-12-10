@@ -769,16 +769,18 @@ export function TeamDashboard() {
     <div>
       {/* Sticky: title + 工作檢查|工時分析 */}
       <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
-        <div className="text-center">
-          <h1 className="text-[24px] font-bold tracking-tight">匯報統計</h1>
-          <p className="text-[13px] text-muted-foreground mt-0.5">
-            {viewTab === 'inspection'
-              ? '按團隊查看每人匯報填寫情況 — 支援周報／月報、人名，以及在職狀態、BU、團隊與職位篩選。'
-              : '按週／月統計工作類別工時與占比 — 可按在職狀態、BU、團隊與職位篩選 · 點擊日期查看當日匯報。'}
-          </p>
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-[24px] font-bold tracking-tight">匯報統計</h1>
+            <p className="text-[13px] text-muted-foreground mt-0.5">
+              {viewTab === 'inspection'
+                ? '按團隊查看每人匯報填寫情況 — 支援周報／月報、人名，以及在職狀態、BU、團隊與職位篩選。'
+                : '按週／月統計工作類別工時與占比 — 可按在職狀態、BU、團隊與職位篩選 · 點擊日期查看當日匯報。'}
+            </p>
+          </div>
         </div>
 
-        <div className="flex justify-center">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-0.5">
             {([
               { id: 'inspection' as const, label: '工作檢查', icon: ClipboardCheck },

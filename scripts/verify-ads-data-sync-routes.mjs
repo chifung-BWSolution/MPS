@@ -5,13 +5,16 @@ import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const contextSrc = readFileSync(path.join(root, 'src/context/AppContext.tsx'), 'utf8');
+const settingsCatalogSrc = readFileSync(path.join(root, 'src/lib/settingsCatalog.ts'), 'utf8');
 const marketingSrc = readFileSync(path.join(root, 'src/components/marketing/MarketingModule.tsx'), 'utf8');
 const sidebarSrc = readFileSync(path.join(root, 'src/components/layout/Sidebar.tsx'), 'utf8');
 
 const checks = [
   {
-    name: 'menu has 廣告數據同步 under 設定',
-    ok: /id: 'ads-data-sync',\s*label: '廣告數據同步',\s*section: '設定'/.test(contextSrc),
+    name: 'settings catalog has 廣告數據同步 under 設定',
+    ok: settingsCatalogSrc.includes("id: 'ads-data-sync'")
+      && settingsCatalogSrc.includes("label: '廣告數據同步'")
+      && settingsCatalogSrc.includes("section: '設定'"),
   },
   {
     name: 'old Google Ads 同步 menu item removed',
@@ -22,9 +25,10 @@ const checks = [
     ok: !contextSrc.includes("label: 'Facebook Ads 同步'"),
   },
   {
-    name: 'legacy hashes alias to ads-data-sync',
-    ok: contextSrc.includes("sub === 'google-ads-sync' || sub === 'facebook-ads-sync'")
-      && contextSrc.includes("return 'ads-data-sync'"),
+    name: 'legacy hashes redirect to #settings/ads-data-sync',
+    ok: contextSrc.includes('LEGACY_MODULE_SETTINGS_ROUTES')
+      && settingsCatalogSrc.includes("'marketing/google-ads-sync'")
+      && settingsCatalogSrc.includes("'marketing/facebook-ads-sync'"),
   },
   {
     name: 'MarketingModule renders AdsDataSyncModule',
@@ -52,8 +56,10 @@ const checks = [
         .includes('顯示 refresh token'),
   },
   {
-    name: 'sidebar still groups by section',
-    ok: sidebarSrc.includes('subItem.section'),
+    name: 'sidebar exposes the 設置 entry above the account block',
+    ok: sidebarSrc.includes('SETTINGS_HOME_ID')
+      && sidebarSrc.includes('module="settings"')
+      && sidebarSrc.includes('isSettingsContextSubModule'),
   },
 ];
 

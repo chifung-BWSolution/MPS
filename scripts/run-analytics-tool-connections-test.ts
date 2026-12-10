@@ -117,8 +117,10 @@ assert.equal(ws2.facebookAds.accounts.length, 0);
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const menu = readFileSync(join(root, 'src/context/AppContext.tsx'), 'utf8');
-assert.match(menu, /id: 'analytics-connections'/);
-assert.match(menu, /分析工具連接/);
+// 分析工具連接已集中到左下角「設置」（#settings/analytics-connections）。
+const settingsCatalog = readFileSync(join(root, 'src/lib/settingsCatalog.ts'), 'utf8');
+assert.match(settingsCatalog, /id: 'analytics-connections'/);
+assert.match(settingsCatalog, /分析工具連接/);
 assert.match(menu, /id: 'gsc'/);
 assert.match(menu, /Search Console/);
 

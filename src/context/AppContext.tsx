@@ -3,6 +3,21 @@ import { User, UserRole } from '@/types/app';
 import { useAuth } from '@/context/AuthContext';
 import { isQuotationSectionModule } from '@/lib/quotationSectionScope';
 import { TOOLS_CENTER_CATEGORIES } from '@/lib/toolsCenterCatalog';
+import {
+  CLASSIC_MODULE_SETTINGS_ROUTES,
+  LEGACY_MODULE_SETTINGS_ROUTES,
+  SETTINGS_CATALOG,
+  SETTINGS_HOME_ID,
+} from '@/lib/settingsCatalog';
+import {
+  LAYOUT_THEME_SWITCH_ENABLED,
+  getActiveLayoutTheme,
+  readStoredLayoutTheme,
+  resolveInitialLayoutTheme,
+  setActiveLayoutTheme,
+  writeStoredLayoutTheme,
+  type LayoutTheme,
+} from '@/lib/layoutTheme';
 import { beginPageNavigation } from '@/lib/supabaseFetch';
 import { applyLocationHash, buildSameOriginHref, installAppNavGestureListener } from '@/lib/appNavigation';
 import { buildSupplierJumpQuery } from '@/lib/supplierJump';
@@ -26,6 +41,8 @@ export interface SubMenuItem {
   caption?: string;
   /** Super Admin only. Check users.role_tag, not the collapsed systemUser.role. */
   superAdminOnly?: boolean;
+  /** 只在「經典」主題出現（現代主題把這些設置頁集中到「設置」）。 */
+  classicOnly?: boolean;
 }
 
 export function resolveSubModule(module: string, sub?: string): string {
@@ -98,6 +115,26 @@ export function resolveRoute(module: string, sub?: string): { module: string; su
   if (module === 'settings' && (sub === 'fcc-asana-mail' || sub === 'bw-asana-mail')) {
     return { module: 'website', subModule: 'asana-inquiries' };
   }
+  // 模組設置的轉址方向隨版面主題相反：
+  // - 現代：舊模組網址 → #settings/*（集中設置）
+  // - 經典：有人直接開 #settings/* 時，退回原本所屬模組頁
+  if (getActiveLayoutTheme() === 'classic') {
+    if (module === 'settings' && sub === SETTINGS_HOME_ID) {
+      return { module: 'settings', subModule: resolveSubModule('settings', 'profile') };
+    }
+    const classicTarget = CLASSIC_MODULE_SETTINGS_ROUTES[sub ?? ''];
+    if (module === 'settings' && classicTarget) {
+      return {
+        module: classicTarget.module,
+        subModule: resolveSubModule(classicTarget.module, classicTarget.subModule),
+      };
+    }
+  } else {
+    const legacySettingsSub = LEGACY_MODULE_SETTINGS_ROUTES[`${module}/${sub ?? ''}`];
+    if (legacySettingsSub) {
+      return { module: 'settings', subModule: legacySettingsSub };
+    }
+  }
   // Removed: 待跟進項目 was a mock-only website page
   if (module === 'website' && sub === 'pending') {
     return { module: 'website', subModule: resolveSubModule('website', 'list') };
@@ -157,9 +194,23 @@ const quotationSectionSubMenus: SubMenuItem[] = [
     linkTo: { module: 'finance', subModule: 'receivables' },
   },
   { id: 'bv-allocation', label: 'BV 分配', section: '報價與財務' },
-  { id: 'doc-types', label: '文件類型', section: '設置' },
-  { id: 'project-types', label: '項目類型', section: '設置' },
+  // 經典主題：設置頁留在原模組側欄；現代主題改由左下角「設置」集中。
+  { id: 'doc-types', label: '文件類型', section: '設置', classicOnly: true },
+  { id: 'project-types', label: '項目類型', section: '設置', classicOnly: true },
 ];
+
+/**
+ * 各模組原本的二級「設置／設定」頁，現已集中到 `#settings/<id>`。
+ * 這裡只保留 hidden 路由，讓 `resolveRoute` 仍然認得這些 subModule；
+ * 側欄由「設置」入口與設置總覽卡片牆負責。
+ */
+const moduleSettingsSubMenus: SubMenuItem[] = SETTINGS_CATALOG.map((item) => ({
+  id: item.id,
+  label: item.label,
+  section: item.section,
+  hidden: true,
+  adminOnly: item.adminOnly,
+}));
 
 /**
  * 「市場項目」的供應商快速入口：導向會計財務的同一份供應商主檔，
@@ -208,7 +259,7 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'analytics', label: '項目分析', section: '管理分析' },
       { id: 'work-report', label: '工作報表', section: '管理分析' },
       { id: 'personal-work-log', label: '個人工作記錄', section: '管理分析' },
-      { id: 'work-categories', label: '工作類型', section: '設置' },
+      { id: 'work-categories', label: '工作類型', section: '設置', classicOnly: true },
     ],
   },
   {
@@ -228,10 +279,10 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'list', label: '網站列表', section: '站點與數據' },
       { id: 'traffic', label: '網站流量', section: '站點與數據' },
       { id: 'gsc', label: 'Search Console', section: '站點與數據' },
-      { id: 'form-settings', label: '表格設定', section: '查詢與表單' },
+      { id: 'form-settings', label: '表格設定', section: '查詢與表單', classicOnly: true },
       { id: 'asana-inquiries', label: 'Asana 查詢', section: '查詢與表單', superAdminOnly: true },
       { id: 'inquiry-stats', label: '查詢統計', section: '查詢與表單', superAdminOnly: true },
-      { id: 'analytics-connections', label: '分析工具連接', section: '連接設定' },
+      { id: 'analytics-connections', label: '分析工具連接', section: '連接設定', classicOnly: true },
     ],
   },
   {
@@ -245,9 +296,9 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'ads-comparison', label: '廣告比較圖表', section: '付費廣告' },
       { id: 'ads-change-history', label: '廣告變更記錄', section: '付費廣告' },
       { id: 'backlink', label: '反向連結 Backlinks', section: '內容與設計' },
-      { id: 'ads-data-sync', label: '廣告數據同步', section: '設定' },
-      { id: 'ads-tags', label: '廣告標籤', section: '設定' },
-      { id: 'ads-email-alert', label: '電郵預警通知', section: '設定' },
+      { id: 'ads-data-sync', label: '廣告數據同步', section: '設定', classicOnly: true },
+      { id: 'ads-tags', label: '廣告標籤', section: '設定', classicOnly: true },
+      { id: 'ads-email-alert', label: '電郵預警通知', section: '設定', classicOnly: true },
     ],
   },
   {
@@ -278,9 +329,9 @@ export const mainMenuItems: MainMenuItem[] = [
         section: 'AI 創作工具',
         linkTo: { module: 'tools-center', subModule: 'cantonese-vo-prompt' },
       },
-      { id: 'channels', label: '頻道設定', section: '設定' },
-      { id: 'accounts', label: '平台帳號', section: '設定' },
-      { id: 'login-methods', label: '登入方式', section: '設定' },
+      { id: 'channels', label: '頻道設定', section: '設定', classicOnly: true },
+      { id: 'accounts', label: '平台帳號', section: '設定', classicOnly: true },
+      { id: 'login-methods', label: '登入方式', section: '設定', classicOnly: true },
     ],
   },
   {
@@ -324,6 +375,7 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'templates', label: '模板庫', section: '市場營銷', retired: true, hidden: true },
       { id: 'quote-event', label: '活動項目清單生成', section: '活動策劃', hidden: true },
       { id: 'quote-web', label: '開發項目清單生成', section: '活動策劃', hidden: true },
+      { id: 'quote-esign', label: '報價簽署台', section: '活動策劃', hidden: true },
       { id: 'ai-caption', label: 'AI 圖片說明生成', section: '媒體設計', retired: true, hidden: true },
       { id: 'prompt-library', label: 'Prompt 資料庫', section: '媒體設計', retired: true, hidden: true },
       { id: 'script-storyboard', label: '腳本分鏡生成', section: '影片製作', hidden: true },
@@ -354,7 +406,10 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'settings',
     label: '系統設定',
+    // 頂部導覽「系統設定」的預設頁仍是個人設定；「設置」入口另行指定 home。
+    defaultSub: 'profile',
     subMenus: [
+      { id: SETTINGS_HOME_ID, label: '設置總覽', hidden: true },
       { id: 'profile', label: '個人設定', section: '個人與組織' },
       { id: 'staff-directory', label: '員工列表', section: '個人與組織', adminOnly: true },
       { id: 'users', label: '用戶管理', section: '個人與組織', adminOnly: true },
@@ -373,6 +428,7 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'prd', label: 'PRD功能描述', section: 'AI 與研發治理', adminOnly: true },
       { id: 'daily-command-logs', label: '每日指令記錄', section: 'AI 與研發治理', adminOnly: true },
       { id: 'development-cost', label: '開發成本', section: 'AI 與研發治理', adminOnly: true },
+      ...moduleSettingsSubMenus,
     ],
   },
 ];
@@ -390,6 +446,12 @@ interface AppContextType {
   setSelectedCompanyId: (id: string | null) => void;
   selectedBrandId: string | null;
   setSelectedBrandId: (id: string | null) => void;
+  /** 版面主題：經典（原樣）／現代（設置集中到左下角「設置」）。 */
+  layoutTheme: LayoutTheme;
+  setLayoutTheme: (theme: LayoutTheme) => void;
+  /** 第一次進入（尚未選過主題）時顯示一次介紹浮窗。 */
+  themeIntroVisible: boolean;
+  dismissThemeIntro: () => void;
 }
 
 const fallbackUser: User = {
@@ -417,6 +479,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const [mod, sub] = path.split('/');
     return { mod: mod || 'dashboard', sub: sub || '' };
   };
+
+  // 版面主題要在第一次 resolveRoute 之前初始化（resolveRoute 會讀 active theme）。
+  const [layoutTheme, setLayoutThemeState] = useState<LayoutTheme>(() => {
+    const initialTheme = resolveInitialLayoutTheme();
+    setActiveLayoutTheme(initialTheme);
+    return initialTheme;
+  });
+  // 切換入口暫時關閉：不顯示首次提示，也不接受切換。
+  const [themeIntroVisible, setThemeIntroVisible] = useState(
+    () => LAYOUT_THEME_SWITCH_ENABLED && readStoredLayoutTheme() === null,
+  );
+
+  const setLayoutTheme = useCallback((theme: LayoutTheme) => {
+    if (!LAYOUT_THEME_SWITCH_ENABLED) return;
+    writeStoredLayoutTheme(theme);
+    setActiveLayoutTheme(theme);
+    setLayoutThemeState(theme);
+    setThemeIntroVisible(false);
+  }, []);
+
+  const dismissThemeIntro = useCallback(() => {
+    // 保留目前主題（預設經典），記住已看過提示。
+    writeStoredLayoutTheme(getActiveLayoutTheme());
+    setThemeIntroVisible(false);
+  }, []);
 
   const [currentModule, setCurrentModule] = useState(() => {
     const { mod, sub } = parseHash();
@@ -467,6 +554,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
   useEffect(() => installAppNavGestureListener(), []);
+
+  // 切換主題後，把目前網址重新解析成該主題的有效路由
+  // （例如 #settings/home ⇄ 原本的模組頁、經典 ↔ 現代）。
+  useEffect(() => {
+    const resolved = resolveRoute(currentModule, currentSubModule);
+    if (resolved.module === currentModule && resolved.subModule === currentSubModule) return;
+    window.location.replace(`#${resolved.module}/${resolved.subModule}`);
+  }, [layoutTheme, currentModule, currentSubModule]);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(null);
@@ -536,6 +631,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setSelectedCompanyId,
         selectedBrandId,
         setSelectedBrandId,
+        layoutTheme,
+        setLayoutTheme,
+        themeIntroVisible,
+        dismissThemeIntro,
       }}
     >
       {children}

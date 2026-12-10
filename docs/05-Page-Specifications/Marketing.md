@@ -11,17 +11,24 @@
 | `#marketing/ads-comparison` | 廣告比較圖表 | 並排比較最多三個 Campaign 的每日成效。 |
 | `#marketing/ads-change-history` | 廣告變更記錄 | 依日期篩選 Google 和 Meta 的 Campaign 變更記錄。 |
 | `#marketing/backlink` | 反向連結 Backlinks | 記錄各平台的反向連結購買及費用。 |
-| `#marketing/ads-data-sync` | 廣告數據同步 | 觸發與監控 Google Ads、Facebook Ads、GA4 和 Search Console 資料同步。 |
-| `#marketing/ads-tags` | 廣告標籤 | 管理 Google 和 Meta Campaign 共用標籤及啟用狀態。 |
-| `#marketing/ads-email-alert` | 電郵預警通知 | 查看本期與上期的成效變化，處理 CPC／CPA 上升的電郵預警。 |
+
+## 已移入「設置」的頁面
+
+側欄左下角「設置」（`#settings/home`）集中管理廣告相關設定；舊網址自動轉址，功能不變：
+
+| 路徑 | 頁面 | 舊網址 |
+| --- | --- | --- |
+| `#settings/ads-data-sync` | 廣告數據同步 | `#marketing/ads-data-sync` |
+| `#settings/ads-tags` | 廣告標籤 | `#marketing/ads-tags` |
+| `#settings/ads-email-alert` | 電郵預警通知 | `#marketing/ads-email-alert` |
 
 ## 側欄
 
-側欄為單層頁面清單（依上表順序），不再有分組標題。「平面設計記錄」頁面已於 v4.1 刪除；舊網址 `#graphic-design`、`#marketing/graphic-design` 會落在行銷管理首頁（Google Ads）。
+側欄為單層頁面清單（依上表順序），不再有分組標題；廣告設定已移至左下角「設置」入口。「平面設計記錄」頁面已於 v4.1 刪除；舊網址 `#graphic-design`、`#marketing/graphic-design` 會落在行銷管理首頁（Google Ads）。
 
 ## 資料來源與篩選
 
-Campaign 報表讀取同步後的每日指標。做跨平台或品牌比較時應使用同一期間，並核對已連接帳戶、品牌對應及當前篩選。若資料未更新，先到「廣告數據同步」核對相應平台的進度與結果。
+Campaign 報表讀取同步後的每日指標。做跨平台或品牌比較時應使用同一期間，並核對已連接帳戶、品牌對應及當前篩選。若資料未更新，先到「設置 → 廣告數據同步」（`#settings/ads-data-sync`）核對相應平台的進度與結果。
 
 ## 驗收項目
 

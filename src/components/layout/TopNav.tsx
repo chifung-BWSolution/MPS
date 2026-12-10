@@ -1,7 +1,9 @@
 import { useApp, mainMenuItems } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings } from '@/lib/permissions';
-import { Search, Bell, LogOut } from 'lucide-react';
+import { isSettingsContextSubModule } from '@/lib/settingsCatalog';
+import { LAYOUT_THEME_LABELS, LAYOUT_THEME_SWITCH_ENABLED } from '@/lib/layoutTheme';
+import { Search, Bell, LogOut, Palette, ArrowLeftRight, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { AppLink } from '@/components/AppLink';
@@ -34,7 +36,7 @@ const moduleIcons: Record<string, React.ElementType> = {
 };
 
 export function TopNav() {
-  const { currentModule } = useApp();
+  const { currentModule, currentSubModule, layoutTheme, setLayoutTheme, themeIntroVisible, dismissThemeIntro } = useApp();
   const { systemUser, userInfo, signOut } = useAuth();
   const [searchFocused, setSearchFocused] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -162,7 +164,7 @@ export function TopNav() {
   );
 
   return (
-    <header className="fixed top-[var(--app-banner-h)] left-0 right-0 h-[48px] bg-[#0d1a2d] text-white z-40 flex items-center overflow-hidden">
+    <header className="fixed top-[var(--app-banner-h)] left-0 right-0 h-[48px] bg-[#0d1a2d] text-white z-40 flex items-center">
       {/* Logo */}
       <div className="flex items-center gap-2.5 px-5 h-full border-r border-white/10 shrink-0">
         <div className="w-7 h-7 rounded-md bg-teal-600 flex items-center justify-center">
@@ -191,7 +193,12 @@ export function TopNav() {
           <div ref={trackRef} className="flex h-[48px] w-max items-stretch">
             {visibleMenuItems.map((menuItem) => {
               const Icon = moduleIcons[menuItem.id] || LayoutDashboard;
-              const isActive = currentModule === menuItem.id;
+              // 現代主題的設置情境由左下角「設置」入口負責，頂部系統設定不再高亮。
+              const isSettingsContext =
+                menuItem.id === 'settings' &&
+                currentModule === 'settings' &&
+                isSettingsContextSubModule(currentSubModule);
+              const isActive = currentModule === menuItem.id && !isSettingsContext;
 
               return (
                 <AppLink
@@ -239,6 +246,87 @@ export function TopNav() {
             onBlur={() => setSearchFocused(false)}
           />
         </div>
+
+        {/* 版面主題切換：經典（原樣）／現代（設置集中到左下角「設置」）。
+            目前功能暫時關閉，按鈕與首次提示都不顯示；開啟只需把
+            LAYOUT_THEME_SWITCH_ENABLED 改成 true。 */}
+        {LAYOUT_THEME_SWITCH_ENABLED && (
+          <div className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setLayoutTheme(layoutTheme === 'modern' ? 'classic' : 'modern')}
+            title={`版面主題：${LAYOUT_THEME_LABELS[layoutTheme]}（點擊切換）`}
+            aria-label={`版面主題：${LAYOUT_THEME_LABELS[layoutTheme]}，點擊切換`}
+            aria-expanded={themeIntroVisible}
+            className={cn(
+              'flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors duration-200',
+              layoutTheme === 'modern'
+                ? 'border-teal-500/60 bg-teal-500/15 text-teal-200 hover:bg-teal-500/25'
+                : 'border-white/20 bg-white/5 text-white/75 hover:bg-white/10 hover:text-white'
+            )}
+          >
+            <Palette size={13} className="shrink-0" />
+            <span className="hidden sm:inline">{LAYOUT_THEME_LABELS[layoutTheme]}</span>
+            <ArrowLeftRight size={10} className="shrink-0 opacity-70" />
+          </button>
+
+          {/* 第一次進入的浮窗：預設經典，詢問是否切換到現代，並指出切換按鈕位置 */}
+          {themeIntroVisible && (
+            <div
+              role="dialog"
+              aria-label="版面主題提示"
+              className="absolute right-0 top-[36px] z-[120] w-[320px] rounded-lg border border-border bg-white p-3.5 text-left normal-case tracking-normal shadow-xl"
+            >
+              <span className="absolute -top-[5px] right-4 h-2 w-2 rotate-45 border-l border-t border-border bg-white" />
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[13px] font-semibold text-[#0d1a2d]">試用現代版面</p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    目前使用「{LAYOUT_THEME_LABELS[layoutTheme]}」版面。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={dismissThemeIntro}
+                  aria-label="關閉版面主題提示"
+                  className="-mr-1 -mt-1 shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-[#0d1a2d]"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+
+              <p className="mt-2 text-[12px] leading-relaxed text-[#0d1a2d]/70">
+                現代版面把各模組的設定集中到左下角「設置」，用卡片牆一次瀏覽全部設定；經典版面保留原本各模組側欄的設置項，兩者可隨時切換。
+              </p>
+
+              <div className="mt-2 flex items-start gap-1.5 rounded-md bg-teal-50 px-2.5 py-2 text-[11px] leading-relaxed text-teal-800">
+                <Palette size={13} className="mt-px shrink-0" />
+                <span>
+                  主題切換按鈕就在右上角搜尋框右邊，也就是目前顯示「
+                  {LAYOUT_THEME_LABELS[layoutTheme]}」的這個按鈕。
+                </span>
+              </div>
+
+              <div className="mt-3 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={dismissThemeIntro}
+                  className="inline-flex h-7 items-center rounded-md border border-[rgba(13,26,45,0.12)] px-2.5 text-[11px] font-medium text-[#0d1a2d]/70 transition-colors hover:bg-muted"
+                >
+                  保留經典
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLayoutTheme('modern')}
+                  className="inline-flex h-7 items-center rounded-md bg-teal-600 px-2.5 text-[11px] font-medium text-white transition-colors hover:bg-teal-700"
+                >
+                  切換到現代
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+        )}
 
         <button className="relative p-1.5 rounded-md hover:bg-white/10 transition-colors duration-200">
           <Bell size={16} className="text-white/70" />

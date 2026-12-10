@@ -57,8 +57,12 @@ assert.equal(
 const menu = read('src/context/AppContext.tsx');
 assert.match(menu, /id: 'quotation'/);
 assert.match(menu, /id: 'system-dev'/);
-assert.match(menu, /id: 'project-types'/);
-assert.match(menu, /label: '項目類型', section: '設置'/);
+// 項目類型已集中到左下角「設置」（#settings/project-types）。
+const settingsCatalog = read('src/lib/settingsCatalog.ts');
+assert.match(menu, /SETTINGS_CATALOG/);
+assert.match(settingsCatalog, /id: 'project-types'/);
+assert.match(settingsCatalog, /label: '項目類型'/);
+assert.match(settingsCatalog, /'quotation\/project-types', 'system-dev\/project-types'/);
 
 const module = read('src/components/quotation/QuotationModule.tsx');
 assert.match(module, /QuotationProjectTypesSettings/);

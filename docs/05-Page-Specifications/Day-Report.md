@@ -10,7 +10,7 @@
 | `#day-report/analytics` | 項目分析 | 按項目、人員及天／週／月分析投入工時。 |
 | `#day-report/work-report` | 工作報表 | 依部門及人員查看參與項目的工時分佈。 |
 | `#day-report/personal-work-log` | 個人工作記錄 | 逐筆列出匯報日期、項目、工作內容、工時與人員合計。 |
-| `#day-report/work-categories` | 工作類型 | 設定各工作類別必填、選填或無需關聯，以及可接受的來源類型。 |
+| `#settings/work-categories` | 工作類型 | 設定各工作類別必填、選填或無需關聯，以及可接受的來源類型。已集中到左下角「設置」（舊網址 `#day-report/work-categories` 自動轉址）。 |
 
 ## 填報與關聯
 

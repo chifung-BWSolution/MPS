@@ -12,8 +12,12 @@ assert.equal(QUOTATION_DOC_TYPES_TABLE, 'quotation_doc_types');
 const menu = read('src/context/AppContext.tsx');
 assert.match(menu, /id: 'quotation'/);
 assert.match(menu, /id: 'system-dev'/);
-assert.match(menu, /id: 'doc-types'/);
-assert.match(menu, /label: '文件類型', section: '設置'/);
+// 文件類型已集中到左下角「設置」（#settings/doc-types），由設置目錄提供入口。
+const settingsCatalog = read('src/lib/settingsCatalog.ts');
+assert.match(menu, /SETTINGS_CATALOG/);
+assert.match(settingsCatalog, /id: 'doc-types'/);
+assert.match(settingsCatalog, /label: '文件類型'/);
+assert.match(settingsCatalog, /'quotation\/doc-types', 'system-dev\/doc-types'/);
 
 const module = read('src/components/quotation/QuotationModule.tsx');
 assert.match(module, /QuotationDocTypesSettings/);
