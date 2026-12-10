@@ -419,39 +419,49 @@ interface CommercialSuggestPage {
 /**
  * 把核心短詞展開成 3–4 組買家會打的查詢，而不是裸查一個詞去收論壇聯想。
  * 修飾詞跟著頁面行業走：傢俬用訂造，活動用場地，工程用工程。
+ *
+ * 英文種子要另外處理：Google 的英文建議沒有「香港版」（實測 gl=HK 與 gl=US 回傳完全一樣），
+ * 所以英文查詢必須自己補 Hong Kong 才不會收回英美術語；也不能套中文修飾詞，
+ * 否則會出現「訂造 corporate lobby」這種中英混合查詢。
  */
 export function buildCommercialSuggestQueries(seed: string, page?: CommercialSuggestPage): string[] {
   const clean = normalizeWhitespace(seed);
   if (!clean || (!isCommercialSuggestQuery(clean) && !isShortSearchSeed(clean))) return [];
-  const context = [page?.title, page?.h1, page?.summary, ...(page?.h2s || []), page?.url, clean]
-    .filter(Boolean)
-    .join(' ');
-  let prefix = '訂造';
-  let suffix = '設計';
-  if (/傢俬|傢俱|家具|辦公桌|文件櫃|儲物櫃/.test(context)) {
-    prefix = '訂造';
-    suffix = '設計';
-  } else if (/酒會|典禮|剪綵|活動策劃|派對/.test(context)) {
-    prefix = '香港';
-    suffix = '場地';
-  } else if (/到會|餐飲|宴會/.test(context)) {
-    prefix = '香港';
-    suffix = '到會';
-  } else if (/紅酒|香檳|葡萄酒/.test(context)) {
-    prefix = '香港';
-    suffix = '推薦';
-  } else if (/工程|裝修|間隔/.test(context)) {
-    prefix = '香港';
-    suffix = '工程';
-  } else if (/室內|辦公室|寫字樓|會議/.test(context)) {
-    prefix = '訂造';
-    suffix = '設計';
-  }
-
+  const isLatin = !/[\u4e00-\u9fff]/.test(clean);
   const queries = [clean];
-  if (!clean.includes('香港')) queries.push(`${clean} 香港`);
-  if (prefix && !clean.startsWith(prefix) && prefix !== '香港') queries.push(`${prefix}${clean}`);
-  if (suffix && !clean.includes(suffix)) queries.push(`${clean} ${suffix}`);
+
+  if (isLatin) {
+    if (!/hong\s*kong/i.test(clean)) queries.push(`${clean} Hong Kong`);
+  } else {
+    const context = [page?.title, page?.h1, page?.summary, ...(page?.h2s || []), page?.url, clean]
+      .filter(Boolean)
+      .join(' ');
+    let prefix = '訂造';
+    let suffix = '設計';
+    if (/傢俬|傢俱|家具|辦公桌|文件櫃|儲物櫃/.test(context)) {
+      prefix = '訂造';
+      suffix = '設計';
+    } else if (/酒會|典禮|剪綵|活動策劃|派對/.test(context)) {
+      prefix = '香港';
+      suffix = '場地';
+    } else if (/到會|餐飲|宴會/.test(context)) {
+      prefix = '香港';
+      suffix = '到會';
+    } else if (/紅酒|香檳|葡萄酒/.test(context)) {
+      prefix = '香港';
+      suffix = '推薦';
+    } else if (/工程|裝修|間隔/.test(context)) {
+      prefix = '香港';
+      suffix = '工程';
+    } else if (/室內|辦公室|寫字樓|會議/.test(context)) {
+      prefix = '訂造';
+      suffix = '設計';
+    }
+
+    if (!clean.includes('香港')) queries.push(`${clean} 香港`);
+    if (prefix && !clean.startsWith(prefix) && prefix !== '香港') queries.push(`${prefix}${clean}`);
+    if (suffix && !clean.includes(suffix)) queries.push(`${clean} ${suffix}`);
+  }
   const unique: string[] = [];
   const seen = new Set<string>();
   for (const query of queries) {

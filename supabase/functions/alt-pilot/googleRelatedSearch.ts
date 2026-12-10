@@ -257,6 +257,16 @@ async function fetchSerperTerms(
   }
 }
 
+/**
+ * Google Suggest 端點。香港站要用 hl=zh-HK；用 zh-TW 會混入台灣用語。
+ * 英文頁即使 gl=HK，Google 仍共用全球英文語料，所以查詢本身要帶 Hong Kong（見 buildCommercialSuggestQueries）。
+ */
+export function googleSuggestUrl(query: string, lang: string, region: string): string {
+  const hl = /^en/i.test(lang) ? 'en' : 'zh-HK';
+  const gl = (region || 'HK').toUpperCase();
+  return `https://suggestqueries.google.com/complete/search?client=firefox&hl=${encodeURIComponent(hl)}&gl=${encodeURIComponent(gl)}&q=${encodeURIComponent(query)}`;
+}
+
 async function fetchSuggestTerms(
   query: string,
   seed: string,
@@ -265,9 +275,7 @@ async function fetchSuggestTerms(
   fetchFn: typeof fetch,
 ): Promise<string[]> {
   if (!isCommercialSuggestQuery(query)) return [];
-  const hl = /^en/i.test(lang) ? 'en' : 'zh-TW';
-  const gl = (region || 'HK').toUpperCase();
-  const endpoint = `https://suggestqueries.google.com/complete/search?client=firefox&hl=${encodeURIComponent(hl)}&gl=${encodeURIComponent(gl)}&q=${encodeURIComponent(query)}`;
+  const endpoint = googleSuggestUrl(query, lang, region);
   try {
     const response = await fetchFn(endpoint, {
       method: 'GET',
@@ -326,6 +334,23 @@ function hostnameOf(value: string): string {
 function isStockOrSocialHost(host: string): boolean {
   return /(pinterest|pinimg|istockphoto|shutterstock|freepik|gettyimages|unsplash|pexels|dreamstime|alamy|123rf|wikipedia|wikimedia|facebook|instagram|youtube|xiaohongshu)\./i
     .test(`${host}.`);
+}
+
+/** 香港網域（.hk／.com.hk／.org.hk…）；同行頁抽樣只信這個。 */
+const HK_HOST = /\.hk$/i;
+
+/** 其他國家的 ccTLD：英文查詢的 Bing 圖片很常混入英國／澳洲／美國站，先擋掉。 */
+const FOREIGN_COUNTRY_HOST =
+  /\.(?:uk|au|nz|ca|ie|us|de|fr|es|it|nl|be|ch|at|se|no|dk|fi|jp|kr|cn|tw|mo|sg|my|ph|id|th|vn|in|ae|sa|br|mx|ar|za|ru|pl|pt|tr|il)$/i;
+
+/**
+ * 非 .hk 的 gTLD 只能用頁面內容判斷是否香港站：
+ * 頁面有「香港／Hong Kong」或 lang/hreflang 標成 zh-HK、en-HK 才收。
+ */
+export function mentionsHongKong(html: string): boolean {
+  const head = String(html || '').slice(0, 200_000);
+  if (/香港|hong\s*kong/i.test(head)) return true;
+  return /(?:lang|hreflang)\s*=\s*["'](?:zh|en)[-_]HK["']/i.test(head);
 }
 
 export interface BingSimilarImageParse {
@@ -453,6 +478,8 @@ export async function sampleCompetitorPageAlts(
   const collected: string[] = [];
   const seen = new Set<string>();
   for (const url of targets) {
+    const host = hostnameOf(url);
+    if (!HK_HOST.test(host) && FOREIGN_COUNTRY_HOST.test(host)) continue;
     try {
       const response = await fetchFn(url, {
         method: 'GET',
@@ -466,6 +493,7 @@ export async function sampleCompetitorPageAlts(
       });
       if (!response.ok) continue;
       const html = await readLimitedText(response, 180_000);
+      if (!HK_HOST.test(host) && !mentionsHongKong(html)) continue;
       for (const alt of altsFromHtml(html)) {
         const key = normalizeSeedKey(alt);
         if (!key || seen.has(key)) continue;
@@ -480,11 +508,19 @@ export async function sampleCompetitorPageAlts(
   return collected;
 }
 
+/**
+ * Bing 圖片搜尋（香港）。mkt 只影響介面語言，真正把結果鎖在香港的是 cc=HK；
+ * 少了他，英文查詢（例如 timber slat wall）會直接回英國／澳洲站。
+ */
+export function bingImagesSearchUrl(seed: string): string {
+  return `https://www.bing.com/images/search?q=${encodeURIComponent(seed)}&mkt=zh-HK&setlang=zh-hant&cc=HK&form=HDRSC2`;
+}
+
 async function fetchBingImagesHtml(
   seed: string,
   fetchFn: typeof fetch,
 ): Promise<{ html: string; status: number | null; note: string }> {
-  const endpoint = `https://www.bing.com/images/search?q=${encodeURIComponent(seed)}&mkt=zh-HK&setlang=zh-hant&form=HDRSC2`;
+  const endpoint = bingImagesSearchUrl(seed);
   try {
     const response = await fetchFn(endpoint, {
       method: 'GET',
@@ -601,7 +637,7 @@ export async function collectRealGoogleRelatedKeywords(input: {
     const query = encodeURIComponent(seed);
     const serpUrl = `https://www.google.com.hk/search?q=${query}&hl=zh-HK&gl=hk&gbv=1&pws=0&nfpr=1`;
     const imageUrl = `https://www.google.com.hk/search?tbm=isch&q=${query}&hl=zh-HK&gl=hk&gbv=1`;
-    const bingUrl = `https://www.bing.com/images/search?q=${query}&mkt=zh-HK&setlang=zh-hant`;
+    const bingUrl = bingImagesSearchUrl(seed);
     const [serp, images, bingFallback] = await Promise.all([
       fetchBrowserlessHtml(serpUrl, fetchFn, 'short'),
       fetchBrowserlessHtml(imageUrl, fetchFn, 'short'),
