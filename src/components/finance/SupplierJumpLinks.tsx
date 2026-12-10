@@ -18,11 +18,13 @@ import { cn } from '@/lib/utils';
 const EMPTY_TYPE_LABELS = new Set(['未分類', '—']);
 const EMPTY_SUPPLIER_LABELS = new Set(['未指定供應商', '—']);
 
+/** 表格欄位連結：中性深灰＋虛線底線，靠底線與 hover 區隔純文字，不用品牌綠。 */
 const cellLinkClass =
-  'text-left text-[13px] text-teal-700 underline decoration-teal-400/70 decoration-dotted underline-offset-2 transition-colors hover:text-teal-800 hover:decoration-teal-600 hover:decoration-solid';
+  'text-left text-[13px] text-[#0d1a2d] underline decoration-[rgba(13,26,45,0.35)] decoration-dotted underline-offset-2 transition-colors hover:text-[#0d1a2d] hover:decoration-[rgba(13,26,45,0.75)] hover:decoration-solid';
 
+/** 工具列快捷按鈕：白底細灰框，hover 只加深邊框與底色，不用亮綠色。 */
 const quickLinkClass =
-  'inline-flex items-center gap-1.5 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2.5 py-2 text-[12px] font-medium text-[#0d1a2d]/75 transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700';
+  'inline-flex items-center gap-1.5 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2.5 py-2 text-[12px] font-medium text-[#0d1a2d]/75 transition-colors hover:border-[rgba(13,26,45,0.26)] hover:bg-[#f5f8fc] hover:text-[#0d1a2d]';
 
 function SupplierJumpAnchor({
   target,
@@ -127,8 +129,7 @@ export function SupplierQuickLinks({
   returnTo: string;
 }) {
   return (
-    <div className="ml-auto flex items-center gap-2 border-l border-[rgba(13,26,45,0.08)] pl-3">
-      <span className="hidden text-[11px] font-medium text-muted-foreground lg:inline">供應商主檔</span>
+    <div className="ml-auto flex items-center gap-2">
       <SupplierJumpAnchor
         target="suppliers"
         from={from}

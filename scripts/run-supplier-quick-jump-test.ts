@@ -246,13 +246,22 @@ assert.match(payables, /<FinanceSupplierLink[\s\S]{0,200}from="payables"/);
 const jumpLinks = read('src/components/finance/SupplierJumpLinks.tsx');
 assert.match(jumpLinks, /appHrefClickProps/, '連結需支援 Ctrl/⌘ 另開分頁');
 assert.match(jumpLinks, /buildSupplierJumpHash/);
+assert.doesNotMatch(jumpLinks, /供應商主檔<\/span>/, '工具列不再顯示「供應商主檔」標籤');
+assert.doesNotMatch(jumpLinks, /border-l border-\[rgba\(13,26,45,0\.08\)\]/, '工具列不再有分割線');
+assert.doesNotMatch(jumpLinks, /teal-/, '快捷按鈕與欄位連結不可再用品牌綠');
 
 const supplierModule = read('src/components/finance/supplier/SupplierModule.tsx');
 assert.match(supplierModule, /useSupplierJumpContext/);
 assert.match(supplierModule, /<SupplierJumpBanner jump=\{jump\} \/>/);
 
 const banner = read('src/components/finance/supplier/SupplierJumpBanner.tsx');
-assert.match(banner, /返回\{jump\.returnLabel\}/);
+assert.match(banner, /aria-label=\{`返回\$\{jump\.returnLabel\}`\}/, '按鈕只顯示「返回」，來源名稱留在無障礙標籤');
+assert.match(banner, /\n\s*返回\n/, '按鈕文字只有「返回」');
+assert.doesNotMatch(banner, /返回\{jump\.returnLabel\}\s*<\/AppLink>/, '不再把來源頁名寫進按鈕文字');
+assert.doesNotMatch(banner, /bg-teal-50/, '提示列不再有綠色底');
+assert.doesNotMatch(banner, /border-teal-200/, '提示列不再有綠色邊框');
+assert.match(banner, /text-muted-foreground/, '來源說明改用中性文字色');
+assert.doesNotMatch(banner, /teal-/, '提示列與返回按鈕不可再用品牌綠');
 
 const supplierPage = read('src/components/finance/supplier/WebPageSupplierModule.tsx');
 assert.match(supplierPage, /showNotFound/);
