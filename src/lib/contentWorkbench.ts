@@ -13,14 +13,22 @@ import type { ContentArticle, ContentArticleStatus, ContentPublishLog } from './
 // 工作台列表
 // ============================================================
 
-export type WorkbenchTab = 'review' | 'publish' | 'issues' | 'all';
+/**
+ * 工作台四個步驟頁籤（計畫書 §二）：
+ * `① 待審核` → `② 待發佈` → `③ 已發佈` → `⚠️ 發佈失敗`
+ *
+ * `all` 只作為後端／深連結的相容值保留，不再出現在畫面的頁籤列。
+ */
+export type WorkbenchTab = 'review' | 'publish' | 'published' | 'issues' | 'all';
 
 export type WorkbenchOrigin = 'hotspot' | 'seo_keyword' | 'manual';
 
 export interface WorkbenchCounts {
   review: number;
   publish: number;
+  published: number;
   issues: number;
+  /** 待審且超過 48 小時的主文數（全站唯一逾期口徑） */
   overdue48h: number;
 }
 
@@ -396,17 +404,19 @@ export function isPackagePublishable(item: WorkbenchPackage): boolean {
   return item.status === 'approved' || item.status === 'scheduled' || item.status === 'publishing';
 }
 
-/** 工作台四顆頁籤的顯示數字（單一來源，避免前端自己相加）。 */
+/** 工作台四個步驟頁籤的顯示數字（單一來源，避免前端自己相加）。 */
 export function tabCounts(counts: WorkbenchCounts | null | undefined): {
   review: number;
   publish: number;
+  published: number;
   issues: number;
   all: number;
 } {
   const review = counts?.review ?? 0;
   const publish = counts?.publish ?? 0;
+  const published = counts?.published ?? 0;
   const issues = counts?.issues ?? 0;
-  return { review, publish, issues, all: review + publish + issues };
+  return { review, publish, published, issues, all: review + publish + issues };
 }
 
 /** 主文候選網址：已上線優先用 live_url，其次預估網址。 */

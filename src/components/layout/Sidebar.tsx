@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useApp, mainMenuItems, resolveSubModule, type SubMenuItem } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings, isSuperAdmin } from '@/lib/permissions';
@@ -7,6 +8,7 @@ import {
   SETTINGS_HOME_ID,
   isSettingsContextSubModule,
 } from '@/lib/settingsCatalog';
+import { resolveSidebarHomeTarget } from '@/lib/sidebarHome';
 import {
   LayoutDashboard,
   FileText,
@@ -27,6 +29,8 @@ import { cn } from '@/lib/utils';
 import { AppLink } from '@/components/AppLink';
 import { useWindowHash } from '@/hooks/useWindowHash';
 import { readKolProfileFrom } from '@/lib/kolProfileNavigation';
+import { summarizeCatalog, useToolsCenterCatalog } from '@/components/tools-center/toolsCenterView';
+import { ToolsCenterSidebarNav } from './ToolsCenterSidebarNav';
 
 const moduleIcons: Record<string, React.ElementType> = {
   'dashboard': LayoutDashboard,
@@ -126,8 +130,11 @@ function getRoleLabel(role: string) {
   }
 }
 
-/** 「設置」情境的側欄清單：總覽 + 各模組集中過來的設定頁。 */
-const SETTINGS_NAV_SUB_ITEMS: SubMenuItem[] = [
+/**
+ * 頂部「系統設定」的側欄：設置總覽 + 全系統 11 項模組設定。
+ * 左下角「設置」只理當前模組，完整清單由這裡提供（規格 §2.3）。
+ */
+const SETTINGS_MODULE_NAV_SUB_ITEMS: SubMenuItem[] = [
   { id: SETTINGS_HOME_ID, label: '設置總覽' },
   ...SETTINGS_CATALOG.map((item) => ({
     id: item.id,
@@ -137,7 +144,7 @@ const SETTINGS_NAV_SUB_ITEMS: SubMenuItem[] = [
 ];
 
 export function Sidebar() {
-  const { user, currentModule, currentSubModule, sidebarCollapsed, setSidebarCollapsed, layoutTheme } = useApp();
+  const { user, currentModule, currentSubModule, sidebarCollapsed, setSidebarCollapsed, layoutTheme, canAccessPage } = useApp();
   const hash = useWindowHash();
   const { systemUser, userInfo } = useAuth();
   const canSeeAdmin = canAccessSettings(systemUser?.role);
@@ -176,25 +183,93 @@ export function Sidebar() {
       ? toolsCenterCategoryIdForSubModule(currentSubModuleForNav)
       : kolProfileNav ?? currentSubModuleForNav;
 
+  // 工具中心在現代版面改用「總覽入口 + 工作場景分組 + 最近使用」的三段式側欄，
+  // 數量徽章與主畫面共用同一份目錄，兩邊數字不會各算各的。
+  const isToolsCenterModern = isModernTheme && currentModule === 'tools-center';
+  const toolsCatalog = useToolsCenterCatalog(canSeeAdmin);
+  // 側欄與原本的扁平清單用同一套頁面權限：被矩陣拒絕的分類與工具不出現在導航裡。
+  const toolsCatalogForNav = useMemo(() => {
+    if (!isToolsCenterModern) return toolsCatalog;
+    return toolsCatalog
+      .filter((item) => canAccessPage(`tools-center/${item.category.id}`))
+      .map((item) => ({
+        ...item,
+        tools: item.tools.filter((tool) => canAccessPage(`tools-center/${tool.id}`)),
+      }));
+  }, [canAccessPage, isToolsCenterModern, toolsCatalog]);
+  const toolsSummary = useMemo(() => summarizeCatalog(toolsCatalogForNav), [toolsCatalogForNav]);
+
   // 設置情境（設置總覽或集中過來的模組設定頁）：側欄改列「設置」清單。
   // 只有現代主題才有這個情境；經典主題沿用各模組原本的二級菜單。
+  const isSettingsModule = currentModule === 'settings';
   const isSettingsContext =
-    isModernTheme && currentModule === 'settings' && isSettingsContextSubModule(currentSubModule);
+    isModernTheme && isSettingsModule && isSettingsContextSubModule(currentSubModule);
 
-  const navSubItems = isSettingsContext
-    ? SETTINGS_NAV_SUB_ITEMS
-    : currentMenuData?.subMenus ?? [];
+  // 返回動線：回到「當前所屬一級菜單的首頁」，不再一律跳工作首頁（設計書 §2.2）。
+  // 設置與系統設定同屬 settings 模組，但依目前子頁分辨要回哪個首頁。
+  const isAtModuleHome =
+    currentModule === 'settings'
+      ? isSettingsContext
+        ? currentSubModule === SETTINGS_HOME_ID
+        : currentSubModule === 'profile'
+      : currentSubModuleForNav === resolveSubModule(currentModule);
+  const sidebarHomeTarget = resolveSidebarHomeTarget({
+    moduleId: currentModule,
+    moduleLabel: currentMenuData?.label ?? '',
+    isSettingsContext,
+    isAtModuleHome,
+  });
+
+  const navSubItems =
+    isModernTheme && isSettingsModule
+      ? [...SETTINGS_MODULE_NAV_SUB_ITEMS, ...(currentMenuData?.subMenus ?? [])]
+      : currentMenuData?.subMenus ?? [];
   const visibleSubItems = navSubItems.filter((subItem) => {
     if (subItem.hidden || subItem.retired) return false;
     // 「總覽」工作區只屬於現代版面；經典版面維持原本的第一頁。
     if (subItem.id === 'overview' && currentMenuData?.defaultSub === 'overview' && !isModernTheme) return false;
     // 經典主題限定的項目（各模組原有的設置頁）在現代主題由「設置」集中。
     if (subItem.classicOnly && isModernTheme) return false;
+    // 現代主題限定的營運設定；經典主題不顯示，也不保留入口。
+    if (subItem.modernOnly && !isModernTheme) return false;
     if (subItem.adminOnly && !canSeeAdmin) return false;
     if (subItem.superAdminOnly && !canSeeSuperAdmin) return false;
+    // 權限矩陣：只快取被拒絕的路徑；沒有設定時沿用上述預設。
+    const pagePath = subItem.linkTo
+      ? `${subItem.linkTo.module}/${subItem.linkTo.subModule}`
+      : `${currentModule}/${subItem.id}`;
+    if (!canAccessPage(pagePath)) return false;
     return true;
   });
-  const hasSubMenus = visibleSubItems.length > 0;
+  // 工具中心：原本獨立成條的「返回工具中心首頁」收進導航，當作第一項「總覽」，
+  // 與「網站營運」等分類共用同一套行樣式；其他模組維持各自的返回條。
+  const isToolsCenterModule = currentModule === 'tools-center';
+  const sidebarNavItems: SubMenuItem[] = isToolsCenterModule
+    ? [{ id: 'home', label: '總覽' }, ...visibleSubItems]
+    : visibleSubItems;
+  const hasSubMenus = sidebarNavItems.length > 0;
+
+  // 現代版系統設定的側欄排序：仍用分組把 11 項模組設定、營運自動化、連接與存取、
+  // 系統治理排在一起，但只輸出平鋪清單，不渲染分組標題。
+  const settingsGroups = (() => {
+    if (!isModernTheme || !isSettingsModule) return [];
+    const sectionOf = (item: SubMenuItem) => {
+      if (item.id === SETTINGS_HOME_ID) return '概覽';
+      if (item.id === 'scheduled-tasks' || item.id === 'notification-rules') return '營運自動化';
+      if (item.id === 'integrations' || item.id === 'permissions-matrix') return '連接與存取';
+      if (['設置', '設定', '連接設定'].includes(item.section ?? '')) return '模組設定';
+      return '系統治理';
+    };
+    const order = ['概覽', '模組設定', '營運自動化', '連接與存取', '系統治理'];
+    const map = new Map<string, SubMenuItem[]>();
+    for (const item of visibleSubItems) {
+      const key = sectionOf(item);
+      map.set(key, [...(map.get(key) ?? []), item]);
+    }
+    return order
+      .map((label) => ({ label, items: map.get(label) ?? [] }))
+      .filter((group) => group.items.length > 0);
+  })();
 
   return (
     <aside
@@ -214,7 +289,7 @@ export function Sidebar() {
               </span>
               {isModernTheme && (
                 <span className="block text-[10px] text-muted-foreground">
-                  {visibleSubItems.length} 個頁面
+                  {isToolsCenterModern ? `${toolsSummary.total} 個工具` : `${visibleSubItems.length} 個頁面`}
                 </span>
               )}
             </div>
@@ -224,38 +299,61 @@ export function Sidebar() {
         )}
       </div>
 
-      {/* Back to Dashboard shortcut */}
-      {currentModule !== 'dashboard' && (
+      {/* 返回當前模組首頁（設置／系統設定會分別回到自己的首頁） */}
+      {sidebarHomeTarget && !isToolsCenterModern && !isToolsCenterModule && (
         <div className="px-2 pt-2">
           <AppLink
-            module="dashboard"
+            module={sidebarHomeTarget.module}
+            subModule={sidebarHomeTarget.subModule}
             className={cn(
               'w-full flex items-center gap-2 px-3 py-2 rounded-md text-[12px] text-muted-foreground hover:text-teal-600 hover:bg-teal-50 transition-all duration-200 no-underline',
               sidebarCollapsed && 'justify-center px-0'
             )}
-            title={sidebarCollapsed ? '返回首頁' : undefined}
+            title={sidebarHomeTarget.label}
           >
             <Home size={14} className="shrink-0" />
-            {!sidebarCollapsed && <span>返回首頁</span>}
+            {!sidebarCollapsed && <span>{sidebarHomeTarget.label}</span>}
           </AppLink>
         </div>
       )}
 
-      {/* Sub-menu Navigation — 單層：模塊之下直接列出頁面，不再有分組標題 */}
+      {/* Sub-menu Navigation：一般模組直接列頁面；工具中心另有分組 */}
       <nav className="flex-1 overflow-y-auto py-3 px-2">
-        {hasSubMenus ? (
-          <ul className="space-y-0.5">
-            {visibleSubItems.map((subItem) => (
-              <SidebarSubItem
-                key={subItem.id}
-                subItem={subItem}
-                currentModule={currentModule}
-                currentSubModule={activeSubModule}
-                sidebarCollapsed={sidebarCollapsed}
-                modern={isModernTheme}
-              />
-            ))}
-          </ul>
+        {isToolsCenterModern ? (
+          <ToolsCenterSidebarNav
+            currentSubModule={activeSubModule}
+            sidebarCollapsed={sidebarCollapsed}
+            catalog={toolsCatalogForNav}
+            summary={toolsSummary}
+          />
+        ) : hasSubMenus ? (
+          settingsGroups.length > 0 ? (
+            <ul className="space-y-0.5">
+              {settingsGroups.flatMap((group) => group.items).map((subItem) => (
+                <SidebarSubItem
+                  key={subItem.id}
+                  subItem={subItem}
+                  currentModule={currentModule}
+                  currentSubModule={activeSubModule}
+                  sidebarCollapsed={sidebarCollapsed}
+                  modern={isModernTheme}
+                />
+              ))}
+            </ul>
+          ) : (
+            <ul className="space-y-0.5">
+              {sidebarNavItems.map((subItem) => (
+                <SidebarSubItem
+                  key={subItem.id}
+                  subItem={subItem}
+                  currentModule={currentModule}
+                  currentSubModule={activeSubModule}
+                  sidebarCollapsed={sidebarCollapsed}
+                  modern={isModernTheme}
+                />
+              ))}
+            </ul>
+          )
         ) : (
           !sidebarCollapsed && (
             <div className="px-3 py-4 text-[12px] text-muted-foreground text-center">
@@ -264,30 +362,6 @@ export function Sidebar() {
           )
         )}
       </nav>
-
-      {/* Settings shortcut — 固定在賬號分割線上方（現代主題） */}
-      {isModernTheme && (
-        <div className="px-2 pb-1">
-          <AppLink
-            module="settings"
-            subModule={SETTINGS_HOME_ID}
-            aria-current={isSettingsContext ? 'page' : undefined}
-            className={cn(
-              'w-full flex items-center gap-2.5 py-2 rounded-md text-[13px] font-medium transition-all duration-200 no-underline px-3',
-              isSettingsContext
-                ? isModernTheme
-                  ? 'bg-[#e6f6f4] text-teal-700 shadow-[inset_3px_0_0_#0d9488]'
-                  : 'bg-teal-50 text-teal-700 border border-teal-100'
-                : 'text-[#0d1a2d]/70 hover:bg-[#f5f8fc] hover:text-[#0d1a2d]',
-              sidebarCollapsed && 'justify-center px-0'
-            )}
-            title={sidebarCollapsed ? '設置' : undefined}
-          >
-            <Settings size={15} className="shrink-0" />
-            {!sidebarCollapsed && <span>設置</span>}
-          </AppLink>
-        </div>
-      )}
 
       {/* User Profile Section */}
       <div className="p-3 border-t border-[rgba(13,26,45,0.06)]">

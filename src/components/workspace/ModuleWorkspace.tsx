@@ -396,19 +396,21 @@ export function ModuleWorkspace({ moduleId }: { moduleId: string }) {
         }}
         actions={
           primary ? (
-            <>
+            <div className="flex w-full flex-col gap-2">
               <p className="m-hero-note m-hero-note--start">
                 共 <b>{groups.length}</b> 個分類 · <b>{visibleItems.length}</b> 個頁面
               </p>
-              <AppLink
-                module={moduleId}
-                subModule={primary.id}
-                className="m-btn m-btn-primary"
-              >
-                開啟 {primary.label}
-                <ArrowUpRight aria-hidden="true" />
-              </AppLink>
-            </>
+              <div className="flex justify-end">
+                <AppLink
+                  module={moduleId}
+                  subModule={primary.id}
+                  className="m-btn m-btn-primary"
+                >
+                  開啟 {primary.label}
+                  <ArrowUpRight aria-hidden="true" />
+                </AppLink>
+              </div>
+            </div>
           ) : null
         }
       />

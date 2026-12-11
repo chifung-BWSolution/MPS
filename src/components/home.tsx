@@ -27,7 +27,7 @@ function ModuleFallback() {
 }
 
 function ModuleRouter() {
-  const { currentModule, currentSubModule, layoutTheme } = useApp();
+  const { currentModule, currentSubModule, layoutTheme, canAccessPage } = useApp();
 
   // 切換版面主題時不改網址：經典版面沒有「總覽」工作區，就在同一頁把內容
   // 換成該模組原本的第一個功能頁；切回現代又會回到工作區。
@@ -35,6 +35,18 @@ function ModuleRouter() {
     layoutTheme === 'classic' && currentSubModule === 'overview'
       ? resolveSubModule(currentModule, 'overview')
       : currentSubModule;
+
+  // 權限矩陣：直接開網址也要擋；管理層可在 #settings/permissions-matrix 調整。
+  if (!canAccessPage(currentModule) || !canAccessPage(`${currentModule}/${currentSubModule}`)) {
+    return (
+      <div className="m-card mx-auto mt-10 max-w-[520px] px-6 py-8 text-center">
+        <h1 className="text-[20px] font-bold tracking-tight">沒有存取權限</h1>
+        <p className="mt-2 text-[12.5px] leading-6 text-muted-foreground">
+          你的角色目前不能進入這個頁面。如需存取，請聯絡管理員調整「權限矩陣」。
+        </p>
+      </div>
+    );
+  }
 
   let page;
   switch (currentModule) {

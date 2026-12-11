@@ -38,7 +38,7 @@
 ```json
 {
   "action": "workbench_list",
-  "tab": "review | publish | issues | all",
+  "tab": "review | publish | published | issues | all",
   "site_id": "all | <site_id>",
   "primary_tag": "all | 美妝",
   "origin": "all | hotspot | seo_keyword | manual",
@@ -55,7 +55,7 @@
 {
   items: WorkbenchPackage[],          // 1 筆 = 1 個「主文內容包」
   legacy_posts: WorkbenchLegacyPost[],// article_id 為空的舊社媒稿（只放在 tab=all）
-  counts: { review, publish, issues, overdue48h }, // 精確、去重、不受分頁影響
+  counts: { review, publish, published, issues, overdue48h }, // 精確、去重、不受分頁影響
   total, page, page_size, has_more, generated_at,
   filters: { tab, site_id, primary_tag, origin, overdue_only, search }
 }
@@ -77,6 +77,7 @@
 
 - `review` = 主文 `status ∈ {pending_review, changes_requested}` 且 `deleted_at IS NULL`
 - `publish` = 主文 `status ∈ {approved, scheduled, publishing}`
+- `published` = 主文 `status ∈ {published, manual_done, draft_published}`
 - `issues` = 主文 `status ∈ {publish_failed, verify_failed}` **＋** 有 `failed` 分流包的主文（不重複計同一主文）
 - `overdue48h` = 主文 `status ∈ {pending_review, changes_requested}` 且 `created_at < now() - interval '48 hours'`
 - `tab` 過濾套用在 `items`；`counts` 永遠是**全站全量**（不受 tab/site/tag 篩選影響），避免切換頁籤數字亂跳。

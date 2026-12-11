@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>系統設定 · 設置總覽 · MPS 重構設計稿</title>
+<link rel="stylesheet" href="./modern.css" />
+<link rel="stylesheet" href="./app.css" />
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><div class="brand-mark">M</div><span class="brand-name">行銷專案系統</span></div>
+  <nav class="modnav" aria-label="主模組">
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-grid"/></svg>工作首頁</a>
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-report"/></svg>工作匯報</a>
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-dollar"/></svg>市場項目</a>
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-code"/></svg>開發項目</a>
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-globe"/></svg>網站系統</a>
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-megaphone"/></svg>行銷管理</a>
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-video"/></svg>影片製作</a>
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-users"/></svg>藝人管理</a>
+    <a href="./03-tools-center.html"><svg class="icon"><use href="./icons.svg#i-wrench"/></svg>工具中心</a>
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-card"/></svg>會計財務</a>
+    <a href="./01-settings-overview.html" aria-current="page"><svg class="icon"><use href="./icons.svg#i-settings"/></svg>系統設定</a>
+  </nav>
+  <div class="topbar-right">
+    <div class="searchbar"><svg class="icon"><use href="./icons.svg#i-search"/></svg><span>搜尋</span><kbd>⌘K</kbd></div>
+    <button class="iconbtn" aria-label="通知"><svg class="icon"><use href="./icons.svg#i-bell"/></svg><span class="dot"></span></button>
+    <button class="avatar"><span class="avatar-img">陳</span><span class="avatar-name">陳曉彤</span><span class="avatar-tag">PM</span></button>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <div class="sidebar-mark"><svg class="icon"><use href="./icons.svg#i-settings"/></svg></div>
+      <div><b>系統設定</b><span>33 個頁面 · 5 個領域</span></div>
+    </div>
+
+    <div class="sidebar-body">
+      <div class="sidebar-label">概覽</div>
+      <nav class="snav">
+        <a href="./01-settings-overview.html" aria-current="page"><svg class="icon"><use href="./icons.svg#i-grid"/></svg>設置總覽<span class="count">33</span></a>
+      </nav>
+
+      <div class="sidebar-label" style="margin-top:10px">管理領域 / 05</div>
+      <nav class="snav">
+        <a href="./02-settings-domain.html"><svg class="icon"><use href="./icons.svg#i-plug"/></svg>數據與維運<span class="count">11</span></a>
+        <a href="#"><svg class="icon"><use href="./icons.svg#i-users"/></svg>組織與權限<span class="count">6</span></a>
+        <a href="#"><svg class="icon"><use href="./icons.svg#i-clock"/></svg>自動化與通知<span class="count">5</span></a>
+        <a href="#"><svg class="icon"><use href="./icons.svg#i-card"/></svg>商務與財務<span class="count">4</span></a>
+        <a href="#"><svg class="icon"><use href="./icons.svg#i-activity"/></svg>系統監控與開發<span class="count">6</span></a>
+      </nav>
+
+    </div>
+
+    <div class="sidebar-foot">
+      <button class="side-collapse"><svg class="icon"><use href="./icons.svg#i-chevron-left"/></svg>收起選單</button>
+      <div class="sidebar-user">
+        <span class="avatar-img">陳</span>
+        <div><b>陳曉彤</b><span>專案經理 · 管理層</span></div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="wrap">
+
+      <section class="hero">
+        <div class="hero-top">
+          <div>
+            <span class="kicker">系統設定 · 設置總覽</span>
+            <h1 class="hero-title">系統設定<span class="hero-dot"></span><span class="badge"><svg class="icon"><use href="./icons.svg#i-check"/></svg>5 大領域 · 33 個頁面</span></h1>
+            <p class="hero-desc">原本平鋪在左側的 33 個設定頁，收斂成 5 個管理領域。搜尋框可跨全部設定即時過濾名稱、標籤與用途，任一個頁面都能用「領域 → 卡片」或直接搜尋兩條路抵達。</p>
+          </div>
+          <div class="hero-actions">
+            <label class="hero-search">
+              <svg class="icon"><use href="./icons.svg#i-search"/></svg>
+              <input type="search" placeholder="搜尋 33 項設定、平台或用途…" />
+              <kbd>⌘K</kbd>
+            </label>
+            <div class="hero-cta-row">
+              <button class="btn btn-ghost"><svg class="icon"><use href="./icons.svg#i-shield"/></svg>權限矩陣</button>
+              <span class="hero-note">最近改動：<b>廣告數據同步</b></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-stats">
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="./icons.svg#i-settings"/></svg>設定頁面</div>
+            <div class="stat-value">33<small>頁</small></div>
+            <div class="stat-foot">來自 11 個一級模組</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="./icons.svg#i-database"/></svg>管理領域</div>
+            <div class="stat-value">5<small>類</small></div>
+            <div class="stat-foot">每組 4–11 項，不再平鋪</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="./icons.svg#i-plug"/></svg>平台串接</div>
+            <div class="stat-value">4<small>項</small></div>
+            <div class="stat-foot">GA4 · GSC · Google Ads · Meta</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="./icons.svg#i-shield"/></svg>管理員專屬</div>
+            <div class="stat-value">21<small>項</small></div>
+            <div class="stat-foot">其餘 12 項依角色可見</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <div>
+            <h2><span class="section-index">01</span>五大管理領域<span class="section-count">5</span></h2>
+            <p>每個領域點進去都是同一套儀表板：Hero、4 張 KPI、分類藥丸、分段卡片。</p>
+          </div>
+          <a class="section-link" href="#">展開全部<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></a>
+        </div>
+
+        <div class="grid grid-3">
+
+          <a class="card domain" href="./02-settings-domain.html" style="--tool-glow:rgba(59,111,245,.16)">
+            <div class="tool-top">
+              <span class="domain-icon tint-blue"><svg class="icon"><use href="./icons.svg#i-plug"/></svg></span>
+              <span class="count-pill">11 項設定</span>
+            </div>
+            <h3>數據與維運</h3>
+            <p>網站追蹤、廣告同步、帳號頻道與業務主檔。改追蹤 ID、排程或頻道歸屬都在這一區。</p>
+            <ul class="domain-list">
+              <li>分析工具連接</li><li>廣告數據同步</li><li>頻道設定</li><li>項目類型</li>
+            </ul>
+            <div class="domain-foot">
+              <span class="who"><svg class="icon"><use href="./icons.svg#i-check"/></svg>團隊可見</span>
+              <span class="domain-go">進入領域<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+          </a>
+
+          <a class="card domain" href="#" style="--tool-glow:rgba(124,92,252,.16)">
+            <div class="tool-top">
+              <span class="domain-icon tint-violet"><svg class="icon"><use href="./icons.svg#i-users"/></svg></span>
+              <span class="count-pill">6 項設定</span>
+            </div>
+            <h3>組織與權限</h3>
+            <p>員工資料、登入帳號、角色授權與公司品牌主檔；新增成員或排查權限時只查這一區。</p>
+            <ul class="domain-list">
+              <li>員工列表</li><li>用戶管理</li><li>角色權限</li><li>權限矩陣</li>
+            </ul>
+            <div class="domain-foot">
+              <span class="who"><svg class="icon"><use href="./icons.svg#i-shield"/></svg>管理員專屬</span>
+              <span class="domain-go">進入領域<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+          </a>
+
+          <a class="card domain" href="#" style="--tool-glow:rgba(217,145,25,.16)">
+            <div class="tool-top">
+              <span class="domain-icon tint-amber"><svg class="icon"><use href="./icons.svg#i-clock"/></svg></span>
+              <span class="count-pill">5 項設定</span>
+            </div>
+            <h3>自動化與通知</h3>
+            <p>排程任務、通知規則、第三方憑證與發信服務；系統自己該做的事都在這裡設定。</p>
+            <ul class="domain-list">
+              <li>定時任務中心</li><li>整合連接與憑證</li><li>通知規則中心</li><li>電郵連接</li>
+            </ul>
+            <div class="domain-foot">
+              <span class="who"><svg class="icon"><use href="./icons.svg#i-shield"/></svg>管理員專屬</span>
+              <span class="domain-go">進入領域<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+          </a>
+
+          <a class="card domain" href="#" style="--tool-glow:rgba(16,163,127,.16)">
+            <div class="tool-top">
+              <span class="domain-icon tint-emerald"><svg class="icon"><use href="./icons.svg#i-card"/></svg></span>
+              <span class="count-pill">4 項設定</span>
+            </div>
+            <h3>商務與財務</h3>
+            <p>報價範本、合約條款、付款卡與系統下拉字典；對外文件長什麼樣由這四頁決定。</p>
+            <ul class="domain-list">
+              <li>客戶報價設定</li><li>條款及細則管理</li><li>信用卡管理</li><li>選項設定</li>
+            </ul>
+            <div class="domain-foot">
+              <span class="who"><svg class="icon"><use href="./icons.svg#i-shield"/></svg>管理員專屬</span>
+              <span class="domain-go">進入領域<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+          </a>
+
+          <a class="card domain" href="#" style="--tool-glow:rgba(224,71,111,.16)">
+            <div class="tool-top">
+              <span class="domain-icon tint-rose"><svg class="icon"><use href="./icons.svg#i-activity"/></svg></span>
+              <span class="count-pill">6 項設定</span>
+            </div>
+            <h3>系統監控與開發</h3>
+            <p>登入稽核、Bug 反饋、AI Token 成本與 PRD 文件庫；系統本身的帳與紀錄集中在此。</p>
+            <ul class="domain-list">
+              <li>登入紀錄</li><li>意見反饋</li><li>AI 用量統計</li><li>PRD 功能描述</li>
+            </ul>
+            <div class="domain-foot">
+              <span class="who"><svg class="icon"><use href="./icons.svg#i-shield"/></svg>管理員專屬</span>
+              <span class="domain-go">進入領域<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+          </a>
+
+          <a class="card" href="#" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;padding:20px;border-style:dashed;background:rgba(255,255,255,.5)">
+            <span class="domain-icon tint-teal"><svg class="icon"><use href="./icons.svg#i-search"/></svg></span>
+            <b style="font-size:13px;color:var(--ink-soft)">記不住放在哪一區？</b>
+            <span style="font-size:11.4px;line-height:1.55;color:var(--muted-2);max-width:210px">直接搜尋 33 項設定，命中後顯示所屬領域與權限，不用逐區翻。</span>
+            <span style="font-size:10.4px;font-weight:700;color:var(--teal-700);margin-top:2px">按 ⌘K 開始搜尋</span>
+          </a>
+
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <div>
+            <h2><span class="section-index">02</span>快捷入口與系統狀態<span class="section-count">8</span></h2>
+            <p>日常最常被點開的四頁，加上需要盯的四條系統狀態。</p>
+          </div>
+        </div>
+
+        <div class="duo">
+          <div class="card" style="padding:14px 16px">
+            <div class="panel-head" style="padding:0 0 6px;border-bottom:0">
+              <h3 style="margin:0;font-size:12.6px;font-weight:700">常用捷徑</h3>
+              <span class="hint" style="font-size:10.2px;color:var(--muted-2)">依最近 30 天開啟次數排序</span>
+            </div>
+            <div class="quick-row">
+              <span class="qi tint-violet"><svg class="icon"><use href="./icons.svg#i-shield"/></svg></span>
+              <div><b>權限矩陣</b><small>全站角色 × 頁面權限總表，改授權從這裡看</small></div>
+              <span class="go"><svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+            <div class="quick-row">
+              <span class="qi tint-blue"><svg class="icon"><use href="./icons.svg#i-plug"/></svg></span>
+              <div><b>分析工具連接</b><small>GA4 / GSC / Google Ads / Meta 連線與帳戶識別碼</small></div>
+              <span class="go"><svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+            <div class="quick-row">
+              <span class="qi tint-amber"><svg class="icon"><use href="./icons.svg#i-clock"/></svg></span>
+              <div><b>定時任務中心</b><small>每日同步排程、最近一次執行結果與失敗重跑</small></div>
+              <span class="go"><svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+            <div class="quick-row">
+              <span class="qi tint-rose"><svg class="icon"><use href="./icons.svg#i-spark"/></svg></span>
+              <div><b>AI 用量統計</b><small>本月 Token 消耗、各工具呼叫次數與成本</small></div>
+              <span class="go"><svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+          </div>
+
+          <div class="card" style="padding:14px 16px">
+            <div class="panel-head" style="padding:0 0 6px;border-bottom:0">
+              <h3 style="margin:0;font-size:12.6px;font-weight:700">系統狀態</h3>
+              <span class="hint" style="font-size:10.2px;color:var(--muted-2)">最後檢查 2 分鐘前</span>
+            </div>
+            <div class="state-row">
+              <span class="state-dot ok"></span>
+              <div><b>廣告數據同步</b> 今日增量已完成</div>
+              <span class="t">03:00</span>
+            </div>
+            <div class="state-row">
+              <span class="state-dot ok"></span>
+              <div><b>平台連接</b> 4 / 4 正常回傳</div>
+              <span class="t">08:00</span>
+            </div>
+            <div class="state-row">
+              <span class="state-dot warn"></span>
+              <div><b>電郵連接</b> SMTP 驗證待更新</div>
+              <span class="t">昨天</span>
+            </div>
+            <div class="state-row">
+              <span class="state-dot warn"></span>
+              <div><b>權限矩陣</b> 3 個角色有頁面未指派</div>
+              <span class="t">3 天前</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+</body>
+</html>

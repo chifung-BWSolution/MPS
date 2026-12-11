@@ -1,4 +1,4 @@
-import { Building2, Link2, Loader2, ScanSearch } from 'lucide-react';
+import { Building2, Compass, Link2, Loader2, ScanSearch } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -21,6 +21,8 @@ export interface PageAnalyzeFormProps {
   onAnalyze: () => void;
   analyzing: boolean;
   disabled?: boolean;
+  /** 不知道先改哪一頁時，從網址列旁打開「找全站缺漏頁面」抽屜。 */
+  onOpenInventory?: () => void;
 }
 
 export function PageAnalyzeForm({
@@ -33,6 +35,7 @@ export function PageAnalyzeForm({
   onAnalyze,
   analyzing,
   disabled = false,
+  onOpenInventory,
 }: PageAnalyzeFormProps) {
   const selected = sites.find((site) => site.id === siteId);
   const siteLabel = selected
@@ -40,7 +43,7 @@ export function PageAnalyzeForm({
     : '';
 
   return (
-    <div className="grid grid-cols-1 gap-2 md:grid-cols-[minmax(0,260px)_minmax(0,1fr)_auto]">
+    <div className="grid grid-cols-1 gap-2 md:grid-cols-[minmax(0,240px)_minmax(0,1fr)_auto_auto]">
       <div className="relative min-w-0">
         <Building2
           size={14}
@@ -76,14 +79,28 @@ export function PageAnalyzeForm({
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !analyzing && !disabled) onAnalyze();
           }}
-          placeholder={disabled ? 'ALT 助手已停用' : 'https://www.example.com/page 或 /page'}
+          placeholder={disabled ? 'ALT 助手已停用' : '貼上要檢查的網頁網址，例如 www.example.com/page'}
           className="h-9 bg-white pl-9"
-          aria-label="頁面 URL"
+          aria-label="網頁網址"
           autoComplete="off"
           spellCheck={false}
           disabled={disabled}
         />
       </div>
+
+      {onOpenInventory ? (
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onOpenInventory}
+          disabled={disabled}
+          className="h-9 gap-1.5 bg-white px-3 text-[12px]"
+          title="載入整站 sitemap，找出缺最多 ALT 的頁面"
+        >
+          <Compass size={14} />
+          從全站找缺漏頁面
+        </Button>
+      ) : null}
 
       <Button
         type="button"
@@ -92,7 +109,7 @@ export function PageAnalyzeForm({
         className="h-9 gap-2 bg-[#0D9488] px-4 text-white hover:bg-[#0b8076]"
       >
         {analyzing ? <Loader2 size={15} className="animate-spin" /> : <ScanSearch size={15} />}
-        {disabled ? '已停用' : analyzing ? '分析中…' : '開始分析'}
+        {disabled ? '已停用' : analyzing ? '掃描中…' : '掃描圖片'}
       </Button>
     </div>
   );

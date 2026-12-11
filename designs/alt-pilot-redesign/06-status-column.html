@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1440" />
+    <meta name="dsh-design" content="web 1440x900" />
+    <title>狀態與操作欄重新設計 · ALT 助手</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <style>
+      body {
+        background: var(--bg);
+      }
+      .sheet {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: 26px 32px 40px;
+      }
+      .doc-title {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      .doc-sub {
+        margin: 6px 0 0;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+        margin-top: 20px;
+      }
+      .panel {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-card);
+        padding: 16px;
+      }
+      .panel-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      .tag-live {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--rose-ink);
+        background: var(--rose-bg);
+        border: 1px solid var(--rose-line);
+        border-radius: var(--radius-pill);
+        padding: 2px 8px;
+      }
+      .tag-new {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--emerald-ink);
+        background: var(--emerald-bg);
+        border: 1px solid var(--emerald-line);
+        border-radius: var(--radius-pill);
+        padding: 2px 8px;
+      }
+      .panel h2 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .col-248 {
+        width: 248px;
+        border: 1px dashed var(--line-2);
+        border-radius: var(--radius-sm);
+        padding: 10px 12px;
+        background: #fcfdff;
+      }
+      .sep-line {
+        height: 1px;
+        background: var(--line);
+        margin: 14px 0;
+      }
+      .row-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .old-link {
+        font-size: 12px;
+        color: var(--primary-ink);
+        text-decoration: underline;
+        text-underline-offset: 2px;
+        line-height: 1.3;
+      }
+      .icon-btn-32 {
+        display: grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        flex: none;
+        border: 1px solid var(--line-2);
+        border-radius: var(--radius-sm);
+        background: var(--surface);
+        color: var(--ink-2);
+      }
+      .btn-32 {
+        height: 32px;
+        font-size: 12px;
+        padding: 0 10px;
+      }
+      .op-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .op-row .btn-primary {
+        flex: 1;
+        min-width: 0;
+      }
+      .gap-label {
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 6px;
+      }
+      .spec-grid {
+        display: grid;
+        grid-template-columns: 1.1fr 1fr 1fr 1.2fr;
+        gap: 0;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-sm);
+        overflow: hidden;
+        margin-top: 16px;
+        background: var(--surface);
+      }
+      .spec-grid > div {
+        padding: 10px 12px;
+        font-size: 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      .spec-grid > div:nth-child(-n + 4) {
+        background: var(--surface-2);
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+      .spec-grid > div:nth-last-child(-n + 4) {
+        border-bottom: 0;
+      }
+      .bubble {
+        position: absolute;
+        right: -6px;
+        top: -10px;
+        font-size: 10px;
+        color: var(--rose-ink);
+        background: var(--rose-bg);
+        border: 1px solid var(--rose-line);
+        border-radius: 999px;
+        padding: 1px 6px;
+        white-space: nowrap;
+      }
+      .rel {
+        position: relative;
+      }
+      .note {
+        margin-top: 18px;
+        font-size: 12px;
+        line-height: 1.7;
+        color: var(--muted);
+      }
+      .note b {
+        color: var(--ink-2);
+        font-weight: 600;
+      }
+      .menu-card {
+        margin-top: 10px;
+        width: 230px;
+        border: 1px solid var(--line-2);
+        border-radius: var(--radius-sm);
+        box-shadow: var(--shadow-pop);
+        background: var(--surface);
+        overflow: hidden;
+      }
+      .menu-card p {
+        margin: 0;
+        padding: 8px 12px;
+        font-size: 12px;
+        color: var(--ink-2);
+      }
+      .menu-card p + p {
+        border-top: 1px solid var(--line);
+      }
+      .menu-card p.hintline {
+        background: var(--surface-2);
+        color: var(--muted);
+        font-size: 11px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="sheet">
+      <h1 class="doc-title">狀態與操作欄 · 重新設計</h1>
+      <p class="doc-sub">
+        同一欄 248px，從「徽章＋按鈕＋文字連結」三行堆疊，改成「狀態一行、操作一行」，次要動作收進 ⋯ 選單。
+      </p>
+
+      <div class="cols">
+        <div class="panel">
+          <div class="panel-head">
+            <span class="tag-live">現狀</span>
+            <h2>三行堆疊，按鈕貼邊、文字連結常駐</h2>
+          </div>
+
+          <div class="col-248">
+            <div class="row-stack" style="gap: 4px">
+              <div class="rel">
+                <span class="bubble">徽章單獨一行</span>
+                <span class="badge is-review"><span class="dot"></span>待確認</span>
+              </div>
+              <div class="row-stack" style="gap: 6px">
+                <div class="rel" style="display: flex; gap: 6px">
+                  <span class="bubble" style="right: -2px; top: -14px">兩個按鈕貼在一起</span>
+                  <button class="btn btn-primary btn-32" style="width: 76px">確認採用</button>
+                  <button class="btn btn-outline btn-32" style="width: 76px">重新生成</button>
+                </div>
+                <span class="old-link">標記為純排版裝飾圖（留空）</span>
+              </div>
+            </div>
+          </div>
+
+          <p class="gap-label">三行、四件控件、總高約 92px；次要操作長期佔位。</p>
+
+          <div class="sep-line"></div>
+
+          <div class="col-248">
+            <div class="row-stack" style="gap: 4px">
+              <span class="badge is-ready"><span class="dot"></span>待更新</span>
+              <div style="display: flex; gap: 6px">
+                <button class="btn btn-outline btn-32" style="width: 76px">取消確認</button>
+                <button class="btn btn-outline btn-32" style="width: 76px">重新生成</button>
+              </div>
+              <span class="old-link">取消純裝飾標記</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <span class="tag-new">建議</span>
+            <h2>兩行：狀態 → 主操作＋兩個圖示鈕</h2>
+          </div>
+
+          <div class="col-248">
+            <div class="row-stack" style="gap: 4px">
+              <span class="badge is-review"><span class="dot"></span>待確認</span>
+              <div class="op-row">
+                <button class="btn btn-primary btn-32">確認採用</button>
+                <button class="icon-btn-32" title="重新生成">↻</button>
+                <button class="icon-btn-32" title="更多">⋯</button>
+              </div>
+            </div>
+          </div>
+
+          <p class="gap-label">
+            主按鈕吃掉剩餘寬度（約 148px），兩個圖示鈕固定 32×32，間距 6px；總高約 62px。
+          </p>
+
+          <div class="menu-card">
+            <p class="hintline">⋯ 選單</p>
+            <p>查看詳情</p>
+            <p>標記為純排版裝飾圖（留空）</p>
+          </div>
+
+          <div class="sep-line"></div>
+
+          <div class="col-248">
+            <div class="row-stack" style="gap: 4px">
+              <span class="badge is-ready"><span class="dot"></span>待更新</span>
+              <div class="op-row">
+                <button class="btn btn-outline btn-32">取消確認</button>
+                <button class="icon-btn-32" title="重新生成">↻</button>
+                <button class="icon-btn-32" title="更多">⋯</button>
+              </div>
+            </div>
+          </div>
+
+          <div style="height: 12px"></div>
+
+          <div class="col-248">
+            <div class="row-stack" style="gap: 4px">
+              <span class="badge"><span class="dot"></span>未生成</span>
+              <div class="op-row">
+                <button class="btn btn-primary btn-32" disabled style="opacity: 0.5">確認採用</button>
+                <button class="icon-btn-32" title="生成 ALT">↻</button>
+                <button class="icon-btn-32" title="更多">⋯</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="spec-grid">
+        <div>狀態</div>
+        <div>主按鈕</div>
+        <div>圖示鈕</div>
+        <div>⋯ 選單</div>
+
+        <div>待確認（可採用）</div>
+        <div>確認採用（實色）</div>
+        <div>重新生成 ALT</div>
+        <div>查看詳情 / 標記為純排版裝飾圖</div>
+
+        <div>待更新（已確認）</div>
+        <div>取消確認（描邊）</div>
+        <div>重新生成 ALT</div>
+        <div>查看詳情 / 取消純裝飾標記</div>
+
+        <div>未生成／生成失敗</div>
+        <div>確認採用（停用）</div>
+        <div>生成 ALT</div>
+        <div>查看詳情</div>
+
+        <div>純排版裝飾圖</div>
+        <div>確認採用（停用）</div>
+        <div>重新生成 ALT</div>
+        <div>查看詳情 / 取消純裝飾標記</div>
+      </div>
+
+      <p class="note">
+        <b>尺寸：</b>欄寬 248px（不變）｜按鈕高 32px｜圖示鈕 32×32｜元素間距 6px｜狀態列與操作列間距 8px。<br />
+        <b>收進選單的兩個動作：</b>「查看詳情」（等同點縮圖）與「標記為純排版裝飾圖」— 後者原本是常駐文字連結，佔一行高度且幾乎不用。<br />
+        <b>保留在檯面的：</b>確認採用／取消確認（每張都要按）、重新生成（高頻）。<br />
+        <b>窄螢幕：</b>欄寬低於 220px 時，圖示鈕換到下一行，主按鈕仍佔滿第一行。
+      </p>
+    </div>
+  </body>
+</html>

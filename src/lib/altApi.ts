@@ -584,6 +584,8 @@ export async function updateAltSuggestion(
     | 'uncertainties'
     | 'issues'
     | 'risk'
+    | 'decorative'
+    | 'decorative_reason'
   >,
 ): Promise<AltSuggestionRow> {
   const { data, error } = await supabase

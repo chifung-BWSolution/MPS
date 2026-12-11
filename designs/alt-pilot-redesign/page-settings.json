@@ -1,0 +1,47 @@
+{
+  "screens": {
+    "01-editor-empty.html": {
+      "original": {
+        "kind": "web",
+        "size": "1440x900"
+      }
+    },
+    "02-editor-result.html": {
+      "original": {
+        "kind": "web",
+        "size": "1440x900"
+      }
+    },
+    "03-sitemap-drawer.html": {
+      "original": {
+        "kind": "web",
+        "size": "1440x900"
+      }
+    },
+    "04-publish-confirm.html": {
+      "original": {
+        "kind": "web",
+        "size": "1440x900"
+      }
+    },
+    "05-settings.html": {
+      "original": {
+        "kind": "web",
+        "size": "1440x900"
+      }
+    },
+    "07-tools-center-overview.html": {
+      "original": {
+        "kind": "web",
+        "size": "1440x900"
+      }
+    },
+    "06-status-column.html": {
+      "original": {
+        "kind": "web",
+        "size": "1440x900"
+      }
+    }
+  },
+  "format": "dsh-design-studio/page-settings@1"
+}

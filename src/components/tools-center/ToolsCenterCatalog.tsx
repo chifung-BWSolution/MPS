@@ -3,77 +3,53 @@ import {
   ArrowRight,
   ChevronDown,
   Clock,
-  Flame,
-  Layers,
   Search,
   SlidersHorizontal,
   Sparkles,
-  Wrench,
   X,
 } from 'lucide-react';
 import { AppLink } from '@/components/AppLink';
-import { mainMenuItems, useApp } from '@/context/AppContext';
+import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings } from '@/lib/permissions';
 import { PageHero, SectionHeader as ModernSectionHeader } from '@/components/layout/modern/PageHero';
 import {
   TOOLS_CENTER_CATEGORIES,
-  TOOLS_CENTER_TOOL_IDS_BY_CATEGORY,
   type ToolsCenterCategory,
   type ToolsCenterCategoryId,
 } from '@/lib/toolsCenterCatalog';
 import {
-  getToolMeta,
-  type ToolsCenterToolMeta,
-  type ToolsCenterToolStatus,
-} from './toolsCenterCatalogMeta';
+  TOOLS_CENTER_SORT_OPTIONS,
+  TOOLS_CENTER_SORT_THRESHOLD,
+  TOOLS_CENTER_STATUS_OPTIONS,
+  countByStatus,
+  filterTools,
+  isFilterActive,
+  normalizeQuery,
+  type ToolsCenterFilterState,
+  type ToolsCenterSort,
+  type ToolsCenterStatusFilter,
+} from '@/lib/toolsCenterFilters';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import type { ToolsCenterLifecycleStatus } from './toolsCenterCatalogMeta';
+import {
+  findCategoryView,
+  summarizeCatalog,
+  useToolsCenterCatalog,
+  type CatalogTool,
+} from './toolsCenterView';
 
-type StatusFilter = 'all' | ToolsCenterToolStatus;
-
-interface CatalogTool {
-  id: string;
-  label: string;
-  meta: ToolsCenterToolMeta;
-}
-
-interface CatalogCategory {
-  category: ToolsCenterCategory;
-  tools: CatalogTool[];
-}
-
-const TOOLS_CENTER_SUBMENU_BY_ID = new Map(
-  (mainMenuItems.find((menu) => menu.id === 'tools-center')?.subMenus ?? []).map((item) => [
-    item.id,
-    item,
-  ]),
-);
-
-const STATUS_LABELS: Record<StatusFilter, string> = {
-  all: '全部狀態',
-  new: '新上架',
-  ai: 'AI 工具',
-  demo: 'Demo',
-  live: '已上線',
-};
-
-const STATUS_STYLES: Record<ToolsCenterToolStatus, { label: string; className: string }> = {
-  new: { label: 'NEW', className: 'border-teal-200 bg-teal-50 text-teal-700' },
-  demo: { label: 'DEMO', className: 'border-amber-200 bg-amber-50 text-amber-700' },
-  ai: { label: 'AI', className: 'border-blue-200 bg-blue-50 text-blue-700' },
+const STATUS_STYLES: Record<ToolsCenterLifecycleStatus, { label: string; className: string }> = {
+  new: { label: '新上架', className: 'border-teal-200 bg-teal-50 text-teal-700' },
+  demo: { label: 'Demo', className: 'border-amber-200 bg-amber-50 text-amber-700' },
   live: { label: '已上線', className: 'border-slate-200 bg-slate-50 text-slate-500' },
 };
 
-function StatusBadge({ status }: { status: ToolsCenterToolStatus }) {
-  const style = STATUS_STYLES[status];
-  return (
-    <span
-      className={`inline-flex h-[19px] shrink-0 items-center gap-1 rounded border px-1.5 text-[9.5px] font-medium leading-none ${style.className}`}
-    >
-      {status === 'live' && <span className="h-1 w-1 rounded-full bg-emerald-500" />}
-      {style.label}
-    </span>
-  );
-}
+const MODERN_STATUS_LABELS: Record<ToolsCenterLifecycleStatus, string> = {
+  live: '已上線',
+  new: 'NEW',
+  demo: 'DEMO',
+};
 
 /** 現代版卡片：品牌色漸層 icon tile、狀態 pill、虛線頁腳。 */
 const MODERN_TOOL_ACCENT: Record<string, { from: string; to: string; glow: string; shadow: string }> = {
@@ -90,12 +66,26 @@ const MODERN_TOOL_ACCENT: Record<string, { from: string; to: string; glow: strin
   'cantonese-vo-prompt': { from: '#fb7185', to: '#e11d48', glow: 'rgba(225,29,72,.16)', shadow: 'rgba(225,29,72,.3)' },
 };
 
-const MODERN_STATUS_LABELS: Record<ToolsCenterToolStatus, string> = {
-  live: '已上線',
-  new: 'NEW',
-  ai: 'AI',
-  demo: 'DEMO',
-};
+function StatusBadge({ status }: { status: ToolsCenterLifecycleStatus }) {
+  const style = STATUS_STYLES[status];
+  return (
+    <span
+      className={`inline-flex h-[19px] shrink-0 items-center gap-1 rounded border px-1.5 text-[9.5px] font-medium leading-none ${style.className}`}
+    >
+      {status === 'live' && <span className="h-1 w-1 rounded-full bg-emerald-500" />}
+      {style.label}
+    </span>
+  );
+}
+
+/** AI 是能力標記，不佔用生命週期狀態，所以卡片上可以同時出現兩種徽章。 */
+function AiBadge() {
+  return (
+    <span className="inline-flex h-[19px] shrink-0 items-center gap-1 rounded border border-blue-200 bg-blue-50 px-1.5 text-[9.5px] font-medium leading-none text-blue-700">
+      AI
+    </span>
+  );
+}
 
 function ModernToolCard({ tool }: { tool: CatalogTool }) {
   const meta = tool.meta;
@@ -127,7 +117,10 @@ function ModernToolCard({ tool }: { tool: CatalogTool }) {
         >
           <Icon size={21} strokeWidth={1.9} aria-hidden="true" />
         </span>
-        <span className={`m-tool-status ${meta.status}`}>{MODERN_STATUS_LABELS[meta.status]}</span>
+        <span className="m-tool-flags">
+          {meta.ai && <span className="m-tool-status ai">AI</span>}
+          <span className={`m-tool-status ${meta.status}`}>{MODERN_STATUS_LABELS[meta.status]}</span>
+        </span>
       </div>
       <h3>{tool.label}</h3>
       <div className="m-tool-sub">{meta.subtitle}</div>
@@ -164,7 +157,10 @@ function ToolCard({ tool }: { tool: CatalogTool }) {
           </h3>
           <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{meta.subtitle}</p>
         </div>
-        <StatusBadge status={meta.status} />
+        <div className="flex shrink-0 items-center gap-1">
+          {meta.ai && <AiBadge />}
+          <StatusBadge status={meta.status} />
+        </div>
       </div>
 
       <p className="mt-3.5 line-clamp-2 min-h-[41px] text-[12.5px] leading-[1.64] text-muted-foreground">
@@ -234,107 +230,133 @@ export function ToolsCenterCatalog({ categoryId }: { categoryId?: ToolsCenterCat
   const { layoutTheme } = useApp();
   const isModern = layoutTheme === 'modern';
   const canSeeAdmin = canAccessSettings(systemUser?.role);
-  const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
 
-  // 切換分類時不把上一個分類的關鍵字帶過去，避免一進去就空白。
+  const catalog = useToolsCenterCatalog(canSeeAdmin);
+  const summary = useMemo(() => summarizeCatalog(catalog), [catalog]);
+
+  const [queryInput, setQueryInput] = useState('');
+  const [statusFilter, setStatusFilter] = useState<ToolsCenterStatusFilter>('all');
+  const [aiOnly, setAiOnly] = useState(false);
+  const [sort, setSort] = useState<ToolsCenterSort>('default');
+  const debouncedQuery = useDebouncedValue(queryInput, 200);
+
+  // 切換場景時保留「狀態」與「AI」條件（設計書 §6.2），只清掉上一個場景的關鍵字，
+  // 避免一進去就被上一個場景的搜尋結果卡成空清單。
   useEffect(() => {
-    setQuery('');
-    setStatusFilter('all');
+    setQueryInput('');
   }, [categoryId]);
-
-  const catalog = useMemo<CatalogCategory[]>(() => {
-    return TOOLS_CENTER_CATEGORIES.map((category) => {
-      const tools = TOOLS_CENTER_TOOL_IDS_BY_CATEGORY[category.id]
-        .map((toolId) => {
-          const subMenu = TOOLS_CENTER_SUBMENU_BY_ID.get(toolId);
-          if (!subMenu || subMenu.retired) return null;
-          if (subMenu.adminOnly && !canSeeAdmin) return null;
-          return {
-            id: toolId,
-            label: subMenu.label,
-            meta: getToolMeta(toolId),
-          } satisfies CatalogTool;
-        })
-        .filter((tool): tool is CatalogTool => Boolean(tool));
-      return { category, tools };
-    });
-  }, [canSeeAdmin]);
 
   const activeCategory = categoryId
     ? TOOLS_CENTER_CATEGORIES.find((category) => category.id === categoryId)
     : undefined;
-  const activeData = activeCategory
-    ? catalog.find((item) => item.category.id === activeCategory.id)
-    : undefined;
+  const activeData = findCategoryView(catalog, categoryId);
+  const scopedCategories = activeData ? [activeData] : catalog;
+  const scopedTools = scopedCategories.flatMap((item) => item.tools);
 
-  const allVisibleTools = catalog.flatMap((item) => item.tools);
-  const totalTools = allVisibleTools.length;
-  const newCount = allVisibleTools.filter((tool) => tool.meta.status === 'new').length;
-  const visibleCategoryCount = catalog.filter((item) => item.tools.length > 0).length;
-  const scopedTools = activeData?.tools ?? allVisibleTools;
-  const aiCount = scopedTools.filter((tool) => tool.meta.status === 'ai').length;
-  const scopedNewCount = scopedTools.filter((tool) => tool.meta.status === 'new').length;
+  const filters: ToolsCenterFilterState = {
+    query: normalizeQuery(debouncedQuery),
+    status: statusFilter,
+    aiOnly,
+  };
+  const statusCounts = countByStatus(scopedTools);
+  const aiCount = scopedTools.filter((tool) => tool.meta.ai).length;
 
-  const categoryMeta = activeData
-    ? [
-        `${activeData.tools.length} 個工具`,
-        activeData.tools.some((tool) => tool.meta.status === 'new')
-          ? `${activeData.tools.filter((tool) => tool.meta.status === 'new').length} 個新上架`
-          : null,
-        activeData.tools.some((tool) => tool.meta.status === 'ai')
-          ? `${activeData.tools.filter((tool) => tool.meta.status === 'ai').length} 個 AI 工具`
-          : null,
-        activeData.tools.some((tool) => tool.meta.status === 'demo')
-          ? `${activeData.tools.filter((tool) => tool.meta.status === 'demo').length} 個 Demo`
-          : null,
-        activeData.tools.every((tool) => tool.meta.status === 'live')
-          ? `${activeData.tools.length} 個已上線`
-          : null,
-      ].filter((item): item is string => Boolean(item)).slice(0, 3)
-    : [
-        `${visibleCategoryCount} 個分類`,
-        `${totalTools} 個工具`,
-        `${newCount} 個新上架`,
-      ];
+  const filteredCategories = scopedCategories
+    .map(({ category, tools }) => ({
+      category,
+      tools: filterTools(tools, filters, sort, `${category.label} ${category.description}`),
+    }))
+    .filter((item) => item.tools.length > 0);
+  const resultCount = filteredCategories.reduce((count, item) => count + item.tools.length, 0);
 
-  const normalizedQuery = query.trim().toLowerCase();
-  const filteredCategories = useMemo(() => {
-    const scoped = activeCategory
-      ? catalog.filter((item) => item.category.id === activeCategory.id)
-      : catalog;
+  const hasFilters = isFilterActive({
+    query: normalizeQuery(queryInput),
+    status: statusFilter,
+    aiOnly,
+  });
+  const showSort = scopedTools.length > TOOLS_CENTER_SORT_THRESHOLD;
 
-    return scoped
-      .map(({ category, tools }) => {
-        const matchingTools = tools.filter((tool) => {
-          if (statusFilter !== 'all' && tool.meta.status !== statusFilter) return false;
-          if (!normalizedQuery) return true;
-          return [tool.label, tool.meta.subtitle, tool.meta.description, category.label, category.description]
-            .join(' ')
-            .toLowerCase()
-            .includes(normalizedQuery);
-        });
-        return { category, tools: matchingTools };
-      })
-      .filter((item) => item.tools.length > 0);
-  }, [activeCategory, catalog, normalizedQuery, statusFilter]);
-
-  const hasFilters = Boolean(normalizedQuery) || statusFilter !== 'all';
   const resetFilters = () => {
-    setQuery('');
+    setQueryInput('');
     setStatusFilter('all');
+    setAiOnly(false);
+    setSort('default');
   };
 
   const title = activeCategory ? activeCategory.label : '工具中心';
   const subtitle = activeCategory
     ? activeCategory.description
-    : '由選題、製作到交付，在同一個工作台完成。';
+    : '集中管理各業務場景的內部效率工具與 AI 應用。';
   const searchPlaceholder = activeCategory
     ? `搜尋${activeCategory.label}工具…`
-    : '搜尋工具、用途或關鍵字…';
+    : '搜尋工具名稱或功能…';
+
+  const sortControl = showSort ? (
+    <select
+      value={sort}
+      onChange={(event) => setSort(event.target.value as ToolsCenterSort)}
+      aria-label="排序工具"
+      className={
+        isModern
+          ? 'm-filter-select'
+          : 'h-[34px] appearance-none rounded-md border border-[rgba(13,26,45,0.14)] bg-white px-2.5 text-[12px] text-[#0d1a2d] outline-none hover:border-teal-200 focus:border-teal-400 focus:ring-2 focus:ring-teal-400/20'
+      }
+    >
+      {TOOLS_CENTER_SORT_OPTIONS.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  ) : null;
+
+  const emptyState = (
+    <div
+      role="status"
+      className={
+        isModern
+          ? 'm-empty'
+          : 'flex flex-col items-center justify-center rounded-lg border border-dashed border-[rgba(13,26,45,0.16)] bg-white/60 px-6 py-14 text-center'
+      }
+    >
+      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#eef4f8] text-[#4f6a7e]">
+        <Search size={18} />
+      </div>
+      <p className="mt-3 text-[13px] font-semibold text-[#0d1a2d]">找不到符合目前篩選條件的工具</p>
+      <p className="mt-1 text-[12px] text-muted-foreground">
+        你可以嘗試切換其他狀態，或清除目前的篩選條件。
+      </p>
+      <div className={isModern ? 'm-empty-actions' : 'mt-4 flex flex-wrap justify-center gap-2'}>
+        <button
+          type="button"
+          onClick={resetFilters}
+          className={
+            isModern
+              ? 'm-btn m-btn-primary'
+              : 'inline-flex h-8 items-center justify-center rounded-md bg-teal-600 px-3 text-[12px] font-medium text-white transition-colors hover:bg-teal-700'
+          }
+        >
+          清除所有篩選
+        </button>
+        {activeCategory && (
+          <AppLink
+            module="tools-center"
+            subModule="home"
+            className={
+              isModern
+                ? 'm-btn m-btn-ghost'
+                : 'inline-flex h-8 items-center justify-center rounded-md border border-border bg-white px-3 text-[12px] font-medium text-[#0d1a2d]/80 transition-colors hover:bg-muted'
+            }
+          >
+            查看全部工具
+          </AppLink>
+        )}
+      </div>
+    </div>
+  );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {isModern ? (
         <>
           <PageHero
@@ -343,199 +365,218 @@ export function ToolsCenterCatalog({ categoryId }: { categoryId?: ToolsCenterCat
             badge={
               activeCategory
                 ? `${scopedTools.length} 個工具`
-                : `${scopedTools.length} 個工具 · ${visibleCategoryCount} 個工作場景`
+                : `${summary.total} 個工具 · ${summary.categoryCount} 個工作場景`
             }
             description={subtitle}
-            search={{
-              value: query,
-              onChange: setQuery,
-              placeholder: searchPlaceholder,
-              ariaLabel: '搜尋工具',
-            }}
-            stats={[
-              {
-                label: '可用工具',
-                icon: <Wrench aria-hidden="true" />,
-                value: scopedTools.length,
-                unit: '個',
-                foot: <span>橫跨 {visibleCategoryCount} 個工作場景</span>,
-              },
-              {
-                label: '工具分類',
-                icon: <Layers aria-hidden="true" />,
-                value: visibleCategoryCount,
-                unit: '個',
-                foot: <span>扁平兩層，沒有第三層</span>,
-              },
-              {
-                label: 'AI 工具',
-                icon: <Sparkles aria-hidden="true" />,
-                value: aiCount,
-                unit: '個',
-                foot: <span>由目錄標記</span>,
-              },
-              {
-                label: '新上架',
-                icon: <Flame aria-hidden="true" />,
-                value: scopedNewCount,
-                unit: '個',
-                foot: <span>狀態為 NEW</span>,
-              },
-            ]}
           />
-          <div className="m-chips" role="group" aria-label="篩選工具狀態">
-            {(Object.keys(STATUS_LABELS) as StatusFilter[]).map((status) => (
+
+          <div className="m-filterbar">
+            <div className="m-filterbar-group">
+              <div className="m-chips" role="group" aria-label="篩選工具狀態">
+                {TOOLS_CENTER_STATUS_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className="m-chip"
+                    aria-pressed={statusFilter === option.value}
+                    onClick={() => setStatusFilter(option.value)}
+                  >
+                    {option.label}
+                    <span className="m-chip-count">{statusCounts[option.value]}</span>
+                  </button>
+                ))}
+              </div>
+              <span className="m-filterbar-divider" aria-hidden="true" />
               <button
-                key={status}
                 type="button"
-                className="m-chip"
-                aria-pressed={statusFilter === status}
-                onClick={() => setStatusFilter(status)}
+                className="m-chip m-chip-ai"
+                aria-pressed={aiOnly}
+                onClick={() => setAiOnly((value) => !value)}
               >
-                {STATUS_LABELS[status]}
+                <Sparkles aria-hidden="true" />
+                AI 工具
+                <span className="m-chip-count">{aiCount}</span>
               </button>
-            ))}
+            </div>
+
+            <div className="m-filterbar-side">
+              <div className="m-filter-search">
+                <Search aria-hidden="true" />
+                <input
+                  type="search"
+                  value={queryInput}
+                  onChange={(event) => setQueryInput(event.target.value)}
+                  placeholder={searchPlaceholder}
+                  aria-label="搜尋工具"
+                />
+                {queryInput && (
+                  <button
+                    type="button"
+                    onClick={() => setQueryInput('')}
+                    aria-label="清除搜尋"
+                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-[#0d1a2d]"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+              {sortControl}
+              {hasFilters && (
+                <button type="button" className="m-filter-reset" onClick={resetFilters}>
+                  重設篩選
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="m-result-line" role="status" aria-live="polite">
+            顯示 <strong>{resultCount}</strong> 個工具
+            {hasFilters && <span>（場景共 {scopedTools.length} 個）</span>}
           </div>
         </>
       ) : (
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
-            <p className="mt-1 text-[14px] text-muted-foreground">{subtitle}</p>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-              {categoryMeta.map((item, index) => (
-                <span key={`${item}-${index}`} className="inline-flex items-center gap-2">
-                  {index > 0 && <span className="h-2.5 w-px bg-border" />}
-                  <span>{item}</span>
-                </span>
-              ))}
+        <>
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
+              <p className="mt-1 text-[14px] text-muted-foreground">{subtitle}</p>
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                {activeCategory ? (
+                  <span>{scopedTools.length} 個工具</span>
+                ) : (
+                  <>
+                    <span>{summary.categoryCount} 個分類</span>
+                    <span className="h-2.5 w-px bg-border" />
+                    <span>{summary.total} 個工具</span>
+                    <span className="h-2.5 w-px bg-border" />
+                    <span>{summary.newCount} 個新上架</span>
+                  </>
+                )}
+              </div>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2 lg:pt-3">
-            <label className="flex h-[34px] w-full items-center gap-2 rounded-md border border-[rgba(13,26,45,0.14)] bg-white px-2.5 transition-colors focus-within:border-teal-400 focus-within:ring-2 focus-within:ring-teal-400/20 sm:w-[286px]">
-              <Search size={14} className="shrink-0 text-muted-foreground" />
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                type="text"
-                aria-label="搜尋工具"
-                placeholder={searchPlaceholder}
-                className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] text-[#0d1a2d] outline-none placeholder:text-muted-foreground"
-              />
-              {query && (
+            <div className="flex flex-wrap items-center gap-2 lg:pt-3">
+              <label className="flex h-[34px] w-full items-center gap-2 rounded-md border border-[rgba(13,26,45,0.14)] bg-white px-2.5 transition-colors focus-within:border-teal-400 focus-within:ring-2 focus-within:ring-teal-400/20 sm:w-[286px]">
+                <Search size={14} className="shrink-0 text-muted-foreground" />
+                <input
+                  value={queryInput}
+                  onChange={(event) => setQueryInput(event.target.value)}
+                  type="text"
+                  aria-label="搜尋工具"
+                  placeholder={searchPlaceholder}
+                  className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] text-[#0d1a2d] outline-none placeholder:text-muted-foreground"
+                />
+                {queryInput && (
+                  <button
+                    type="button"
+                    onClick={() => setQueryInput('')}
+                    aria-label="清除搜尋"
+                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-[#0d1a2d]"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </label>
+
+              <div className="relative shrink-0">
+                <SlidersHorizontal
+                  size={13}
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                />
+                <select
+                  value={statusFilter}
+                  onChange={(event) => setStatusFilter(event.target.value as ToolsCenterStatusFilter)}
+                  aria-label="篩選工具狀態"
+                  className="h-[34px] appearance-none rounded-md border border-[rgba(13,26,45,0.14)] bg-white pl-8 pr-8 text-[12px] text-[#0d1a2d] outline-none transition-colors hover:border-teal-200 focus:border-teal-400 focus:ring-2 focus:ring-teal-400/20"
+                >
+                  {TOOLS_CENTER_STATUS_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  size={12}
+                  className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                />
+              </div>
+
+              <label className="inline-flex h-[34px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-[rgba(13,26,45,0.14)] bg-white px-2.5 text-[12px] text-[#0d1a2d]">
+                <input
+                  type="checkbox"
+                  checked={aiOnly}
+                  onChange={(event) => setAiOnly(event.target.checked)}
+                  className="h-3.5 w-3.5 accent-teal-600"
+                />
+                AI 工具
+              </label>
+
+              {sortControl}
+
+              {hasFilters && (
                 <button
                   type="button"
-                  onClick={() => setQuery('')}
-                  aria-label="清除搜尋"
-                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-[#0d1a2d]"
+                  onClick={resetFilters}
+                  className="inline-flex h-[34px] shrink-0 items-center rounded-md px-2 text-[12px] font-medium text-teal-700 hover:bg-teal-50"
                 >
-                  <X size={12} />
+                  重設篩選
                 </button>
               )}
-            </label>
-
-            <div className="relative shrink-0">
-              <SlidersHorizontal
-                size={13}
-                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-              />
-              <select
-                value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-                aria-label="篩選工具狀態"
-                className="h-[34px] appearance-none rounded-md border border-[rgba(13,26,45,0.14)] bg-white pl-8 pr-8 text-[12px] text-[#0d1a2d] outline-none transition-colors hover:border-teal-200 focus:border-teal-400 focus:ring-2 focus:ring-teal-400/20"
-              >
-                {(Object.keys(STATUS_LABELS) as StatusFilter[]).map((status) => (
-                  <option key={status} value={status}>
-                    {STATUS_LABELS[status]}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                size={12}
-                className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-              />
             </div>
           </div>
-        </div>
+
+          <div className="text-[12px] text-muted-foreground">
+            顯示 {resultCount} 個工具
+            {hasFilters && `（場景共 ${scopedTools.length} 個）`}
+          </div>
+        </>
       )}
 
       <div className="space-y-7">
-        {filteredCategories.length > 0 ? (
-          filteredCategories.map(({ category, tools }) => (
-            <section key={category.id} aria-labelledby={`tools-section-${category.id}`}>
-              {isModern ? (
-                <ModernSectionHeader
-                  index={String(
-                    TOOLS_CENTER_CATEGORIES.findIndex((item) => item.id === category.id) + 1,
-                  ).padStart(2, '0')}
-                  title={activeCategory ? '全部工具' : category.label}
-                  count={tools.length}
-                  description={
-                    activeCategory
-                      ? '此分類下的所有工具；點擊卡片即可開啟。'
-                      : category.description
-                  }
-                  dotClassName={category.dotClass}
-                  action={
-                    !activeCategory ? (
-                      <AppLink module="tools-center" subModule={category.id} className="m-link">
-                        查看全部
-                        <ArrowRight aria-hidden="true" />
-                      </AppLink>
-                    ) : undefined
-                  }
-                />
-              ) : (
-                <SectionHeader
-                  category={category}
-                  count={tools.length}
-                  activeCategory={Boolean(activeCategory)}
-                />
-              )}
-              <div className={isModern ? 'm-grid m-grid-3' : 'grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3'}>
-                {tools.map((tool) =>
-                  isModern ? (
-                    <ModernToolCard key={tool.id} tool={tool} />
-                  ) : (
-                    <ToolCard key={tool.id} tool={tool} />
-                  ),
+        {filteredCategories.length > 0
+          ? filteredCategories.map(({ category, tools }) => (
+              <section key={category.id} aria-labelledby={`tools-section-${category.id}`}>
+                {isModern ? (
+                  <ModernSectionHeader
+                    index={String(
+                      TOOLS_CENTER_CATEGORIES.findIndex((item) => item.id === category.id) + 1,
+                    ).padStart(2, '0')}
+                    title={activeCategory ? '全部工具' : category.label}
+                    count={tools.length}
+                    description={
+                      activeCategory
+                        ? '此分類下的所有工具；點擊卡片即可開啟。'
+                        : category.description
+                    }
+                    dotClassName={category.dotClass}
+                    action={
+                      !activeCategory ? (
+                        <AppLink module="tools-center" subModule={category.id} className="m-link">
+                          查看全部
+                          <ArrowRight aria-hidden="true" />
+                        </AppLink>
+                      ) : undefined
+                    }
+                  />
+                ) : (
+                  <SectionHeader
+                    category={category}
+                    count={tools.length}
+                    activeCategory={Boolean(activeCategory)}
+                  />
                 )}
-              </div>
-            </section>
-          ))
-        ) : (
-          <div
-            role="status"
-            className={
-              isModern
-                ? 'm-empty'
-                : 'flex flex-col items-center justify-center rounded-lg border border-dashed border-[rgba(13,26,45,0.16)] bg-white/60 px-6 py-14 text-center'
-            }
-          >
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
-              <Search size={18} />
-            </div>
-            <p className="mt-3 text-[13px] font-medium text-[#0d1a2d]">找不到符合條件的工具</p>
-            <p className="mt-1 text-[12px] text-muted-foreground">
-              試試其他關鍵字或切換篩選狀態。
-            </p>
-            {hasFilters && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className={
-                  isModern
-                    ? 'm-btn m-btn-primary mt-4'
-                    : 'mt-4 inline-flex h-8 items-center justify-center rounded-md bg-teal-600 px-3 text-[12px] font-medium text-white transition-colors hover:bg-teal-700'
-                }
-              >
-                清除搜尋與篩選
-              </button>
-            )}
-          </div>
-        )}
+                <div className={isModern ? 'm-grid m-grid-3' : 'grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3'}>
+                  {tools.map((tool) =>
+                    isModern ? (
+                      <ModernToolCard key={tool.id} tool={tool} />
+                    ) : (
+                      <ToolCard key={tool.id} tool={tool} />
+                    ),
+                  )}
+                </div>
+              </section>
+            ))
+          : emptyState}
       </div>
     </div>
   );

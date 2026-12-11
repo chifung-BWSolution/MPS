@@ -1,0 +1,409 @@
+/* =========================================================================
+   MPS · 「系統設定 / 工具中心」重構設計稿（designs/hub-redesign）
+   -------------------------------------------------------------------------
+   只補 modern.css 沒有的元件；顏色、圓角、陰影全部沿用同一組 token，
+   確保設計稿看起來跟正式站的現代版面是同一個產品。
+   ========================================================================= */
+
+/* ---------------------------------------------------------------- 側欄補充 */
+
+/* 最新上架的紅點：取代原本數量為 0 的狀態藥丸 */
+.snav .dot-new {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: #ef5a7a;
+  box-shadow: 0 0 0 3px rgba(239, 90, 122, 0.14);
+}
+
+/* 最近使用：比主要導航小一級，不搶視覺 */
+.snav-sub a {
+  min-height: 30px;
+  padding: 5px 10px 5px 12px;
+  font-size: 12.2px;
+  color: rgba(13, 26, 45, 0.62);
+}
+.snav-sub a .icon { width: 13px; height: 13px; }
+.snav-sub a .tool-mini {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  flex: none;
+}
+.snav-sub a .tool-mini .icon { width: 10px; height: 10px; color: #fff; }
+
+/* 建議新工具：虛線按鈕，貼在側欄底部 */
+.side-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 32px;
+  margin-bottom: 8px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.side-cta:hover { border-color: var(--teal-line); background: var(--teal-soft); color: var(--teal-700); }
+.side-cta .icon { width: 13px; height: 13px; }
+
+/* 收起選單 */
+.side-collapse {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  margin-bottom: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 11.5px;
+  color: var(--muted-2);
+  cursor: pointer;
+}
+.side-collapse:hover { background: #f4f8fb; color: var(--ink); }
+.side-collapse .icon { width: 13px; height: 13px; }
+
+/* ---------------------------------------------------------------- 頁面補充 */
+
+/* Hero 底部的說明列：把「這一頁解決什麼」寫在 KPI 帶上方 */
+.hero-meta {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 12px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.hero-meta span { display: inline-flex; align-items: center; gap: 5px; }
+.hero-meta .icon { width: 12px; height: 12px; color: var(--muted-2); }
+.hero-meta b { color: var(--ink-soft); font-weight: 600; }
+
+/* 領域入口卡（設置總覽） */
+.domain {
+  display: flex;
+  flex-direction: column;
+  min-height: 196px;
+  padding: 16px 17px 14px;
+}
+.domain .tool-top { margin-bottom: 0; }
+.domain-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+.domain-icon .icon { width: 19px; height: 19px; }
+.domain .count-pill {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  border-radius: 999px;
+  padding: 3px 8px;
+  color: var(--teal-700);
+  background: var(--teal-soft);
+  white-space: nowrap;
+}
+.domain h3 {
+  margin: 12px 0 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.domain p {
+  margin: 6px 0 0;
+  font-size: 11.9px;
+  line-height: 1.62;
+  color: var(--muted);
+  flex: none;
+}
+.domain-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.domain-list li {
+  font-size: 10.2px;
+  color: #4f6a7e;
+  background: var(--line-soft);
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+.domain-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 11px;
+  border-top: 1px dashed var(--line);
+}
+.domain-foot .who {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.2px;
+  color: var(--muted-2);
+}
+.domain-foot .who .icon { width: 11px; height: 11px; }
+.domain-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 9px;
+  background: #fff;
+  border: 1px solid var(--line-strong);
+  font-size: 11.4px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.domain-go .icon { width: 12px; height: 12px; }
+
+/* 設定卡：沿用工具卡骨架，只把「進入」改成明確的主按鈕 */
+.setting .type-tag {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  border-radius: 999px;
+  padding: 3px 7px;
+  color: #4c6a7d;
+  background: #eef4f8;
+  white-space: nowrap;
+}
+.setting .mgr-tag {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  border-radius: 999px;
+  padding: 3px 7px;
+  color: #9d3d5c;
+  background: #fde5ec;
+  white-space: nowrap;
+}
+.setting .scope-tag {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  border-radius: 999px;
+  padding: 3px 7px;
+  color: var(--teal-700);
+  background: var(--teal-soft);
+  white-space: nowrap;
+}
+.setting .tool-foot { align-items: center; }
+.setting .enter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid var(--line-strong);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.setting .enter .icon { width: 11px; height: 11px; }
+.card.setting:hover .enter { border-color: var(--teal-line); background: var(--teal-soft); color: var(--teal-700); }
+
+/* 工具卡右上角：AI + 狀態兩顆徽章並排 */
+.tool-flags { display: flex; align-items: center; gap: 4px; flex: none; }
+
+/* 收藏星標 */
+.fav {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--line-strong);
+  cursor: pointer;
+}
+.fav .icon { width: 13px; height: 13px; }
+.fav.on { color: #e0a412; background: #fdf6e3; }
+
+/* 結果列 */
+.result-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.result-line strong { font-size: 12.5px; color: var(--ink); }
+
+/* 兩欄面板：常用捷徑 / 系統狀態 */
+.duo { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; }
+
+.quick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 12.2px;
+  color: var(--ink-soft);
+}
+.quick-row:last-child { border-bottom: 0; }
+.quick-row .qi {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.quick-row .qi .icon { width: 14px; height: 14px; }
+.quick-row b { font-weight: 600; }
+.quick-row small { display: block; font-size: 10.2px; color: var(--muted-2); margin-top: 1px; }
+.quick-row .go { margin-left: auto; color: var(--muted-2); display: grid; place-items: center; }
+.quick-row .go .icon { width: 13px; height: 13px; }
+
+.state-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.state-row:last-child { border-bottom: 0; }
+.state-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-top: 5px;
+  flex: none;
+}
+.state-dot.ok { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.state-dot.warn { background: var(--amber); box-shadow: 0 0 0 3px #fdf6e3; }
+.state-row b { font-weight: 600; }
+.state-row .t { margin-left: auto; flex: none; font-size: 10px; color: var(--muted-2); }
+
+/* 種子提示（工具中心：搜尋命中時的說明） */
+.hint-strip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px dashed var(--line-strong);
+  background: rgba(255, 255, 255, 0.7);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.hint-strip .icon { width: 13px; height: 13px; color: var(--teal-700); }
+.hint-strip b { color: var(--ink-soft); }
+
+@media (max-width: 1180px) {
+  .duo { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------------------------------------------------------------- 藥丸 v2 */
+/* 藥丸是頁面的主分類切換，尺寸拉到跟按鈕同級（36px），選中態用實底 + 陰影
+   明確標出「現在看的是哪一類」，數量改成獨立小徽章，不再壓在文字裡。 */
+
+.chips {
+  gap: 9px;
+}
+
+.chip {
+  height: 38px;
+  padding: 0 16px;
+  gap: 7px;
+  border-radius: 999px;
+  border: 1px solid #d3dfe9;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  color: #4a6478;
+  box-shadow: 0 1px 2px rgba(13, 26, 45, 0.04);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease,
+    color 0.16s ease, background 0.16s ease;
+}
+.chip svg {
+  width: 15px;
+  height: 15px;
+  color: var(--chip-tone, #8aa2b4);
+  transition: color 0.16s ease;
+}
+.chip:hover {
+  border-color: #b9cddb;
+  background: #fbfdff;
+  color: var(--ink);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px -12px rgba(13, 26, 45, 0.55);
+}
+.chip[aria-pressed='true'] {
+  border-color: #0f766e;
+  background: linear-gradient(180deg, #12b3a3, #0d9488);
+  color: #fff;
+  transform: none;
+  box-shadow: 0 10px 22px -10px rgba(13, 148, 136, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.chip[aria-pressed='true'] svg { color: #ccfbf1; }
+
+.chip .count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #eef4f8;
+  color: #4f6a7e;
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 1;
+  font-variant-numeric: tabular-nums;
+}
+.chip[aria-pressed='true'] .count {
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
+}
+
+/* 側欄分組標題：0.14em 字距對中文太散，收窄到 0.06em，標題一長就明顯 */
+.sidebar-label {
+  letter-spacing: 0.06em;
+}
+/* 分組名右側補一句範圍說明，避免用「·」把兩種語義黏成一行長標題 */
+.sidebar-label--split {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sidebar-label--split span {
+  letter-spacing: 0;
+  font-weight: 600;
+  color: #a7b8c6;
+  white-space: nowrap;
+}
+

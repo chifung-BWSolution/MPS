@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -123,8 +123,8 @@ export interface AltBatchPageProps {
   onHistory: () => void;
   onOpenRun: (runId: string) => void;
   disabled: boolean;
-  /** 頁首右側最末的視圖切換，位置對齊熱點雷達的「立即抓取」 */
-  viewSwitch?: ReactNode;
+  /** 放在右側抽屜裡：改用抽屜標題尺寸，且不重複 sticky。 */
+  inDrawer?: boolean;
 }
 
 export function AltBatchPage({
@@ -137,7 +137,7 @@ export function AltBatchPage({
   onHistory,
   onOpenRun,
   disabled,
-  viewSwitch,
+  inDrawer = false,
 }: AltBatchPageProps) {
   const [sitemapUrl, setSitemapUrl] = useState('');
   const [candidates, setCandidates] = useState<string[]>([]);
@@ -229,7 +229,7 @@ export function AltBatchPage({
     setWarnings([]);
   };
 
-  // 跟單頁生成一樣：網址有上次的 run 就載那一次，否則載這個站點最近一輪分析。
+  // 跟主畫面一樣：網址有上次的 run 就載那一次，否則載這個站點最近一輪分析。
   useEffect(() => {
     if (disabled || busyRef.current) return;
     const hashIds = readBatchRunIdsFromHash();
@@ -435,7 +435,7 @@ export function AltBatchPage({
         decorative: item.result?.decorative || 0,
       }));
     if (rows.length === 0) {
-      toast.info('先分析至少一頁，才可匯出盤點報告');
+      toast.info('先分析至少一頁，才可匯出檢查報告');
       return;
     }
     downloadTextFile(
@@ -443,7 +443,7 @@ export function AltBatchPage({
       toBatchReportCsv(rows),
       'text/csv;charset=utf-8',
     );
-    toast.success(`已匯出 ${rows.length} 頁盤點報告`);
+    toast.success(`已匯出 ${rows.length} 頁檢查報告`);
   };
 
   const handleGenerateBatch = async () => {
@@ -463,7 +463,7 @@ export function AltBatchPage({
     }
 
     if (plan.length === 0) {
-      toast.info('目前沒有缺 ALT 的圖片可批次生成');
+      toast.info('目前沒有未寫 ALT 的圖片可批次生成');
       return;
     }
 
@@ -529,18 +529,37 @@ export function AltBatchPage({
   };
 
   return (
-    <div className="space-y-5 pb-10">
-      <div className="sticky top-[48px] z-30 -mx-6 mb-5 space-y-3 border-b border-[rgba(13,26,45,0.06)] bg-[#f5f8fc]/95 px-6 pb-3 pt-1 backdrop-blur-sm">
+    <div className={cn('space-y-4 pb-10', inDrawer && 'px-6 pb-8 pt-9')}>
+      <div
+        className={cn(
+          'space-y-3',
+          inDrawer
+            ? 'pb-1'
+            : 'sticky top-[48px] z-30 -mx-6 mb-5 border-b border-[rgba(13,26,45,0.06)] bg-[#f5f8fc]/95 px-6 pb-3 pt-1 backdrop-blur-sm',
+        )}
+      >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
               <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#0D9488]/10 text-[#0D9488]">
                 <Layers size={16} />
               </span>
-              <h1 className="text-[32px] font-bold leading-none tracking-tight">站點 ALT 盤點</h1>
+              <h1
+                className={cn(
+                  'font-bold tracking-tight',
+                  inDrawer ? 'text-[17px] leading-tight' : 'text-[32px] leading-none',
+                )}
+              >
+                找全站缺漏頁面
+              </h1>
             </div>
-            <p className="mt-1 text-[14px] text-muted-foreground">
-              一次分析多頁，先找出缺 ALT、重複與過長的圖片。
+            <p
+              className={cn(
+                'mt-1 text-muted-foreground',
+                inDrawer ? 'text-[12px] leading-relaxed' : 'text-[14px]',
+              )}
+            >
+              一次檢查多頁，先找出未寫 ALT、重複與過長的圖片；只讀圖片清單，不生成 ALT。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -558,7 +577,6 @@ export function AltBatchPage({
               <History size={14} />
               歷史紀錄
             </Button>
-            {viewSwitch}
           </div>
         </div>
 
@@ -617,13 +635,13 @@ export function AltBatchPage({
         </div>
 
         <p className="text-[11px] text-muted-foreground">
-          每批最多 10 頁；analyze 只抓頁面與圖片清單，不呼叫 LLM。要生成 ALT 請開啟單頁結果。
+          每批最多 10 頁；檢查只讀取圖片清單，不生成 ALT。要處理某一頁，按該頁的「載入編輯」。
         </p>
       </div>
 
       {settings && !settings.enabled ? (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-800">
-          ALT 助手目前已停用；盤點與分析暫停，請先開啟 `alt_settings.enabled`。
+          ALT 助手目前已停用；檢查與分析暫停，請先開啟 `alt_settings.enabled`。
         </div>
       ) : null}
 
@@ -645,9 +663,9 @@ export function AltBatchPage({
         {[
           { label: '已分析頁面', value: doneResults.length, tone: 'text-[#0D9488]' },
           { label: '可處理圖片', value: totals.images, tone: 'text-[#0d1a2d]' },
-          { label: '缺 ALT', value: totals.missing, tone: 'text-amber-700' },
-          { label: '頁內重複／過長', value: `${totals.duplicates}／${totals.tooLong}`, tone: 'text-rose-700' },
-          { label: '跨頁重複', value: crossPageDuplicates, tone: 'text-rose-700' },
+          { label: '未寫 ALT', value: totals.missing, tone: 'text-amber-700' },
+          { label: '同頁重複／ALT 太長', value: `${totals.duplicates}／${totals.tooLong}`, tone: 'text-rose-700' },
+          { label: '跨頁共用', value: crossPageDuplicates, tone: 'text-rose-700' },
         ].map((metric) => (
           <div
             key={metric.label}
@@ -690,7 +708,7 @@ export function AltBatchPage({
               onClick={handleExportReport}
               disabled={doneResults.length === 0}
             >
-              匯出盤點 CSV
+              匯出檢查清單 CSV
             </Button>
             <Button
               type="button"
@@ -705,7 +723,7 @@ export function AltBatchPage({
               }
             >
               {generatingBatch ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-              批次生成缺 ALT（{batchTargetCount}）
+              批次生成未寫 ALT（{batchTargetCount}）
             </Button>
           </div>
         </div>
@@ -749,9 +767,9 @@ export function AltBatchPage({
                   <TableHead className="w-10 pl-3" />
                   <TableHead>頁面</TableHead>
                   <TableHead className="w-[90px]">圖片</TableHead>
-                  <TableHead className="w-[80px]">缺 ALT</TableHead>
-                  <TableHead className="w-[80px]">重複</TableHead>
-                  <TableHead className="w-[80px]">過長</TableHead>
+                  <TableHead className="w-[80px]">未寫 ALT</TableHead>
+                  <TableHead className="w-[80px]">同頁重複</TableHead>
+                  <TableHead className="w-[80px]">ALT 太長</TableHead>
                   <TableHead className="w-[90px]">裝飾圖</TableHead>
                   <TableHead className="w-[110px]">狀態</TableHead>
                   <TableHead className="w-[90px] text-right">操作</TableHead>
@@ -850,7 +868,7 @@ export function AltBatchPage({
       {generatingBatch && generateProgress ? (
         <div className="rounded-lg border border-teal-200 bg-white px-4 py-3 shadow-card">
           <div className="mb-1 flex items-center justify-between text-[11px] text-teal-800">
-            <span>GrokBot 正在採集外部搜尋關鍵詞並批次生成缺 ALT…</span>
+            <span>GrokBot 正在採集外部搜尋關鍵詞並批次生成未寫 ALT…</span>
             <span>{generateProgress.done}/{generateProgress.total}</span>
           </div>
           <Progress
@@ -863,7 +881,7 @@ export function AltBatchPage({
       <AlertDialog open={confirmGenerateOpen} onOpenChange={setConfirmGenerateOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>批次生成缺 ALT？</AlertDialogTitle>
+            <AlertDialogTitle>批次生成未寫 ALT？</AlertDialogTitle>
             <AlertDialogDescription className="space-y-2 text-[12px] leading-relaxed">
               <span className="block">
                 這次會處理最多 <strong>{batchTargetCount}</strong> 張「目前沒有 ALT」的圖片，

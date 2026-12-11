@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1440" />
+    <meta name="dsh-design" content="web 1440x900" />
+    <title>工具中心側欄 · 總覽入口設計</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <style>
+      body {
+        background: var(--bg);
+      }
+      .sheet {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 26px 32px 36px;
+      }
+      .doc-title {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      .doc-sub {
+        margin: 6px 0 0;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 18px;
+        margin-top: 20px;
+        align-items: flex-start;
+      }
+      .panel {
+        flex: 1 1 460px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-card);
+        padding: 14px;
+      }
+      .panel-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .panel h2 {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .tag-live {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--rose-ink);
+        background: var(--rose-bg);
+        border: 1px solid var(--rose-line);
+        border-radius: var(--radius-pill);
+        padding: 1px 7px;
+      }
+      .tag-new {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--emerald-ink);
+        background: var(--emerald-bg);
+        border: 1px solid var(--emerald-line);
+        border-radius: var(--radius-pill);
+        padding: 1px 7px;
+      }
+
+      /* 側欄原型（實際 220px 寬） */
+      .rail {
+        width: 220px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-sm);
+        overflow: hidden;
+      }
+      .rail-head {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        height: 50px;
+        padding: 0 14px;
+        border-bottom: 1px solid var(--line);
+      }
+      .rail-head .mk {
+        display: grid;
+        place-items: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 4px;
+        background: var(--bg-sunken);
+        color: var(--primary);
+        font-size: 10px;
+        font-weight: 700;
+      }
+      .rail-head b {
+        display: block;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.2;
+      }
+      .rail-head span {
+        display: block;
+        font-size: 10px;
+        color: var(--muted);
+      }
+      .rail-body {
+        padding: 10px 8px 14px;
+      }
+      .back-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 12px;
+        margin-bottom: 8px;
+        border-radius: var(--radius-sm);
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .back-item .home {
+        width: 14px;
+        height: 14px;
+        border: 1.5px solid currentColor;
+        border-radius: 3px 3px 0 0;
+        position: relative;
+        flex: none;
+      }
+      .nav-item {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 8px 12px;
+        border-radius: var(--radius-sm);
+        font-size: 13px;
+        font-weight: 500;
+        color: rgba(13, 26, 45, 0.7);
+        border: 1px solid transparent;
+      }
+      .nav-item + .nav-item {
+        margin-top: 2px;
+      }
+      .nav-item .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: rgba(13, 26, 45, 0.2);
+        flex: none;
+      }
+      .nav-item.on {
+        background: var(--primary-soft);
+        border-color: rgba(13, 148, 136, 0.16);
+        color: var(--primary-ink);
+      }
+      .nav-item.on .dot {
+        background: var(--primary);
+      }
+      .nav-item .badge-n {
+        margin-left: auto;
+        font-size: 10px;
+        color: var(--muted);
+        background: var(--bg-sunken);
+        border-radius: 999px;
+        padding: 1px 6px;
+      }
+      .nav-item.on .badge-n {
+        background: #fff;
+        color: var(--primary-ink);
+      }
+      .mark-red {
+        outline: 2px solid var(--rose-500, #f43f5e);
+        outline-offset: 2px;
+        border-radius: var(--radius-sm);
+      }
+      .callout {
+        margin-top: 10px;
+        font-size: 11px;
+        line-height: 1.6;
+        color: var(--muted);
+      }
+      .callout b {
+        color: var(--rose-ink);
+        font-weight: 600;
+      }
+      .spec {
+        flex: 1 1 100%;
+        min-width: 0;
+      }
+      .spec h3 {
+        margin: 0 0 8px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .spec-card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-card);
+        padding: 14px 16px;
+      }
+      .spec-card dl {
+        margin: 0;
+        display: grid;
+        grid-template-columns: 76px minmax(0, 1fr) 76px minmax(0, 1fr);
+        row-gap: 9px;
+        column-gap: 12px;
+        font-size: 12px;
+        line-height: 1.55;
+      }
+      .spec-card dt {
+        color: var(--muted);
+      }
+      .spec-card dd {
+        margin: 0;
+        color: var(--ink-2);
+      }
+      .kv-note {
+        margin-top: 12px;
+        padding-top: 12px;
+        border-top: 1px dashed var(--line-2);
+        font-size: 12px;
+        line-height: 1.65;
+        color: var(--muted);
+      }
+      .kv-note b {
+        color: var(--ink-2);
+        font-weight: 600;
+      }
+      .collapsed-demo {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 10px;
+      }
+      .collapsed-rail {
+        width: 60px;
+        padding: 10px 0;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-sm);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+      }
+      .collapsed-rail .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: rgba(13, 26, 45, 0.2);
+      }
+      .collapsed-rail .dot.on {
+        background: var(--primary);
+      }
+      .collapsed-cap {
+        font-size: 11px;
+        color: var(--muted);
+        line-height: 1.6;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="sheet">
+      <h1 class="doc-title">工具中心側欄 · 「返回工具中心首頁」改成「總覽」</h1>
+      <p class="doc-sub">
+        把獨立成條的返回連結收進導航清單，做成第一項「總覽」，與「網站營運」「市場營銷」同一套行樣式。
+      </p>
+
+      <div class="row">
+        <div class="panel">
+          <div class="panel-head">
+            <span class="tag-live">現狀</span>
+            <h2>返回條獨立一行</h2>
+          </div>
+
+          <div class="rail">
+            <div class="rail-head">
+              <span class="mk">T</span>
+              <div>
+                <b>工具中心</b>
+                <span>4 個頁面</span>
+              </div>
+            </div>
+            <div class="rail-body">
+              <div class="back-item mark-red">
+                <span class="home"></span>
+                返回工具中心首頁
+              </div>
+              <div class="nav-item on"><span class="dot"></span>網站營運</div>
+              <div class="nav-item"><span class="dot"></span>市場營銷</div>
+              <div class="nav-item"><span class="dot"></span>活動策劃</div>
+              <div class="nav-item"><span class="dot"></span>影片製作</div>
+            </div>
+          </div>
+
+          <p class="callout">
+            問題：<b>多一種行樣式</b>。返回條是灰色次要樣式，分類項是主樣式，兩者在同一個清單區域裡並列，視覺上分不出「這是回到上一層」還是「這是第五個頁面」。
+          </p>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <span class="tag-new">建議</span>
+            <h2>「總覽」作為第一項</h2>
+          </div>
+
+          <div class="rail">
+            <div class="rail-head">
+              <span class="mk">T</span>
+              <div>
+                <b>工具中心</b>
+                <span>4 個頁面</span>
+              </div>
+            </div>
+            <div class="rail-body">
+              <div class="nav-item"><span class="dot"></span>總覽</div>
+              <div class="nav-item on"><span class="dot"></span>網站營運</div>
+              <div class="nav-item"><span class="dot"></span>市場營銷</div>
+              <div class="nav-item"><span class="dot"></span>活動策劃</div>
+              <div class="nav-item"><span class="dot"></span>影片製作</div>
+            </div>
+          </div>
+
+          <p class="callout">
+            改後只有<b>一種行樣式</b>：圓點＋13px 標籤＋36px 行高。在工具中心首頁時「總覽」高亮；進入任一須分類時換分類高亮。
+          </p>
+        </div>
+
+        <div class="spec">
+          <h3>規格</h3>
+          <div class="spec-card">
+            <dl>
+              <dt>文案</dt>
+              <dd>總覽（取代「返回工具中心首頁」六字）</dd>
+              <dt>位置</dt>
+              <dd>導航清單第一項，順序在四個分類之前</dd>
+              <dt>行樣式</dt>
+              <dd>13px / 500，圓點 6px，左右內距 12px，上下 8px</dd>
+              <dt>行高</dt>
+              <dd>36px，與「網站營運」一致</dd>
+              <dt>Hover</dt>
+              <dd>底 #f5f8fc，字色 #0d1a2d</dd>
+              <dt>Active</dt>
+              <dd>底 #f0fdfa，字 #0f766e，圓點 #0d9488，1px 淺綠邊</dd>
+              <dt>點擊目標</dt>
+              <dd>tools-center / home（即原本的返回目標）</dd>
+              <dt>收合態</dt>
+              <dd>只留圓點，title「總覽」</dd>
+            </dl>
+
+            <div class="kv-note">
+              <b>影響範圍：</b>只改工具中心側欄。設置模組的「返回設置首頁」「返回系統設定首頁」維持獨立返回條，
+              因為它們要區分「設置」與「系統設定」兩個首頁，做成列表項會出現兩個「總覽」。
+              <br />
+              <b>若要全站統一：</b>可以把「返回 X 首頁」全部換成「總覽」列表項，但設置模組那兩個首頁需要先合併，屬另一個決策。
+            </div>
+
+            <div class="collapsed-demo">
+              <div class="collapsed-rail">
+                <span class="dot on"></span>
+                <span class="dot"></span>
+                <span class="dot"></span>
+                <span class="dot"></span>
+                <span class="dot"></span>
+              </div>
+              <p class="collapsed-cap">
+                收合態：五個圓點，第一個是「總覽」。<br />hover 提示文字為「總覽」。
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

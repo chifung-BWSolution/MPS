@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>系統設定 · 數據與維運 · MPS 重構設計稿</title>
+<link rel="stylesheet" href="./modern.css" />
+<link rel="stylesheet" href="./app.css" />
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><div class="brand-mark">M</div><span class="brand-name">行銷專案系統</span></div>
+  <nav class="modnav" aria-label="主模組">
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-grid"/></svg>工作首頁</a>
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-report"/></svg>工作匯報</a>
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-dollar"/></svg>市場項目</a>
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-code"/></svg>開發項目</a>
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-globe"/></svg>網站系統</a>
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-megaphone"/></svg>行銷管理</a>
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-video"/></svg>影片製作</a>
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-users"/></svg>藝人管理</a>
+    <a href="./03-tools-center.html"><svg class="icon"><use href="./icons.svg#i-wrench"/></svg>工具中心</a>
+    <a href="#"><svg class="icon"><use href="./icons.svg#i-card"/></svg>會計財務</a>
+    <a href="./01-settings-overview.html" aria-current="page"><svg class="icon"><use href="./icons.svg#i-settings"/></svg>系統設定</a>
+  </nav>
+  <div class="topbar-right">
+    <div class="searchbar"><svg class="icon"><use href="./icons.svg#i-search"/></svg><span>搜尋</span><kbd>⌘K</kbd></div>
+    <button class="iconbtn" aria-label="通知"><svg class="icon"><use href="./icons.svg#i-bell"/></svg><span class="dot"></span></button>
+    <button class="avatar"><span class="avatar-img">陳</span><span class="avatar-name">陳曉彤</span><span class="avatar-tag">PM</span></button>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <div class="sidebar-mark"><svg class="icon"><use href="./icons.svg#i-settings"/></svg></div>
+      <div><b>系統設定</b><span>33 個頁面 · 5 個領域</span></div>
+    </div>
+
+    <div class="sidebar-body">
+      <div class="sidebar-label">概覽</div>
+      <nav class="snav">
+        <a href="./01-settings-overview.html"><svg class="icon"><use href="./icons.svg#i-grid"/></svg>設置總覽<span class="count">33</span></a>
+      </nav>
+
+      <div class="sidebar-label" style="margin-top:10px">管理領域 / 05</div>
+      <nav class="snav">
+        <a href="./02-settings-domain.html" aria-current="page"><svg class="icon"><use href="./icons.svg#i-plug"/></svg>數據與維運<span class="count">11</span></a>
+        <a href="#"><svg class="icon"><use href="./icons.svg#i-users"/></svg>組織與權限<span class="count">6</span></a>
+        <a href="#"><svg class="icon"><use href="./icons.svg#i-clock"/></svg>自動化與通知<span class="count">5</span></a>
+        <a href="#"><svg class="icon"><use href="./icons.svg#i-card"/></svg>商務與財務<span class="count">4</span></a>
+        <a href="#"><svg class="icon"><use href="./icons.svg#i-activity"/></svg>系統監控與開發<span class="count">6</span></a>
+      </nav>
+
+    </div>
+
+    <div class="sidebar-foot">
+      <button class="side-collapse"><svg class="icon"><use href="./icons.svg#i-chevron-left"/></svg>收起選單</button>
+      <div class="sidebar-user">
+        <span class="avatar-img">陳</span>
+        <div><b>陳曉彤</b><span>專案經理 · 管理層</span></div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="wrap">
+
+      <section class="hero">
+        <div class="hero-top">
+          <div>
+            <span class="kicker">系統設定 · 數據與維運</span>
+            <h1 class="hero-title">數據與維運<span class="hero-dot"></span><span class="badge"><svg class="icon"><use href="./icons.svg#i-check"/></svg>4 個類型 · 11 項設定</span></h1>
+            <p class="hero-desc">網站追蹤、廣告同步、帳號頻道與業務主檔都收在這一區。要改追蹤 ID、調整同步排程、換頻道歸屬，都在這裡的四段卡片裡找到入口。</p>
+            <div class="hero-meta">
+              <span><svg class="icon"><use href="./icons.svg#i-check"/></svg>11 項全部可用卡片抵達</span>
+              <span><svg class="icon"><use href="./icons.svg#i-clock"/></svg>最近同步：<b>今日 03:00</b></span>
+              <span><svg class="icon"><use href="./icons.svg#i-shield"/></svg>本領域開放給團隊成員</span>
+            </div>
+          </div>
+          <div class="hero-actions">
+            <label class="hero-search">
+              <svg class="icon"><use href="./icons.svg#i-search"/></svg>
+              <input type="search" placeholder="搜尋此領域的 11 項設定…" />
+              <kbd>⌘K</kbd>
+            </label>
+            <div class="hero-cta-row">
+              <span class="hero-note">其他領域：<b>組織與權限 · 自動化與通知</b></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-stats">
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="./icons.svg#i-layers"/></svg>設定類型</div>
+            <div class="stat-value">4<small>類</small></div>
+            <div class="stat-foot">網站追蹤 · 廣告 · 帳號 · 主檔</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="./icons.svg#i-settings"/></svg>設定項目</div>
+            <div class="stat-value">11<small>項</small></div>
+            <div class="stat-foot">本領域全部設定頁</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="./icons.svg#i-plug"/></svg>平台串接</div>
+            <div class="stat-value">4<small>項</small></div>
+            <div class="stat-foot">GA4 · GSC · Google Ads · Meta</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label"><svg class="icon"><use href="./icons.svg#i-database"/></svg>主檔規則</div>
+            <div class="stat-value">3<small>項</small></div>
+            <div class="stat-foot">工作 · 文件 · 項目類型</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" style="margin-top:16px">
+        <div class="chips" role="group" aria-label="依設定類型篩選">
+          <button class="chip" aria-pressed="true"><svg class="icon"><use href="./icons.svg#i-layers"/></svg>全部<span class="count">11</span></button>
+          <button class="chip" aria-pressed="false" style="--chip-tone:#3b6ff5"><svg class="icon"><use href="./icons.svg#i-globe"/></svg>網站與追蹤<span class="count">2</span></button>
+          <button class="chip" aria-pressed="false" style="--chip-tone:#e0476f"><svg class="icon"><use href="./icons.svg#i-activity"/></svg>廣告與同步<span class="count">3</span></button>
+          <button class="chip" aria-pressed="false" style="--chip-tone:#7c5cfc"><svg class="icon"><use href="./icons.svg#i-users"/></svg>帳號與頻道<span class="count">3</span></button>
+          <button class="chip" aria-pressed="false" style="--chip-tone:#d99119"><svg class="icon"><use href="./icons.svg#i-database"/></svg>業務主檔<span class="count">3</span></button>
+        </div>
+      </section>
+
+      <!-- 01 網站與追蹤 -->
+      <section class="section">
+        <div class="section-head">
+          <div>
+            <h2><span class="section-index">01</span>網站分析與追蹤串接<span class="section-count">2</span></h2>
+            <p>表單轉換、來源歸因與 GA4、Search Console、廣告追蹤 ID 一起設定，一次完成網站上線與追蹤檢查。</p>
+          </div>
+          <a class="section-link" href="#">只看此類<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></a>
+        </div>
+
+        <div class="grid grid-3">
+          <a class="card tool setting" href="#">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#5b8cff,#2f5ee8);color:#fff"><svg class="icon"><use href="./icons.svg#i-plug"/></svg></span>
+              <span class="tool-flags"><span class="type-tag">網站追蹤</span><span class="scope-tag">4 平台串接</span></span>
+            </div>
+            <h3>分析工具連接</h3>
+            <p>統一管理各網站的 GA4、Search Console、Google Ads 與 Facebook Ads 連線狀態與帳戶識別碼，確保成效數據正確回傳。</p>
+            <div class="tool-foot">
+              <span>GA4 · Search Console · Google Ads · Facebook Ads</span>
+              <span class="enter">管理連接<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+          </a>
+
+          <a class="card tool setting" href="#">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#38bdf8,#0e7490);color:#fff"><svg class="icon"><use href="./icons.svg#i-report"/></svg></span>
+              <span class="tool-flags"><span class="type-tag">網站追蹤</span><span class="scope-tag">表單規則</span></span>
+            </div>
+            <h3>表格設定</h3>
+            <p>設定網站查詢表單的欄位結構、提交通知對象與轉換追蹤配置，影響名單收集與來源歸因記錄。</p>
+            <div class="tool-foot">
+              <span>查詢表單 · 提交通知 · 轉換追蹤</span>
+              <span class="enter">設定表單<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+          </a>
+        </div>
+      </section>
+
+      <!-- 02 廣告與同步 -->
+      <section class="section">
+        <div class="section-head">
+          <div>
+            <h2><span class="section-index">02</span>廣告數據同步、標籤與預警<span class="section-count">3</span></h2>
+            <p>廣告成效數據管線的完整流程：標籤分類歸因、排程同步抓數、異常預警通知。</p>
+          </div>
+          <a class="section-link" href="#">只看此類<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></a>
+        </div>
+
+        <div class="grid grid-3">
+          <a class="card tool setting" href="#">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#fb7185,#e11d48);color:#fff"><svg class="icon"><use href="./icons.svg#i-activity"/></svg></span>
+              <span class="tool-flags"><span class="type-tag">廣告與同步</span><span class="scope-tag">每日自動同步</span></span>
+            </div>
+            <h3>廣告數據同步</h3>
+            <p>觸發並監控 Google Ads、Facebook Ads、GA4 與 Search Console 數據同步排程，確保報表與看板維持最新狀態。</p>
+            <div class="tool-foot">
+              <span>Google Ads · Facebook Ads · GA4 · GSC</span>
+              <span class="enter">設定同步<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+          </a>
+
+          <a class="card tool setting" href="#">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#c084fc,#7c3aed);color:#fff"><svg class="icon"><use href="./icons.svg#i-tag"/></svg></span>
+              <span class="tool-flags"><span class="type-tag">廣告與同步</span><span class="scope-tag">標籤分類</span></span>
+            </div>
+            <h3>廣告標籤</h3>
+            <p>管理 Google Ads 與 Facebook Ads 廣告活動共用標籤及啟用狀態，方便後續進行跨平台成效篩選與分組統計。</p>
+            <div class="tool-foot">
+              <span>跨平台共用標籤與啟用狀態</span>
+              <span class="enter">管理標籤<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+          </a>
+
+          <a class="card tool setting" href="#">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#f3b74a,#d99119);color:#fff"><svg class="icon"><use href="./icons.svg#i-mail"/></svg></span>
+              <span class="tool-flags"><span class="type-tag">廣告與同步</span><span class="scope-tag">通知規則</span></span>
+            </div>
+            <h3>電郵預警通知</h3>
+            <p>以品牌維度監控相對上一期的成效波動，當 CPC 或 CPA 異常上升時自動發送預警電郵通知相關人員。</p>
+            <div class="tool-foot">
+              <span>CPC / CPA 閾值與收件人</span>
+              <span class="enter">設定預警<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+          </a>
+        </div>
+      </section>
+
+      <!-- 03 帳號與頻道 -->
+      <section class="section">
+        <div class="section-head">
+          <div>
+            <h2><span class="section-index">03</span>帳號、頻道與登入驗證<span class="section-count">3</span></h2>
+            <p>集中管理身分識別、頻道歸屬與驗證安全；新增成員或排查帳號權限時毋須跨區查找。</p>
+          </div>
+          <a class="section-link" href="#">只看此類<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></a>
+        </div>
+
+        <div class="grid grid-3">
+          <a class="card tool setting" href="#">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#2dd4bf,#0d9488);color:#fff"><svg class="icon"><use href="./icons.svg#i-video"/></svg></span>
+              <span class="tool-flags"><span class="type-tag">帳號與頻道</span><span class="scope-tag">頻道管理</span></span>
+            </div>
+            <h3>頻道設定</h3>
+            <p>管理 Vchannel 基本資訊與對應的外部發佈平台配置，協助區分不同頻道的內容與作業歸屬。</p>
+            <div class="tool-foot">
+              <span>Vchannel 主檔與發佈平台</span>
+              <span class="enter">管理頻道<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+          </a>
+
+          <a class="card tool setting" href="#">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#9b7cfc,#7c5cfc);color:#fff"><svg class="icon"><use href="./icons.svg#i-users"/></svg></span>
+              <span class="tool-flags"><span class="type-tag">帳號與頻道</span><span class="scope-tag">帳號綁定</span></span>
+            </div>
+            <h3>平台帳號</h3>
+            <p>管理 Vchannel 對應的外部平台登入帳號（Login），支援多頻道共用並確保權限與帳號來源一致。</p>
+            <div class="tool-foot">
+              <span>多頻道共用平台 Login</span>
+              <span class="enter">管理帳號<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+          </a>
+
+          <a class="card tool setting" href="#">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#34d399,#0f9d76);color:#fff"><svg class="icon"><use href="./icons.svg#i-shield"/></svg></span>
+              <span class="tool-flags"><span class="type-tag">帳號與頻道</span><span class="scope-tag">安全驗證</span></span>
+            </div>
+            <h3>登入方式</h3>
+            <p>管理影片製作相關帳號的登入驗證方式、備援聯絡資料與雙重驗證（2FA），兼顧操作便利與帳號安全。</p>
+            <div class="tool-foot">
+              <span>帳密 · 2FA · 備援聯絡</span>
+              <span class="enter">設定登入<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+          </a>
+        </div>
+      </section>
+
+      <!-- 04 業務主檔 -->
+      <section class="section">
+        <div class="section-head">
+          <div>
+            <h2><span class="section-index">04</span>業務主檔與分類規則<span class="section-count">3</span></h2>
+            <p>系統底層的分類標準與表單必填規則；變動頻率較低，獨立成區避免干擾日常平台串接。</p>
+          </div>
+          <a class="section-link" href="#">只看此類<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></a>
+        </div>
+
+        <div class="grid grid-3">
+          <a class="card tool setting" href="#">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#fbbf24,#b45309);color:#fff"><svg class="icon"><use href="./icons.svg#i-report"/></svg></span>
+              <span class="tool-flags"><span class="type-tag">業務主檔</span><span class="scope-tag">關聯規則</span></span>
+            </div>
+            <h3>工作類型</h3>
+            <p>管理工作匯報類別的關聯規則（必填、選填或不關聯），並設定可多選的網站系統、客戶項目或影片頻道。</p>
+            <div class="tool-foot">
+              <span>必填／選填／不關聯規則</span>
+              <span class="enter">編輯規則<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+          </a>
+
+          <a class="card tool setting" href="#">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#a78bfa,#6d47e8);color:#fff"><svg class="icon"><use href="./icons.svg#i-book"/></svg></span>
+              <span class="tool-flags"><span class="type-tag">業務主檔</span><span class="scope-tag">分類主檔</span></span>
+            </div>
+            <h3>文件類型</h3>
+            <p>管理項目與報價流程中文件可選用的標準分類選項，讓團隊在歸檔與檢索文件時保持一致。</p>
+            <div class="tool-foot">
+              <span>報價與項目文件分類</span>
+              <span class="enter">編輯類型<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+          </a>
+
+          <a class="card tool setting" href="#">
+            <div class="tool-top">
+              <span class="tool-icon" style="background:linear-gradient(145deg,#94a3b8,#475569);color:#fff"><svg class="icon"><use href="./icons.svg#i-folder"/></svg></span>
+              <span class="tool-flags"><span class="type-tag">業務主檔</span><span class="scope-tag">編號與分類</span></span>
+            </div>
+            <h3>項目類型</h3>
+            <p>管理專案所屬的類型分類以及對應的 Pitching 編號前綴規則，協助區分不同性質的專案追蹤維度。</p>
+            <div class="tool-foot">
+              <span>類型分類 · Pitching 編號前綴</span>
+              <span class="enter">編輯類型<svg class="icon"><use href="./icons.svg#i-arrow"/></svg></span>
+            </div>
+          </a>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+</body>
+</html>

@@ -20,6 +20,8 @@ import {
   type LayoutTheme,
 } from '@/lib/layoutTheme';
 import { beginPageNavigation } from '@/lib/supabaseFetch';
+import { fetchDeniedPathsForRole } from '@/hooks/usePagePermissions';
+import { canAccessSettings } from '@/lib/permissions';
 import { applyLocationHash, buildSameOriginHref, installAppNavGestureListener } from '@/lib/appNavigation';
 import { redirectLegacyKolListProfileHash } from '@/lib/kolProfileNavigation';
 import { buildSupplierJumpQuery } from '@/lib/supplierJump';
@@ -45,7 +47,19 @@ export interface SubMenuItem {
   superAdminOnly?: boolean;
   /** 只在「經典」主題出現（現代主題把設置頁集中到「設置」，KOL 分類頁則併進「全部KOL」的藥丸篩選）。 */
   classicOnly?: boolean;
+  /** 只在「現代」主題出現（經典主題完全看不到，直接開網址也會回首頁）。 */
+  modernOnly?: boolean;
 }
+
+/** 只在現代主題提供的系統設定子頁；經典主題直接開網址時回設置總覽。 */
+const MODERN_ONLY_SETTINGS_SUBMODULES = new Set([
+  'scheduled-tasks',
+  'notification-rules',
+  'integrations',
+  'permissions-matrix',
+  'notification-preferences',
+  'login-security',
+]);
 
 export function resolveSubModule(module: string, sub?: string): string {
   const menuItem = mainMenuItems.find(m => m.id === module);
@@ -142,8 +156,8 @@ export function resolveRoute(module: string, sub?: string): { module: string; su
   // - 現代：舊模組網址 → #settings/*（集中設置）
   // - 經典：有人直接開 #settings/* 時，退回原本所屬模組頁
   if (getActiveLayoutTheme() === 'classic') {
-    if (module === 'settings' && sub === SETTINGS_HOME_ID) {
-      return { module: 'settings', subModule: resolveSubModule('settings', 'profile') };
+    if (module === 'settings' && MODERN_ONLY_SETTINGS_SUBMODULES.has(sub ?? '')) {
+      return { module: 'settings', subModule: SETTINGS_HOME_ID };
     }
     const classicTarget = CLASSIC_MODULE_SETTINGS_ROUTES[sub ?? ''];
     if (module === 'settings' && classicTarget) {
@@ -232,7 +246,7 @@ const quotationSectionSubMenus: SubMenuItem[] = [
 /**
  * 各模組原本的二級「設置／設定」頁，現已集中到 `#settings/<id>`。
  * 這裡只保留 hidden 路由，讓 `resolveRoute` 仍然認得這些 subModule；
- * 側欄由「設置」入口與設置總覽卡片牆負責。
+ * 完整清單由頂部「系統設定」側欄與設置總覽卡片牆負責。
  */
 const moduleSettingsSubMenus: SubMenuItem[] = SETTINGS_CATALOG.map((item) => ({
   id: item.id,
@@ -448,11 +462,20 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'settings',
     label: '系統設定',
-    // 頂部導覽「系統設定」的預設頁仍是個人設定；「設置」入口另行指定 home。
-    defaultSub: 'profile',
+    // 「系統設定」預設落在設置總覽；個人設定已移到右上角齒輪選單，
+    // 但仍保留 hidden 路由讓舊書籤與齒輪連結可用。
+    defaultSub: SETTINGS_HOME_ID,
     subMenus: [
       { id: SETTINGS_HOME_ID, label: '設置總覽', hidden: true },
-      { id: 'profile', label: '個人設定', section: '個人與組織' },
+      { id: 'profile', label: '個人設定', section: '個人與組織', hidden: true },
+      // 現代主題新增的營運設定；經典主題完全隱藏。
+      { id: 'scheduled-tasks', label: '定時任務中心', section: '營運自動化', modernOnly: true, adminOnly: true },
+      { id: 'notification-rules', label: '通知規則中心', section: '營運自動化', modernOnly: true, adminOnly: true },
+      { id: 'integrations', label: '整合連接與憑證', section: '連接與存取', modernOnly: true, adminOnly: true },
+      { id: 'permissions-matrix', label: '權限矩陣', section: '連接與存取', modernOnly: true, adminOnly: true },
+      // 全域設定：不在側欄出現，由右上角齒輪進入。
+      { id: 'notification-preferences', label: '通知偏好', section: '個人與安全', modernOnly: true, hidden: true },
+      { id: 'login-security', label: '登入與安全', section: '個人與安全', modernOnly: true, hidden: true },
       { id: 'staff-directory', label: '員工列表', section: '個人與組織', adminOnly: true },
       { id: 'users', label: '用戶管理', section: '個人與組織', adminOnly: true },
       { id: 'roles', label: '角色權限', section: '個人與組織', adminOnly: true },
@@ -494,6 +517,9 @@ interface AppContextType {
   /** 第一次進入（尚未選過主題）時顯示一次介紹浮窗。 */
   themeIntroVisible: boolean;
   dismissThemeIntro: () => void;
+  /** 頁面權限矩陣：path 為 `module` 或 `module/submodule`，沒有設定時回傳 fallback。 */
+  canAccessPage: (path: string, fallback?: boolean) => boolean;
+  refreshPagePermissions: () => Promise<void>;
 }
 
 const fallbackUser: User = {
@@ -623,6 +649,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(null);
   const [selectedBrandId, setSelectedBrandId] = useState<string | null>(null);
 
+  // 頁面權限矩陣：只快取「被拒絕」的路徑；表未建立或讀取失敗時全部沿用預設。
+  const [deniedPagePaths, setDeniedPagePaths] = useState<Set<string>>(new Set());
+  const refreshPagePermissions = useCallback(async () => {
+    if (layoutTheme !== 'modern') {
+      setDeniedPagePaths(new Set());
+      return;
+    }
+    const denied = await fetchDeniedPathsForRole(systemUser?.role);
+    setDeniedPagePaths(denied);
+  }, [layoutTheme, systemUser?.role]);
+
+  useEffect(() => {
+    void refreshPagePermissions();
+  }, [refreshPagePermissions]);
+
+  const canAccessPage = useCallback(
+    (path: string, fallback = true) => {
+      // 權限矩陣是現代主題的功能；經典主題完全沿用原本的導覽與權限。
+      if (layoutTheme !== 'modern') return true;
+      // 管理層／系統開發／公司行政不受矩陣限制，避免把自己鎖在設定頁外。
+      if (systemUser?.role && canAccessSettings(systemUser.role)) return true;
+      if (!path) return fallback;
+      return !deniedPagePaths.has(path);
+    },
+    [deniedPagePaths, layoutTheme, systemUser?.role],
+  );
+
   // Derive the user dynamically from the authenticated systemUser profile
   const user: User = useMemo(() => {
     if (!systemUser) return fallbackUser;
@@ -691,6 +744,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setLayoutTheme,
         themeIntroVisible,
         dismissThemeIntro,
+        canAccessPage,
+        refreshPagePermissions,
       }}
     >
       {children}

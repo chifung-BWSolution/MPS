@@ -1,0 +1,58 @@
+/* ALT 助手改版設計稿 · 沿用 MPS 後台既有設計變數 */
+/* dsh-fonts: space-grotesk | 设计台字体库（SIL OFL 1.1，免费可商用），文件在 dsh-fonts/。这段由设计台管，别手改 */
+@font-face { font-family: "Space Grotesk"; src: url("dsh-fonts/space-grotesk.woff2") format("woff2"); font-weight: 300 700; font-display: swap; }
+/* /dsh-fonts */
+:root {
+  --bg: #f5f8fc;
+  --bg-sunken: #eef3f9;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+
+  --ink: #0d1a2d;
+  --ink-2: #334155;
+  --muted: #64748b;
+  --muted-2: #94a3b8;
+
+  --line: rgba(13, 26, 45, 0.08);
+  --line-2: rgba(13, 26, 45, 0.14);
+  --line-3: rgba(13, 26, 45, 0.22);
+
+  --primary: #0b7f75;
+  --primary-hover: #096b63;
+  --primary-ink: #0f766e;
+  --primary-soft: #f0fdfa;
+  --primary-line: rgba(13, 148, 136, 0.26);
+
+  --amber-ink: #b45309;
+  --amber-bg: #fffbeb;
+  --amber-line: #fcd34d;
+
+  --rose-ink: #be123c;
+  --rose-bg: #fff1f2;
+  --rose-line: #fecdd3;
+
+  --sky-ink: #0369a1;
+  --sky-bg: #f0f9ff;
+  --sky-line: #bae6fd;
+
+  --emerald-ink: #047857;
+  --emerald-bg: #ecfdf5;
+  --emerald-line: #a7f3d0;
+
+  --slate-ink: #475569;
+  --slate-bg: #f1f5f9;
+  --slate-line: #e2e8f0;
+
+  --radius: 6px;
+  --radius-sm: 4px;
+  --radius-pill: 999px;
+
+  --shadow-card: 0 2px 6px rgba(0, 20, 40, 0.05);
+  --shadow-pop: 0 24px 56px -16px rgba(13, 26, 45, 0.32), 0 2px 8px rgba(13, 26, 45, 0.06);
+
+  --font: "Space Grotesk", -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC",
+    sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+}
