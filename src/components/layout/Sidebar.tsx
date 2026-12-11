@@ -139,7 +139,7 @@ const SETTINGS_MODULE_NAV_SUB_ITEMS: SubMenuItem[] = [
 ];
 
 export function Sidebar() {
-  const { user, currentModule, currentSubModule, sidebarCollapsed, setSidebarCollapsed, layoutTheme } = useApp();
+  const { user, currentModule, currentSubModule, sidebarCollapsed, setSidebarCollapsed, layoutTheme, canAccessPage } = useApp();
   const { systemUser, userInfo } = useAuth();
   const canSeeAdmin = canAccessSettings(systemUser?.role);
   const canSeeSuperAdmin = isSuperAdmin(userInfo?.role_tag, systemUser?.position);
@@ -193,11 +193,40 @@ export function Sidebar() {
     if (subItem.id === 'overview' && currentMenuData?.defaultSub === 'overview' && !isModernTheme) return false;
     // 經典主題限定的項目（各模組原有的設置頁）在現代主題由「設置」集中。
     if (subItem.classicOnly && isModernTheme) return false;
+    // 現代主題限定的營運設定；經典主題不顯示，也不保留入口。
+    if (subItem.modernOnly && !isModernTheme) return false;
     if (subItem.adminOnly && !canSeeAdmin) return false;
     if (subItem.superAdminOnly && !canSeeSuperAdmin) return false;
+    // 權限矩陣：只快取被拒絕的路徑；沒有設定時沿用上述預設。
+    const pagePath = subItem.linkTo
+      ? `${subItem.linkTo.module}/${subItem.linkTo.subModule}`
+      : `${currentModule}/${subItem.id}`;
+    if (!canAccessPage(pagePath)) return false;
     return true;
   });
   const hasSubMenus = visibleSubItems.length > 0;
+
+  // 現代版系統設定的側欄分組：把 11 項模組設定、營運自動化、連接與存取、
+  // 系統治理分開，避免設定頁變成一長串沒有層次的清單。
+  const settingsGroups = (() => {
+    if (!isModernTheme || !isSettingsModule) return [];
+    const sectionOf = (item: SubMenuItem) => {
+      if (item.id === SETTINGS_HOME_ID) return '概覽';
+      if (item.id === 'scheduled-tasks' || item.id === 'notification-rules') return '營運自動化';
+      if (item.id === 'integrations' || item.id === 'permissions-matrix') return '連接與存取';
+      if (['設置', '設定', '連接設定'].includes(item.section ?? '')) return '模組設定';
+      return '系統治理';
+    };
+    const order = ['概覽', '模組設定', '營運自動化', '連接與存取', '系統治理'];
+    const map = new Map<string, SubMenuItem[]>();
+    for (const item of visibleSubItems) {
+      const key = sectionOf(item);
+      map.set(key, [...(map.get(key) ?? []), item]);
+    }
+    return order
+      .map((label) => ({ label, items: map.get(label) ?? [] }))
+      .filter((group) => group.items.length > 0);
+  })();
 
   return (
     <aside
@@ -248,18 +277,40 @@ export function Sidebar() {
       {/* Sub-menu Navigation — 單層：模塊之下直接列出頁面，不再有分組標題 */}
       <nav className="flex-1 overflow-y-auto py-3 px-2">
         {hasSubMenus ? (
-          <ul className="space-y-0.5">
-            {visibleSubItems.map((subItem) => (
-              <SidebarSubItem
-                key={subItem.id}
-                subItem={subItem}
-                currentModule={currentModule}
-                currentSubModule={activeSubModule}
-                sidebarCollapsed={sidebarCollapsed}
-                modern={isModernTheme}
-              />
-            ))}
-          </ul>
+          settingsGroups.length > 0 ? (
+            <div>
+              {settingsGroups.map((group) => (
+                <div key={group.label}>
+                  {!sidebarCollapsed ? <div className="side-group">{group.label}</div> : null}
+                  <ul className="space-y-0.5">
+                    {group.items.map((subItem) => (
+                      <SidebarSubItem
+                        key={subItem.id}
+                        subItem={subItem}
+                        currentModule={currentModule}
+                        currentSubModule={activeSubModule}
+                        sidebarCollapsed={sidebarCollapsed}
+                        modern={isModernTheme}
+                      />
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <ul className="space-y-0.5">
+              {visibleSubItems.map((subItem) => (
+                <SidebarSubItem
+                  key={subItem.id}
+                  subItem={subItem}
+                  currentModule={currentModule}
+                  currentSubModule={activeSubModule}
+                  sidebarCollapsed={sidebarCollapsed}
+                  modern={isModernTheme}
+                />
+              ))}
+            </ul>
+          )
         ) : (
           !sidebarCollapsed && (
             <div className="px-3 py-4 text-[12px] text-muted-foreground text-center">

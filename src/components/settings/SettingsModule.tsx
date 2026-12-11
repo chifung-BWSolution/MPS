@@ -22,6 +22,14 @@ import { SETTINGS_HOME_ID, settingsCatalogItemById } from '@/lib/settingsCatalog
 import { useSystemOptions } from '@/hooks/useSystemOptions';
 import { toast } from 'sonner';
 import { ModuleSettingPage } from './ModuleSettingPage';
+import { lazyNamed } from '@/lib/lazyNamed';
+
+const ScheduledTasksPage = lazyNamed(() => import('./ScheduledTasksPage'), 'ScheduledTasksPage');
+const NotificationRulesPage = lazyNamed(() => import('./NotificationRulesPage'), 'NotificationRulesPage');
+const IntegrationsPage = lazyNamed(() => import('./IntegrationsPage'), 'IntegrationsPage');
+const PermissionMatrixPage = lazyNamed(() => import('./PermissionMatrixPage'), 'PermissionMatrixPage');
+const NotificationPreferencesPage = lazyNamed(() => import('./NotificationPreferencesPage'), 'NotificationPreferencesPage');
+const LoginSecurityPage = lazyNamed(() => import('./LoginSecurityPage'), 'LoginSecurityPage');
 
 const PrdSettings = lazy(() => import('./development/PrdSettings'));
 const DailyCommandLogsSettings = lazy(() => import('./development/DailyCommandLogsSettings'));
@@ -35,6 +43,22 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
   // 頂部「系統設定」→ 設置總覽：全系統 11 項模組設定的卡片牆。
   if (activeTab === SETTINGS_HOME_ID) {
     return <SettingsHub />;
+  }
+
+  // 右上角齒輪的全域頁：所有登入者都可用，且只在現代主題提供。
+  if (layoutTheme === 'modern' && activeTab === 'notification-preferences') {
+    return (
+      <Suspense fallback={<p role="status" className="text-[13px] text-muted-foreground">載入通知偏好…</p>}>
+        <NotificationPreferencesPage />
+      </Suspense>
+    );
+  }
+  if (layoutTheme === 'modern' && activeTab === 'login-security') {
+    return (
+      <Suspense fallback={<p role="status" className="text-[13px] text-muted-foreground">載入登入與安全…</p>}>
+        <LoginSecurityPage />
+      </Suspense>
+    );
   }
 
   const moduleSetting = settingsCatalogItemById(activeTab);
@@ -56,6 +80,24 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
         </div>
       </div>
     );
+  }
+
+  // 現代主題新增的營運設定頁。經典主題的路由已由 resolveRoute 導回設置總覽，
+  // 這裡再守一層，避免直接渲染不屬於經典版面的頁面。
+  if (layoutTheme === 'modern') {
+    const modernPage =
+      activeTab === 'scheduled-tasks' ? <ScheduledTasksPage /> :
+      activeTab === 'notification-rules' ? <NotificationRulesPage /> :
+      activeTab === 'integrations' ? <IntegrationsPage /> :
+      activeTab === 'permissions-matrix' ? <PermissionMatrixPage /> :
+      null;
+    if (modernPage) {
+      return (
+        <Suspense fallback={<p role="status" className="text-[13px] text-muted-foreground">載入設定頁…</p>}>
+          {modernPage}
+        </Suspense>
+      );
+    }
   }
 
   // 集中過來的模組設定頁（工作類型、文件類型、頻道設定…）。

@@ -136,6 +136,27 @@ assert.doesNotMatch(
   '經典版面也要能打開設置總覽，不可再轉去個人設定',
 );
 assert.match(settingsBlock, /\.\.\.moduleSettingsSubMenus/, '系統設定模組要掛上集中過來的設定頁');
+// 現代主題新增頁：只在 modern 顯示，經典主題由 resolveRoute 導回設置總覽。
+for (const id of ['scheduled-tasks', 'notification-rules', 'integrations', 'permissions-matrix']) {
+  assert.match(
+    settingsBlock,
+    new RegExp(`id: '${id}'[^}]*modernOnly: true`),
+    `${id} 必須是現代主題限定`,
+  );
+}
+for (const id of ['notification-preferences', 'login-security']) {
+  assert.match(
+    settingsBlock,
+    new RegExp(`id: '${id}'[^}]*modernOnly: true[^}]*hidden: true`),
+    `${id} 必須是現代主題限定且不在側欄`,
+  );
+}
+assert.match(appContext, /MODERN_ONLY_SETTINGS_SUBMODULES/, '經典主題要有現代限定頁的退回清單');
+assert.match(
+  appContext,
+  /MODERN_ONLY_SETTINGS_SUBMODULES\.has\(sub \?\? ''\)[\s\S]{0,80}SETTINGS_HOME_ID/,
+  '經典主題直接開現代頁時要回設置總覽',
+);
 assert.match(appContext, /LEGACY_MODULE_SETTINGS_ROUTES\[/, 'resolveRoute 要處理舊網址轉址');
 assert.match(appContext, /CLASSIC_MODULE_SETTINGS_ROUTES\[/, 'resolveRoute 要處理經典主題的 #settings/* 退回');
 assert.match(appContext, /module: 'settings', subModule: legacySettingsSub/, '現代主題舊網址要轉到 #settings/*');
@@ -325,7 +346,89 @@ assert.match(
 );
 assert.match(topNav, /module="dashboard"[\s\S]{0,80}返回工作首頁/, 'Logo 要成為全站工作首頁入口');
 
-// 10. 版面主題：預設現代、可切換回經典，且首次進入有提示
+// 10. 現代主題五個營運設定頁
+const scheduledPage = read('src/components/settings/ScheduledTasksPage.tsx');
+const notificationPage = read('src/components/settings/NotificationRulesPage.tsx');
+const integrationsPage = read('src/components/settings/IntegrationsPage.tsx');
+const permissionPage = read('src/components/settings/PermissionMatrixPage.tsx');
+const preferencePage = read('src/components/settings/NotificationPreferencesPage.tsx');
+const securityPage = read('src/components/settings/LoginSecurityPage.tsx');
+assert.match(scheduledPage, /useScheduledTasks/, '定時任務頁要讀 cron RPC');
+assert.match(scheduledPage, /scheduledTaskMeta/, '定時任務要用可讀名稱');
+assert.match(scheduledPage, /setTaskActive/, '定時任務要可啟用／停用');
+assert.match(notificationPage, /useNotificationRules/, '通知規則頁要接規則 hook');
+assert.match(notificationPage, /useNotificationSends/, '通知規則頁要顯示發送紀錄');
+assert.match(notificationPage, /recordSend/, '通知規則頁要寫入發送紀錄');
+assert.match(notificationPage, /sendEmail/, '通知規則頁要提供測試發送');
+assert.match(integrationsPage, /useIntegrationStatus/, '整合連接頁要接真實連接狀態');
+assert.match(permissionPage, /usePagePermissions/, '權限矩陣頁要接權限 hook');
+assert.match(permissionPage, /saveRoleDeniedPaths/, '權限矩陣要可儲存角色 deny 清單');
+assert.match(preferencePage, /useUserPreferences/, '通知偏好頁要接 user_preferences');
+assert.match(securityPage, /useMyLoginSecurity/, '登入與安全頁要接登入紀錄與 MFA');
+assert.match(securityPage, /signOutEverywhere/, '登入與安全頁要提供登出所有裝置');
+assert.match(securityPage, /startMfaEnrollment/, '登入與安全頁要可綁定 TOTP');
+const securityHook = read('src/hooks/useMyLoginSecurity.ts');
+assert.match(securityHook, /mfa\.enroll/, '安全 hook 要呼叫 Supabase MFA enroll');
+assert.match(securityHook, /mfa\.verify/, '安全 hook 要驗證 TOTP');
+
+const settingsModuleSource = read('src/components/settings/SettingsModule.tsx');
+for (const name of [
+  'ScheduledTasksPage',
+  'NotificationRulesPage',
+  'IntegrationsPage',
+  'PermissionMatrixPage',
+  'NotificationPreferencesPage',
+  'LoginSecurityPage',
+]) {
+  assert.ok(settingsModuleSource.includes(name), `SettingsModule 缺少 ${name} 路由`);
+}
+assert.match(settingsModuleSource, /activeTab === 'scheduled-tasks'/, 'SettingsModule 要渲染定時任務中心');
+assert.match(settingsModuleSource, /activeTab === 'permissions-matrix'/, 'SettingsModule 要渲染權限矩陣');
+
+const migration = read('supabase/migrations/20261211120000_modern_settings_expansion.sql');
+for (const token of [
+  'scheduled_tasks_overview',
+  'notification_rules',
+  'notification_rule_sends',
+  'page_permissions',
+  'user_preferences',
+]) {
+  assert.ok(migration.includes(token), `migration 缺少 ${token}`);
+}
+assert.match(migration, /is_mps_settings_admin/, 'migration 要有管理員判斷函式');
+assert.match(migration, /SECURITY DEFINER/, 'cron RPC 要用 security definer');
+assert.match(migration, /cron\.job_run_details/, 'cron RPC 要讀執行紀錄');
+const actionMigration = read('supabase/migrations/20261211130000_modern_settings_actions.sql');
+assert.match(actionMigration, /set_scheduled_task_active/, 'migration 要有任務啟停 RPC');
+assert.match(actionMigration, /is_mps_settings_admin/, '任務啟停要檢查管理員');
+
+const sidebarSource = read('src/components/layout/Sidebar.tsx');
+assert.match(
+  sidebarSource,
+  /subItem\.modernOnly && !isModernTheme/,
+  '側欄要在經典主題隱藏現代限定頁',
+);
+assert.match(sidebarSource, /settingsGroups/, '現代系統設定側欄要分組');
+assert.match(sidebarSource, /營運自動化/, '側欄要有營運自動化分組');
+assert.match(sidebarSource, /連接與存取/, '側欄要有連接與存取分組');
+const navSource = read('src/components/layout/TopNav.tsx');
+assert.match(navSource, /notification-preferences/, '齒輪要加入通知偏好');
+assert.match(navSource, /login-security/, '齒輪要加入登入與安全');
+assert.match(navSource, /layoutTheme === 'modern'/, '齒輪的全域頁只在現代主題顯示');
+
+const appContextSource = read('src/context/AppContext.tsx');
+assert.match(appContextSource, /canAccessPage/, 'AppContext 要提供頁面權限判斷');
+assert.match(
+  appContextSource,
+  /if \(layoutTheme !== 'modern'\) return true;/,
+  '權限矩陣不可影響經典主題',
+);
+assert.match(
+  read('src/components/home.tsx'),
+  /canAccessPage/, '直接開網址也要套用權限矩陣',
+);
+
+// 11. 版面主題：預設現代、可切換回經典，且首次進入有提示
 assert.equal(DEFAULT_LAYOUT_THEME, 'modern', '第一次進入預設現代版面');
 assert.equal(isLayoutTheme('modern'), true);
 assert.equal(isLayoutTheme(''), false);
@@ -342,14 +445,14 @@ assert.match(topNav, /已套用現代版面/, '浮窗要說明目前已套用現
 assert.match(topNav, /切換到\{LAYOUT_THEME_LABELS/, '浮窗要提供切換到另一個主題');
 assert.match(topNav, /保留\{LAYOUT_THEME_LABELS/, '浮窗要提供保留目前主題');
 assert.match(topNav, /頂部「系統設定」/, '浮窗要說明設置已收歸頂部「系統設定」');
-assert.match(topNav, /右上角齒輪/, '浮窗要指出主題切換在右上角齒輪選單');
-// 右上角齒輪：全域設定（個人設定＋版面主題）
+assert.match(topNav, /右上角搜尋框右邊/, '浮窗要指出獨立的主題切換按鈕');
+// 右上角齒輪：全域設定（個人設定），主題切換保持獨立
 assert.match(topNav, /aria-haspopup="menu"/, '右上角要有齒輪選單');
 assert.match(topNav, /settingsMenuOpen/, '齒輪選單要有開關狀態');
 assert.match(topNav, /aria-label="全域設定"/, '齒輪選單要是全域設定');
 assert.match(topNav, /subModule="profile"/, '個人設定要從齒輪選單進入');
-assert.match(topNav, /role="menuitemradio"/, '版面主題要在齒輪選單內切換');
-assert.match(topNav, /\['modern', 'classic'\]/, '齒輪選單要提供現代／經典兩個選項');
+assert.match(topNav, /ArrowLeftRight/, '版面主題要有獨立的切換按鈕');
+assert.doesNotMatch(topNav, /role="menuitemradio"/, '版面主題不可放進全域設定選單');
 const themeLib = read('src/lib/layoutTheme.ts');
 assert.match(themeLib, /DEFAULT_LAYOUT_THEME: LayoutTheme = 'modern'/, '預設主題必須是現代');
 assert.match(themeLib, /LAYOUT_THEME_SWITCH_ENABLED = true/, '切換入口旗標預設開放');
@@ -362,7 +465,7 @@ assert.match(
   '首次進入才顯示提示',
 );
 
-// 11. 全站現代皮膚：模組內容要掛 .m-page，classic 不掛
+// 12. 全站現代皮膚：模組內容要掛 .m-page，classic 不掛
 const home = read('src/components/home.tsx');
 assert.match(home, /layoutTheme === 'modern' \? 'm-page/, '模組內容要在 modern 下掛 m-page');
 const css = read('src/index.css');
