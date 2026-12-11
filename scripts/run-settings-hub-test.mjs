@@ -408,9 +408,8 @@ assert.match(
   /subItem\.modernOnly && !isModernTheme/,
   '側欄要在經典主題隱藏現代限定頁',
 );
-assert.match(sidebarSource, /settingsGroups/, '現代系統設定側欄要分組');
-assert.match(sidebarSource, /營運自動化/, '側欄要有營運自動化分組');
-assert.match(sidebarSource, /連接與存取/, '側欄要有連接與存取分組');
+assert.match(sidebarSource, /settingsGroups/, '現代系統設定側欄要依分組排序');
+assert.doesNotMatch(sidebarSource, /side-group/, '系統設定側欄不渲染概覽／營運自動化這類分組標題');
 const navSource = read('src/components/layout/TopNav.tsx');
 assert.match(navSource, /notification-preferences/, '齒輪要加入通知偏好');
 assert.match(navSource, /login-security/, '齒輪要加入登入與安全');

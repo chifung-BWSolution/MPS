@@ -225,8 +225,8 @@ export function Sidebar() {
   });
   const hasSubMenus = visibleSubItems.length > 0;
 
-  // 現代版系統設定的側欄分組：把 11 項模組設定、營運自動化、連接與存取、
-  // 系統治理分開，避免設定頁變成一長串沒有層次的清單。
+  // 現代版系統設定的側欄排序：仍用分組把 11 項模組設定、營運自動化、連接與存取、
+  // 系統治理排在一起，但只輸出平鋪清單，不渲染分組標題。
   const settingsGroups = (() => {
     if (!isModernTheme || !isSettingsModule) return [];
     const sectionOf = (item: SubMenuItem) => {
@@ -304,25 +304,18 @@ export function Sidebar() {
           />
         ) : hasSubMenus ? (
           settingsGroups.length > 0 ? (
-            <div>
-              {settingsGroups.map((group) => (
-                <div key={group.label}>
-                  {!sidebarCollapsed ? <div className="side-group">{group.label}</div> : null}
-                  <ul className="space-y-0.5">
-                    {group.items.map((subItem) => (
-                      <SidebarSubItem
-                        key={subItem.id}
-                        subItem={subItem}
-                        currentModule={currentModule}
-                        currentSubModule={activeSubModule}
-                        sidebarCollapsed={sidebarCollapsed}
-                        modern={isModernTheme}
-                      />
-                    ))}
-                  </ul>
-                </div>
+            <ul className="space-y-0.5">
+              {settingsGroups.flatMap((group) => group.items).map((subItem) => (
+                <SidebarSubItem
+                  key={subItem.id}
+                  subItem={subItem}
+                  currentModule={currentModule}
+                  currentSubModule={activeSubModule}
+                  sidebarCollapsed={sidebarCollapsed}
+                  modern={isModernTheme}
+                />
               ))}
-            </div>
+            </ul>
           ) : (
             <ul className="space-y-0.5">
               {visibleSubItems.map((subItem) => (
