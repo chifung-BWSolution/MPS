@@ -6,7 +6,8 @@ import { canAccessSettings } from '@/lib/permissions';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { filmPromptKindForSubModule } from '@/lib/filmPromptRoute';
 import { CROSSPOST_BASE_HASH, isCrosspostResultView } from '@/lib/crosspostRoute';
-import { isToolsCenterCategoryId } from '@/lib/toolsCenterCatalog';
+import { isToolsCenterCategoryId, TOOLS_CENTER_CATEGORY_BY_TOOL } from '@/lib/toolsCenterCatalog';
+import { recordRecentTool } from '@/lib/toolsCenterRecent';
 import { lazyNamed } from '@/lib/lazyNamed';
 import { useWindowHash } from '@/hooks/useWindowHash';
 import { ToolHeaderActionsContext } from './ToolHeaderActions';
@@ -81,6 +82,13 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
 
   // 二級目錄：總覽與四個分類使用同一套卡片牆；工具頁仍然走原本的 id。
   const catalogCategoryId = isToolsCenterCategoryId(subModule) ? subModule : undefined;
+
+  // 側欄「最近使用」的來源：真的開啟過目錄裡的工具才記錄，總覽與分類頁不算。
+  useEffect(() => {
+    if (!subModule || !(subModule in TOOLS_CENTER_CATEGORY_BY_TOOL)) return;
+    recordRecentTool(subModule);
+  }, [subModule]);
+
   if (!subModule || subModule === 'home' || catalogCategoryId) {
     return <ToolsCenterCatalog categoryId={catalogCategoryId} />;
   }

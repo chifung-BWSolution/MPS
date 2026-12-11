@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useApp, mainMenuItems, resolveSubModule, type SubMenuItem } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings, isSuperAdmin } from '@/lib/permissions';
@@ -26,6 +27,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { AppLink } from '@/components/AppLink';
+import { summarizeCatalog, useToolsCenterCatalog } from '@/components/tools-center/toolsCenterView';
+import { ToolsCenterSidebarNav } from './ToolsCenterSidebarNav';
 
 const moduleIcons: Record<string, React.ElementType> = {
   'dashboard': LayoutDashboard,
@@ -162,6 +165,22 @@ export function Sidebar() {
       ? toolsCenterCategoryIdForSubModule(currentSubModuleForNav)
       : currentSubModuleForNav;
 
+  // 工具中心在現代版面改用「總覽入口 + 工作場景分組 + 最近使用」的三段式側欄，
+  // 數量徽章與主畫面共用同一份目錄，兩邊數字不會各算各的。
+  const isToolsCenterModern = isModernTheme && currentModule === 'tools-center';
+  const toolsCatalog = useToolsCenterCatalog(canSeeAdmin);
+  // 側欄與原本的扁平清單用同一套頁面權限：被矩陣拒絕的分類與工具不出現在導航裡。
+  const toolsCatalogForNav = useMemo(() => {
+    if (!isToolsCenterModern) return toolsCatalog;
+    return toolsCatalog
+      .filter((item) => canAccessPage(`tools-center/${item.category.id}`))
+      .map((item) => ({
+        ...item,
+        tools: item.tools.filter((tool) => canAccessPage(`tools-center/${tool.id}`)),
+      }));
+  }, [canAccessPage, isToolsCenterModern, toolsCatalog]);
+  const toolsSummary = useMemo(() => summarizeCatalog(toolsCatalogForNav), [toolsCatalogForNav]);
+
   // 設置情境（設置總覽或集中過來的模組設定頁）：側欄改列「設置」清單。
   // 只有現代主題才有這個情境；經典主題沿用各模組原本的二級菜單。
   const isSettingsModule = currentModule === 'settings';
@@ -246,7 +265,7 @@ export function Sidebar() {
               </span>
               {isModernTheme && (
                 <span className="block text-[10px] text-muted-foreground">
-                  {visibleSubItems.length} 個頁面
+                  {isToolsCenterModern ? `${toolsSummary.total} 個工具` : `${visibleSubItems.length} 個頁面`}
                 </span>
               )}
             </div>
@@ -274,9 +293,16 @@ export function Sidebar() {
         </div>
       )}
 
-      {/* Sub-menu Navigation — 單層：模塊之下直接列出頁面，不再有分組標題 */}
+      {/* Sub-menu Navigation：一般模組直接列頁面；工具中心另有分組 */}
       <nav className="flex-1 overflow-y-auto py-3 px-2">
-        {hasSubMenus ? (
+        {isToolsCenterModern ? (
+          <ToolsCenterSidebarNav
+            currentSubModule={activeSubModule}
+            sidebarCollapsed={sidebarCollapsed}
+            catalog={toolsCatalogForNav}
+            summary={toolsSummary}
+          />
+        ) : hasSubMenus ? (
           settingsGroups.length > 0 ? (
             <div>
               {settingsGroups.map((group) => (
