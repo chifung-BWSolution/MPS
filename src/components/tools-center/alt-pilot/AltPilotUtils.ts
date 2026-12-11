@@ -168,6 +168,25 @@ export function imageIdentity(image: Pick<AltImageCandidate, 'imageKey' | 'url'>
   return image.imageKey || image.url;
 }
 
+const WEAK_ALT_PATTERN =
+  /^(alt(\s*image)?|image|img|photo|picture|pic|screenshot|banner|icon|logo|圖|圖片|圖檔|照片)$/i;
+
+/**
+ * 「ALT 品質不佳」：空的、佔位詞（Alt image／image／photo）、或短到沒有描述力。
+ * 這一條決定掃描後預設勾選誰——已寫妥的 ALT 不該被全選覆蓋。
+ */
+export function isWeakAlt(alt: string | null | undefined): boolean {
+  const value = (alt || '').trim();
+  if (!value) return true;
+  return WEAK_ALT_PATTERN.test(value) || value.length < 4;
+}
+
+/** 掃描完成後預設勾選的圖片：未寫 ALT 或 ALT 品質不佳；已寫好的與純裝飾圖不動。 */
+export function shouldSelectByDefault(image: AltImageCandidate): boolean {
+  if (image.decorative || image.skipReason) return false;
+  return isWeakAlt(image.currentAlt);
+}
+
 export function suggestionIdentity(suggestion: Pick<AltSuggestionRow, 'image_key' | 'image_url'>): string {
   return suggestion.image_key || suggestion.image_url;
 }

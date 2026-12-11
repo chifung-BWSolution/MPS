@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1440" />
+    <meta name="dsh-design" content="web 1440x900" />
+    <title>設定 · ALT 助手</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <style>
+      .meter {
+        height: 6px;
+        border-radius: 999px;
+        background: var(--slate-bg);
+        overflow: hidden;
+        margin-top: 8px;
+      }
+      .meter span {
+        display: block;
+        height: 100%;
+        width: 21%;
+        border-radius: 999px;
+        background: var(--primary);
+      }
+      .settings-modal .modal-body {
+        padding: 14px 16px;
+      }
+      .settings-modal .modal-head {
+        padding: 16px 16px 4px;
+      }
+      .skel {
+        height: 46px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+      }
+      .skel.short {
+        height: 30px;
+        width: 42%;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="appbar">
+        <div class="appbar-brand"><span class="appbar-mark">M</span>MPS</div>
+        <div class="appbar-crumbs">
+          <span>工具中心</span><span class="sep">/</span><span>ALT 助手</span
+          ><span class="sep">/</span><span class="now">ALT 編輯</span>
+        </div>
+        <div class="appbar-right">
+          <nav class="artboard-nav" aria-label="設計稿導覽">
+            <a href="01-editor-empty.html" title="未掃描">1</a>
+            <a href="02-editor-result.html" title="掃描後">2</a>
+            <a href="03-sitemap-drawer.html" title="找全站缺漏頁面">3</a>
+            <a href="04-publish-confirm.html" title="更新前確認">4</a>
+            <a class="on" href="05-settings.html" title="設定">5</a>
+          </nav>
+          <span>營運帳號</span>
+          <div class="avatar">O</div>
+        </div>
+      </header>
+
+      <!-- 背景：主工作區（靜態示意） -->
+      <main class="page" aria-hidden="true">
+        <section class="card">
+          <div class="titlebar">
+            <span class="title-mark">
+              <svg class="icon"><use href="icons.svg#ic-tabler-scan-outline"></use></svg>
+            </span>
+            <div class="grow">
+              <h1>ALT 編輯</h1>
+              <span class="title-sub">第 1 步：選擇站點、貼上網址，系統列出這一頁所有圖片的現況</span>
+            </div>
+            <div class="titlebar-actions">
+              <button class="icon-btn bordered" type="button" tabindex="-1">
+                <svg class="icon"><use href="icons.svg#ic-tabler-settings-outline"></use></svg>
+              </button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="field">
+                <svg class="icon"><use href="icons.svg#ic-tabler-building-store-outline"></use></svg>
+                <select class="select"><option>Aurora Living · aurora-living.hk</option></select>
+                <svg class="icon chev"><use href="icons.svg#ic-tabler-chevron-down-outline"></use></svg>
+              </div>
+              <div class="field">
+                <svg class="icon"><use href="icons.svg#ic-tabler-link-outline"></use></svg>
+                <input class="input" type="text" value="https://aurora-living.hk/collections/sofa" />
+              </div>
+              <button class="btn btn-outline" type="button" tabindex="-1">
+                <svg class="icon"><use href="icons.svg#ic-tabler-compass-outline"></use></svg>
+                從全站找缺漏頁面
+              </button>
+              <button class="btn btn-primary" type="button" tabindex="-1">
+                <svg class="icon"><use href="icons.svg#ic-tabler-scan-outline"></use></svg>
+                重新掃描
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card list">
+          <div class="list-head">
+            <div>
+              <h2 class="section-title">第 2 步：圖片檢查清單</h2>
+              <span class="hint">逐張核對建議 ALT；確認採用後，在底部按「更新至網站」。</span>
+            </div>
+          </div>
+          <div style="padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+            <div class="skel short"></div>
+            <div class="skel"></div>
+            <div class="skel"></div>
+            <div class="skel"></div>
+            <div class="skel"></div>
+            <div class="skel"></div>
+          </div>
+        </section>
+      </main>
+
+      <!-- 右上角齒輪：設定 -->
+      <div class="overlay center">
+        <div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+          <div class="modal-head">
+            <span class="title-mark" style="width: 32px; height: 32px">
+              <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-settings-outline"></use></svg>
+            </span>
+            <div class="grow">
+              <h2 id="settings-title">設定</h2>
+              <p class="hint">網站連線、診斷與額度集中放在這裡，日常生成與更新不需要打開。</p>
+            </div>
+            <button class="icon-btn" type="button" title="關閉" aria-label="關閉">
+              <svg class="icon"><use href="icons.svg#ic-tabler-x-outline"></use></svg>
+            </button>
+          </div>
+
+          <div class="modal-body">
+            <div class="settings-grid">
+              <div class="set-card">
+                <h3>
+                  <svg class="icon"><use href="icons.svg#ic-tabler-link-outline"></use></svg>
+                  網站連線
+                </h3>
+                <p>Shopify 連線正常，可自動寫回ALT。Framer 站點需另外安裝外掛。</p>
+                <div class="row">
+                  <span class="badge is-ready"><span class="dot"></span>已連線</span>
+                  <button class="btn btn-ghost btn-sm" type="button">重新登入</button>
+                </div>
+              </div>
+
+              <div class="set-card">
+                <h3>
+                  <svg class="icon"><use href="icons.svg#ic-tabler-bolt-outline"></use></svg>
+                  今日生成額度
+                </h3>
+                <p>已用 <b style="color: var(--ink)">42</b> / 200 張 · 剩 158 張</p>
+                <div class="meter"><span></span></div>
+              </div>
+
+              <div class="set-card wide">
+                <h3>
+                  <svg class="icon"><use href="icons.svg#ic-tabler-list-check-outline"></use></svg>
+                  站點診斷
+                </h3>
+                <div class="kv"><span>最近一次掃描</span><b>/collections/sofa · 24 張圖片 · 14:12</b></div>
+                <div class="kv"><span>上次回讀核對</span><b style="color: var(--emerald-ink)">4 張寫入成功</b></div>
+                <div class="kv"><span>未完成的更新</span><b>0</b></div>
+                <div class="row" style="margin-top: 8px">
+                  <button class="btn btn-outline btn-sm" type="button">重新核對這一頁</button>
+                  <button class="btn btn-ghost btn-sm" type="button">匯出診斷資料</button>
+                </div>
+              </div>
+
+              <div class="set-card wide">
+                <h3>
+                  <svg class="icon"><use href="icons.svg#ic-tabler-clock-outline"></use></svg>
+                  歷史紀錄
+                </h3>
+                <div class="kv"><span>今天 14:12</span><b>/collections/sofa · 已確認 4 張</b></div>
+                <div class="kv"><span>今天 11:40</span><b>/products/oslo-sofa · 已確認 12 張</b></div>
+                <div class="kv"><span>昨天 17:05</span><b>/collections/dining · 已確認 21 張</b></div>
+                <div class="row" style="margin-top: 8px">
+                  <button class="btn btn-outline btn-sm" type="button">查看全部紀錄</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-foot">
+            <span class="hint">設定變更後會立即套用到這個站點</span>
+            <div class="actions">
+              <button class="btn btn-primary" type="button">完成</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

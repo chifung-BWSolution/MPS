@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1440" />
+    <meta name="dsh-design" content="web 1440x900" />
+    <title>ALT 編輯（未掃描）· ALT 助手</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="appbar">
+        <div class="appbar-brand"><span class="appbar-mark">M</span>MPS</div>
+        <div class="appbar-crumbs">
+          <span>工具中心</span><span class="sep">/</span><span>ALT 助手</span
+          ><span class="sep">/</span><span class="now">ALT 編輯</span>
+        </div>
+        <div class="appbar-right">
+          <nav class="artboard-nav" aria-label="設計稿導覽">
+            <a class="on" href="01-editor-empty.html" title="未掃描">1</a>
+            <a href="02-editor-result.html" title="掃描後">2</a>
+            <a href="03-sitemap-drawer.html" title="找全站缺漏頁面">3</a>
+            <a href="04-publish-confirm.html" title="更新前確認">4</a>
+            <a href="05-settings.html" title="設定">5</a>
+          </nav>
+          <span>營運帳號</span>
+          <div class="avatar">O</div>
+        </div>
+      </header>
+
+      <main class="page">
+        <section class="card">
+          <div class="titlebar">
+            <span class="title-mark">
+              <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-scan-outline"></use></svg>
+            </span>
+            <div class="grow">
+              <h1>ALT 編輯</h1>
+              <span class="title-sub">第 1 步：選擇站點、貼上網址，系統列出這一頁所有圖片的 ALT 現況</span>
+            </div>
+            <div class="titlebar-actions">
+              <button class="icon-btn bordered" type="button" title="設定" aria-label="設定">
+                <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-settings-outline"></use></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="field">
+                <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-building-store-outline"></use></svg>
+                <select class="select" aria-label="選擇站點">
+                  <option>Aurora Living · aurora-living.hk</option>
+                  <option>Mori Coffee · moricoffee.hk</option>
+                </select>
+                <svg class="icon chev" aria-hidden="true"><use href="icons.svg#ic-tabler-chevron-down-outline"></use></svg>
+              </div>
+
+              <div class="field">
+                <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-link-outline"></use></svg>
+                <input
+                  class="input"
+                  type="text"
+                  placeholder="貼上要檢查的網址，例如 aurora-living.hk/collections/sofa"
+                  aria-label="網頁網址"
+                />
+              </div>
+
+              <button class="btn btn-outline" type="button">
+                <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-compass-outline"></use></svg>
+                從全站找缺漏頁面
+              </button>
+
+              <button class="btn btn-primary" type="button" disabled>
+                <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-scan-outline"></use></svg>
+                掃描圖片
+              </button>
+            </div>
+
+            <div class="form-foot">
+              <p class="hint">
+                尚未掃描。系統預設只勾選 <strong>未寫 ALT</strong> 與 <strong>ALT 品質不佳</strong> 的圖片；
+                已寫好的 ALT 與純排版裝飾圖不會被覆蓋。
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section class="card empty-state">
+          <div class="empty-inner">
+            <span class="empty-badge">
+              <svg class="icon" style="width: 22px; height: 22px" aria-hidden="true">
+                <use href="icons.svg#ic-tabler-photo-outline"></use>
+              </svg>
+            </span>
+            <h2>先貼上一個要處理的網址</h2>
+            <p>掃描後會列出每張圖片的 ALT 現況，再讓你逐張生成與核對。</p>
+
+            <div class="steps">
+              <div class="step">
+                <span class="step-no">STEP 01</span>
+                <b>選站點 · 貼網址</b>
+                <span>人工智慧只會讀取這一頁，不會動到其他頁面。</span>
+              </div>
+              <div class="step">
+                <span class="step-no">STEP 02</span>
+                <b>生成並核對 ALT</b>
+                <span>預設勾選未寫 ALT 與 ALT 品質不佳的圖片，可自行調整。</span>
+              </div>
+              <div class="step">
+                <span class="step-no">STEP 03</span>
+                <b>更新至網站</b>
+                <span>核對完成後一次寫回，並自動回讀確認結果。</span>
+              </div>
+            </div>
+
+            <div class="empty-actions">
+              <button class="btn btn-outline btn-sm" type="button">
+                <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-compass-outline"></use></svg>
+                不知道先改哪一頁？從全站找缺漏頁面
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

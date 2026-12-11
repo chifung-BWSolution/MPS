@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1440" />
+    <meta name="dsh-design" content="web 1440x900" />
+    <title>ALT 編輯（掃描後）· ALT 助手</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="appbar">
+        <div class="appbar-brand"><span class="appbar-mark">M</span>MPS</div>
+        <div class="appbar-crumbs">
+          <span>工具中心</span><span class="sep">/</span><span>ALT 助手</span
+          ><span class="sep">/</span><span class="now">ALT 編輯</span>
+        </div>
+        <div class="appbar-right">
+          <nav class="artboard-nav" aria-label="設計稿導覽">
+            <a href="01-editor-empty.html" title="未掃描">1</a>
+            <a class="on" href="02-editor-result.html" title="掃描後">2</a>
+            <a href="03-sitemap-drawer.html" title="找全站缺漏頁面">3</a>
+            <a href="04-publish-confirm.html" title="更新前確認">4</a>
+            <a href="05-settings.html" title="設定">5</a>
+          </nav>
+          <span>營運帳號</span>
+          <div class="avatar">O</div>
+        </div>
+      </header>
+
+      <main class="page">
+        <!-- 第 1 步：來源網頁 -->
+        <section class="card">
+          <div class="titlebar">
+            <span class="title-mark">
+              <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-scan-outline"></use></svg>
+            </span>
+            <div class="grow">
+              <h1>ALT 編輯</h1>
+              <span class="title-sub">第 1 步：選擇站點、貼上網址，系統列出這一頁所有圖片的現況</span>
+            </div>
+            <div class="titlebar-actions">
+              <button class="icon-btn bordered" type="button" title="設定" aria-label="設定">
+                <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-settings-outline"></use></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="field">
+                <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-building-store-outline"></use></svg>
+                <select class="select" aria-label="選擇站點">
+                  <option>Aurora Living · aurora-living.hk</option>
+                </select>
+                <svg class="icon chev" aria-hidden="true"><use href="icons.svg#ic-tabler-chevron-down-outline"></use></svg>
+              </div>
+
+              <div class="field">
+                <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-link-outline"></use></svg>
+                <input class="input" type="text" value="https://aurora-living.hk/collections/sofa" aria-label="網頁網址" />
+              </div>
+
+              <button class="btn btn-outline" type="button">
+                <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-compass-outline"></use></svg>
+                從全站找缺漏頁面
+              </button>
+
+              <button class="btn btn-primary" type="button">
+                <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-scan-outline"></use></svg>
+                重新掃描
+              </button>
+            </div>
+
+            <div class="form-foot">
+              <p class="hint">
+                共找到 <strong>24</strong> 張圖片 · 已生成 <strong>15</strong> 張 · 待處理
+                <strong>9</strong> 張 · 掃描於 14:12
+              </p>
+              <span class="chip-sep"></span>
+              <p class="hint">
+                已自動勾選 <strong>9</strong> 張未寫 ALT 或 ALT 品質不佳的圖片，其餘預設不勾選。
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 第 2 步：圖片檢查清單 -->
+        <section class="card list">
+          <div class="list-head">
+            <div>
+              <h2 class="section-title">第 2 步：圖片檢查清單</h2>
+              <span class="hint">逐張核對建議 ALT；目前顯示 8 / 24 張，確認採用後在底部按「更新至網站」。</span>
+            </div>
+
+            <div class="chips">
+              <button class="chip on" type="button">全部 <span class="n num">24</span></button>
+              <button class="chip" type="button">未寫 ALT <span class="n num">9</span></button>
+              <button class="chip alert" type="button">建議人手檢查 <span class="n num">3</span></button>
+              <button class="chip" type="button">待確認 <span class="n num">5</span></button>
+              <button class="chip" type="button">已確認 <span class="n num">4</span></button>
+              <span class="chip-sep"></span>
+              <button class="chip" type="button">
+                <svg class="icon" style="width: 12px; height: 12px" aria-hidden="true">
+                  <use href="icons.svg#ic-tabler-filter-outline"></use>
+                </svg>
+                更多篩選
+              </button>
+            </div>
+          </div>
+
+          <div class="list-bar">
+            <label class="row" style="gap: 6px; cursor: pointer">
+              <input class="check" type="checkbox" checked aria-label="全選圖片" />
+              <span style="font-size: 12px">全選</span>
+            </label>
+            <span class="select-note"><span class="dot"></span>已選 9 / 24 張</span>
+            <span class="hint">（只勾選畫面上需要的圖片，生成額度不會浪費在已寫好的 ALT 上）</span>
+
+            <div class="actions">
+              <button class="btn btn-outline btn-sm" type="button">批次確認採用</button>
+              <button class="btn btn-primary btn-sm" type="button">
+                <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-bolt-outline"></use></svg>
+                生成勾選的ALT（9）
+              </button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th style="width: 48px" class="cell-check"></th>
+                  <th style="width: 218px">圖片</th>
+                  <th style="width: 244px">目前網站上的 ALT</th>
+                  <th>建議 ALT（可直接修改）</th>
+                  <th style="width: 158px">狀態</th>
+                  <th style="width: 76px; text-align: right">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="cell-check"><input class="check" type="checkbox" checked aria-label="選取 hero-sofa-linen.jpg" /></td>
+                  <td>
+                    <div class="img-cell">
+                      <span class="thumb tone-a">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-photo-outline"></use></svg>
+                      </span>
+                      <div style="min-width: 0">
+                        <div class="file-name">hero-sofa-linen.jpg</div>
+                        <div class="file-meta">首屏主圖 · 1600 × 900</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="alt-current empty">（空白，沒有 ALT）</span></td>
+                  <td>
+                    <button class="alt-input" type="button">
+                      Two-seat linen sofa in sand with oak legs, in a bright living room
+                    </button>
+                  </td>
+                  <td>
+                    <div class="cell-status">
+                      <span class="badge is-review"><span class="dot"></span>待確認</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="cell-actions">
+                      <button class="icon-btn" type="button" title="放大檢視">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-eye-outline"></use></svg>
+                      </button>
+                      <button class="icon-btn" type="button" title="重新生成">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-refresh-outline"></use></svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="cell-check"><input class="check" type="checkbox" checked aria-label="選取 sofa-detail-stitch.jpg" /></td>
+                  <td>
+                    <div class="img-cell">
+                      <span class="thumb tone-b">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-photo-outline"></use></svg>
+                      </span>
+                      <div style="min-width: 0">
+                        <div class="file-name">sofa-detail-stitch.jpg</div>
+                        <div class="file-meta">細節圖 · 1200 × 1200</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <span class="alt-current bad">Alt image</span>
+                    <div class="file-meta" style="margin-top: 4px">ALT 品質不佳，建議重寫</div>
+                  </td>
+                  <td>
+                    <button class="alt-input" type="button">
+                      Close-up of hand-stitched linen seam on the sofa armrest
+                    </button>
+                  </td>
+                  <td>
+                    <div class="cell-status">
+                      <span class="badge is-check"><span class="dot"></span>建議人手檢查</span>
+                      <span class="sub">判斷信心較低</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="cell-actions">
+                      <button class="icon-btn" type="button" title="放大檢視">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-eye-outline"></use></svg>
+                      </button>
+                      <button class="icon-btn" type="button" title="重新生成">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-refresh-outline"></use></svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="cell-check"><input class="check" type="checkbox" checked aria-label="選取 lifestyle-room-02.jpg" /></td>
+                  <td>
+                    <div class="img-cell">
+                      <span class="thumb tone-c">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-photo-outline"></use></svg>
+                      </span>
+                      <div style="min-width: 0">
+                        <div class="file-name">lifestyle-room-02.jpg</div>
+                        <div class="file-meta">情境圖 · 2000 × 1333</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="alt-current empty">（空白，沒有 ALT）</span></td>
+                  <td>
+                    <button class="alt-input" type="button">
+                      Pair of sofas facing a full-height window in a Hong Kong flat
+                    </button>
+                  </td>
+                  <td>
+                    <div class="cell-status">
+                      <span class="badge is-review"><span class="dot"></span>待確認</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="cell-actions">
+                      <button class="icon-btn" type="button" title="放大檢視">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-eye-outline"></use></svg>
+                      </button>
+                      <button class="icon-btn" type="button" title="重新生成">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-refresh-outline"></use></svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="cell-check"><input class="check" type="checkbox" checked aria-label="選取 dimension-diagram.png" /></td>
+                  <td>
+                    <div class="img-cell">
+                      <span class="thumb">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-photo-outline"></use></svg>
+                      </span>
+                      <div style="min-width: 0">
+                        <div class="file-name">dimension-diagram.png</div>
+                        <div class="file-meta">尺寸圖 · 1400 × 900</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="alt-current empty">（空白，沒有 ALT）</span></td>
+                  <td>
+                    <button class="alt-input" type="button">
+                      Line drawing with 186 cm width, 84 cm depth and 41 cm seat height
+                    </button>
+                  </td>
+                  <td>
+                    <div class="cell-status">
+                      <span class="badge is-check"><span class="dot"></span>建議人手檢查</span>
+                      <span class="sub">尺寸數字請核對</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="cell-actions">
+                      <button class="icon-btn" type="button" title="放大檢視">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-eye-outline"></use></svg>
+                      </button>
+                      <button class="icon-btn" type="button" title="重新生成">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-refresh-outline"></use></svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="cell-check"><input class="check" type="checkbox" checked aria-label="選取 review-avatar-03.jpg" /></td>
+                  <td>
+                    <div class="img-cell">
+                      <span class="thumb tone-b">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-photo-outline"></use></svg>
+                      </span>
+                      <div style="min-width: 0">
+                        <div class="file-name">review-avatar-03.jpg</div>
+                        <div class="file-meta">客戶評價頭像 · 240 × 240</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="alt-current bad">Alt image</span></td>
+                  <td>
+                    <button class="alt-input" type="button">
+                      Customer portrait beside a four-star review of the sofa
+                    </button>
+                  </td>
+                  <td>
+                    <div class="cell-status">
+                      <span class="badge is-check"><span class="dot"></span>建議人手檢查</span>
+                      <span class="sub">人物照，需先確認</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="cell-actions">
+                      <button class="icon-btn" type="button" title="放大檢視">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-eye-outline"></use></svg>
+                      </button>
+                      <button class="icon-btn" type="button" title="重新生成">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-refresh-outline"></use></svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+
+                <tr>
+                  <td class="cell-check"><input class="check" type="checkbox" checked aria-label="選取 fabric-grid-04.jpg" /></td>
+                  <td>
+                    <div class="img-cell">
+                      <span class="thumb tone-c">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-photo-outline"></use></svg>
+                      </span>
+                      <div style="min-width: 0">
+                        <div class="file-name">fabric-grid-04.jpg</div>
+                        <div class="file-meta">布料色卡 · 1600 × 1600</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="alt-current empty">（空白，沒有 ALT）</span></td>
+                  <td>
+                    <button class="alt-input" type="button">
+                      Six linen upholstery swatches: sand, oat, clay, moss, slate and ink
+                    </button>
+                  </td>
+                  <td>
+                    <div class="cell-status">
+                      <span class="badge is-ready"><span class="dot"></span>待更新</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="cell-actions">
+                      <button class="icon-btn" type="button" title="放大檢視">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-eye-outline"></use></svg>
+                      </button>
+                      <button class="icon-btn" type="button" title="重新生成">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-refresh-outline"></use></svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+
+                <tr class="muted">
+                  <td class="cell-check"><input class="check" type="checkbox" disabled aria-label="已寫好，不勾選" /></td>
+                  <td>
+                    <div class="img-cell">
+                      <span class="thumb tone-b">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-photo-outline"></use></svg>
+                      </span>
+                      <div style="min-width: 0">
+                        <div class="file-name">swatch-sand.jpg</div>
+                        <div class="file-meta">單色布樣 · 800 × 800</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="alt-current">Sand linen fabric swatch with a close weave</span></td>
+                  <td><span class="row-note">已有 ALT，無須生成</span></td>
+                  <td>
+                    <div class="cell-status">
+                      <span class="badge is-off"><span class="dot"></span>已寫好</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="cell-actions">
+                      <button class="icon-btn" type="button" title="放大檢視">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-eye-outline"></use></svg>
+                      </button>
+                      <button class="icon-btn" type="button" title="仍要重寫">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-pencil-outline"></use></svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+
+                <tr class="muted">
+                  <td class="cell-check"><input class="check" type="checkbox" disabled aria-label="純排版裝飾圖，不勾選" /></td>
+                  <td>
+                    <div class="img-cell">
+                      <span class="thumb">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-photo-outline"></use></svg>
+                      </span>
+                      <div style="min-width: 0">
+                        <div class="file-name">payment-icons.svg</div>
+                        <div class="file-meta">付款圖示 · 純排版用</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="alt-current empty">alt="" （刻意留空）</span></td>
+                  <td><span class="row-note">純排版裝飾圖，不需要 ALT</span></td>
+                  <td>
+                    <div class="cell-status">
+                      <span class="badge is-off"><span class="dot"></span>純排版裝飾圖</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="cell-actions">
+                      <button class="icon-btn" type="button" title="取消裝飾圖標記">
+                        <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-x-outline"></use></svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 第 3 步：更新 -->
+        <div class="footbar">
+          <p class="count-line">
+            已確認 <strong>4</strong> 張 · 待更新 <strong>4</strong> 張
+            <span class="sub"><span class="dot"></span>3 張建議人手檢查尚未確認</span>
+          </p>
+          <div class="actions">
+            <button class="btn btn-outline btn-sm" type="button">
+              <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-clock-outline"></use></svg>
+              歷史紀錄
+            </button>
+            <button class="btn btn-primary" type="button">
+              <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-upload-outline"></use></svg>
+              更新至網站（4）
+            </button>
+          </div>
+        </div>
+      </main>
+    </div>
+  </body>
+</html>

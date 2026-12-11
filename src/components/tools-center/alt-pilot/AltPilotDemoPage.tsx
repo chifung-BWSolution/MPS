@@ -21,13 +21,13 @@ import type {
   AltVerifyResult,
 } from '@/lib/altTypes.ts';
 import { AltDetailDrawer } from './AltDetailDrawer';
-import { isExportableSuggestion } from './AltPilotUtils';
-import { AltExportBar } from './AltExportBar';
+import { imageIdentity, isExportableSuggestion, shouldSelectByDefault } from './AltPilotUtils';
+import { AltAdvancedSettingsDialog } from './AltAdvancedSettingsDialog';
 import { AltImageTable } from './AltImageTable';
 import { AltPilotHeader } from './AltPilotHeader';
+import { AltPublishFooter } from './AltPublishFooter';
 import { AltRunHistory } from './AltRunHistory';
-import { FramerPasteGuide } from './FramerPasteGuide';
-import { PageSummaryCard } from './PageSummaryCard';
+import { altDisplayStatusOf, altProgressSummaryOf } from './altStatus';
 import {
   DEMO_HISTORY,
   DEMO_IMAGES,
@@ -54,7 +54,8 @@ export function AltPilotDemoPage({ onExit }: AltPilotDemoPageProps) {
   const [suggestions, setSuggestions] = useState<AltSuggestionRow[]>(DEMO_SUGGESTIONS);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<Set<string>>(
-    new Set(DEMO_IMAGES.filter((image) => !image.decorative).map((image) => image.url)),
+    // 跟真實流程一致：只預設勾選未寫 ALT 或品質不佳的圖片。
+    new Set(DEMO_IMAGES.filter(shouldSelectByDefault).map(imageIdentity)),
   );
   const [usage, setUsage] = useState(DEMO_USAGE);
   const [generating, setGenerating] = useState(false);
@@ -62,6 +63,7 @@ export function AltPilotDemoPage({ onExit }: AltPilotDemoPageProps) {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [detailUrl, setDetailUrl] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [verifyResult, setVerifyResult] = useState<AltVerifyResult | null>(null);
 
   const suggestionByUrl = useMemo(
@@ -78,7 +80,6 @@ export function AltPilotDemoPage({ onExit }: AltPilotDemoPageProps) {
   );
 
   const exportableCount = suggestions.filter(isExportableSuggestion).length;
-  const failedCount = suggestions.filter((suggestion) => suggestion.status === 'failed').length;
   const detailRow = detailUrl ? rows.find((row) => row.image.url === detailUrl) || null : null;
 
   const applySuggestion = (next: AltSuggestionRow) => {
@@ -121,7 +122,7 @@ export function AltPilotDemoPage({ onExit }: AltPilotDemoPageProps) {
     const targets = rows
       .filter(
         (row) =>
-          selected.has(row.image.url) &&
+          selected.has(imageIdentity(row.image)) &&
           (!row.suggestion ||
             row.suggestion.status === 'pending' ||
             row.suggestion.status === 'failed'),
@@ -236,73 +237,21 @@ export function AltPilotDemoPage({ onExit }: AltPilotDemoPageProps) {
     toast.success('已重新生成（示範）');
   };
 
-  const handleApproveSelected = () => {
+  const handleMarkDecorative = (id: string, decorative: boolean) => {
     const now = new Date().toISOString();
-    const ids = new Set(
-      rows
-        .filter(
-          (row) =>
-            selected.has(row.image.url) &&
-            row.suggestion &&
-            (row.suggestion.status === 'pending' || row.suggestion.status === 'failed'),
-        )
-        .map((row) => row.suggestion!.id),
-    );
-    if (ids.size === 0) {
-      toast.info('請選擇待批准的圖片');
-      return;
-    }
-    setSuggestions((previous) =>
-      previous.map((suggestion) => {
-        if (!ids.has(suggestion.id)) return suggestion;
-        const draft = drafts[suggestion.id];
-        const alt = draft == null ? suggestion.suggested_alt : draft.trim();
-        return {
-          ...suggestion,
-          suggested_alt: alt,
-          short_alt: truncateText(alt, 60),
-          status: 'approved',
-          final_alt: alt,
-          reviewed_at: now,
-          updated_at: now,
-        };
-      }),
-    );
-    setSelected(new Set());
-    setDrafts({});
-    toast.success(`已批准 ${ids.size} 張（示範）`);
-  };
-
-  const handleRejectSelected = () => {
-    const now = new Date().toISOString();
-    const ids = new Set(
-      rows
-        .filter(
-          (row) =>
-            selected.has(row.image.url) &&
-            row.suggestion &&
-            row.suggestion.status !== 'approved',
-        )
-        .map((row) => row.suggestion!.id),
-    );
-    if (ids.size === 0) {
-      toast.info('請先選擇圖片');
-      return;
-    }
     setSuggestions((previous) =>
       previous.map((suggestion) =>
-        ids.has(suggestion.id)
+        suggestion.id === id
           ? {
               ...suggestion,
-              status: 'rejected',
-              final_alt: null,
-              reviewed_at: now,
+              decorative,
+              ...(decorative ? { suggested_alt: '', short_alt: '', final_alt: null } : {}),
               updated_at: now,
             }
           : suggestion,
       ),
     );
-    setSelected(new Set());
+    toast.success(decorative ? '已標記為純裝飾圖片（示範）' : '已取消純裝飾標記（示範）');
   };
 
   const handleToggle = (imageUrl: string) => {
@@ -314,15 +263,17 @@ export function AltPilotDemoPage({ onExit }: AltPilotDemoPageProps) {
     });
   };
 
-  const handleToggleAll = () => {
-    const selectable = rows.filter(
-      (row) =>
-        !row.image.skipReason &&
-        row.suggestion?.status !== 'approved' &&
-        row.suggestion?.status !== 'rejected',
-    );
-    const allSelected = selectable.every((row) => selected.has(row.image.url));
-    setSelected(allSelected ? new Set() : new Set(selectable.map((row) => row.image.url)));
+  const handleToggleAll = (identities: string[]) => {
+    if (identities.length === 0) return;
+    const allSelected = identities.every((identity) => selected.has(identity));
+    setSelected((previous) => {
+      const next = new Set(previous);
+      for (const identity of identities) {
+        if (allSelected) next.delete(identity);
+        else next.add(identity);
+      }
+      return next;
+    });
   };
 
   const handleCopy = async (text: string) => {
@@ -417,13 +368,64 @@ export function AltPilotDemoPage({ onExit }: AltPilotDemoPageProps) {
           onUrlChange={setUrl}
           onAnalyze={() => toast.info('示範模式不會抓取真實頁面；請在真實模式分析。')}
           analyzing={false}
-          usage={usage}
-          settings={DEMO_SETTINGS}
-          modelUsage={[{ model: 'demo-preview', createdAt: '2026-11-27T01:00:00.000Z' }]}
-          onHistory={() => setHistoryOpen(true)}
+          summary={altProgressSummaryOf(rows)}
+          onOpenInventory={() => toast.info('示範模式沒有整站資料；請在真實模式使用「從全站找缺漏頁面」。')}
+          onOpenSettings={() => setSettingsOpen(true)}
         />
 
-        <PageSummaryCard
+        <AltImageTable
+          rows={rows}
+          selected={selected}
+          onToggle={handleToggle}
+          onToggleAll={handleToggleAll}
+          onOpenDetail={setDetailUrl}
+          onApprove={handleApprove}
+          onUnapprove={handleUnapprove}
+          onRegenerate={handleRegenerate}
+          onGenerateOne={(image) => void generateImages([image])}
+          onSaveAlt={handleSaveAlt}
+          onDraftChange={handleDraftChange}
+          onMarkDecorative={handleMarkDecorative}
+          onGenerateSelected={handleGenerateSelected}
+          onApproveConfirmed={() => toast.info('示範模式不會寫入資料庫；批次確認只在真實模式生效。')}
+          confirmingAll={false}
+          generating={generating}
+          progress={progress}
+          bulkBusy={busyKey === 'bulk'}
+          busyForRow={() => null}
+        />
+
+        <AltPublishFooter
+          confirmedCount={suggestions.filter((suggestion) => suggestion.status === 'approved').length}
+          checkCount={rows.filter((row) => altDisplayStatusOf(row) === 'check').length}
+          publishing={false}
+          onPublish={() => toast.info('示範模式不會寫入網站；請在真實模式操作。')}
+          onExportCsv={() => handleExport('csv')}
+          onExportJson={() => handleExport('json')}
+          onCopyAll={() => void handleCopyApproved()}
+          onMarkExported={() => toast.info('示範模式不會寫入資料庫。')}
+          exportDisabled={exportableCount === 0}
+          canMarkExported={false}
+        />
+
+        <AltAdvancedSettingsDialog
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+          grokbotStatus={null}
+          onCopyOAuthLink={() => toast.info('示範模式沒有連線設定。')}
+          usage={usage}
+          settings={DEMO_SETTINGS}
+          siteId={siteId}
+          siteDomain=""
+          pageUrl={run.page_url}
+          siteTarget={null}
+          schemaReady={false}
+          canManage={false}
+          onSiteTargetSaved={() => toast.info('示範模式不會儲存站點設定。')}
+          onOpenHistory={() => {
+            setSettingsOpen(false);
+            setHistoryOpen(true);
+          }}
           page={DEMO_PAGE}
           run={run}
           keywords={DEMO_KEYWORDS}
@@ -435,45 +437,6 @@ export function AltPilotDemoPage({ onExit }: AltPilotDemoPageProps) {
           verifying={false}
           verifyResult={verifyResult}
         />
-
-        <AltImageTable
-          rows={rows}
-          selected={selected}
-          onToggle={handleToggle}
-          onToggleAll={handleToggleAll}
-          onOpenDetail={setDetailUrl}
-          onCopy={(text) => void handleCopy(text)}
-          onApprove={handleApprove}
-          onReject={handleReject}
-          onUnapprove={handleUnapprove}
-          onRegenerate={handleRegenerate}
-          onGenerateOne={(image) => void generateImages([image])}
-          onSaveAlt={handleSaveAlt}
-          onDraftChange={handleDraftChange}
-          onGenerateSelected={handleGenerateSelected}
-          onApproveSelected={handleApproveSelected}
-          onRejectSelected={handleRejectSelected}
-          generating={generating}
-          progress={progress}
-          bulkBusy={busyKey === 'bulk'}
-          busyForRow={() => null}
-        />
-
-        <AltExportBar
-          generatedCount={exportableCount}
-          failedCount={failedCount}
-          onExportCsv={() => handleExport('csv')}
-          onExportJson={() => handleExport('json')}
-          onCopyAll={() => void handleCopyApproved()}
-          onMarkExported={() => toast.info('示範模式不會寫入資料庫。')}
-          canMarkExported={false}
-          onOpenSync={() => toast.info('示範模式不會寫入平台；請在真實模式先 preflight。')}
-          syncEnabled={false}
-          syncReason="示範模式不連接平台"
-          syncLabel="自動同步（示範）"
-        />
-
-        <FramerPasteGuide />
 
         <AltRunHistory
           runs={DEMO_HISTORY}

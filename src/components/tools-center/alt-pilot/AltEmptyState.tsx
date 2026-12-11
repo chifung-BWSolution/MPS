@@ -3,18 +3,18 @@ import { ClipboardCheck, Link2, ScanSearch, Sparkles } from 'lucide-react';
 const STEPS = [
   {
     icon: Link2,
-    title: '選站點、貼頁面 URL',
-    body: '只處理公開頁面；系統會抓 title、H1–H3、正文與所有 <img>。',
+    title: '選擇網站，貼上網頁網址',
+    body: '可以用完整網址，也可以只貼頁面路徑；例如 /blog/office-design。',
   },
   {
     icon: Sparkles,
-    title: '勾選圖片，生成 ALT',
-    body: '整頁文案 + 圖片畫面 + 站點關鍵字一起交給模型；每批最多 6 張。',
+    title: '掃描圖片，生成 ALT',
+    body: '系統會看圖片內容與本頁文字，逐張寫出建議 ALT；每次最多處理 6 張，可以分批做。',
   },
   {
     icon: ClipboardCheck,
-    title: '確認 ALT，匯出對照表',
-    body: '生成後直接複製或匯出 CSV／JSON，貼進 Framer；貼完可按「驗證填寫生效」比對。',
+    title: '逐張確認，一次更新至網站',
+    body: '確認採用的圖片，最後按畫面底部的「更新至網站」，完成後會顯示結果。',
   },
 ];
 
@@ -27,8 +27,10 @@ export function AltEmptyState() {
             <ScanSearch size={18} />
           </span>
           <div>
-            <h2 className="text-[16px] font-semibold text-[#0d1a2d]">開始第一次 ALT 分析</h2>
-            <p className="text-[12px] text-muted-foreground">選一個站點，貼上頁面 URL，先看抓到什麼再決定生成哪幾張。</p>
+            <h2 className="text-[16px] font-semibold text-[#0d1a2d]">三個步驟完成 ALT</h2>
+            <p className="text-[12px] text-muted-foreground">
+              選一個網站、貼上網頁網址，先看掃描結果再決定要處理哪幾張圖片。
+            </p>
           </div>
         </div>
 
@@ -54,15 +56,14 @@ export function AltEmptyState() {
       </div>
 
       <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-6 shadow-card">
-        <h3 className="text-[13px] font-semibold text-[#0d1a2d]">ALT 助手會檢查什麼</h3>
+        <h3 className="text-[13px] font-semibold text-[#0d1a2d]">好的 ALT 會做到</h3>
         <ul className="mt-3 space-y-2 text-[12px] leading-relaxed text-muted-foreground">
-          <li>· 是否具體描述畫面（物件、材質、顏色、動作、地點）</li>
-          <li>· 是否自然呼應頁面主題，而不是硬塞關鍵字</li>
-          <li>· 是否與同頁其他 ALT 重複</li>
-          <li>· 長度是否在 20–60 字（硬上限 125 字元）</li>
-          <li>· 裝飾圖是否應該留空 <code className="rounded bg-[#f5f8fc] px-1">alt=""</code></li>
+          <li>· 描述畫面看得到的東西：物件、動作、顏色、位置</li>
+          <li>· 自然帶出本頁主題字詞，而不是硬塞關鍵字</li>
+          <li>· 不與同頁其他圖片的 ALT 重複</li>
+          <li>· 長度落在 20 至 60 字之間（上限 125 字）</li>
+          <li>· 純排版裝飾圖留空，不硬寫 ALT</li>
         </ul>
-
       </div>
     </div>
   );

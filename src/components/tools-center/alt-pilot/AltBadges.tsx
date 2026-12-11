@@ -15,6 +15,11 @@ import {
   type AltSuggestionStatus,
 } from '@/lib/altTypes.ts';
 import { cn } from '@/lib/utils';
+import {
+  ALT_DISPLAY_STATUS_ICON,
+  ALT_DISPLAY_STATUS_META,
+  type AltDisplayStatus,
+} from './altStatus';
 
 const STATUS_CLASS: Record<AltSuggestionStatus | 'empty', string> = {
   empty: 'border-slate-200 bg-slate-50 text-slate-500',
@@ -49,6 +54,42 @@ export function AltStatusPill({
   );
 }
 
+/**
+ * 營運版狀態標籤（設計書 4.2）。
+ * 顯示的是「這個人接下來要做甚麼」，不是系統內部的 status 值。
+ *
+ * compact：表格列裡只留一行，用短標籤與 10px 字級；完整說明留在 title 與詳情抽屜。
+ */
+export function AltDisplayStatusPill({
+  status,
+  className,
+  compact = false,
+}: {
+  status: AltDisplayStatus;
+  className?: string;
+  compact?: boolean;
+}) {
+  const meta = ALT_DISPLAY_STATUS_META[status];
+  return (
+    <span
+      title={`${compact ? meta.label : ''}${compact ? '：' : ''}${meta.hint}`}
+      className={cn(
+        'inline-flex max-w-full items-center gap-1 rounded-full border font-medium',
+        compact
+          ? 'px-1.5 py-px text-[10px] leading-4'
+          : 'px-2 py-0.5 text-[11px] leading-5',
+        meta.className,
+        className,
+      )}
+    >
+      <span aria-hidden className={cn('shrink-0', compact && 'text-[9px]')}>
+        {ALT_DISPLAY_STATUS_ICON[status]}
+      </span>
+      <span className="truncate">{compact ? meta.shortLabel : meta.label}</span>
+    </span>
+  );
+}
+
 export function AltRiskBadge({ risk, className }: { risk: AltRisk; className?: string }) {
   return (
     <Badge
@@ -62,7 +103,8 @@ export function AltRiskBadge({ risk, className }: { risk: AltRisk; className?: s
 
 export function AltLocationBadge({ location }: { location: AltImageLocation }) {
   return (
-    <span className="inline-flex items-center rounded border border-border bg-[#f5f8fc] px-1.5 py-0.5 text-[10px] text-muted-foreground">
+    // shrink-0 + whitespace-nowrap：檔名很長時，badge 不能被壓成一欄直排的「頁／首」。
+    <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded border border-border bg-[#f5f8fc] px-1.5 py-0.5 text-[10px] leading-4 text-muted-foreground">
       {ALT_LOCATION_LABELS[location]}
     </span>
   );

@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1440" />
+    <meta name="dsh-design" content="web 1440x900" />
+    <title>更新前確認 · ALT 助手</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <style>
+      .btn-warn-outline {
+        background: var(--surface);
+        border-color: var(--amber-line);
+        color: var(--amber-ink);
+      }
+      .btn-warn-outline:hover {
+        background: var(--amber-bg);
+      }
+      .skel {
+        height: 46px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+      }
+      .skel.short {
+        height: 30px;
+        width: 42%;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="appbar">
+        <div class="appbar-brand"><span class="appbar-mark">M</span>MPS</div>
+        <div class="appbar-crumbs">
+          <span>工具中心</span><span class="sep">/</span><span>ALT 助手</span
+          ><span class="sep">/</span><span class="now">ALT 編輯</span>
+        </div>
+        <div class="appbar-right">
+          <nav class="artboard-nav" aria-label="設計稿導覽">
+            <a href="01-editor-empty.html" title="未掃描">1</a>
+            <a href="02-editor-result.html" title="掃描後">2</a>
+            <a href="03-sitemap-drawer.html" title="找全站缺漏頁面">3</a>
+            <a class="on" href="04-publish-confirm.html" title="更新前確認">4</a>
+            <a href="05-settings.html" title="設定">5</a>
+          </nav>
+          <span>營運帳號</span>
+          <div class="avatar">O</div>
+        </div>
+      </header>
+
+      <!-- 背景：主工作區（靜態示意） -->
+      <main class="page" aria-hidden="true">
+        <section class="card">
+          <div class="titlebar">
+            <span class="title-mark">
+              <svg class="icon"><use href="icons.svg#ic-tabler-scan-outline"></use></svg>
+            </span>
+            <div class="grow">
+              <h1>ALT 編輯</h1>
+              <span class="title-sub">第 1 步：選擇站點、貼上網址，系統列出這一頁所有圖片的現況</span>
+            </div>
+            <div class="titlebar-actions">
+              <button class="icon-btn bordered" type="button" tabindex="-1">
+                <svg class="icon"><use href="icons.svg#ic-tabler-settings-outline"></use></svg>
+              </button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="field">
+                <svg class="icon"><use href="icons.svg#ic-tabler-building-store-outline"></use></svg>
+                <select class="select"><option>Aurora Living · aurora-living.hk</option></select>
+                <svg class="icon chev"><use href="icons.svg#ic-tabler-chevron-down-outline"></use></svg>
+              </div>
+              <div class="field">
+                <svg class="icon"><use href="icons.svg#ic-tabler-link-outline"></use></svg>
+                <input class="input" type="text" value="https://aurora-living.hk/collections/sofa" />
+              </div>
+              <button class="btn btn-outline" type="button" tabindex="-1">
+                <svg class="icon"><use href="icons.svg#ic-tabler-compass-outline"></use></svg>
+                從全站找缺漏頁面
+              </button>
+              <button class="btn btn-primary" type="button" tabindex="-1">
+                <svg class="icon"><use href="icons.svg#ic-tabler-scan-outline"></use></svg>
+                重新掃描
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card list">
+          <div class="list-head">
+            <div>
+              <h2 class="section-title">第 2 步：圖片檢查清單</h2>
+              <span class="hint">逐張核對建議 ALT；確認採用後，在底部按「更新至網站」。</span>
+            </div>
+          </div>
+          <div style="padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+            <div class="skel short"></div>
+            <div class="skel"></div>
+            <div class="skel"></div>
+            <div class="skel"></div>
+            <div class="skel"></div>
+          </div>
+        </section>
+
+        <div class="footbar">
+          <p class="count-line">
+            已確認 <strong>4</strong> 張
+            <span class="sub"><span class="dot"></span>3 張建議人手檢查尚未確認</span>
+          </p>
+          <div class="actions">
+            <button class="btn btn-outline btn-sm" type="button" tabindex="-1">歷史紀錄</button>
+            <button class="btn btn-primary" type="button" tabindex="-1">更新至網站（4）</button>
+          </div>
+        </div>
+      </main>
+
+      <!-- 更新的二次確認 -->
+      <div class="overlay center">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+          <div class="modal-head">
+            <span class="warn-mark">
+              <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-alert-triangle-outline"></use></svg>
+            </span>
+            <div class="grow">
+              <h2 id="confirm-title">還有 3 張「建議人手檢查」尚未確認</h2>
+              <p class="hint">
+                這些圖片的 ALT 信心較低，可能與商品實物不符。直接更新會一併寫回網站。
+              </p>
+            </div>
+          </div>
+
+          <div class="modal-body">
+            <div class="review-list">
+              <div class="review-item">
+                <span class="thumb tone-b">
+                  <svg class="icon"><use href="icons.svg#ic-tabler-photo-outline"></use></svg>
+                </span>
+                <div class="txt grow">
+                  <b>sofa-detail-stitch.jpg</b>
+                  <span>/collections/sofa · 「Close-up of hand-stitched linen seam…」</span>
+                </div>
+                <span class="badge is-check"><span class="dot"></span>未確認</span>
+              </div>
+              <div class="review-item">
+                <span class="thumb">
+                  <svg class="icon"><use href="icons.svg#ic-tabler-photo-outline"></use></svg>
+                </span>
+                <div class="txt grow">
+                  <b>dimension-diagram.png</b>
+                  <span>/collections/sofa · 「Line drawing with 186 cm width…」</span>
+                </div>
+                <span class="badge is-check"><span class="dot"></span>未確認</span>
+              </div>
+              <div class="review-item">
+                <span class="thumb tone-b">
+                  <svg class="icon"><use href="icons.svg#ic-tabler-photo-outline"></use></svg>
+                </span>
+                <div class="txt grow">
+                  <b>review-avatar-03.jpg</b>
+                  <span>/collections/sofa · 「Customer portrait beside a four-star review」</span>
+                </div>
+                <span class="badge is-check"><span class="dot"></span>未確認</span>
+              </div>
+            </div>
+
+            <div class="notice is-amber" style="margin-top: 10px">
+              <svg class="icon"><use href="icons.svg#ic-tabler-alert-triangle-outline"></use></svg>
+              <span>建議先逐張看圖：主畫面的「建議人手檢查」篩選可以直接跳到這些圖片。</span>
+            </div>
+          </div>
+
+          <div class="modal-foot">
+            <span class="hint">將更新 4 張已確認圖片</span>
+            <div class="actions">
+              <button class="btn btn-warn-outline" type="button">仍然更新 4 張</button>
+              <button class="btn btn-primary" type="button">回去檢查這 3 張</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
