@@ -428,7 +428,7 @@ async function dispatchCloudGrokBot(
       body.context,
       "",
       "[完成後必要] 用終端機 POST 到 callback_url，body 必須包含：",
-      '{"task_id":"' + taskId + '","results":[{"suggestion_id":"...","image_key":"...","status":"synced|conflict|failed","note":"..."}]}',
+      '{"action":"grokbot_task_result","task_id":"' + taskId + '","results":[{"suggestion_id":"...","image_key":"...","status":"synced|conflict|failed","note":"..."}]}',
       "Authorization: Bearer <callback_token>。callback 失敗時也要在 chat 回報 callback_failed，不要靜默成功。",
     ].join("\n"),
   };
