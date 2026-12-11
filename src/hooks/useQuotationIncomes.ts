@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { isAbortError } from '@/lib/queryCache';
 import {
   INCOMES_TABLE,
   INCOME_PAYMENT_RECORDS_BUCKET,
@@ -230,6 +231,11 @@ export function useQuotationIncomes(projectId: string | undefined) {
       .order('created_at', { ascending: true });
 
     if (err) {
+      // 路由切換會中止 in-flight GET；被取消不是載入失敗。
+      if (isAbortError(err)) {
+        setLoading(false);
+        return;
+      }
       setError(err.message);
       if (!options?.silent) setRows([]);
     } else {

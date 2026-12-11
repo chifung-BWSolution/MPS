@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { isAbortError } from '@/lib/queryCache';
 import { useAuth } from '@/context/AuthContext';
 import {
   QUOTATION_DOCS_BUCKET,
@@ -263,6 +264,11 @@ export function useQuotationDocs(projectId: string | undefined) {
       .order('created_at', { ascending: false });
 
     if (err) {
+      // 路由切換會中止 in-flight GET；被取消不是載入失敗，靜默結束即可。
+      if (isAbortError(err)) {
+        setLoading(false);
+        return;
+      }
       setError(err.message);
       if (!options?.silent) setRows([]);
     } else {
@@ -348,6 +354,10 @@ export function useQuotationDocsList(
       .order('created_at', { ascending: false });
 
     if (err) {
+      if (isAbortError(err)) {
+        setLoading(false);
+        return;
+      }
       setError(err.message);
       setRows([]);
     } else {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { isAbortError } from '@/lib/queryCache';
 import { isProjectHubRelatedType } from '@/lib/projectsHub';
 import { resolveProjectHubId } from '@/lib/resolveProjectHub';
 import { projectSchedulesKey, publishProjectData, subscribeProjectData } from '@/lib/projectDataBus';
@@ -65,6 +66,10 @@ export function useSchedules(
     if (!options?.silent) setLoading(true);
     const resolved = await resolveProjectHubId(relatedType, relatedId);
     if (resolved.error || !resolved.data) {
+      if (isAbortError(resolved.error)) {
+        setLoading(false);
+        return;
+      }
       setError(resolved.error?.message ?? '找不到對應的 projects 紀錄');
       setProjectId(undefined);
       if (!options?.silent) setRows([]);
@@ -81,6 +86,10 @@ export function useSchedules(
       .order('created_at', { ascending: true });
 
     if (err) {
+      if (isAbortError(err)) {
+        setLoading(false);
+        return;
+      }
       setError(err.message);
       if (!options?.silent) setRows([]);
     } else {

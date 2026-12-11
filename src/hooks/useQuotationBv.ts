@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { isAbortError } from '@/lib/queryCache';
 import { resolveRelatedProjectHubIds } from '@/lib/resolveProjectHub';
 import {
   QUOTATION_BV_TABLE,
@@ -52,6 +53,10 @@ export function useQuotationBv(relatedType: string | undefined, relatedId: strin
     setLoading(true);
     const resolved = await resolveRelatedProjectHubIds(relatedType, relatedId);
     if (resolved.error || !resolved.data) {
+      if (isAbortError(resolved.error)) {
+        setLoading(false);
+        return;
+      }
       setError(resolved.error?.message ?? '找不到對應的 projects 紀錄');
       setRows([]);
       setHubProjectId(null);
@@ -67,6 +72,10 @@ export function useQuotationBv(relatedType: string | undefined, relatedId: strin
       .order('created_at', { ascending: true });
 
     if (err) {
+      if (isAbortError(err)) {
+        setLoading(false);
+        return;
+      }
       setError(err.message);
       setRows([]);
     } else {
