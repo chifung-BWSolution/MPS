@@ -557,32 +557,68 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
+  gap: 9px;
 }
+/* 藥丸是頁面的主分類切換：尺寸拉到與主按鈕同級，選中態用實底加陰影，
+   未選中時靠分類色的圖示與數量徽章區分，不靠讀每個字。 */
 .m-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 11px;
+  gap: 7px;
+  height: 38px;
+  padding: 0 16px;
   border-radius: 999px;
   border: 1px solid var(--m-line-2);
   background: #fff;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--m-muted);
+  color: var(--m-ink-soft);
   cursor: pointer;
-  transition: all 0.16s ease;
+  box-shadow: var(--m-shadow-1);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease,
+    color 0.16s ease, background 0.16s ease;
 }
-.m-chip:hover { border-color: #b9cddb; color: var(--m-ink); background: #fbfdff; }
+.m-chip svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--m-chip-tone, var(--m-muted-2));
+}
+.m-chip:hover {
+  border-color: #b9cddb;
+  color: var(--m-ink);
+  background: #fbfdff;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px -12px rgba(13, 26, 45, 0.55);
+}
 .m-chip[aria-pressed='true'] {
-  border-color: var(--m-teal);
-  background: var(--m-teal);
+  border-color: var(--m-teal-700);
+  background: linear-gradient(180deg, #12b3a3, var(--m-teal));
   color: #fff;
-  box-shadow: 0 4px 10px rgba(13, 148, 136, 0.22);
+  transform: none;
+  box-shadow: 0 10px 22px -10px rgba(13, 148, 136, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
-.m-chip .m-chip-count { font-size: 9.5px; font-weight: 700; opacity: 0.7; }
-.m-chip-ai svg { width: 12px; height: 12px; flex: none; }
+.m-chip[aria-pressed='true'] svg { color: #ccfbf1; }
+.m-chip .m-chip-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--m-line-soft);
+  color: #4f6a7e;
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 1;
+  font-variant-numeric: tabular-nums;
+}
+.m-chip[aria-pressed='true'] .m-chip-count {
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
+}
+.m-chip-ai svg { width: 15px; height: 15px; flex: none; }
 
 /* 側欄分組標題：工具中心的工作場景、設置的分組共用 */
 .side-group {
@@ -1138,6 +1174,63 @@
 }
 .m-tool-go svg { width: 13px; height: 13px; }
 .m-tool:hover .m-tool-go { background: var(--m-ink); border-color: var(--m-ink); color: #99f6e4; }
+
+/* 卡片收藏星標：卡片本身是連結，星標用 role="button" 的 span 攔截點擊。 */
+.fav {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 50%;
+  color: var(--m-line-2);
+  cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease;
+}
+.fav svg { width: 13px; height: 13px; }
+.fav:hover { color: #e0a412; background: #fdf6e3; }
+.fav.on { color: #e0a412; background: #fdf6e3; }
+
+/* 側欄「最近使用」的小圖示：沿用工具本身的淺底配色。 */
+.tool-mini {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 6px;
+}
+.tool-mini svg { width: 10px; height: 10px; }
+
+/* 側欄底部的「建議新工具」：虛線按鈕，不與上面的導覽項目搶視覺。 */
+.side-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 32px;
+  border: 1px dashed var(--m-line-2);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--m-ink-soft);
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+.side-cta:hover { border-color: var(--m-teal); color: var(--m-teal-700); background: var(--m-teal-soft); }
+.side-cta svg { width: 13px; height: 13px; flex: none; }
+
+/* 有新工具時的紅點：取代「0 個」的數量徽章。 */
+.dot-new {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: #ef5a7a;
+  box-shadow: 0 0 0 3px rgba(239, 90, 122, 0.14);
+}
 
 /* 項目卡 */
 .m-project { padding: 13px 15px; text-decoration: none; color: inherit; display: block; }

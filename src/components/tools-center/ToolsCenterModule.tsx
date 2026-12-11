@@ -11,7 +11,7 @@ import { recordRecentTool } from '@/lib/toolsCenterRecent';
 import { lazyNamed } from '@/lib/lazyNamed';
 import { useWindowHash } from '@/hooks/useWindowHash';
 import { ToolHeaderActionsContext } from './ToolHeaderActions';
-import { ToolsCenterCatalog } from './ToolsCenterCatalog';
+import { ToolsCenterCatalog, type ToolsCenterPreset } from './ToolsCenterCatalog';
 import { FilmPromptToolPage } from './film-prompt/FilmPromptToolPage';
 
 const ToolsModule = lazyNamed(() => import('@/components/tools/ToolsModule'), 'ToolsModule');
@@ -80,8 +80,13 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
     }
   };
 
-  // 二級目錄：總覽與四個分類使用同一套卡片牆；工具頁仍然走原本的 id。
+  // 二級目錄：總覽、三個探索視角與四個分類使用同一套卡片牆；工具頁仍然走原本的 id。
   const catalogCategoryId = isToolsCenterCategoryId(subModule) ? subModule : undefined;
+  const preset: ToolsCenterPreset | undefined =
+    subModule === 'ai-tools' ? 'ai'
+    : subModule === 'tools-favorites' ? 'favorites'
+    : subModule === 'tools-new' ? 'new'
+    : undefined;
 
   // 側欄「最近使用」的來源：真的開啟過目錄裡的工具才記錄，總覽與分類頁不算。
   useEffect(() => {
@@ -89,8 +94,8 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
     recordRecentTool(subModule);
   }, [subModule]);
 
-  if (!subModule || subModule === 'home' || catalogCategoryId) {
-    return <ToolsCenterCatalog categoryId={catalogCategoryId} />;
+  if (!subModule || subModule === 'home' || catalogCategoryId || preset) {
+    return <ToolsCenterCatalog categoryId={catalogCategoryId} preset={preset} />;
   }
 
   if (filmPromptKind) {

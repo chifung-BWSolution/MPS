@@ -8,6 +8,7 @@ import {
   SETTINGS_HOME_ID,
   isSettingsContextSubModule,
 } from '@/lib/settingsCatalog';
+import { SETTINGS_TOTAL_WITH_HOME } from '@/lib/settingsDomains';
 import { resolveSidebarHomeTarget } from '@/lib/sidebarHome';
 import {
   LayoutDashboard,
@@ -31,6 +32,7 @@ import { useWindowHash } from '@/hooks/useWindowHash';
 import { readKolProfileFrom } from '@/lib/kolProfileNavigation';
 import { summarizeCatalog, useToolsCenterCatalog } from '@/components/tools-center/toolsCenterView';
 import { ToolsCenterSidebarNav } from './ToolsCenterSidebarNav';
+import { SettingsSidebarNav } from './SettingsSidebarNav';
 
 const moduleIcons: Record<string, React.ElementType> = {
   'dashboard': LayoutDashboard,
@@ -204,6 +206,8 @@ export function Sidebar() {
   const isSettingsModule = currentModule === 'settings';
   const isSettingsContext =
     isModernTheme && isSettingsModule && isSettingsContextSubModule(currentSubModule);
+  // 現代主題的系統設定：側欄收斂成「設置總覽 + 五大管理領域」六個入口。
+  const isSettingsSidebar = isModernTheme && isSettingsModule;
 
   // 返回動線：回到「當前所屬一級菜單的首頁」，不再一律跳工作首頁（設計書 §2.2）。
   // 設置與系統設定同屬 settings 模組，但依目前子頁分辨要回哪個首頁。
@@ -285,11 +289,15 @@ export function Sidebar() {
             <ModuleIcon size={18} className="text-teal-600 shrink-0" />
             <div className="min-w-0">
               <span className="block font-semibold text-[14px] text-[#0d1a2d] truncate">
-                {isSettingsContext ? '設置' : currentMenuData?.label || '主頁'}
+                {isSettingsSidebar ? '系統設定' : currentMenuData?.label || '主頁'}
               </span>
               {isModernTheme && (
                 <span className="block text-[10px] text-muted-foreground">
-                  {isToolsCenterModern ? `${toolsSummary.total} 個工具` : `${visibleSubItems.length} 個頁面`}
+                  {isToolsCenterModern
+                    ? `${toolsSummary.total} 個工具`
+                    : isSettingsSidebar
+                      ? `${SETTINGS_TOTAL_WITH_HOME} 個頁面 · 5 個領域`
+                      : `${visibleSubItems.length} 個頁面`}
                 </span>
               )}
             </div>
@@ -321,10 +329,16 @@ export function Sidebar() {
       <nav className="flex-1 overflow-y-auto py-3 px-2">
         {isToolsCenterModern ? (
           <ToolsCenterSidebarNav
-            currentSubModule={activeSubModule}
+            currentSubModule={currentSubModuleForNav}
             sidebarCollapsed={sidebarCollapsed}
-            catalog={toolsCatalogForNav}
             summary={toolsSummary}
+          />
+        ) : isSettingsSidebar ? (
+          <SettingsSidebarNav
+            currentSubModule={currentSubModuleForNav}
+            sidebarCollapsed={sidebarCollapsed}
+            canSeeAdmin={canSeeAdmin}
+            canAccessPage={canAccessPage}
           />
         ) : hasSubMenus ? (
           settingsGroups.length > 0 ? (

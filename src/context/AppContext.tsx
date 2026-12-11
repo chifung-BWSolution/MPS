@@ -9,6 +9,7 @@ import {
   SETTINGS_CATALOG,
   SETTINGS_HOME_ID,
 } from '@/lib/settingsCatalog';
+import { SETTINGS_DOMAINS } from '@/lib/settingsDomains';
 import {
   LAYOUT_THEME_SWITCH_ENABLED,
   applyLayoutThemeToDocument,
@@ -411,6 +412,10 @@ export const mainMenuItems: MainMenuItem[] = [
       // 總覽與四個分類是二級導航。工具本身不再是側欄第三層，
       // 但仍保留原有 id 與 hidden 路由，讓舊書籤及既有 linkTo 照常運作。
       { id: 'home', label: '工具總覽', hidden: true },
+      // 側欄「探索視角」的三個篩選入口：不佔用工具 id，由 ToolsCenterSidebarNav 渲染。
+      { id: 'ai-tools', label: 'AI 專屬工具', section: '探索視角', modernOnly: true, hidden: true },
+      { id: 'tools-favorites', label: '我的收藏', section: '探索視角', modernOnly: true, hidden: true },
+      { id: 'tools-new', label: '最新上架', section: '探索視角', modernOnly: true, hidden: true },
       ...TOOLS_CENTER_CATEGORIES.map(({ id, label }) => ({ id, label })),
       { id: 'readdy-framer', label: 'Readdy → Framer 轉換', section: '網站營運', hidden: true },
       { id: 'alt-pilot', label: 'ALT 助手', section: '網站營運', hidden: true },
@@ -467,6 +472,15 @@ export const mainMenuItems: MainMenuItem[] = [
     defaultSub: SETTINGS_HOME_ID,
     subMenus: [
       { id: SETTINGS_HOME_ID, label: '設置總覽', hidden: true },
+      // 五大管理領域：側欄與總覽都由 SettingsDomainHub 直接渲染，不出現在平鋪清單。
+      ...SETTINGS_DOMAINS.map(({ id, label, adminOnly }) => ({
+        id,
+        label,
+        section: '管理領域',
+        modernOnly: true,
+        hidden: true,
+        adminOnly,
+      })),
       { id: 'profile', label: '個人設定', section: '個人與組織', hidden: true },
       // 現代主題新增的營運設定；經典主題完全隱藏。
       { id: 'scheduled-tasks', label: '定時任務中心', section: '營運自動化', modernOnly: true, adminOnly: true },

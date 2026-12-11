@@ -1,274 +1,276 @@
-import { useMemo, useState } from 'react';
-import {
-  ArrowRight,
-  FolderTree,
-  Layers,
-  ListChecks,
-  Plug,
-  Search,
-  X,
-} from 'lucide-react';
+import { useMemo, useState, type CSSProperties } from 'react';
+import { ArrowRight, Layers, Search, ShieldCheck, Sparkles } from 'lucide-react';
 import { AppLink } from '@/components/AppLink';
 import { useAuth } from '@/context/AuthContext';
-import { PageHero, SectionHeader } from '@/components/layout/modern/PageHero';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { canAccessSettings } from '@/lib/permissions';
 import {
-  SETTINGS_CATALOG,
-  SETTINGS_CATEGORIES,
-  type SettingsCatalogItem,
-  type SettingsCategory,
-  type SettingsCategoryId,
-} from '@/lib/settingsCatalog';
-import {
-  SETTINGS_CATEGORY_SHORT_LABELS,
-  SETTINGS_HUB_CARD_ORDER,
-  settingsHubCardCopy,
-} from '@/lib/settingsHubConfig';
-import { getSettingsIconMeta } from './settingsCatalogMeta';
+  SETTINGS_DOMAINS,
+  SETTINGS_TOTAL_WITH_HOME,
+  visibleDomainGroups,
+  visibleSettingsDomains,
+  type SettingsDomain,
+} from '@/lib/settingsDomains';
+import { HubEmpty } from '@/components/layout/hub/HubLayout';
 
-type CategoryFilter = 'all' | SettingsCategoryId;
+/**
+ * 現代版面的「設置總覽」：五大管理領域的入口頁（設計書 v1.0 §3）。
+ *
+ * 這裡只做導覽：每個領域一張卡，卡片列出該領域的代表頁面與權限範圍；
+ * 領域內的完整卡片牆在 `SettingsDomainHub`，兩邊共用同一份 domains 資料。
+ */
 
-interface CatalogEntry {
-  item: SettingsCatalogItem;
-  category: SettingsCategory;
-  order: number;
-}
+/** 領域卡的漸層與圖示底色，跟領域色系一致。 */
+const DOMAIN_ACCENT: Record<string, { from: string; to: string; glow: string; shadow: string }> = {
+  'data-ops': { from: '#5b8cff', to: '#2f5ee8', glow: 'rgba(59,111,245,.16)', shadow: 'rgba(59,111,245,.32)' },
+  'org-access': { from: '#9b7cfc', to: '#7c5cfc', glow: 'rgba(124,92,252,.18)', shadow: 'rgba(124,92,252,.32)' },
+  automation: { from: '#f3b74a', to: '#d99119', glow: 'rgba(217,145,25,.18)', shadow: 'rgba(217,145,25,.32)' },
+  commerce: { from: '#34d399', to: '#0f9d76', glow: 'rgba(16,163,127,.18)', shadow: 'rgba(16,163,127,.32)' },
+  monitoring: { from: '#fb7185', to: '#e11d48', glow: 'rgba(225,29,72,.16)', shadow: 'rgba(225,29,72,.3)' },
+};
 
-const CARD_ORDER = new Map(SETTINGS_HUB_CARD_ORDER.map((id, index) => [id, index]));
+const FALLBACK_ACCENT = DOMAIN_ACCENT['data-ops'];
 
-const CARD_FALLBACK_DESCRIPTION =
-  '調整此設定會影響相關模組的表單選項、資料歸屬與後續報表。';
+const QUICK_LINKS: { id: string; label: string; hint: string }[] = [
+  { id: 'permissions-matrix', label: '權限矩陣', hint: '全站角色 × 頁面權限總表，改授權從這裡看' },
+  { id: 'analytics-connections', label: '分析工具連接', hint: 'GA4 / GSC / Google Ads / Meta 連線與帳戶識別碼' },
+  { id: 'scheduled-tasks', label: '定時任務中心', hint: '每日同步排程、最近一次執行結果與失敗重跑' },
+  { id: 'ai-usage', label: 'AI 用量統計', hint: '本月 Token 消耗、各工具呼叫次數與成本' },
+];
 
-function cardCopy(item: SettingsCatalogItem) {
-  const copy = settingsHubCardCopy(item.id);
-  return {
-    typeLabel: copy?.typeLabel ?? '模組設定',
-    badge: copy?.badge ?? '設定',
-    description: copy?.description ?? item.description ?? CARD_FALLBACK_DESCRIPTION,
-    statusSummary: copy?.statusSummary ?? '系統設定',
-    primaryLabel: copy?.primaryLabel ?? '開啟設定',
-  };
-}
+const ADMIN_ONLY_PAGE_COUNT = SETTINGS_DOMAINS.reduce(
+  (total, domain) =>
+    total +
+    domain.groups.reduce(
+      (sub, group) => sub + group.pages.filter((page) => page.adminOnly).length,
+      0,
+    ),
+  0,
+);
 
-function CardBadges({ item }: { item: SettingsCatalogItem }) {
-  const copy = cardCopy(item);
+function DomainCard({
+  domain,
+  canSeeAdmin,
+}: {
+  domain: SettingsDomain;
+  canSeeAdmin: boolean;
+}) {
+  const Icon = domain.icon;
+  const accent = DOMAIN_ACCENT[domain.id] ?? FALLBACK_ACCENT;
+  const groups = visibleDomainGroups(domain, canSeeAdmin);
+  const pageCount = groups.reduce((total, group) => total + group.pages.length, 0);
+  const sample = groups.flatMap((group) => group.pages).slice(0, 4);
+
   return (
-    <div className="flex flex-wrap items-center justify-end gap-1">
-      <span className="m-tag">{copy.typeLabel}</span>
-      <span className="m-tool-status setting">{copy.badge}</span>
-    </div>
-  );
-}
-
-function ModernSettingsCard({ entry }: { entry: CatalogEntry }) {
-  const { item } = entry;
-  const { icon: Icon, iconClass } = getSettingsIconMeta(item.id);
-  const copy = cardCopy(item);
-
-  return (
-    <article className="m-card m-card--hover m-tool">
+    <AppLink
+      module="settings"
+      subModule={domain.id}
+      className="m-card m-card--hover m-tool"
+      aria-label={`進入${domain.label}`}
+      style={
+        {
+          '--m-tool-glow': accent.glow,
+          '--m-tool-shadow': accent.shadow,
+        } as CSSProperties
+      }
+    >
       <div className="m-tool-top">
-        <span className={`m-tool-icon m-tool-icon--soft ${iconClass}`}>
-          <Icon size={21} strokeWidth={1.9} aria-hidden="true" />
-        </span>
-        <CardBadges item={item} />
-      </div>
-      <h3>{item.label}</h3>
-      <p className="line-clamp-2 min-h-[38px]">{copy.description}</p>
-      <div className="m-tool-foot">
-        <span className="min-w-0 truncate text-[10.5px] text-muted-foreground" title={copy.statusSummary}>
-          {copy.statusSummary}
-        </span>
-        <AppLink
-          module="settings"
-          subModule={item.id}
-          aria-label={`${copy.primaryLabel}：${item.label}`}
-          className="m-btn m-btn-primary m-btn-sm shrink-0 no-underline"
+        <span
+          className="m-tool-icon"
+          style={{ background: `linear-gradient(145deg, ${accent.from}, ${accent.to})` }}
         >
-          {copy.primaryLabel}
-          <ArrowRight size={12} aria-hidden="true" />
-        </AppLink>
+          <Icon aria-hidden="true" />
+        </span>
+        <span className="m-tool-status setting">{pageCount} 項設定</span>
       </div>
-    </article>
+      <h3>{domain.label}</h3>
+      <p>{domain.description}</p>
+      <div className="flex flex-wrap gap-1.5">
+        {sample.map((page) => (
+          <span
+            key={page.id}
+            className="rounded-md bg-[var(--m-line-soft)] px-1.5 py-0.5 text-[10px] text-[#4f6a7e]"
+          >
+            {page.label}
+          </span>
+        ))}
+      </div>
+      <div className="m-tool-foot">
+        <span>{domain.adminOnly ? '管理員專屬' : '團隊可見'}</span>
+        <span className="m-btn m-btn-ghost m-btn-sm shrink-0">
+          進入領域
+          <ArrowRight aria-hidden="true" />
+        </span>
+      </div>
+    </AppLink>
   );
 }
 
-/** 現代版面的設置總覽：4 大維運類型 + 工具中心式卡片（設計書 v1.0）。 */
 export function SettingsHubModern() {
   const { systemUser } = useAuth();
   const canSeeAdmin = canAccessSettings(systemUser?.role);
   const [query, setQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
 
-  const entries = useMemo<CatalogEntry[]>(
-    () =>
-      SETTINGS_CATALOG.filter((item) => !item.adminOnly || canSeeAdmin)
-        .map((item) => {
-          const category =
-            SETTINGS_CATEGORIES.find((candidate) => candidate.id === item.categoryId) ??
-            SETTINGS_CATEGORIES[0];
-          return {
-            item,
-            category,
-            order: CARD_ORDER.get(item.id) ?? SETTINGS_HUB_CARD_ORDER.length,
-          };
-        })
-        .sort((left, right) => left.order - right.order),
-    [canSeeAdmin],
-  );
-
+  const domains = useMemo(() => visibleSettingsDomains(canSeeAdmin), [canSeeAdmin]);
   const normalizedQuery = query.trim().toLowerCase();
 
-  const groups = useMemo(() => {
-    const matchesQuery = (entry: CatalogEntry) => {
-      if (!normalizedQuery) return true;
-      const copy = cardCopy(entry.item);
-      return [
-        entry.item.label,
-        entry.item.description,
-        entry.category.label,
-        entry.category.description,
-        copy.typeLabel,
-        copy.badge,
-        copy.description,
-        copy.statusSummary,
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(normalizedQuery);
-    };
-
-    return SETTINGS_CATEGORIES.map((category, categoryIndex) => ({
-      category,
-      categoryIndex,
-      entries: entries.filter(
-        (entry) =>
-          entry.category.id === category.id &&
-          (categoryFilter === 'all' || categoryFilter === category.id) &&
-          matchesQuery(entry),
-      ),
-    })).filter((group) => group.entries.length > 0);
-  }, [entries, categoryFilter, normalizedQuery]);
-
-  const categoryCounts = useMemo(() => {
-    const counts = new Map<SettingsCategoryId, number>();
-    for (const entry of entries) {
-      counts.set(entry.category.id, (counts.get(entry.category.id) ?? 0) + 1);
+  // 搜尋會跨全部領域比對：命中時只留符合的領域，並列出命中的頁面名稱。
+  const matched = useMemo(() => {
+    if (!normalizedQuery) {
+      return domains.map((domain) => ({
+        domain,
+        pages: [] as string[],
+        groups: visibleDomainGroups(domain, canSeeAdmin).length,
+      }));
     }
-    return counts;
-  }, [entries]);
-
-  const visibleCategoryCount = SETTINGS_CATEGORIES.filter(
-    (category) => (categoryCounts.get(category.id) ?? 0) > 0,
-  ).length;
-  const masterDataCount = categoryCounts.get('master-data') ?? 0;
-  const hasFilters = Boolean(normalizedQuery) || categoryFilter !== 'all';
-  const resetFilters = () => {
-    setQuery('');
-    setCategoryFilter('all');
-  };
-
-  const categoryChips: { id: CategoryFilter; label: string; count: number }[] = [
-    { id: 'all', label: '全部', count: entries.length },
-    ...SETTINGS_CATEGORIES.map((category) => ({
-      id: category.id as CategoryFilter,
-      label: SETTINGS_CATEGORY_SHORT_LABELS[category.id],
-      count: categoryCounts.get(category.id) ?? 0,
-    })),
-  ];
+    return domains
+      .map((domain) => {
+        const groups = visibleDomainGroups(domain, canSeeAdmin);
+        const pages = groups
+          .flatMap((group) => group.pages)
+          .filter((page) =>
+            [page.label, page.description, page.typeLabel, page.badge, page.statusSummary, domain.label]
+              .join(' ')
+              .toLowerCase()
+              .includes(normalizedQuery),
+          );
+        return { domain, pages: pages.map((page) => page.label), groups: groups.length };
+      })
+      .filter((entry) => entry.pages.length > 0);
+  }, [canSeeAdmin, domains, normalizedQuery]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHero
-        kicker="系統設定 · 設置"
-        title="設置"
-        badge={`${visibleCategoryCount} 個類型 · ${entries.length} 項設定`}
-        description="按維運流程重組的四大類型：網站追蹤、廣告同步、帳號頻道與業務主檔。設定項目集中管理，不再按一級模組分散。"
+        kicker="系統設定 · 設置總覽"
+        title="系統設定"
+        badge={`${domains.length} 大領域 · ${SETTINGS_TOTAL_WITH_HOME} 個頁面`}
+        description="33 個設定頁收斂成五個管理領域。搜尋框可跨全部設定即時過濾名稱、標籤與用途；任何一頁都能用「領域 → 卡片」或直接搜尋兩條路抵達。"
         search={{
           value: query,
           onChange: setQuery,
-          placeholder: '搜尋設定項目、平台或用途…',
+          placeholder: `搜尋 ${SETTINGS_TOTAL_WITH_HOME} 項設定、平台或用途…`,
           ariaLabel: '搜尋設定',
         }}
         stats={[
           {
-            label: '設定類型',
+            label: '設定頁面',
             icon: <Layers aria-hidden="true" />,
-            value: visibleCategoryCount,
-            unit: '類',
-            foot: <span>按維運流程重組</span>,
+            value: SETTINGS_TOTAL_WITH_HOME,
+            unit: '頁',
+            foot: <span>5 個領域 + 本頁</span>,
           },
           {
-            label: '設定項目',
-            icon: <ListChecks aria-hidden="true" />,
-            value: entries.length,
-            unit: '項',
-            foot: <span>全部集中管理</span>,
+            label: '管理領域',
+            icon: <Search aria-hidden="true" />,
+            value: domains.length,
+            unit: '類',
+            foot: <span>每組 4–11 項，不再平鋪</span>,
           },
           {
             label: '平台串接',
-            icon: <Plug aria-hidden="true" />,
+            icon: <Sparkles aria-hidden="true" />,
             value: 4,
             unit: '項',
             foot: <span>GA4 · GSC · Google Ads · Meta</span>,
           },
           {
-            label: '主檔規則',
-            icon: <FolderTree aria-hidden="true" />,
-            value: masterDataCount,
+            label: '管理員專屬',
+            icon: <ShieldCheck aria-hidden="true" />,
+            value: ADMIN_ONLY_PAGE_COUNT,
             unit: '項',
-            foot: <span>工作／文件／項目類型</span>,
+            foot: <span>依角色決定是否顯示</span>,
           },
         ]}
       />
 
-      <div className="m-chips" role="group" aria-label="依類型篩選設定">
-        {categoryChips.map((chip) => (
-          <button
-            key={chip.id}
-            type="button"
-            className="m-chip"
-            aria-pressed={categoryFilter === chip.id}
-            onClick={() => setCategoryFilter(chip.id)}
-          >
-            {chip.label} ({chip.count})
-          </button>
-        ))}
-      </div>
-
-      <div className="space-y-7">
-        {groups.length > 0 ? (
-          groups.map(({ category, categoryIndex, entries: categoryEntries }) => (
-            <section key={category.id} aria-labelledby={`settings-section-${category.id}`}>
-              <SectionHeader
-                index={String(categoryIndex + 1).padStart(2, '0')}
-                title={category.label}
-                count={`${categoryEntries.length} 項`}
-                description={category.description}
-                dotClassName={category.dotClass}
-              />
-              <div className="m-grid m-grid-3">
-                {categoryEntries.map((entry) => (
-                  <ModernSettingsCard key={entry.item.id} entry={entry} />
-                ))}
+      {matched.length > 0 ? (
+        <>
+          <div className="m-section">
+            <div className="m-section-head">
+              <div className="min-w-0">
+                <h2 className="m-section-title">
+                  <span className="m-section-index">01</span>
+                  <span className="truncate">五大管理領域</span>
+                  <span className="m-section-count">{domains.length}</span>
+                </h2>
+                <p className="m-section-desc">
+                  每個領域點進去都是同一套儀表板：Hero、4 張 KPI、分類藥丸、分段卡片。
+                </p>
               </div>
-            </section>
-          ))
-        ) : (
-          <div role="status" className="m-empty">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
-              <Search size={18} />
             </div>
-            <p className="mt-3 text-[13px] font-medium text-[#0d1a2d]">找不到符合條件的設定</p>
-            <p className="mt-1 text-[12px] text-muted-foreground">試試其他關鍵字或切換設定類型。</p>
-            {hasFilters && (
-              <button type="button" onClick={resetFilters} className="m-btn m-btn-primary mt-4">
-                清除搜尋與篩選
-              </button>
-            )}
+
+            <div className="m-grid m-grid-3">
+              {matched.map(({ domain, pages }) => (
+                <div key={domain.id} className="flex flex-col gap-2">
+                  <DomainCard domain={domain} canSeeAdmin={canSeeAdmin} />
+                  {normalizedQuery ? (
+                    <p className="px-1 text-[11px] text-muted-foreground">
+                      命中 {pages.length} 頁：{pages.join(' · ')}
+                    </p>
+                  ) : null}
+                </div>
+              ))}
+              {!normalizedQuery ? (
+                <AppLink
+                  module="settings"
+                  subModule="home"
+                  className="m-card flex flex-col items-center justify-center gap-2 border-dashed bg-white/50 p-5 text-center"
+                  aria-label="改用搜尋找設定"
+                >
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-[var(--m-teal-soft)] text-[var(--m-teal-700)]">
+                    <Search aria-hidden="true" />
+                  </span>
+                  <b className="text-[13px] text-[#0d1a2d]">記不住放在哪一區？</b>
+                  <span className="text-[11.5px] leading-[1.55] text-muted-foreground">
+                    直接搜尋 33 項設定，命中後顯示所屬領域與權限，不用逐區翻。
+                  </span>
+                </AppLink>
+              ) : null}
+            </div>
           </div>
-        )}
-      </div>
+
+          <div className="m-section">
+            <div className="m-section-head">
+              <div className="min-w-0">
+                <h2 className="m-section-title">
+                  <span className="m-section-index">02</span>
+                  <span className="truncate">常用捷徑</span>
+                  <span className="m-section-count">{QUICK_LINKS.length}</span>
+                </h2>
+                <p className="m-section-desc">日常最常被點開的四頁。</p>
+              </div>
+            </div>
+
+            <div className="m-grid m-grid-2">
+              {QUICK_LINKS.map((link) => (
+                <AppLink
+                  key={link.id}
+                  module="settings"
+                  subModule={link.id}
+                  className="m-card m-card--hover flex items-center gap-3 px-4 py-3 no-underline"
+                >
+                  <span className="min-w-0 flex-1">
+                    <b className="block text-[12.8px] font-semibold text-[#0d1a2d]">{link.label}</b>
+                    <span className="mt-0.5 block text-[11px] text-muted-foreground">{link.hint}</span>
+                  </span>
+                  <ArrowRight size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                </AppLink>
+              ))}
+            </div>
+          </div>
+        </>
+      ) : (
+        <HubEmpty
+          title="找不到符合條件的設定"
+          description="試試其他關鍵字，或直接從上方五個領域進入。"
+          action={
+            <button type="button" className="m-btn m-btn-primary" onClick={() => setQuery('')}>
+              清除搜尋
+            </button>
+          }
+        />
+      )}
     </div>
   );
 }

@@ -19,6 +19,8 @@ import { PageHero } from '@/components/layout/modern/PageHero';
 import { supabase } from '@/lib/supabase';
 import { canAccessSettings } from '@/lib/permissions';
 import { SETTINGS_HOME_ID, settingsCatalogItemById } from '@/lib/settingsCatalog';
+import { isSettingsDomainId } from '@/lib/settingsDomains';
+import { SettingsDomainHub } from './SettingsDomainHub';
 import { useSystemOptions } from '@/hooks/useSystemOptions';
 import { toast } from 'sonner';
 import { ModuleSettingPage } from './ModuleSettingPage';
@@ -62,11 +64,13 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
   }
 
   const moduleSetting = settingsCatalogItemById(activeTab);
+  const isDomainPage = isSettingsDomainId(activeTab);
 
   // Only the "個人設定" (profile) tab is open to everyone; the rest of
   // 系統設定 is restricted to roles mapped to 管理層 or above. 集中過來的
   // 模組設定頁沿用它們原本在各自模組的開放程度。
-  if (!moduleSetting && activeTab !== 'profile' && !canAccessSettings(systemUser?.role)) {
+  // 領域頁不在這裡擋：資料與維運對團隊開放，其餘領域由 SettingsDomainHub 自行檢查。
+  if (!moduleSetting && activeTab !== 'profile' && !isDomainPage && !canAccessSettings(systemUser?.role)) {
     return (
       <div className="space-y-6">
         <div>
@@ -80,6 +84,11 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
         </div>
       </div>
     );
+  }
+
+  // 現代主題的五大管理領域：整個領域就是一頁卡片牆（設計書 §3）。
+  if (layoutTheme === 'modern' && isSettingsDomainId(activeTab)) {
+    return <SettingsDomainHub domainId={activeTab} />;
   }
 
   // 現代主題新增的營運設定頁。經典主題的路由已由 resolveRoute 導回設置總覽，
