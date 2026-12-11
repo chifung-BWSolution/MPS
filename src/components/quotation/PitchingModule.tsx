@@ -84,6 +84,7 @@ import { PitchingQuoteSummaryCard } from '@/components/quotation/PitchingQuoteSu
 import { quoteSummaryFor, usePitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
 import type { PitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
 import { QUOTE_STATUS_LABEL, normalizeQuoteStatus } from '@/lib/quoteEsign';
+import { quoteToolKindForProjectType } from '@/lib/quotePrefillFromPitching';
 import { CompletionPhotosSection } from '@/components/quotation/CompletionPhotosSection';
 import {
   QuotationClientProjectTableHeaders,
@@ -1168,9 +1169,11 @@ export function PitchingDetail({
   const [docEditor, setDocEditor] = useState(() => readInvoiceReceiptDoc());
   const tabListRef = useRef<HTMLDivElement>(null);
   const { moduleId } = useQuotationSection();
+  const { types: quotationProjectTypes } = useQuotationProjectTypes();
   const showServicePeriods = moduleId === 'system-dev';
   const clientCompany = companyNamesForClient(draft.clientId, clientOptions);
   const clientPage = quotationProjectSubModule(record.status);
+  const newQuoteKind = quoteToolKindForProjectType(draft.projectTypeId, quotationProjectTypes);
 
   useEffect(() => {
     const sync = () => setDocEditor(readInvoiceReceiptDoc());
@@ -1415,6 +1418,15 @@ export function PitchingDetail({
             className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-emerald-700 no-underline hover:bg-emerald-50 transition-colors"
           >
             <FileSignature size={14} /> 報價簽署
+          </AppLink>
+          <AppLink
+            module="tools-center"
+            subModule={newQuoteKind === 'event' ? 'quote-event' : 'quote-web'}
+            query={`pitching=${encodeURIComponent(record.id)}`}
+            title="以此 Pitching 建立報價單草稿，客戶、PM 與提案描述會自動帶入"
+            className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-teal-700 no-underline hover:bg-teal-50 transition-colors"
+          >
+            <FileText size={14} /> 開報價單
           </AppLink>
           {/* Status change stays on the detail page for development; will become admin-only later. */}
           <PitchingStatusSelect

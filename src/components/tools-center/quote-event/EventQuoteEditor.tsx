@@ -29,10 +29,13 @@ import { QuoteDownloadButton, type QuoteDownloadFormat } from '../quote-shared/Q
 import { QuoteLifecyclePanel } from '../quote-shared/QuoteLifecyclePanel';
 import { fetchEventQuote } from '@/lib/quoteEsignApi';
 import { isPayloadLocked, normalizeQuoteStatus } from '@/lib/quoteEsign';
+import { prefillEventQuote, type PitchingQuotePrefill } from '@/lib/quotePrefillFromPitching';
 import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
 
 interface Props {
   quote: EventQuote | null;
+  /** 從 Pitching 開單時帶進來的預填值；只在新建時生效。 */
+  prefill?: PitchingQuotePrefill | null;
   prices: PriceItem[];
   images: QuoteGalleryImage[];
   categories: QuoteImageCategory[];
@@ -41,10 +44,12 @@ interface Props {
   onReplaced: (quote: EventQuote) => void;
 }
 
-export function EventQuoteEditor({ quote, prices, images, categories, onClose, onSave, onReplaced }: Props) {
-  const [q, setQ] = useState<EventQuote>(() =>
-    quote ? withTermDefaults(normalizeEventQuote(quote)) : emptyQuote(),
-  );
+export function EventQuoteEditor({ quote, prefill, prices, images, categories, onClose, onSave, onReplaced }: Props) {
+  const [q, setQ] = useState<EventQuote>(() => {
+    if (quote) return withTermDefaults(normalizeEventQuote(quote));
+    const base = emptyQuote();
+    return prefill ? prefillEventQuote(base, prefill) : base;
+  });
   const [busy, setBusy] = useState<'' | 'save' | 'pdf'>('');
   const [aiOpen, setAiOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);

@@ -1,13 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useApp } from '@/context/AppContext';
 import { PageHero } from '@/components/layout/modern/PageHero';
 import { FileText, Images, Plus, Tags } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { FeatureTabs } from '../FeatureTabs';
 import { useWebQuotes } from '@/hooks/useWebQuotes';
 import { useEventPriceItems } from '@/hooks/useEventPriceItems';
 import { useQuoteGallery } from '@/hooks/useQuoteGallery';
 import type { WebQuote } from '@/types/webQuote';
+import {
+  clearPitchingPrefillParam,
+  fetchPitchingQuotePrefill,
+  readPitchingPrefillId,
+  type PitchingQuotePrefill,
+} from '@/lib/quotePrefillFromPitching';
 import { EventGallery } from '../quote-event/EventGallery';
 import { EventPriceList } from '../quote-event/EventPriceList';
 import { suggestWebQuoteNo } from '@/lib/webQuoteTemplates';
@@ -43,6 +50,7 @@ function QuoteWebToolContent() {
   const isModern = layoutTheme === 'modern';
   const [tab, setTab] = useState<Tab>('quotes');
   const [editing, setEditing] = useState<WebQuote | 'new' | null>(null);
+  const [prefill, setPrefill] = useState<PitchingQuotePrefill | null>(null);
 
   const state = useWebQuotes();
   const priceState = useEventPriceItems('web');
@@ -50,11 +58,35 @@ function QuoteWebToolContent() {
   const activeQuote = editing === 'new' ? null : editing;
   const showQuoteActions = editing == null && tab === 'quotes' && !state.missingSchema;
 
+  // 從 Pitching 帶 `?pitching=<id>` 進來就開一張預填草稿。
+  useEffect(() => {
+    const pitchingId = readPitchingPrefillId();
+    if (!pitchingId) return;
+    let cancelled = false;
+    void fetchPitchingQuotePrefill(pitchingId).then((next) => {
+      if (cancelled) return;
+      if (!next) {
+        toast.error('找不到這筆 Pitching，已改為空白報價單');
+        clearPitchingPrefillParam();
+        return;
+      }
+      setPrefill(next);
+      setEditing('new');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const saveQuote = async (quote: WebQuote): Promise<WebQuote> => {
     const saved = quote.id
       ? await state.updateQuote(quote)
       : await state.createQuote(quote);
     setEditing(saved);
+    if (prefill) {
+      clearPitchingPrefillParam();
+      setPrefill(null);
+    }
     return saved;
   };
 
@@ -124,6 +156,7 @@ function QuoteWebToolContent() {
         <WebQuoteBuilder
           key={activeQuote?.id || 'new'}
           quote={activeQuote}
+          prefill={activeQuote ? null : prefill}
           existingNos={state.quotes.map((quote) => quote.no)}
           prices={priceState.items}
           images={galleryState.images}

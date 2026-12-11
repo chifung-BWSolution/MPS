@@ -31,10 +31,13 @@ import { QuoteLifecyclePanel } from '../quote-shared/QuoteLifecyclePanel';
 import { WebCostAnalysis } from './WebCostAnalysis';
 import { fetchWebQuote } from '@/lib/quoteEsignApi';
 import { isPayloadLocked, normalizeQuoteStatus } from '@/lib/quoteEsign';
+import { prefillWebQuoteForm, type PitchingQuotePrefill } from '@/lib/quotePrefillFromPitching';
 import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
 
 interface Props {
   quote: WebQuote | null;
+  /** 從 Pitching 開單時帶進來的預填值；只在新建時生效。 */
+  prefill?: PitchingQuotePrefill | null;
   existingNos: string[];
   prices: PriceItem[];
   images: QuoteGalleryImage[];
@@ -46,6 +49,7 @@ interface Props {
 
 export function WebQuoteBuilder({
   quote,
+  prefill,
   existingNos,
   prices,
   images,
@@ -54,10 +58,10 @@ export function WebQuoteBuilder({
   onSave,
   onReplaced,
 }: Props) {
-  const [form, setFormState] = useState<WebQuoteFormState>(() =>
-    quote?.form ||
-    emptyWebQuoteForm(todayISO(), suggestWebQuoteNo(existingNos, todayISO())),
-  );
+  const [form, setFormState] = useState<WebQuoteFormState>(() => {
+    const base = quote?.form || emptyWebQuoteForm(todayISO(), suggestWebQuoteNo(existingNos, todayISO()));
+    return prefill ? prefillWebQuoteForm(base, prefill) : base;
+  });
   const [items, setItems] = useState<WebQuoteItem[]>(() =>
     quote ? quote.items.map((item) => ({ ...item })) : [],
   );
@@ -68,7 +72,7 @@ export function WebQuoteBuilder({
   const [meta, setMeta] = useState(() => ({
     status: quote?.status || 'draft',
     version: quote?.version || 1,
-    project_id: quote?.project_id || null,
+    project_id: quote?.project_id || prefill?.pitchingId || null,
     invoice_no: quote?.invoice_no || null,
     receipt_no: quote?.receipt_no || null,
     invoice_trigger: quote?.invoice_trigger || 'on_completed',
