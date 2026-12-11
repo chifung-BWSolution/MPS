@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Flame, Grid2x2, Plus, Sparkles, Star } from 'lucide-react';
+import { Flame, Grid2x2, Sparkles, Star } from 'lucide-react';
 import { AppLink } from '@/components/AppLink';
-import { useApp } from '@/context/AppContext';
 import { cn } from '@/lib/utils';
 import { TOOLS_CENTER_RECENT_EVENT, readRecentToolIds } from '@/lib/toolsCenterRecent';
 import { TOOLS_CENTER_FAVORITES_EVENT, readFavoriteToolIds } from '@/lib/toolsCenterFavorites';
@@ -28,8 +27,6 @@ export function ToolsCenterSidebarNav({
   sidebarCollapsed: boolean;
   summary: CatalogSummary;
 }) {
-  const { navigateTo } = useApp();
-
   const activeCategory = toolsCenterCategoryIdForSubModule(currentSubModule);
   const atOverview =
     !currentSubModule || currentSubModule === 'home' || activeCategory !== 'home';
@@ -126,11 +123,7 @@ export function ToolsCenterSidebarNav({
                   {!sidebarCollapsed && (
                     <>
                       <span className="min-w-0 flex-1 truncate">{entry.label}</span>
-                      {entry.id === 'tools-new' ? (
-                        entry.count > 0 ? (
-                          <span className="dot-new" aria-label={`${entry.count} 個新上架`} />
-                        ) : null
-                      ) : showCount ? (
+                      {showCount ? (
                         <span className={countClass(entry.active)}>{entry.count}</span>
                       ) : null}
                     </>
@@ -170,19 +163,6 @@ export function ToolsCenterSidebarNav({
               );
             })}
           </ul>
-        </div>
-      )}
-
-      {!sidebarCollapsed && (
-        <div className="pt-2">
-          <button
-            type="button"
-            className="side-cta"
-            onClick={() => navigateTo('settings', 'system-feedback')}
-          >
-            <Plus size={13} aria-hidden="true" />
-            建議新工具
-          </button>
         </div>
       )}
     </div>

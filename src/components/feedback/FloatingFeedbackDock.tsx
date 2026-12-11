@@ -1,4 +1,11 @@
-import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+﻿import {
+  FormEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -53,6 +60,32 @@ const submittedTime = new Intl.DateTimeFormat('zh-HK', {
   timeZone: 'Asia/Hong_Kong',
 });
 
+/** 拖曳後的位置存在本機，換頁或重新整理都停在同一處。 */
+const DOCK_POS_KEY = 'mps-feedback-dock-pos';
+/** 藥丸 hover 展開後的寬度上限，用來算右邊界，避免展開時頂出畫面。 */
+const DOCK_EXPANDED_WIDTH = 124;
+
+type DockPos = { x: number; y: number };
+
+function readDockPos(): DockPos | null {
+  try {
+    const raw = window.localStorage.getItem(DOCK_POS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DockPos>;
+    if (typeof parsed.x !== 'number' || typeof parsed.y !== 'number') return null;
+    return { x: parsed.x, y: parsed.y };
+  } catch {
+    return null;
+  }
+}
+
+/** 夾回視窗內：留 8px 邊距，底部按實際高度算。 */
+function clampDockPos(x: number, y: number, height: number): DockPos {
+  const maxX = Math.max(8, window.innerWidth - DOCK_EXPANDED_WIDTH - 8);
+  const maxY = Math.max(8, window.innerHeight - height - 8);
+  return { x: Math.min(Math.max(8, x), maxX), y: Math.min(Math.max(8, y), maxY) };
+}
+
 const STATUS_STYLES: Record<string, { badge: string; dot: string }> = {
   new: { badge: 'bg-slate-100 text-slate-700', dot: 'bg-slate-400' },
   in_progress: { badge: 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200/70', dot: 'bg-amber-500' },
@@ -92,7 +125,20 @@ export function FloatingFeedbackDock() {
   const readdyPhase = useReaddyConversionJob().phase;
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
+  const [pos, setPos] = useState<DockPos | null>(() => readDockPos());
+  const [dragging, setDragging] = useState(false);
   const lifted = readdyPhase !== 'idle';
+  const dockRef = useRef<HTMLDivElement>(null);
+  const dragState = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  } | null>(null);
+  /** 拖曳放開後緊接的一次 click 不當成「開啟」。 */
+  const swallowClick = useRef(false);
 
   const refreshUnread = useCallback(async () => {
     try {
@@ -113,25 +159,106 @@ export function FloatingFeedbackDock() {
     };
   }, [refreshUnread]);
 
+  // 視窗縮小或轉向後，把拖過去的藥丸拉回可視範圍。
+  useEffect(() => {
+    if (!pos) return;
+    const onResize = () => {
+      const height = dockRef.current?.offsetHeight ?? 36;
+      setPos((current) => (current ? clampDockPos(current.x, current.y, height) : current));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [pos]);
+
+  const persistPos = useCallback((next: DockPos) => {
+    try {
+      window.localStorage.setItem(DOCK_POS_KEY, JSON.stringify(next));
+    } catch {
+      // 隱私模式下寫不進去就算了，這次拖曳仍然有效。
+    }
+  }, []);
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    dragState.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: rect.left,
+      originY: rect.top,
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const state = dragState.current;
+    if (!state || state.pointerId !== event.pointerId) return;
+    const dx = event.clientX - state.startX;
+    const dy = event.clientY - state.startY;
+    if (!state.moved && Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+    state.moved = true;
+    if (!dragging) setDragging(true);
+    const height = dockRef.current?.offsetHeight ?? 36;
+    setPos(clampDockPos(state.originX + dx, state.originY + dy, height));
+  };
+
+  const endDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const state = dragState.current;
+    dragState.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (!state) return;
+    setDragging(false);
+    if (!state.moved) return;
+    swallowClick.current = true;
+    const height = dockRef.current?.offsetHeight ?? 36;
+    setPos((current) => {
+      if (!current) return current;
+      const next = clampDockPos(current.x, current.y, height);
+      persistPos(next);
+      return next;
+    });
+  };
+
   const hint = unread > 0 ? `您有 ${unread} 則反饋已更新進度` : '意見反饋';
 
   return (
     <>
       <div
+        ref={dockRef}
         className={cn(
-          'fixed right-4 z-[65] transition-[bottom] duration-200',
-          lifted ? 'bottom-[68px]' : 'bottom-4',
+          'fixed z-[65]',
+          !dragging && 'transition-[bottom] duration-200',
+          pos ? 'cursor-grab active:cursor-grabbing' : 'right-4',
+          pos ? undefined : lifted ? 'bottom-[68px]' : 'bottom-4',
         )}
-        title={hint}
+        style={pos ? { left: pos.x, top: pos.y } : undefined}
+        title={`${hint}（可拖曳移動）`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
       >
         <div className="group flex h-9 items-stretch overflow-hidden rounded-full border border-slate-200/90 bg-white/95 text-[#0d1a2d] shadow-md backdrop-blur transition-colors hover:border-teal-300 focus-within:border-teal-300">
           <button
             type="button"
-            className="inline-flex items-center text-sm font-medium hover:text-teal-700"
+            className={cn(
+              'inline-flex items-center text-sm font-medium hover:text-teal-700',
+              dragging && 'pointer-events-none',
+            )}
             aria-label={unread > 0 ? hint : '意見反饋'}
             aria-haspopup="dialog"
             aria-expanded={open}
-            onClick={() => setOpen(true)}
+            onClick={() => {
+              if (swallowClick.current) {
+                swallowClick.current = false;
+                return;
+              }
+              setOpen(true);
+            }}
           >
             <span className="flex h-9 w-9 shrink-0 items-center justify-center">
               <MessageSquare size={15} aria-hidden="true" />

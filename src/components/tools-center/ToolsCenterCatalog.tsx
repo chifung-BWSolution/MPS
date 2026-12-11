@@ -408,11 +408,6 @@ export function ToolsCenterCatalog({
           placeholder: '搜尋工具名稱、業務場景或用途…',
           ariaLabel: '搜尋工具',
         }}
-        actions={
-          <button type="button" className="m-btn m-btn-primary" onClick={() => navigateTo('settings', 'system-feedback')}>
-            + 建議新工具
-          </button>
-        }
         stats={[
           {
             label: '工具總數',
