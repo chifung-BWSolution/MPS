@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { DatabaseZap, RefreshCw } from 'lucide-react';
+import { DatabaseZap, AlertTriangle, ArrowLeft, CalendarDays, List, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
 import { useContentHealth } from '@/hooks/useContentHealth';
@@ -60,12 +61,17 @@ const EMPTY_ROUTE: ContentShellRoute = {
 };
 
 /** 工作台的步驟頁籤（計畫書 §二：單排步驟制，不再有上下兩排） */
-const STEP_TABS = [
+const STEP_TABS: {
+  id: 'review' | 'publish' | 'published' | 'issues';
+  step: string;
+  label: string;
+  icon?: typeof AlertTriangle;
+}[] = [
   { id: 'review', step: '①', label: '待審核' },
   { id: 'publish', step: '②', label: '待發佈' },
   { id: 'published', step: '③', label: '已發佈' },
-  { id: 'issues', step: '⚠️', label: '發佈失敗' },
-] as const;
+  { id: 'issues', step: '', label: '發佈失敗', icon: AlertTriangle },
+];
 
 type StepTab = (typeof STEP_TABS)[number]['id'];
 
@@ -208,6 +214,22 @@ export function ContentAutomationCenter() {
 
   const isSettingsArea = route.page === 'admin' || route.page === 'accounts' || route.page === 'groups';
 
+  /** 設定頁的返回：站點詳情／接入精靈先回站點清單，其餘回工作台。 */
+  const leaveSettings = useCallback(() => {
+    if (route.tab === 'sites' && (route.id || route.action === 'new')) {
+      applyShell({ ...EMPTY_ROUTE, page: 'admin', tab: 'sites', view: null, id: null, action: null }, 'push');
+      return;
+    }
+    openPage('workspace');
+  }, [applyShell, openPage, route.action, route.id, route.tab]);
+
+  const selectSettingsTab = useCallback(
+    (tab: string) => {
+      applyShell({ ...EMPTY_ROUTE, page: 'admin', tab, view: null, id: null, action: null }, 'push');
+    },
+    [applyShell],
+  );
+
   useEffect(() => {
     if (authLoading || !isSettingsArea || canManage || schema !== 'ready') return;
     toast.error('設定只有主管可以打開');
@@ -318,7 +340,7 @@ export function ContentAutomationCenter() {
       case 'groups':
       case 'admin':
         return canManage ? (
-          <SettingsHub route={route} legacy={legacy} navigate={navigate} applyShell={applyShell} />
+          <SettingsHub route={route} legacy={legacy} navigate={navigate} />
         ) : (
           <ContentEmptyState
             title="設定只有主管可以打開"
@@ -337,20 +359,33 @@ export function ContentAutomationCenter() {
 
   return (
     <div className="space-y-3">
-      {/* 單行黏性工具列：只有三個入口，固定高度，不因告警變多而長高 */}
+      {/* 單行工具列：工作台／素材庫／設定三個入口；進入設定後換成設定選單＋返回 */}
       <div className={isModern ? 'm-toolbar' : 'sticky top-[48px] z-30 -mx-6 border-b border-[rgba(13,26,45,0.06)] bg-[#f5f8fc]/95 px-6 py-2 backdrop-blur-sm'}>
         <div className="flex h-[36px] items-center gap-2">
-          <div className="min-w-0 flex-1 overflow-x-auto">
-            <SocialSubNav
-              page={route.page}
-              tab={route.tab}
-              todoCount={schema === 'ready' ? todoCount : 0}
-              todoBreakdown={schema === 'ready' ? todoBreakdown : undefined}
-              accountAlert={schema === 'ready' && accountAlert}
-              canManage={canManage}
-              onNavigate={openPage}
+          {schema === 'ready' && isSettingsArea && canManage ? (
+            <SettingsTopNav
+              tab={route.tab ?? 'settings'}
+              onSelect={selectSettingsTab}
+              onBack={leaveSettings}
+              backLabel={
+                route.tab === 'sites' && (route.id || route.action === 'new')
+                  ? '返回官網站點清單'
+                  : '返回工作台'
+              }
             />
-          </div>
+          ) : (
+            <div className="min-w-0 flex-1 overflow-x-auto">
+              <SocialSubNav
+                page={route.page}
+                tab={route.tab}
+                todoCount={schema === 'ready' ? todoCount : 0}
+                todoBreakdown={schema === 'ready' ? todoBreakdown : undefined}
+                accountAlert={schema === 'ready' && accountAlert}
+                canManage={canManage}
+                onNavigate={openPage}
+              />
+            </div>
+          )}
         </div>
       </div>
 
@@ -476,9 +511,17 @@ function ScheduleHub({
                   item.id === 'issues' && active && 'border-rose-500',
                 )}
               >
-                <span aria-hidden="true" className="text-[11px]">
-                  {item.step}
-                </span>
+                {item.icon ? (
+                  <item.icon
+                    size={12}
+                    strokeWidth={2.2}
+                    className={active ? 'text-rose-500' : 'text-rose-400'}
+                  />
+                ) : (
+                  <span aria-hidden="true" className="text-[11px]">
+                    {item.step}
+                  </span>
+                )}
                 {item.label}
                 {badge != null && badge > 0 && (
                   <span
@@ -500,28 +543,27 @@ function ScheduleHub({
         </div>
 
         <div className="flex items-center gap-1 pb-1">
-          <div className="flex items-center gap-0.5 rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-0.5">
-            {([
-              { id: 'list', label: '列表' },
-              { id: 'calendar', label: '日曆' },
-            ] as const).map((item) => {
-              const active = item.id === 'list' ? view === 'list' : view !== 'list' && view !== 'logs';
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => goView(item.id)}
-                  aria-current={active ? 'page' : undefined}
-                  className={cn(
-                    'rounded px-2 py-1 text-[11.5px] font-semibold transition-colors',
-                    active ? 'bg-[#0d1a2d] text-white' : 'text-slate-500 hover:bg-slate-50',
-                  )}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
+          <Tabs
+            value={view === 'list' ? 'list' : 'calendar'}
+            onValueChange={(next) => goView(next === 'list' ? 'list' : 'calendar')}
+          >
+            <TabsList className="h-8 gap-1 rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-0.5 shadow-card">
+              <TabsTrigger
+                value="list"
+                className="h-7 gap-1 rounded px-2.5 text-[11.5px] font-semibold text-slate-500 data-[state=active]:bg-[#0d1a2d] data-[state=active]:text-white data-[state=active]:shadow-none"
+              >
+                <List size={12} />
+                列表
+              </TabsTrigger>
+              <TabsTrigger
+                value="calendar"
+                className="h-7 gap-1 rounded px-2.5 text-[11.5px] font-semibold text-slate-500 data-[state=active]:bg-[#0d1a2d] data-[state=active]:text-white data-[state=active]:shadow-none"
+              >
+                <CalendarDays size={12} />
+                日曆
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
         </div>
       </div>
 
@@ -570,28 +612,27 @@ function CalendarShell({
   return (
     <div className="space-y-2">
       <div className="flex justify-end">
-        <div className="flex items-center gap-0.5 rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-0.5">
-          {([
-            { id: 'calendar', label: '週日曆' },
-            { id: 'plan', label: '站點排程表' },
-          ] as const).map((item) => {
-            const active = view === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => applyShell({ ...route, view: item.id }, 'push')}
-                aria-current={active ? 'page' : undefined}
-                className={cn(
-                  'rounded px-2 py-1 text-[11.5px] font-semibold transition-colors',
-                  active ? 'bg-[#0d1a2d] text-white' : 'text-slate-500 hover:bg-slate-50',
-                )}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
+        <Tabs
+          value={view}
+          onValueChange={(next) =>
+            applyShell({ ...route, view: next === 'plan' ? 'plan' : 'calendar' }, 'push')
+          }
+        >
+          <TabsList className="h-8 gap-1 rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-0.5 shadow-card">
+            <TabsTrigger
+              value="calendar"
+              className="h-7 rounded px-2.5 text-[11.5px] font-semibold text-slate-500 data-[state=active]:bg-[#0d1a2d] data-[state=active]:text-white data-[state=active]:shadow-none"
+            >
+              週日曆
+            </TabsTrigger>
+            <TabsTrigger
+              value="plan"
+              className="h-7 rounded px-2.5 text-[11.5px] font-semibold text-slate-500 data-[state=active]:bg-[#0d1a2d] data-[state=active]:text-white data-[state=active]:shadow-none"
+            >
+              站點排程表
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
       </div>
       {view === 'plan' ? (
         <PlanBoardView route={legacy} navigate={navigate} />
@@ -640,98 +681,115 @@ function LibraryHub({
 
 /**
  * ⚙️ 設定（僅主管可見）：把官網站點、社媒賬號、賬號分組、自動營運開關
- * 與原有的 AI／用量／日報收在同一頁的左側選單。
+ * 與原有的 AI／用量／日報收在同一組選單。
+ *
+ * 選單本身由頂部工具列渲染（進入設定時取代「工作台／素材庫／設定」並多一顆返回），
+ * 這裡只負責內容。
  */
+const SETTINGS_ITEMS: { id: string; label: string; group: string }[] = [
+  { id: 'sites', label: '官網站點', group: '賬號與站點' },
+  { id: 'social', label: '社媒賬號', group: '賬號與站點' },
+  { id: 'groups', label: '賬號分組', group: '賬號與站點' },
+  { id: 'autopilot', label: '自動營運開關', group: '自動化' },
+  { id: 'settings', label: 'AI 模型與安全上限', group: '自動化' },
+  { id: 'usage', label: 'AI 用量與費用', group: '用量與日報' },
+  { id: 'digest', label: '每日 Email 日報', group: '用量與日報' },
+];
+
+/** 進入設定後取代主導航的橫向選單；最左邊是返回鍵。 */
+function SettingsTopNav({
+  tab,
+  onSelect,
+  onBack,
+  backLabel,
+}: {
+  tab: string;
+  onSelect: (id: string) => void;
+  onBack: () => void;
+  backLabel: string;
+}) {
+  const groups = [...new Set(SETTINGS_ITEMS.map((item) => item.group))];
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-2">
+      <button
+        type="button"
+        onClick={onBack}
+        title={backLabel}
+        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2 text-[12px] font-semibold text-[#0d1a2d] hover:bg-slate-50"
+      >
+        <ArrowLeft size={13} />
+        返回
+      </button>
+
+      <nav
+        aria-label="設定選單"
+        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-1 shadow-card"
+      >
+        {groups.map((group, index) => (
+          <div key={group} className="flex shrink-0 items-center gap-1">
+            {index > 0 && <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-slate-200" />}
+            {SETTINGS_ITEMS.filter((item) => item.group === group).map((item) => {
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onSelect(item.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={cn(
+                    'inline-flex shrink-0 items-center rounded-md px-2.5 py-1.5 text-[12.5px] font-semibold transition-colors',
+                    active
+                      ? 'bg-[#0d1a2d] text-white'
+                      : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
+                  )}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
 function SettingsHub({
   route,
   legacy,
   navigate,
-  applyShell,
 }: {
   route: ContentShellRoute;
   legacy: ReturnType<typeof shellToLegacy>;
   navigate: ContentNavigate;
-  applyShell: (shell: ContentShellRoute, mode: 'push' | 'replace') => void;
 }) {
   const tab = route.tab ?? 'settings';
-  const items: { id: string; label: string; group: string }[] = [
-    { id: 'sites', label: '官網站點', group: '賬號與站點' },
-    { id: 'social', label: '社媒賬號', group: '賬號與站點' },
-    { id: 'groups', label: '賬號分組', group: '賬號與站點' },
-    { id: 'autopilot', label: '自動營運開關', group: '自動化' },
-    { id: 'settings', label: 'AI 模型與安全上限', group: '自動化' },
-    { id: 'usage', label: 'AI 用量與費用', group: '用量與日報' },
-    { id: 'digest', label: '每日 Email 日報', group: '用量與日報' },
-  ];
-  const groups = [...new Set(items.map((item) => item.group))];
 
-  const body = (() => {
-    if (tab === 'sites') {
-      if (route.action === 'new') return <SiteWizard route={legacy} navigate={navigate} />;
-      if (route.id) return <SiteDetailView route={legacy} navigate={navigate} />;
-      return <SiteListView route={legacy} navigate={navigate} />;
-    }
-    if (tab === 'social') return <SocialAccountsView route={legacy} navigate={navigate} presentation="accounts" />;
-    if (tab === 'groups') return <SocialAccountsView route={legacy} navigate={navigate} presentation="groups" />;
-    if (tab === 'usage') return <UsageView route={legacy} navigate={navigate} />;
-    if (tab === 'digest') return <DigestView route={legacy} navigate={navigate} />;
-    if (tab === 'autopilot') {
-      return (
-        <section className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-4 shadow-card">
-          <h2 className="text-[14px] font-bold text-[#0d1a2d]">自動營運</h2>
-          <p className="mt-1 text-[12px] leading-relaxed text-slate-500">
-            關掉之後系統不再抓取熱點，也不會自動產出新的內容；已經排好的內容仍會照時間發佈。
-          </p>
-          <div className="mt-3">
-            <SocialAutopilotSwitch />
-          </div>
-        </section>
-      );
-    }
-    return <ContentSettingsView route={legacy} navigate={navigate} />;
-  })();
-
-  return (
-    <div className="flex flex-col gap-3 md:flex-row">
-      <nav aria-label="設定選單" className="w-full shrink-0 md:w-[188px]">
-        <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-1.5 shadow-card">
-          {groups.map((group) => (
-            <div key={group} className="mb-1.5 last:mb-0">
-              <p className="px-2 py-1 text-[10.5px] font-bold uppercase tracking-wide text-slate-400">
-                {group}
-              </p>
-              <ul>
-                {items
-                  .filter((item) => item.group === group)
-                  .map((item) => {
-                    const active = tab === item.id;
-                    return (
-                      <li key={item.id}>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            applyShell(
-                              { ...EMPTY_ROUTE, page: 'admin', tab: item.id, view: null, id: null },
-                              'push',
-                            )
-                          }
-                          aria-current={active ? 'page' : undefined}
-                          className={cn(
-                            'w-full rounded-md px-2 py-1.5 text-left text-[12px] font-semibold transition-colors',
-                            active ? 'bg-[#0d1a2d] text-white' : 'text-slate-600 hover:bg-slate-50',
-                          )}
-                        >
-                          {item.label}
-                        </button>
-                      </li>
-                    );
-                  })}
-              </ul>
-            </div>
-          ))}
+  if (tab === 'sites') {
+    if (route.action === 'new') return <SiteWizard route={legacy} navigate={navigate} />;
+    if (route.id) return <SiteDetailView route={legacy} navigate={navigate} />;
+    return <SiteListView route={legacy} navigate={navigate} />;
+  }
+  if (tab === 'social') {
+    return <SocialAccountsView route={legacy} navigate={navigate} presentation="accounts" />;
+  }
+  if (tab === 'groups') {
+    return <SocialAccountsView route={legacy} navigate={navigate} presentation="groups" />;
+  }
+  if (tab === 'usage') return <UsageView route={legacy} navigate={navigate} />;
+  if (tab === 'digest') return <DigestView route={legacy} navigate={navigate} />;
+  if (tab === 'autopilot') {
+    return (
+      <section className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-4 shadow-card">
+        <h2 className="text-[14px] font-bold text-[#0d1a2d]">自動營運</h2>
+        <p className="mt-1 text-[12px] leading-relaxed text-slate-500">
+          關掉之後系統不再抓取熱點，也不會自動產出新的內容；已經排好的內容仍會照時間發佈。
+        </p>
+        <div className="mt-3">
+          <SocialAutopilotSwitch />
         </div>
-      </nav>
-      <div className="min-w-0 flex-1">{body}</div>
-    </div>
-  );
+      </section>
+    );
+  }
+  return <ContentSettingsView route={legacy} navigate={navigate} />;
 }
