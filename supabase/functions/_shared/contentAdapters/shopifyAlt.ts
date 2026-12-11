@@ -194,7 +194,7 @@ export function replaceHtmlImageAlt(
   }
 
   const matches = findHtmlImages(html).filter(
-    (item) => normalizeAssetUrl(item.src) === target,
+    (item) => sameShopifyImage(item.src, targetUrl),
   );
   if (matches.length === 0) {
     return { ok: false, html, before_alt: '', matched_index: -1, error: 'image_not_in_body' };
@@ -355,14 +355,16 @@ function matchBody(
 
   for (const record of ranked) {
     const matches = findHtmlImages(record.bodyHtml).filter(
-      (item) => normalizeAssetUrl(item.src) === target,
+      (item) => sameShopifyImage(item.src, imageUrl),
     );
     if (matches.length === 0) continue;
-    if (occurrence >= matches.length) continue;
+    // 頁面 DOM 的 occurrence 可能大過 body_html 內同一 URL 的出現次數；
+    // 若 body 只有一張，就直接對應那一張，不要因此跳過 article 而誤配 Files。
+    const matchIndex = Math.min(occurrence, matches.length - 1);
     return {
       record,
-      occurrenceIndex: occurrence,
-      beforeAlt: matches[occurrence].alt,
+      occurrenceIndex: matchIndex,
+      beforeAlt: matches[matchIndex].alt,
       sameUrlCount: matches.length,
     };
   }
@@ -442,6 +444,16 @@ function filenameOf(imageUrl: string): string {
   }
 }
 
+/** Shopify 會把同一個檔案同時放在 cdn.shopify.com 和自訂網域 /cdn/shop/ 路徑。 */
+function sameShopifyImage(left: string, right: string): boolean {
+  const normalizedLeft = normalizeAssetUrl(left);
+  const normalizedRight = normalizeAssetUrl(right);
+  if (normalizedLeft && normalizedLeft === normalizedRight) return true;
+  const leftName = filenameOf(left).toLowerCase();
+  const rightName = filenameOf(right).toLowerCase();
+  return Boolean(leftName) && leftName === rightName;
+}
+
 /** 依檔名查 Files／媒體庫；preflight 會依檔名快取，避免同一張圖重查。 */
 export async function searchShopifyFiles(
   fetchImpl: typeof fetch,
@@ -451,6 +463,74 @@ export async function searchShopifyFiles(
   if (!filename) return [];
   return queryFiles(fetchImpl, config, `filename:${filename.replace(/"/g, '')}`);
 }
+
+interface ShopifyProductMediaRecord {
+  productId: string;
+  mediaId: string;
+  alt: string;
+  url: string;
+}
+
+async function searchProductMedia(
+  fetchImpl: typeof fetch,
+  config: ShopifyAltConfig,
+  pageUrl: string,
+  imageUrl: string,
+): Promise<ShopifyProductMediaRecord | null> {
+  let handle = '';
+  try {
+    handle = decodeURIComponent(new URL(pageUrl).pathname.match(/\/products\/([^/?#]+)/)?.[1] || '');
+  } catch {
+    handle = '';
+  }
+  if (!handle) return null;
+
+  const query = `query AltProductMedia($handle: String!) {
+    productByHandle(handle: $handle) {
+      id
+      media(first: 50) {
+        nodes {
+          ... on MediaImage { id alt image { url } }
+        }
+      }
+    }
+  }`;
+  const response = await request(
+    fetchImpl,
+    `${baseUrl(config)}/admin/api/${apiVersion(config)}/graphql.json`,
+    {
+      method: 'POST',
+      headers: restHeaders(config),
+      body: JSON.stringify({ query, variables: { handle } }),
+    },
+  );
+  const payload = await readJson(response);
+  if (!response.ok) return null;
+  const product = asRecord(asRecord(payload.data)?.productByHandle);
+  const productId = String(product?.id || '');
+  const nodes = asRecord(product?.media)?.nodes;
+  if (!productId || !Array.isArray(nodes)) return null;
+
+  const targetName = filenameOf(imageUrl).toLowerCase();
+  const targetNorm = normalizeAssetUrl(imageUrl);
+  for (const node of nodes as Record<string, unknown>[]) {
+    const image = asRecord(node.image);
+    const url = asString(image?.url);
+    const mediaId = asString(node.id);
+    if (!url || !mediaId) continue;
+    const sameName = targetName && filenameOf(url).toLowerCase() === targetName;
+    if (normalizeAssetUrl(url) === targetNorm || sameName) {
+      return {
+        productId,
+        mediaId,
+        alt: asString(node.alt),
+        url,
+      };
+    }
+  }
+  return null;
+}
+
 
 /**
  * 唯讀 preflight：判斷圖片該寫 Files、article、page，或是不支援。
@@ -510,7 +590,9 @@ export async function preflightShopifyAlt(input: {
 
   // 1) Blog article body（含 inline <img alt>）
   if (looksLikeArticlePath(pageUrl)) {
-    const articles = input.records?.articles ?? (await listArticles(fetchImpl, config));
+    const articles = input.records?.articles?.length
+      ? input.records.articles
+      : await listArticles(fetchImpl, config);
     const match = matchBody(articles, pageUrl, url, occurrence);
     if (match) {
       return {
@@ -527,7 +609,9 @@ export async function preflightShopifyAlt(input: {
   }
 
   // 2) Page body
-  const pages = input.records?.pages ?? (await listPages(fetchImpl, config));
+  const pages = input.records?.pages?.length
+    ? input.records.pages
+    : await listPages(fetchImpl, config);
   const pageMatch = matchBody(pages, pageUrl, url, occurrence);
   if (pageMatch) {
     return {
@@ -542,7 +626,22 @@ export async function preflightShopifyAlt(input: {
     };
   }
 
-  // 3) Files／媒體庫（用檔名搜尋，再用正規化 URL 確認）
+  // 3) Product media（商品圖 ALT，REST product image endpoint）
+  const productMedia = await searchProductMedia(fetchImpl, config, pageUrl, url);
+  if (productMedia) {
+    return {
+      mapping_status: 'mapped',
+      mapping_method: 'shopify_product_media',
+      external_object_id: `${productMedia.productId}|${productMedia.mediaId}`,
+      external_object_type: 'ShopifyProductMedia',
+      current_alt: productMedia.alt,
+      note: `Shopify 商品圖片 ${productMedia.mediaId}（${productMedia.productId}）`,
+      node_index: 0,
+      handle: filenameOf(url),
+    };
+  }
+
+  // 4) Files／媒體庫（用檔名搜尋，再用正規化 URL 確認）
   const filename = filenameOf(url);
   if (filename) {
     const files = input.files ?? (await searchShopifyFiles(fetchImpl, config, filename));
@@ -682,6 +781,51 @@ async function readFileAlt(
   return { ok: true, alt: asString(node.alt), error: '' };
 }
 
+function numericShopifyId(value: string): string {
+  return String(value || '').split('/').pop() || '';
+}
+
+async function readProductImageAlt(
+  fetchImpl: typeof fetch,
+  config: ShopifyAltConfig,
+  productId: string,
+  imageId: string,
+): Promise<{ ok: boolean; alt: string; error: string }> {
+  const response = await request(
+    fetchImpl,
+    `${baseUrl(config)}/admin/api/${apiVersion(config)}/products/${numericShopifyId(productId)}/images/${numericShopifyId(imageId)}.json?fields=id,alt`,
+    { method: 'GET', headers: restHeaders(config) },
+  );
+  if (!response.ok) return { ok: false, alt: '', error: `HTTP ${response.status}` };
+  const payload = await readJson(response);
+  return { ok: true, alt: asString(asRecord(payload.image)?.alt), error: '' };
+}
+
+async function updateProductImageAlt(
+  fetchImpl: typeof fetch,
+  config: ShopifyAltConfig,
+  productId: string,
+  imageId: string,
+  alt: string,
+): Promise<string> {
+  const imageNumeric = numericShopifyId(imageId);
+  const response = await request(
+    fetchImpl,
+    `${baseUrl(config)}/admin/api/${apiVersion(config)}/products/${numericShopifyId(productId)}/images/${imageNumeric}.json`,
+    {
+      method: 'PUT',
+      headers: restHeaders(config),
+      body: JSON.stringify({ image: { id: Number(imageNumeric), alt } }),
+    },
+  );
+  const payload = await readJson(response);
+  if (!response.ok) {
+    const message = asString(asRecord(payload.errors)?.alt?.[0]) || `HTTP ${response.status}`;
+    throw new ShopifyAltError('shopify_product_image_update_failed', `更新商品圖 ALT 失敗：${message}`, response.status);
+  }
+  return asString(asRecord(payload.image)?.alt);
+}
+
 /**
  * 寫入單一項目的 ALT，並在寫入後立刻讀回（平台讀回與公開頁驗證要分開記錄）。
  * 只接受 preflight 已確定 mapping 的項目。
@@ -712,6 +856,28 @@ export async function writeShopifyAlt(input: {
   });
 
   try {
+    if (mapping.mapping_method === 'shopify_product_media') {
+      const [productId, mediaId] = String(mapping.external_object_id || '').split('|');
+      if (!productId || !mediaId) {
+        return { ok: false, readback_alt: '', readback_status: 'failed', error: 'invalid_product_media_mapping' };
+      }
+      if (expected != null) {
+        const current = await readProductImageAlt(fetchImpl, config, productId, mediaId);
+        if (!current.ok) {
+          return { ok: false, readback_alt: '', readback_status: 'failed', error: current.error };
+        }
+        if (current.alt.trim() !== expected.trim()) return baselineMismatch(current.alt);
+      }
+      const readback = await updateProductImageAlt(fetchImpl, config, productId, mediaId, input.alt);
+      const matched = readback.trim() === input.alt.trim();
+      return {
+        ok: matched,
+        readback_alt: readback,
+        readback_status: matched ? 'matched' : 'mismatch',
+        error: matched ? '' : 'readback_mismatch',
+      };
+    }
+
     if (mapping.mapping_method === 'shopify_file') {
       if (expected != null) {
         const current = await readFileAlt(fetchImpl, config, mapping.external_object_id);
@@ -773,7 +939,7 @@ export async function writeShopifyAlt(input: {
       const verifyPayload = await readJson(verifyResponse);
       const verifyHtml = asString(asRecord(verifyPayload[key])?.body_html);
       const verifyImages = findHtmlImages(verifyHtml).filter(
-        (item) => normalizeAssetUrl(item.src) === normalizeAssetUrl(input.imageUrl),
+        (item) => sameShopifyImage(item.src, input.imageUrl),
       );
       const readback = verifyImages[Math.min(mapping.node_index, verifyImages.length - 1)]?.alt ?? '';
       const matched = readback.trim() === input.alt.trim();
@@ -807,6 +973,12 @@ export async function readShopifyAlt(input: {
   const fetchImpl = input.fetchImpl ?? fetch;
   const { config, mapping } = input;
   try {
+    if (mapping.mapping_method === 'shopify_product_media') {
+      const [productId, mediaId] = String(mapping.external_object_id || '').split('|');
+      if (!productId || !mediaId) return { ok: false, alt: '', error: 'invalid_product_media_mapping' };
+      return await readProductImageAlt(fetchImpl, config, productId, mediaId);
+    }
+
     if (mapping.mapping_method === 'shopify_file') {
       return await readFileAlt(fetchImpl, config, mapping.external_object_id);
     }
@@ -823,7 +995,7 @@ export async function readShopifyAlt(input: {
     const payload = await readJson(response);
     const bodyHtml = asString(asRecord(payload[key])?.body_html);
     const images = findHtmlImages(bodyHtml).filter(
-      (item) => normalizeAssetUrl(item.src) === normalizeAssetUrl(input.imageUrl),
+      (item) => sameShopifyImage(item.src, input.imageUrl),
     );
     const matched = images[Math.min(mapping.node_index, images.length - 1)];
     return { ok: Boolean(matched), alt: matched?.alt || '', error: matched ? '' : 'image_not_found' };
