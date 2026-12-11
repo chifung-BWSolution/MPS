@@ -26,7 +26,7 @@ export function WorkflowListFilters({
   yearOptions,
 }: Props) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="m-toolbar flex flex-wrap items-center gap-2">
       <Select value={String(yearFilter)} onValueChange={value => onYearFilterChange(Number(value))}>
         <SelectTrigger className="h-9 w-[100px] text-[12px]">
           <SelectValue placeholder="年份" />

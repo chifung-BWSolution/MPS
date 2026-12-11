@@ -3,7 +3,7 @@ import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog"
 
 import { cn } from "@/lib/utils"
 import { buttonVariants } from "@/components/ui/button"
-import { splitDialogChrome } from "@/components/ui/modal-layout"
+import { ModalFooterProvider, splitDialogChrome } from "@/components/ui/modal-layout"
 
 const AlertDialog = AlertDialogPrimitive.Root
 
@@ -31,6 +31,7 @@ const AlertDialogContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content>
 >(({ className, children, ...props }, ref) => {
   const { headers, body, footers, structured } = splitDialogChrome(children)
+  const [footerHost, setFooterHost] = React.useState<HTMLDivElement | null>(null)
 
   return (
   <AlertDialogPortal>
@@ -47,21 +48,24 @@ const AlertDialogContent = React.forwardRef<
       )}
       {...props}
     >
-      {structured ? (
-        <>
-          {headers.length > 0 ? (
-            <div className="shrink-0 px-6 pt-6">{headers}</div>
-          ) : null}
-          {body ? (
-            <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">{body}</div>
-          ) : null}
-          {footers.length > 0 ? (
-            <div className="shrink-0 border-t border-border bg-background px-6 py-4">{footers}</div>
-          ) : null}
-        </>
-      ) : (
-        children
-      )}
+      <ModalFooterProvider host={footerHost}>
+        {structured ? (
+          <>
+            {headers.length > 0 ? (
+              <div className="shrink-0 px-6 pt-6">{headers}</div>
+            ) : null}
+            {body ? (
+              <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">{body}</div>
+            ) : null}
+            <div ref={setFooterHost} className="shrink-0 border-t border-border bg-background px-6 py-4 empty:hidden">{footers}</div>
+          </>
+        ) : (
+          <>
+            {children}
+            <div ref={setFooterHost} className="empty:hidden shrink-0" />
+          </>
+        )}
+      </ModalFooterProvider>
     </AlertDialogPrimitive.Content>
   </AlertDialogPortal>
   )

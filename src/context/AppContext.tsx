@@ -21,6 +21,7 @@ import {
 } from '@/lib/layoutTheme';
 import { beginPageNavigation } from '@/lib/supabaseFetch';
 import { applyLocationHash, buildSameOriginHref, installAppNavGestureListener } from '@/lib/appNavigation';
+import { redirectLegacyKolListProfileHash } from '@/lib/kolProfileNavigation';
 import { buildSupplierJumpQuery } from '@/lib/supplierJump';
 
 export interface SubMenuItem {
@@ -117,8 +118,12 @@ export function resolveRoute(module: string, sub?: string): { module: string; su
   if (module === 'settings' && sub === 'notifications') {
     return { module: 'settings', subModule: resolveSubModule('settings') };
   }
-  // Removed: V1 藝人表格 preview. Live form is 藝人管理 → 新增藝人.
+  // Removed: V1 藝人表格 preview. Live form is 藝人管理 → 新增與面試.
   if (module === 'settings' && sub === 'talent-form') {
+    return { module: 'talent', subModule: 'invite' };
+  }
+  // 新增藝人 and 面試安排 share kol_apply; old interview bookmarks land on the merged page.
+  if (module === 'talent' && sub === 'interviews') {
     return { module: 'talent', subModule: 'invite' };
   }
   if (module === 'settings' && (sub === 'fcc-asana-mail' || sub === 'bw-asana-mail')) {
@@ -372,9 +377,9 @@ export const mainMenuItems: MainMenuItem[] = [
     subMenus: [
       { id: 'overview', label: '總覽' },
       { id: 'list', label: '藝人列表', section: '藝人' },
-      { id: 'invite', label: '新增藝人', section: '藝人' },
-      { id: 'interviews', label: '面試安排', section: '藝人' },
+      { id: 'invite', label: '新增與面試', section: '藝人' },
       { id: 'kol-list', label: '全部KOL', section: 'KOL' },
+      { id: 'kol-profile', label: 'KOL 檔案', hidden: true },
       // 現代版面把這三頁併進「全部KOL」的藥丸篩選（類型／來源／狀態），
       // 只保留「全部KOL」一個入口；經典版面仍保留原本的分類頁。
       { id: 'kol-food', label: '美食KOL', section: 'KOL', classicOnly: true },
@@ -517,6 +522,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return { mod: mod || 'dashboard', sub: sub || '' };
   };
 
+  // Full hash, query included. navigateTo() already keys the fetch generation
+  // on this string; hashchange must use the same key or it aborts the page
+  // that just started loading (e.g. #talent/kol-profile?id=…).
+  const readAppNavigationPath = () => window.location.hash.replace(/^#/, '').replace(/^\/+/, '');
+
   // 版面主題要在第一次 resolveRoute 之前初始化（resolveRoute 會讀 active theme）。
   const [layoutTheme, setLayoutThemeState] = useState<LayoutTheme>(() => {
     const initialTheme = resolveInitialLayoutTheme();
@@ -548,11 +558,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [layoutTheme]);
 
   const [currentModule, setCurrentModule] = useState(() => {
+    redirectLegacyKolListProfileHash();
     const { mod, sub } = parseHash();
     const resolved = resolveRoute(mod, sub || undefined);
     // Bind the first page to a fetch generation before child effects run, so
     // the later hashchange/normalize cannot abort those GETs as "stale".
-    beginPageNavigation(`${resolved.module}/${resolved.subModule}`);
+    // Include the query so this matches navigateTo() and onHashChange.
+    beginPageNavigation(readAppNavigationPath() || `${resolved.module}/${resolved.subModule}`);
     return resolved.module;
   });
   const [currentSubModule, setCurrentSubModule] = useState(() => {
@@ -563,8 +575,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Normalize hash if it points to a hidden/invalid/legacy sub-module.
   // Preserve any query string (e.g. campaign detail params).
   useEffect(() => {
+    redirectLegacyKolListProfileHash();
     const { mod, sub } = parseHash();
     const resolved = resolveRoute(mod, sub || undefined);
+    beginPageNavigation(readAppNavigationPath() || `${resolved.module}/${resolved.subModule}`);
+    setCurrentModule(resolved.module);
+    setCurrentSubModule(resolved.subModule);
     const raw = window.location.hash.replace(/^#/, '');
     const qIndex = raw.indexOf('?');
     const query = preservedHashQuery(mod, sub, qIndex >= 0 ? raw.slice(qIndex) : '');
@@ -578,9 +594,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Keep hash in sync when state changes externally (e.g. browser back/forward)
   useEffect(() => {
     const onHashChange = () => {
+      redirectLegacyKolListProfileHash();
       const { mod, sub } = parseHash();
       const resolved = resolveRoute(mod, sub || undefined);
-      beginPageNavigation(`${resolved.module}/${resolved.subModule}`);
+      beginPageNavigation(readAppNavigationPath() || `${resolved.module}/${resolved.subModule}`);
       setCurrentModule(resolved.module);
       setCurrentSubModule(resolved.subModule);
       const raw = window.location.hash.replace(/^#/, '');

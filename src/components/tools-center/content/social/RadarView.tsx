@@ -8,6 +8,8 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { Eye, FileUp, Plus, RefreshCw, Search, Settings2, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -85,6 +87,8 @@ function sourceLabel(source: string): string {
 }
 
 export function RadarView({ navigate }: ContentViewProps) {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { data, loading, error, missingSchema, acting, refresh, createEvent, importEvents, generateNow } =
     useSocialWorkspace();
   const generationSites = usePrimaryGenerationSites();
@@ -407,13 +411,22 @@ export function RadarView({ navigate }: ContentViewProps) {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {isModern ? (
+        <PageHero
+          kicker="工具中心"
+          title="內容熱點"
+          description="系統每小時自動收集最新話題，也可以手動貼上你想寫的題目。"
+        />
+      ) : null}
+      <div className={isModern ? 'm-toolbar flex flex-wrap items-center justify-end gap-2' : 'flex flex-wrap items-center justify-between gap-2'}>
+        {isModern ? null : (
         <div>
           <h1 className="text-[17px] font-bold text-[#0d1a2d]">內容熱點</h1>
           <p className="text-[11.5px] text-muted-foreground">
             系統每小時自動收集最新話題，也可以手動貼上你想寫的題目。
           </p>
         </div>
+        )}
         <div className="flex flex-wrap items-center gap-1.5">
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setSourcesOpen(true)}>
             <Settings2 size={13} /> 來源設定

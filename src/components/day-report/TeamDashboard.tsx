@@ -795,7 +795,7 @@ export function TeamDashboard() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className={layoutTheme === 'modern' ? 'm-toolbar flex flex-wrap items-center justify-between gap-3' : 'flex flex-wrap items-center justify-between gap-3'}>
           <div className="inline-flex rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-0.5">
             {([
               { id: 'inspection' as const, label: '工作檢查', icon: ClipboardCheck },

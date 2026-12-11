@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { useBrands } from '@/hooks/useBrands';
 import { useAdsCostTrend } from '@/hooks/useAdsCostTrend';
@@ -134,6 +136,8 @@ function openCampaignDetail(
 }
 
 export function AdsClickTrendModule() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const today = todayIso();
   const initialMonths = defaultMonthlyRange(today);
   const [periodMode, setPeriodMode] = useState<AdsCostTrendPeriodMode>('rolling30');
@@ -289,29 +293,37 @@ export function AdsClickTrendModule() {
 
   return (
     <div className="space-y-0">
-      <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
+      <div className={isModern ? 'mb-5 space-y-3' : 'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
+        {isModern ? (
+          <PageHero
+            kicker="行銷管理"
+            title="廣告點擊趨勢"
+            description="以品牌檢視 Google Ads / Facebook Ads 曝光、點擊、轉換與 CPC/CPA。預設為 30 日區間，可切換按月檢視（最多選 6 個月）。點擊品牌列展開 Campaign，再點擊 Campaign 開啟詳情。"
+          />
+        ) : (
         <div>
           <h1 className="text-[32px] font-bold tracking-tight">廣告點擊趨勢</h1>
           <p className="text-[14px] text-muted-foreground mt-1">
             以品牌檢視 Google Ads / Facebook Ads 曝光、點擊、轉換與 CPC/CPA。預設為 30 日區間，可切換按月檢視（最多選 6 個月）。點擊品牌列展開 Campaign，再點擊 Campaign 開啟詳情。
           </p>
         </div>
+        )}
 
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-1 min-w-[280px]">
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <div className="text-[11px] text-muted-foreground">品牌</div>
               <div className="text-[18px] font-bold">{brandRows.length}</div>
             </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <div className="text-[11px] text-muted-foreground">Campaigns</div>
               <div className="text-[18px] font-bold">{totals.campaigns.length}</div>
             </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <div className="text-[11px] text-muted-foreground">{latestMetricLabel}</div>
               <div className="text-[18px] font-bold">{formatClickTrendValue(latestValue, metric)}</div>
             </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <div className="text-[11px] text-muted-foreground">{totalMetricLabel}</div>
               <div className="text-[18px] font-bold">{formatClickTrendValue(totalValue, metric)}</div>
             </div>
@@ -321,7 +333,7 @@ export function AdsClickTrendModule() {
           </Button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="m-toolbar flex flex-wrap items-center gap-2">
           <div className="flex gap-1 bg-white rounded-md p-1 border border-[rgba(13,26,45,0.08)]">
             <button
               type="button"

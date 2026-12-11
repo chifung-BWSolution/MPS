@@ -29,6 +29,8 @@ import {
 } from '@/lib/financeLedgers';
 import { formatIncomeDate, formatLocalIsoDate } from '@/lib/quotationIncomes';
 import { cn } from '@/lib/utils';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 
 function AnnualFeeIncomeEditor({
   projectId,
@@ -216,6 +218,8 @@ function AnnualFeeGroupCard({
 }
 
 export function AnnualFeesPage() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { incomes, loading, error, lastSyncedAt, refresh } = useFinanceIncomes();
   const asOf = formatLocalIsoDate(new Date());
   const [searchQuery, setSearchQuery] = useState('');
@@ -229,52 +233,74 @@ export function AnnualFeesPage() {
   );
   const stats = useMemo(() => summarizeAnnualFeeGroups(groups), [groups]);
   const showAll = useMemo(() => new Set(showAllIds), [showAllIds]);
+  const description =
+    '列出 BWT 系統與 BWT 網頁客戶項目的收入，按項目合計，並顯示下次收費與仍未收的逾期金額。';
+  const syncedLabel = lastSyncedAt
+    ? `最後更新 ${new Date(lastSyncedAt).toLocaleString('zh-HK', { hour12: false })}`
+    : undefined;
+
+  const statsRow = (
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <FinanceStatCard label="項目數" value={stats.projectCount} />
+      <FinanceStatCard label="收入合計" value={formatFinanceMoney(stats.totalBilled)} />
+      <FinanceStatCard
+        label="下次收費合計"
+        value={formatFinanceMoney(stats.upcomingAmount)}
+        accent="text-rose-700"
+      />
+    </div>
+  );
+
+  const toolbarRow = (
+    <div className="flex items-center gap-3 flex-wrap">
+      <FinanceSearchInput
+        value={searchQuery}
+        onChange={setSearchQuery}
+        placeholder="搜尋項目、客戶..."
+      />
+      <FinanceFilterSelect
+        value={projectType}
+        onChange={setProjectType}
+        ariaLabel="項目類型"
+      >
+        <option value="all">全部</option>
+        {ANNUAL_FEE_PROJECT_TYPE_KEYS.map((key) => (
+          <option key={key} value={key}>
+            {financeProjectTypeLabel(key)}
+          </option>
+        ))}
+      </FinanceFilterSelect>
+    </div>
+  );
 
   return (
-    <div>
-      <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
-        <div>
-          <h1 className="text-[22px] font-bold">年度收費</h1>
-          <p className="text-[13px] text-muted-foreground mt-1">
-            列出 BWT 系統與 BWT 網頁客戶項目的收入，按項目合計，並顯示下次收費與仍未收的逾期金額。
-          </p>
-          {lastSyncedAt && (
-            <p className="text-[11px] text-muted-foreground mt-1">
-              最後更新：{new Date(lastSyncedAt).toLocaleString('zh-HK', { hour12: false })}
-            </p>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <FinanceStatCard label="項目數" value={stats.projectCount} />
-          <FinanceStatCard label="收入合計" value={formatFinanceMoney(stats.totalBilled)} />
-          <FinanceStatCard
-            label="下次收費合計"
-            value={formatFinanceMoney(stats.upcomingAmount)}
-            accent="text-rose-700"
+    <div className={isModern ? 'space-y-4' : undefined}>
+      {isModern ? (
+        <>
+          <PageHero
+            kicker="會計財務"
+            title="年度收費"
+            badge={syncedLabel}
+            description={description}
           />
+          {statsRow}
+          <div className="m-toolbar">{toolbarRow}</div>
+        </>
+      ) : (
+        <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
+          <div>
+            <h1 className="text-[22px] font-bold">年度收費</h1>
+            <p className="text-[13px] text-muted-foreground mt-1">{description}</p>
+            {lastSyncedAt && (
+              <p className="text-[11px] text-muted-foreground mt-1">
+                最後更新：{new Date(lastSyncedAt).toLocaleString('zh-HK', { hour12: false })}
+              </p>
+            )}
+          </div>
+          {statsRow}
+          {toolbarRow}
         </div>
-
-        <div className="flex items-center gap-3 flex-wrap">
-          <FinanceSearchInput
-            value={searchQuery}
-            onChange={setSearchQuery}
-            placeholder="搜尋項目、客戶..."
-          />
-          <FinanceFilterSelect
-            value={projectType}
-            onChange={setProjectType}
-            ariaLabel="項目類型"
-          >
-            <option value="all">全部</option>
-            {ANNUAL_FEE_PROJECT_TYPE_KEYS.map((key) => (
-              <option key={key} value={key}>
-                {financeProjectTypeLabel(key)}
-              </option>
-            ))}
-          </FinanceFilterSelect>
-        </div>
-      </div>
+      )}
 
       {error && (
         <div className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-700 mb-5">

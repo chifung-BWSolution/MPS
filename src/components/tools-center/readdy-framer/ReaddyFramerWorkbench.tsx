@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { createPortal } from 'react-dom';
 import {
   Activity,
@@ -152,6 +154,8 @@ function createInitialStages(): ExecutionStageState[] {
 }
 
 export function ReaddyFramerWorkbench() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   // OAuth & History
   const [oauthStatus, setOauthStatus] = useState<FramerOAuthStatus | null>(null);
   const [autoPublish, setAutoPublish] = useState(false);
@@ -1696,6 +1700,13 @@ export function ReaddyFramerWorkbench() {
 
   return (
     <div className="-m-6 min-h-[calc(100vh-48px-var(--app-banner-h))] xl:h-[calc(100vh-48px-var(--app-banner-h))] xl:overflow-hidden bg-[#F4F6F9] p-4 sm:p-5 flex flex-col gap-4">
+      {isModern ? (
+        <PageHero
+          kicker="工具中心"
+          title="Readdy → Framer 轉換"
+          description="把 Readdy 頁面轉成 Framer，預覽區塊並發佈。"
+        />
+      ) : null}
       {/* Main Split Grid */}
       <div ref={splitRef} className="flex flex-col xl:flex-row gap-4 flex-1 min-h-0">
         {/* Left Column: Integrated Step 01 Project Import + Step 02 Page Inventory */}

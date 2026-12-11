@@ -17,8 +17,6 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import {
   Select,
   SelectContent,
@@ -40,12 +38,9 @@ import { SingleLineValue } from '@/components/ui/single-line-value';
 import {
   formatInstagramDisplay,
   instagramProfileUrl,
-  normalizeInstagramAccount,
 } from '@/lib/instagram';
 import { supabase } from '@/lib/supabase';
 import {
-  availableWorkflowActions,
-  buildLifecyclePatch,
   CATEGORY_LABELS,
   categoryBadgeLabel,
   DEFAULT_KOL_PILL_FILTERS,
@@ -57,17 +52,20 @@ import {
   MODERN_ALL_VIEW_DESCRIPTION,
   NEW_BEAUTY_SOURCE_LABEL,
   VIEW_META,
-  WORKFLOW_ACTION_LABELS,
   type KolPillFilters,
   type KolPrimaryCategory,
   type KolWorkflowView,
 } from '@/components/talent/kolWorkflow';
-import { KolDetailExtras, KolCooperationHistory } from '@/components/talent/KolDetailExtras';
-import { KolCooperationForm } from '@/components/talent/KolCooperationForm';
+import { KolProfileFieldsForm } from '@/components/talent/KolProfileFieldsForm';
+import {
+  emptyKolProfileForm,
+  kolProfileFormToPayload,
+  type KolProfileFormState,
+} from '@/components/talent/kolProfileForm';
 import { formatSupabaseError } from '@/components/talent/kolCooperation';
-import { starUpgradeWarning } from '@/components/talent/kolRating';
-import { useAuth } from '@/context/AuthContext';
+import { kolProfileQuery } from '@/lib/kolProfileNavigation';
 import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 
 // =====================================================================
 // Types
@@ -183,67 +181,6 @@ const emptyFilters = (): AdvancedFilters => ({
   cooperationIntent: '',
 });
 
-type FormState = {
-  name: string;
-  salutation: string;
-  email: string;
-  phone: string;
-  age_group: string;
-  birth_month: string;
-  residence_area: string;
-  work_area: string;
-  specialty: string;
-  blog_themes: string;
-  instagram_account: string;
-  instagram_followers: string;
-  openrice_level: string;
-  publish_platforms: string;
-  tasting_frequency: string;
-  tasting_experience: string;
-  model_experience: string;
-  wine_club: string;
-  cooperation_intent: string;
-  video_blog_promo: string;
-  facebook_live_interest: string;
-  photo_url: string;
-  facebook_url: string;
-  facebook_likes: string;
-  xiaohongshu_url: string;
-  youtube_url: string;
-  openrice_url: string;
-  blog_url: string;
-};
-
-const emptyForm = (): FormState => ({
-  name: '',
-  salutation: '',
-  email: '',
-  phone: '',
-  age_group: '',
-  birth_month: '',
-  residence_area: '',
-  work_area: '',
-  specialty: '',
-  blog_themes: '',
-  instagram_account: '',
-  instagram_followers: '',
-  openrice_level: '',
-  publish_platforms: '',
-  tasting_frequency: '',
-  tasting_experience: '',
-  model_experience: '',
-  wine_club: '',
-  cooperation_intent: '',
-  video_blog_promo: '',
-  facebook_live_interest: '',
-  photo_url: '',
-  facebook_url: '',
-  facebook_likes: '',
-  xiaohongshu_url: '',
-  youtube_url: '',
-  openrice_url: '',
-  blog_url: '',
-});
 
 // =====================================================================
 // Helpers
@@ -344,82 +281,6 @@ function uniqueSorted(values: (string | null | undefined)[]): string[] {
   return [...set].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
 }
 
-function rowToForm(row: KolProfile): FormState {
-  return {
-    name: row.name || '',
-    salutation: row.salutation || '',
-    email: row.email || '',
-    phone: row.phone || '',
-    age_group: row.age_group || '',
-    birth_month: row.birth_month || '',
-    residence_area: row.residence_area || '',
-    work_area: row.work_area || '',
-    specialty: row.specialty || '',
-    blog_themes: (row.blog_themes || []).join(', '),
-    instagram_account: row.instagram_account || '',
-    instagram_followers: row.instagram_followers != null ? String(row.instagram_followers) : '',
-    openrice_level: row.openrice_level || '',
-    publish_platforms: row.publish_platforms || '',
-    tasting_frequency: row.tasting_frequency || '',
-    tasting_experience: row.tasting_experience || '',
-    model_experience: row.model_experience || '',
-    wine_club: row.wine_club || '',
-    cooperation_intent: row.cooperation_intent || '',
-    video_blog_promo: row.video_blog_promo || '',
-    facebook_live_interest: row.facebook_live_interest || '',
-    photo_url: row.photo_url || '',
-    facebook_url: row.facebook_url || '',
-    facebook_likes: row.facebook_likes != null ? String(row.facebook_likes) : '',
-    xiaohongshu_url: row.xiaohongshu_url || '',
-    youtube_url: row.youtube_url || '',
-    openrice_url: row.openrice_url || '',
-    blog_url: row.blog_url || '',
-  };
-}
-
-function formToPayload(form: FormState): Partial<KolProfile> {
-  const themes = form.blog_themes
-    .split(/[,，、]/)
-    .map((t) => t.trim())
-    .filter(Boolean);
-  const followers = form.instagram_followers.trim()
-    ? parseInt(form.instagram_followers.replace(/,/g, ''), 10)
-    : null;
-  const fbLikes = form.facebook_likes.trim()
-    ? parseInt(form.facebook_likes.replace(/,/g, ''), 10)
-    : null;
-  return {
-    name: form.name.trim() || null,
-    salutation: form.salutation.trim() || null,
-    email: form.email.trim() || null,
-    phone: form.phone.trim() || null,
-    age_group: form.age_group.trim() || null,
-    birth_month: form.birth_month.trim() || null,
-    residence_area: form.residence_area.trim() || null,
-    work_area: form.work_area.trim() || null,
-    specialty: form.specialty.trim() || null,
-    blog_themes: themes,
-    instagram_account: normalizeInstagramAccount(form.instagram_account.trim()) || null,
-    instagram_followers: Number.isFinite(followers as number) ? followers : null,
-    openrice_level: form.openrice_level.trim() || null,
-    publish_platforms: form.publish_platforms.trim() || null,
-    tasting_frequency: form.tasting_frequency.trim() || null,
-    tasting_experience: form.tasting_experience.trim() || null,
-    model_experience: form.model_experience.trim() || null,
-    wine_club: form.wine_club.trim() || null,
-    cooperation_intent: form.cooperation_intent.trim() || null,
-    video_blog_promo: form.video_blog_promo.trim() || null,
-    facebook_live_interest: form.facebook_live_interest.trim() || null,
-    photo_url: form.photo_url.trim() || null,
-    facebook_url: form.facebook_url.trim() || null,
-    facebook_likes: Number.isFinite(fbLikes as number) ? fbLikes : null,
-    xiaohongshu_url: form.xiaohongshu_url.trim() || null,
-    youtube_url: form.youtube_url.trim() || null,
-    openrice_url: form.openrice_url.trim() || null,
-    blog_url: form.blog_url.trim() || null,
-    updated_at: new Date().toISOString(),
-  };
-}
 
 async function fetchKolRows(): Promise<KolProfile[]> {
   const pageSize = 1000;
@@ -473,6 +334,8 @@ function KolCard({
   const fb = facebookHref(row.facebook_url);
   const [imgError, setImgError] = useState(false);
   const showPhoto = hasPhotoUrl(row) && !imgError;
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
 
   return (
     <div className="relative group/card">
@@ -488,8 +351,13 @@ function KolCard({
       type="button"
       onClick={onClick}
       className={cn(
-        'group text-left rounded-xl border bg-white overflow-hidden shadow-sm hover:shadow-md transition-shadow w-full',
-        selected ? 'border-teal-500 ring-1 ring-teal-200' : 'border-[rgba(13,26,45,0.08)]'
+        'group text-left w-full overflow-hidden',
+        isModern
+          ? 'm-card m-card--hover'
+          : 'rounded-xl border bg-white shadow-sm hover:shadow-md transition-shadow',
+        selected
+          ? 'border-teal-500 ring-1 ring-teal-200'
+          : !isModern && 'border-[rgba(13,26,45,0.08)]',
       )}
     >
       {/* 左圖 + 右基礎信息；照片固定 120px（約 +30% 相對先前 94px，並用明確寬高避免不生效） */}
@@ -755,33 +623,6 @@ function FilterSearchableSelect({
   );
 }
 
-function FormField({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="space-y-1">
-      <Label className="text-[12px] text-slate-600">{label}</Label>
-      {children}
-    </div>
-  );
-}
-
-function DetailRow({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="grid grid-cols-[110px_1fr] gap-2 text-[13px] py-1.5 border-b border-slate-50 last:border-0">
-      <dt className="text-slate-400 shrink-0">{label}</dt>
-      <dd className="text-slate-800 break-words min-w-0">{value || '—'}</dd>
-    </div>
-  );
-}
-
-function LinkValue({ href, children }: { href: string | null; children: ReactNode }) {
-  if (!href) return <span className="text-slate-400">—</span>;
-  return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className="text-teal-600 hover:underline break-all">
-      {children}
-    </a>
-  );
-}
-
 // =====================================================================
 // 現代版面：藥丸篩選（類型 / 來源 / 狀態）
 // =====================================================================
@@ -890,10 +731,7 @@ function KolPillFiltersBar({
 
 export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWorkflowView }) {
   const viewMeta = VIEW_META[workflowView];
-  const { layoutTheme } = useApp();
-  const { systemUser, user } = useAuth();
-  const actorName =
-    systemUser?.display_name || user?.email || '同事';
+  const { layoutTheme, navigateTo } = useApp();
   const [rows, setRows] = useState<KolProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -906,24 +744,12 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
   const [layoutView, setLayoutView] = useState<ViewMode>('gallery');
   const [page, setPage] = useState(1);
 
-  const [detail, setDetail] = useState<KolProfile | null>(null);
   const [creating, setCreating] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState<FormState>(emptyForm());
+  const [form, setForm] = useState<KolProfileFormState>(emptyKolProfileForm());
   const [saving, setSaving] = useState(false);
   const [showImportHint, setShowImportHint] = useState(false);
-  const [workflowBusy, setWorkflowBusy] = useState(false);
-  const [meetingDraft, setMeetingDraft] = useState({
-    meeting_at: '',
-    meeting_location: '',
-    meeting_notes: '',
-    meeting_status: 'pending',
-    meeting_owner: '',
-  });
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
-  const [showCoopModal, setShowCoopModal] = useState(false);
-  const [coopRefreshKey, setCoopRefreshKey] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1035,88 +861,54 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
     return filtered.slice(start, start + PAGE_SIZE);
   }, [filtered, safePage]);
 
-  const openCreate = () => {
-    setCreating(true);
-    setEditing(true);
-    setDetail(null);
-    setForm(emptyForm());
+  const openProfile = (id: string) => {
+    navigateTo('talent', 'kol-profile', kolProfileQuery(id, workflowView === 'all' ? null : workflowView));
   };
 
-  const openDetail = (row: KolProfile) => {
-    setDetail(row);
-    setCreating(false);
-    setEditing(false);
-    setForm(rowToForm(row));
-    setMeetingDraft({
-      meeting_at: row.meeting_at ? row.meeting_at.slice(0, 16) : '',
-      meeting_location: row.meeting_location || '',
-      meeting_notes: row.meeting_notes || '',
-      meeting_status: row.meeting_status || 'pending',
-      meeting_owner: row.meeting_owner || actorName,
-    });
+  const openCreate = () => {
+    setCreating(true);
+    setForm(emptyKolProfileForm());
   };
 
   const closeDrawer = () => {
-    setDetail(null);
     setCreating(false);
-    setEditing(false);
-    setForm(emptyForm());
-    setShowCoopModal(false);
-  };
-
-  const startEditFromDetail = () => {
-    if (!detail) return;
-    setForm(rowToForm(detail));
-    setEditing(true);
+    setForm(emptyKolProfileForm());
   };
 
   const handleSave = async () => {
-    const payload = formToPayload(form);
+    const payload = kolProfileFormToPayload(form);
     if (!payload.name && !payload.phone) {
       toast.error('請至少填寫姓名或電話');
       return;
     }
     setSaving(true);
     try {
-      if (creating) {
-        const { data, error: err } = await supabase
-          .from('kol_profile')
-          .insert({
-            ...payload,
-            ...(workflowView === 'new-beauty'
-              ? {
-                  primary_category: 'beauty',
-                  source_system: 'beauty18',
-                  lifecycle_status: 'unprocessed',
-                }
-              : {}),
-            raw_payload: {
-              themeLabel: themeLabel({
-                blog_themes: payload.blog_themes || [],
-                raw_payload: null,
-              }),
-            },
-          })
-          .select('*')
-          .single();
-        if (err) throw err;
-        toast.success('已新增 KOL');
-        setCreating(false);
-        setEditing(false);
-        setDetail(data as KolProfile);
-      } else if (detail) {
-        const { data, error: err } = await supabase
-          .from('kol_profile')
-          .update(payload)
-          .eq('id', detail.id)
-          .select('*')
-          .single();
-        if (err) throw err;
-        toast.success('已儲存');
-        setEditing(false);
-        setDetail(data as KolProfile);
-      }
-      await load();
+      const { data, error: err } = await supabase
+        .from('kol_profile')
+        .insert({
+          ...payload,
+          ...(workflowView === 'new-beauty'
+            ? {
+                primary_category: 'beauty',
+                source_system: 'beauty18',
+                lifecycle_status: 'unprocessed',
+              }
+            : {}),
+          raw_payload: {
+            themeLabel: themeLabel({
+              blog_themes: payload.blog_themes || [],
+              raw_payload: null,
+            }),
+          },
+        })
+        .select('id')
+        .single();
+      if (err) throw err;
+      toast.success('已新增 KOL');
+      const createdId = data?.id;
+      closeDrawer();
+      if (createdId) openProfile(createdId);
+      else await load();
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       toast.error(msg || '儲存失敗');
@@ -1125,95 +917,8 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
     }
   };
 
-  const setFormField = <K extends keyof FormState>(key: K, value: FormState[K]) => {
+  const setFormField = <K extends keyof KolProfileFormState>(key: K, value: KolProfileFormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
-  };
-
-  const handleWorkflowAction = async (action: ReturnType<typeof availableWorkflowActions>[number]['kind']) => {
-    if (!detail) return;
-    let extras: { fee_standard?: string; recognized_by?: string } | undefined;
-    if (action === 'star') {
-      const warn = starUpgradeWarning(detail.rating_avg);
-      if (warn && !window.confirm(warn)) return;
-      const fee = window.prompt('請輸入星級藝人收費標準（可留空稍後補）', detail.fee_standard || '');
-      if (fee === null) return;
-      extras = { fee_standard: fee.trim() || undefined, recognized_by: actorName };
-    }
-    setWorkflowBusy(true);
-    try {
-      const patch = {
-        ...buildLifecyclePatch(action, extras),
-        updated_at: new Date().toISOString(),
-      };
-      const { data, error: err } = await supabase
-        .from('kol_profile')
-        .update(patch)
-        .eq('id', detail.id)
-        .select('*')
-        .single();
-      if (err) throw err;
-      toast.success(WORKFLOW_ACTION_LABELS[action]);
-      setDetail(data as KolProfile);
-      await load();
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setWorkflowBusy(false);
-    }
-  };
-
-  const handleSaveMeeting = async () => {
-    if (!detail) return;
-    setWorkflowBusy(true);
-    try {
-      const patch = {
-        meeting_at: meetingDraft.meeting_at
-          ? new Date(meetingDraft.meeting_at).toISOString()
-          : null,
-        meeting_location: meetingDraft.meeting_location.trim() || null,
-        meeting_notes: meetingDraft.meeting_notes.trim() || null,
-        meeting_status: meetingDraft.meeting_status || null,
-        meeting_owner: meetingDraft.meeting_owner.trim() || null,
-        updated_at: new Date().toISOString(),
-      };
-      const { data, error: err } = await supabase
-        .from('kol_profile')
-        .update(patch)
-        .eq('id', detail.id)
-        .select('*')
-        .single();
-      if (err) throw err;
-      toast.success('已儲存約見資料');
-      setDetail(data as KolProfile);
-      await load();
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setWorkflowBusy(false);
-    }
-  };
-
-  const lifecycleLabel = (row: KolProfile) =>
-    LIFECYCLE_LABELS[(row.lifecycle_status || 'unprocessed') as keyof typeof LIFECYCLE_LABELS] ||
-    row.lifecycle_status ||
-    '—';
-
-  const categoryLabel = (row: KolProfile) =>
-    CATEGORY_LABELS[(row.primary_category || 'other') as keyof typeof CATEGORY_LABELS] ||
-    row.primary_category ||
-    '—';
-
-  const handleSaveTags = async (tags: string[]) => {
-    if (!detail) return;
-    const { data, error: err } = await supabase
-      .from('kol_profile')
-      .update({ tags, updated_at: new Date().toISOString() })
-      .eq('id', detail.id)
-      .select('*')
-      .single();
-    if (err) throw err;
-    setDetail(data as KolProfile);
-    await load();
   };
 
   const toggleSelectAllPage = () => {
@@ -1256,48 +961,79 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
   const pageAllSelected =
     pageRows.length > 0 && pageRows.every((r) => selectedIds.has(r.id));
 
-  const drawerOpen = Boolean(detail) || creating;
+  const drawerOpen = creating;
   const pageFrom = filtered.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
   const pageTo = Math.min(safePage * PAGE_SIZE, filtered.length);
+  const isModern = layoutTheme === 'modern';
+  const countSummary = (
+    <>
+      {usePills ? MODERN_ALL_VIEW_DESCRIPTION : viewMeta.description}
+      {' · '}
+      共 {rows.length} 位 · 本頁符合 {filtered.length} 位
+      {filtered.length > 0 ? (
+        <span className={isModern ? undefined : 'text-slate-400'}>
+          {' '}
+          · 顯示 {pageFrom}–{pageTo}
+        </span>
+      ) : null}
+    </>
+  );
 
   return (
-    <div className="space-y-0">
-      <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h1 className="text-[32px] font-bold tracking-tight">{viewMeta.title}</h1>
-            <p className="text-[14px] text-muted-foreground mt-1">
-              {usePills ? MODERN_ALL_VIEW_DESCRIPTION : viewMeta.description}
-              {' · '}
-              共 {rows.length} 位 · 本頁符合 {filtered.length} 位
-              {filtered.length > 0 && (
-                <span className="text-slate-400">
-                  {' '}
-                  · 顯示 {pageFrom}–{pageTo}
-                </span>
-              )}
-            </p>
+    <div className={isModern ? 'space-y-4' : 'space-y-0'}>
+      {isModern ? (
+        <PageHero
+          kicker="藝人管理"
+          title={viewMeta.title}
+          description={countSummary}
+          actions={
+            <>
+              <button type="button" className="m-btn m-btn-ghost" onClick={() => setShowImportHint(true)}>
+                <Upload />
+                匯入
+              </button>
+              <button type="button" className="m-btn m-btn-primary" onClick={openCreate}>
+                <Plus />
+                新增KOL
+              </button>
+            </>
+          }
+        />
+      ) : null}
+      <div
+        className={
+          isModern
+            ? 'm-toolbar space-y-3'
+            : 'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'
+        }
+      >
+        {!isModern && (
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h1 className="text-[32px] font-bold tracking-tight">{viewMeta.title}</h1>
+              <p className="text-[14px] text-muted-foreground mt-1">{countSummary}</p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-10"
+                onClick={() => setShowImportHint(true)}
+              >
+                <Upload size={16} />
+                匯入
+              </Button>
+              <Button
+                type="button"
+                className="h-10 bg-emerald-600 hover:bg-emerald-700"
+                onClick={openCreate}
+              >
+                <Plus size={16} />
+                新增KOL
+              </Button>
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <Button
-              type="button"
-              variant="outline"
-              className="h-10"
-              onClick={() => setShowImportHint(true)}
-            >
-              <Upload size={16} />
-              匯入
-            </Button>
-            <Button
-              type="button"
-              className="h-10 bg-emerald-600 hover:bg-emerald-700"
-              onClick={openCreate}
-            >
-              <Plus size={16} />
-              新增KOL
-            </Button>
-          </div>
-        </div>
+        )}
 
         {usePills && (
           <KolPillFiltersBar
@@ -1356,13 +1092,19 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
               onChange={(v) => setFilters((f) => ({ ...f, igMax: v }))}
               placeholder="IG↑"
             />
-            <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5 shrink-0">
+            <div
+              className={cn(
+                'inline-flex shrink-0',
+                isModern ? 'gap-1' : 'rounded-md border border-slate-200 bg-white p-0.5',
+              )}
+            >
               <button
                 type="button"
                 onClick={() => setLayoutView('list')}
+                aria-pressed={layoutView === 'list'}
                 className={cn(
-                  'px-2 py-1 text-[11px] rounded',
-                  layoutView === 'list' ? 'bg-slate-900 text-white' : 'text-slate-600'
+                  isModern ? 'm-chip' : 'px-2 py-1 text-[11px] rounded',
+                  !isModern && (layoutView === 'list' ? 'bg-slate-900 text-white' : 'text-slate-600'),
                 )}
               >
                 列表
@@ -1370,9 +1112,10 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
               <button
                 type="button"
                 onClick={() => setLayoutView('gallery')}
+                aria-pressed={layoutView === 'gallery'}
                 className={cn(
-                  'px-2 py-1 text-[11px] rounded',
-                  layoutView === 'gallery' ? 'bg-slate-900 text-white' : 'text-slate-600'
+                  isModern ? 'm-chip' : 'px-2 py-1 text-[11px] rounded',
+                  !isModern && (layoutView === 'gallery' ? 'bg-slate-900 text-white' : 'text-slate-600'),
                 )}
               >
                 相片牆
@@ -1519,7 +1262,13 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
           載入失敗：{error}
         </div>
       ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 text-slate-500 gap-2">
+        <div
+          className={
+            isModern
+              ? 'm-empty'
+              : 'flex flex-col items-center justify-center py-20 text-slate-500 gap-2'
+          }
+        >
           <UserRound size={28} className="opacity-50" />
           <p className="text-[14px]">沒有符合條件的 KOL</p>
           {usePills && (
@@ -1548,14 +1297,15 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
                       return next;
                     });
                   }}
-                  onClick={() => openDetail(row)}
+                  onClick={() => openProfile(row.id)}
                 />
               ))}
             </div>
           ) : (
-            <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+            <div className={isModern ? 'm-tablewrap' : 'rounded-xl border border-slate-200 bg-white overflow-hidden'}>
+              <div className={isModern ? 'm-table-scroll' : undefined}>
               <table className="w-full text-[13px]">
-                <thead className="bg-slate-50 text-slate-600">
+                <thead className={isModern ? undefined : 'bg-slate-50 text-slate-600'}>
                   <tr>
                     <th className="text-left font-medium px-3 py-2">姓名</th>
                     {usePills && (
@@ -1578,7 +1328,7 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
                     <tr
                       key={row.id}
                       className="border-t border-slate-100 hover:bg-slate-50 cursor-pointer"
-                      onClick={() => openDetail(row)}
+                      onClick={() => openProfile(row.id)}
                     >
                       <td className="px-3 py-2 font-medium">{row.name || '—'}</td>
                       {usePills && (
@@ -1608,6 +1358,7 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 
@@ -1713,7 +1464,7 @@ node scripts/push_kol_batches.mjs`}
         </div>
       )}
 
-      {/* Right detail drawer */}
+      {/* Create drawer. Viewing a KOL opens #talent/kol-profile?id= */}
       {drawerOpen && (
         <div className="fixed inset-0 m-0 z-[100] flex justify-end">
           <button
@@ -1724,542 +1475,29 @@ node scripts/push_kol_batches.mjs`}
           />
           <aside className="m-drawer relative w-full max-w-xl sm:max-w-2xl h-full bg-white shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
             <div className="flex items-center justify-between gap-3 px-5 py-4 border-b shrink-0">
-              <div className="min-w-0 flex-1">
-                <h2 className="text-[16px] font-semibold truncate">
-                  {creating ? '新增KOL' : detail?.name || 'KOL 詳情'}
-                </h2>
-                {!creating && detail && (
-                  <p className="text-[12px] text-slate-500 mt-0.5">
-                    {categoryLabel(detail)} · {lifecycleLabel(detail)} · 收錄 {formatEntryDate(detail)}
-                  </p>
-                )}
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {!creating && detail && !editing && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="h-8 bg-emerald-600 hover:bg-emerald-700 text-[12px]"
-                    onClick={() => setShowCoopModal(true)}
-                  >
-                    <Plus size={14} />
-                    添加合作記錄
-                  </Button>
-                )}
-                <button
-                  type="button"
-                  onClick={closeDrawer}
-                  className="text-slate-400 hover:text-slate-700 p-1"
-                  aria-label="關閉"
-                >
-                  <X size={18} />
-                </button>
-              </div>
+              <h2 className="text-[16px] font-semibold truncate">新增KOL</h2>
+              <button
+                type="button"
+                onClick={closeDrawer}
+                className="text-slate-400 hover:text-slate-700 p-1"
+                aria-label="關閉"
+              >
+                <X size={18} />
+              </button>
             </div>
-
             <div className="flex-1 overflow-y-auto px-5 py-4">
-              {editing || creating ? (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <FormField label="姓名">
-                      <Input value={form.name} onChange={(e) => setFormField('name', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="稱謂">
-                      <Input value={form.salutation} onChange={(e) => setFormField('salutation', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="電郵">
-                      <Input value={form.email} onChange={(e) => setFormField('email', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="電話">
-                      <Input value={form.phone} onChange={(e) => setFormField('phone', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="年齡層">
-                      <Input value={form.age_group} onChange={(e) => setFormField('age_group', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="出生月份">
-                      <Input value={form.birth_month} onChange={(e) => setFormField('birth_month', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="居住地區">
-                      <Input value={form.residence_area} onChange={(e) => setFormField('residence_area', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="工作地區">
-                      <Input value={form.work_area} onChange={(e) => setFormField('work_area', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="Instagram">
-                      <Input value={form.instagram_account} onChange={(e) => setFormField('instagram_account', e.target.value)} className="h-9" placeholder="@handle" />
-                    </FormField>
-                    <FormField label="IG 粉絲數">
-                      <Input value={form.instagram_followers} onChange={(e) => setFormField('instagram_followers', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="Facebook">
-                      <Input value={form.facebook_url} onChange={(e) => setFormField('facebook_url', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="FB 讚好數">
-                      <Input value={form.facebook_likes} onChange={(e) => setFormField('facebook_likes', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="Openrice 評級">
-                      <Input value={form.openrice_level} onChange={(e) => setFormField('openrice_level', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="試食經驗">
-                      <Input value={form.tasting_experience} onChange={(e) => setFormField('tasting_experience', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="試食頻率">
-                      <Input value={form.tasting_frequency} onChange={(e) => setFormField('tasting_frequency', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="Model 經驗">
-                      <Input value={form.model_experience} onChange={(e) => setFormField('model_experience', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="Wine Club">
-                      <Input value={form.wine_club} onChange={(e) => setFormField('wine_club', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="相片 URL">
-                      <Input value={form.photo_url} onChange={(e) => setFormField('photo_url', e.target.value)} className="h-9" />
-                    </FormField>
-                  </div>
-                  <FormField label="Blog 主題（逗號分隔）">
-                    <Input value={form.blog_themes} onChange={(e) => setFormField('blog_themes', e.target.value)} className="h-9" />
-                  </FormField>
-                  <FormField label="專長 / 主題分類">
-                    <Input value={form.specialty} onChange={(e) => setFormField('specialty', e.target.value)} className="h-9" />
-                  </FormField>
-                  <FormField label="發佈平台">
-                    <Input value={form.publish_platforms} onChange={(e) => setFormField('publish_platforms', e.target.value)} className="h-9" />
-                  </FormField>
-                  <FormField label="影片Blog內容推廣">
-                    <Input
-                      value={form.video_blog_promo}
-                      onChange={(e) => setFormField('video_blog_promo', e.target.value)}
-                      className="h-9"
-                    />
-                  </FormField>
-                  <FormField label="Facebook Live 主播意願">
-                    <Input
-                      value={form.facebook_live_interest}
-                      onChange={(e) => setFormField('facebook_live_interest', e.target.value)}
-                      className="h-9"
-                    />
-                  </FormField>
-                  <FormField label="合作意向">
-                    <Textarea
-                      value={form.cooperation_intent}
-                      onChange={(e) => setFormField('cooperation_intent', e.target.value)}
-                      rows={2}
-                      className="text-[13px]"
-                    />
-                  </FormField>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <FormField label="小紅書">
-                      <Input value={form.xiaohongshu_url} onChange={(e) => setFormField('xiaohongshu_url', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="YouTube">
-                      <Input value={form.youtube_url} onChange={(e) => setFormField('youtube_url', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="Openrice 連結">
-                      <Input value={form.openrice_url} onChange={(e) => setFormField('openrice_url', e.target.value)} className="h-9" />
-                    </FormField>
-                    <FormField label="Blog">
-                      <Input value={form.blog_url} onChange={(e) => setFormField('blog_url', e.target.value)} className="h-9" />
-                    </FormField>
-                  </div>
-                </div>
-              ) : detail ? (
-                <div className="space-y-4">
-                  <div className="flex gap-3">
-                    <div className="relative w-28 h-28 rounded-lg overflow-hidden bg-slate-100 shrink-0">
-                      {detail.photo_url ? (
-                        <img
-                          src={detail.photo_url}
-                          alt=""
-                          className="absolute inset-0 w-full h-full object-cover"
-                        />
-                      ) : (
-                        <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400 gap-1">
-                          <Camera size={20} />
-                          <span className="text-[10px]">未有相片</span>
-                        </div>
-                      )}
-                    </div>
-                    <div className="min-w-0 space-y-1">
-                      <p className="text-[18px] font-semibold">{detail.name || '（未填姓名）'}</p>
-                      <p className="text-[13px] text-slate-600">
-                        {genderLabel(detail.salutation)} · {detail.age_group || '—'}
-                      </p>
-                      <span className="inline-flex px-2 py-0.5 rounded-md bg-[#f4a261] text-white text-[11px]">
-                        {categoryBadgeLabel(detail.primary_category, workflowView)}
-                      </span>
-                    </div>
-                  </div>
-
-                  <section>
-                    <h3 className="text-[12px] font-semibold text-slate-400 uppercase tracking-wide mb-1">
-                      基礎信息
-                    </h3>
-                    <dl>
-                      <DetailRow label="姓名" value={detail.name} />
-                      <DetailRow label="性別" value={genderLabel(detail.salutation)} />
-                      <DetailRow label="稱謂" value={detail.salutation} />
-                      <DetailRow label="年齡層" value={detail.age_group} />
-                      <DetailRow label="出生月份" value={detail.birth_month} />
-                      <DetailRow label="電話" value={detail.phone} />
-                      <DetailRow label="電郵" value={detail.email} />
-                      <DetailRow label="居住地區" value={detail.residence_area} />
-                      <DetailRow label="工作地區" value={detail.work_area} />
-                    </dl>
-                  </section>
-
-                  <section>
-                    <h3 className="text-[12px] font-semibold text-slate-400 uppercase tracking-wide mb-1">
-                      社媒信息
-                    </h3>
-                    <dl>
-                      <DetailRow
-                        label="Instagram"
-                        value={
-                          detail.instagram_account ? (
-                            <span>
-                              {igUrl(detail.instagram_account) ? (
-                                <LinkValue href={igUrl(detail.instagram_account)!}>
-                                  {formatIg(detail.instagram_account)}
-                                </LinkValue>
-                              ) : (
-                                formatIg(detail.instagram_account)
-                              )}
-                              <span className="text-slate-500"> · 粉絲 {formatCount(detail.instagram_followers)}</span>
-                            </span>
-                          ) : (
-                            '—'
-                          )
-                        }
-                      />
-                      <DetailRow label="試食經驗" value={detail.tasting_experience} />
-                      <DetailRow label="試食頻率" value={detail.tasting_frequency} />
-                      <DetailRow
-                        label="Openrice"
-                        value={
-                          <span>
-                            {detail.openrice_level || '—'}
-                            {detail.openrice_url && (
-                              <>
-                                {' · '}
-                                <LinkValue href={detail.openrice_url}>連結</LinkValue>
-                              </>
-                            )}
-                          </span>
-                        }
-                      />
-                      <DetailRow
-                        label="Facebook"
-                        value={
-                          detail.facebook_url ? (
-                            <span>
-                              <LinkValue href={facebookHref(detail.facebook_url)}>
-                                {detail.facebook_url}
-                              </LinkValue>
-                              <span className="text-slate-500"> · 讚好 {formatCount(detail.facebook_likes)}</span>
-                            </span>
-                          ) : (
-                            `讚好 ${formatCount(detail.facebook_likes)}`
-                          )
-                        }
-                      />
-                      <DetailRow
-                        label="小紅書"
-                        value={
-                          detail.xiaohongshu_url ? (
-                            <span>
-                              <LinkValue href={detail.xiaohongshu_url}>{detail.xiaohongshu_url}</LinkValue>
-                              <span className="text-slate-500">
-                                {' '}
-                                · 粉絲 {formatCount(detail.xiaohongshu_followers)}
-                              </span>
-                            </span>
-                          ) : (
-                            '—'
-                          )
-                        }
-                      />
-                      <DetailRow
-                        label="YouTube"
-                        value={
-                          detail.youtube_url ? (
-                            <span>
-                              <LinkValue href={detail.youtube_url}>{detail.youtube_url}</LinkValue>
-                              <span className="text-slate-500">
-                                {' '}
-                                · 訂閱 {formatCount(detail.youtube_subscribers)}
-                              </span>
-                            </span>
-                          ) : (
-                            '—'
-                          )
-                        }
-                      />
-                      <DetailRow label="Blog" value={<LinkValue href={detail.blog_url}>{detail.blog_url}</LinkValue>} />
-                      <DetailRow label="發佈平台" value={detail.publish_platforms} />
-                      <DetailRow label="收錄日期" value={formatEntryDate(detail)} />
-                    </dl>
-                  </section>
-
-                  <section>
-                    <h3 className="text-[12px] font-semibold text-slate-400 uppercase tracking-wide mb-1">
-                      工作流
-                    </h3>
-                    <dl>
-                      <DetailRow label="分類" value={categoryLabel(detail)} />
-                      <DetailRow label="狀態" value={lifecycleLabel(detail)} />
-                      {detail.rating_avg != null && (
-                        <DetailRow
-                          label="評分平均"
-                          value={`${Number(detail.rating_avg).toFixed(1)} / 5（${detail.rating_count ?? 0} 次）`}
-                        />
-                      )}
-                      {detail.shortlist_at && (
-                        <DetailRow
-                          label="加入候選"
-                          value={new Date(detail.shortlist_at).toLocaleString('zh-HK')}
-                        />
-                      )}
-                      {detail.cooperated_at && (
-                        <DetailRow
-                          label="合作時間"
-                          value={new Date(detail.cooperated_at).toLocaleString('zh-HK')}
-                        />
-                      )}
-                      {detail.lifecycle_status === 'star' && (
-                        <>
-                          <DetailRow label="收費標準" value={detail.fee_standard} />
-                          <DetailRow
-                            label="認可時間"
-                            value={
-                              detail.recognized_at
-                                ? new Date(detail.recognized_at).toLocaleString('zh-HK')
-                                : '—'
-                            }
-                          />
-                          <DetailRow label="認可人" value={detail.recognized_by} />
-                        </>
-                      )}
-                    </dl>
-                  </section>
-
-                  {detail.lifecycle_status === 'meeting' && (
-                    <section>
-                      <h3 className="text-[12px] font-semibold text-slate-400 uppercase tracking-wide mb-2">
-                        約見安排
-                      </h3>
-                      <div className="space-y-3">
-                        <FormField label="約見時間">
-                          <Input
-                            type="datetime-local"
-                            value={meetingDraft.meeting_at}
-                            onChange={(e) =>
-                              setMeetingDraft((d) => ({ ...d, meeting_at: e.target.value }))
-                            }
-                            className="h-9"
-                          />
-                        </FormField>
-                        <FormField label="地點">
-                          <Input
-                            value={meetingDraft.meeting_location}
-                            onChange={(e) =>
-                              setMeetingDraft((d) => ({ ...d, meeting_location: e.target.value }))
-                            }
-                            className="h-9"
-                          />
-                        </FormField>
-                        <FormField label="備註">
-                          <Textarea
-                            value={meetingDraft.meeting_notes}
-                            onChange={(e) =>
-                              setMeetingDraft((d) => ({ ...d, meeting_notes: e.target.value }))
-                            }
-                            rows={2}
-                            className="text-[13px]"
-                          />
-                        </FormField>
-                        <FormField label="負責人">
-                          <Input
-                            value={meetingDraft.meeting_owner}
-                            onChange={(e) =>
-                              setMeetingDraft((d) => ({ ...d, meeting_owner: e.target.value }))
-                            }
-                            className="h-9"
-                          />
-                        </FormField>
-                        <FormField label="約見狀態">
-                          <Select
-                            value={meetingDraft.meeting_status}
-                            onValueChange={(v) =>
-                              setMeetingDraft((d) => ({ ...d, meeting_status: v }))
-                            }
-                          >
-                            <SelectTrigger className="h-9">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="pending">待約</SelectItem>
-                              <SelectItem value="scheduled">已約</SelectItem>
-                              <SelectItem value="completed">已完成</SelectItem>
-                              <SelectItem value="cancelled">取消</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </FormField>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={workflowBusy}
-                          onClick={() => void handleSaveMeeting()}
-                        >
-                          {workflowBusy && <Loader2 size={14} className="animate-spin" />}
-                          儲存約見資料
-                        </Button>
-                      </div>
-                    </section>
-                  )}
-
-                  <KolDetailExtras
-                    detail={detail}
-                    onTagsSave={handleSaveTags}
-                    onProfileRefresh={async () => {
-                      if (!detail) return;
-                      const { data, error: err } = await supabase
-                        .from('kol_profile')
-                        .select('*')
-                        .eq('id', detail.id)
-                        .single();
-                      if (err) throw err;
-                      if (data) setDetail(data as KolProfile);
-                      await load();
-                    }}
-                  />
-
-                  <section>
-                    <h3 className="text-[12px] font-semibold text-slate-400 uppercase tracking-wide mb-1">
-                      其他
-                    </h3>
-                    <dl>
-                      <DetailRow label="主題" value={(detail.blog_themes || []).join('、') || detail.specialty} />
-                      <DetailRow label="專長" value={detail.specialty} />
-                      <DetailRow label="Model 經驗" value={detail.model_experience} />
-                      <DetailRow label="上鏡經驗" value={detail.on_camera_experience} />
-                      <DetailRow label="Wine Club" value={detail.wine_club} />
-                      <DetailRow label="可試食時間" value={detail.available_times} />
-                      <DetailRow label="影片Blog推廣" value={detail.video_blog_promo} />
-                      <DetailRow label="FB Live 主播" value={detail.facebook_live_interest} />
-                      <DetailRow label="合作意向" value={detail.cooperation_intent} />
-                      <DetailRow label="Entry #" value={detail.entry_number} />
-                      <DetailRow label="來源狀態" value={detail.source_status} />
-                      <DetailRow label="Referrer" value={detail.referrer_url} />
-                    </dl>
-                  </section>
-
-                  <KolCooperationHistory
-                    kolId={detail.id}
-                    refreshKey={coopRefreshKey}
-                    kolProfile={{ instagram_account: detail.instagram_account }}
-                  />
-                </div>
-              ) : null}
+              <KolProfileFieldsForm form={form} onChange={setFormField} />
             </div>
-
-            <div className="flex flex-wrap justify-between gap-2 px-5 py-4 border-t shrink-0 bg-white">
-              {editing || creating ? (
-                <div className="flex justify-end gap-2 w-full">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      if (creating) closeDrawer();
-                      else {
-                        setEditing(false);
-                        if (detail) setForm(rowToForm(detail));
-                      }
-                    }}
-                    disabled={saving}
-                  >
-                    取消
-                  </Button>
-                  <Button type="button" onClick={() => void handleSave()} disabled={saving}>
-                    {saving && <Loader2 size={14} className="animate-spin" />}
-                    儲存
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <div className="flex flex-wrap gap-2">
-                    {detail &&
-                      availableWorkflowActions(detail).map((action) => (
-                        <Button
-                          key={action.kind}
-                          type="button"
-                          size="sm"
-                          variant={action.kind === 'star' ? 'default' : 'outline'}
-                          className={action.kind === 'star' ? 'bg-amber-600 hover:bg-amber-700' : ''}
-                          disabled={workflowBusy}
-                          onClick={() => void handleWorkflowAction(action.kind)}
-                        >
-                          {WORKFLOW_ACTION_LABELS[action.kind]}
-                        </Button>
-                      ))}
-                  </div>
-                  <div className="flex gap-2 ml-auto">
-                    <Button type="button" variant="outline" onClick={closeDrawer}>
-                      關閉
-                    </Button>
-                    <Button type="button" onClick={startEditFromDetail}>
-                      編輯
-                    </Button>
-                  </div>
-                </>
-              )}
+            <div className="flex justify-end gap-2 px-5 py-4 border-t shrink-0 bg-white">
+              <Button type="button" variant="outline" onClick={closeDrawer} disabled={saving}>
+                取消
+              </Button>
+              <Button type="button" onClick={() => void handleSave()} disabled={saving}>
+                {saving && <Loader2 size={14} className="animate-spin" />}
+                儲存
+              </Button>
             </div>
           </aside>
-
-          {/* 添加合作記錄彈窗 */}
-          {showCoopModal && detail && (
-            <div className="fixed inset-0 m-0 z-[60] flex items-center justify-center bg-black/45 p-4">
-              <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-hidden flex flex-col">
-                <div className="flex items-center justify-between px-5 py-4 border-b shrink-0 bg-white">
-                  <div>
-                    <h2 className="text-[16px] font-semibold">添加合作記錄</h2>
-                    <p className="text-[12px] text-slate-500 mt-0.5">{detail.name || 'KOL'}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowCoopModal(false)}
-                    className="text-slate-400 hover:text-slate-700"
-                  >
-                    <X size={18} />
-                  </button>
-                </div>
-                <div className="px-5 py-4 flex-1 min-h-0 flex flex-col">
-                  <KolCooperationForm
-                    createdBy={actorName}
-                    fixedKol={{
-                      id: detail.id,
-                      name: detail.name,
-                      instagram_account: detail.instagram_account,
-                      phone: detail.phone,
-                    }}
-                    submitLabel="儲存合作記錄"
-                    onCancel={() => setShowCoopModal(false)}
-                    onSuccess={async () => {
-                      setShowCoopModal(false);
-                      setCoopRefreshKey((k) => k + 1);
-                      const { data, error: err } = await supabase
-                        .from('kol_profile')
-                        .select('*')
-                        .eq('id', detail.id)
-                        .single();
-                      if (!err && data) setDetail(data as KolProfile);
-                      await load();
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       )}
     </div>

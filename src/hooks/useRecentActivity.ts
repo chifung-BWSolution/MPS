@@ -107,7 +107,7 @@ export function useRecentActivity() {
           time: formatRelative(ts),
           occurredAt: ts,
           navModule: 'talent',
-          navSubModule: accepted ? 'list' : 'interviews',
+          navSubModule: accepted ? 'list' : 'invite',
         });
       });
 

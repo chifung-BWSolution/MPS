@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { FileText, Images, Plus, Tags } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FeatureTabs } from '../FeatureTabs';
@@ -37,6 +39,8 @@ export function QuoteWebTool() {
 }
 
 function QuoteWebToolContent() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const [tab, setTab] = useState<Tab>('quotes');
   const [editing, setEditing] = useState<WebQuote | 'new' | null>(null);
 
@@ -71,6 +75,25 @@ function QuoteWebToolContent() {
 
   return (
     <div className="space-y-6">
+      {isModern ? (
+        <PageHero
+          kicker="工具中心"
+          title="開發項目清單生成"
+          description="網站及系統開發報價；支援 AI 按總價拆分項目、匯入過往報價、月費方案與 A4 分頁預覽。"
+          actions={showQuoteActions ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <WebImportButton
+                existingNos={state.quotes.map((quote) => quote.no)}
+                onImported={importQuote}
+              />
+              <button type="button" className="m-btn m-btn-primary" onClick={() => setEditing('new')}>
+                <Plus />
+                新增報價單
+              </button>
+            </div>
+          ) : undefined}
+        />
+      ) : (
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-[32px] font-bold tracking-tight text-[#0d1a2d]">開發項目清單生成</h1>
@@ -95,6 +118,7 @@ function QuoteWebToolContent() {
           </div>
         )}
       </div>
+      )}
 
       {activeQuote || editing === 'new' ? (
         <WebQuoteBuilder

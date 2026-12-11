@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   Plus, Check, X, AlertTriangle, ChevronLeft, ChevronRight, Sparkles, Calendar,
-  FileText, Zap, Bot, Trash2, RefreshCw, MapPin, CalendarDays, Loader2, Upload, Pencil,
+  FileText, Zap, Bot, Trash2, MapPin, CalendarDays, Loader2, Upload, Pencil,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -44,7 +44,6 @@ import {
   type FrequentReportItem,
 } from '@/lib/frequentReportItems';
 import type { ProjectSelectItem } from '@/lib/searchableProjectSelect';
-import { usePendingReportItems } from '@/hooks/usePendingReportItems';
 import {
   getRequiredDayHours,
   hoursEqual,
@@ -60,8 +59,6 @@ import {
   parseDayReportSubmitQuery,
 } from '@/lib/dayReportNavigation';
 import {
-  consumePendingItems,
-  pullPendingItems,
   resolveStaffUuid,
   staffUuidFromSession,
   type ReportFormEntry,
@@ -259,7 +256,6 @@ export function SubmitReportPage() {
   const fullDayHours = getFullDayHours(office);
   const halfDayHours = getHalfDayHours(office);
 
-  const [isPulling, setIsPulling] = useState(false);
   const [isSavingTask, setIsSavingTask] = useState(false);
   const [isUpdatingHours, setIsUpdatingHours] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -275,10 +271,6 @@ export function SubmitReportPage() {
   const readOnly = !!viewQuery.staffId && (!selfStaffId || viewQuery.staffId !== selfStaffId);
   const allowCreateRef = useRef(true);
   allowCreateRef.current = !readOnly;
-  const { count: pendingCount, refresh: refreshPendingCount } = usePendingReportItems(
-    readOnly ? null : currentStaffId,
-    selectedDate,
-  );
 
   const [dbReports, setDbReports] = useState<DayReportWeekCard[]>([]);
   const [isLoadingDbReports, setIsLoadingDbReports] = useState(true);
@@ -629,7 +621,6 @@ export function SubmitReportPage() {
         setSavedEntries([]);
         upsertLocalDbReport(report, date, 0);
       }
-      void refreshPendingCount();
       void loadDbReports({ silent: true });
     } catch (err) {
       if (seq !== openSeqRef.current) return;
@@ -645,7 +636,6 @@ export function SubmitReportPage() {
     applyHeader,
     insertReport,
     loadDbReports,
-    refreshPendingCount,
     resetForm,
     selectReportWithEntries,
     upsertLocalDbReport,
@@ -1174,52 +1164,6 @@ export function SubmitReportPage() {
     }
   };
 
-  const handleRefreshPending = async () => {
-    if (!currentStaffId || !existingReportId) {
-      alert('無法識別當前用戶或當日匯報，請確認員工資料已同步。');
-      return;
-    }
-    setIsPulling(true);
-    setFormError(null);
-    try {
-      const pending = await pullPendingItems(currentStaffId, selectedDate);
-      if (pending.length === 0) {
-        alert('目前沒有新的待匯報工作。');
-        return;
-      }
-      let sortOrder = savedEntries.reduce((max, e) => Math.max(max, e.sortOrder), -1) + 1;
-      for (const item of pending) {
-        const { error } = await supabase.from('day_report_entries').insert({
-          day_report_id: existingReportId,
-          staff_id: currentStaffId,
-          category: item.category,
-          related_id: item.related_id,
-          related_name: item.related_name,
-          title: item.title || '',
-          hours: Number(item.suggested_hours) || 0,
-          outcome_type: item.outcome_type,
-          outcome_url: item.outcome_url,
-          outcome_images: null,
-          growth_experience: null,
-          is_ai_assisted: false,
-          ai_tools: null,
-          ai_tools_v2: null,
-          sort_order: sortOrder,
-        });
-        if (error) throw new Error(error.message);
-        sortOrder += 1;
-      }
-      await consumePendingItems(pending.map(p => p.id));
-      await refreshSavedEntries(existingReportId);
-      await refreshPendingCount();
-    } catch (err) {
-      console.error('[SubmitReport] refresh pending failed:', err);
-      alert(`刷新失敗：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setIsPulling(false);
-    }
-  };
-
   const handleDeleteReport = async () => {
     if (!existingReportId || !currentStaffId || isTodaySelected) return;
     const dateLabel = formatDateFull(selectedDate);
@@ -1251,7 +1195,6 @@ export function SubmitReportPage() {
       setDbReports((prev) => prev.filter((r) => r.id !== existingReportId));
       await loadDbReports({ silent: true });
       void loadRecentFrequentItems();
-      await refreshPendingCount();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : '刪除匯報失敗，請重試。');
     } finally {
@@ -1431,23 +1374,7 @@ export function SubmitReportPage() {
               <span className="text-[14px] font-semibold text-teal-700">📝 工作匯報</span>
             </div>
           </div>
-          {!readOnly && (
-          <button
-            type="button"
-            onClick={() => void handleRefreshPending()}
-            disabled={isPulling || isLoadingExisting || !existingReportId}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-teal-200 bg-white text-teal-700 text-[14px] font-medium hover:bg-teal-50 transition-all disabled:opacity-50"
-          >
-            <RefreshCw size={12} className={isPulling ? 'animate-spin' : ''} />
-            {isPulling ? '刷新中...' : '刷新待匯報'}
-          </button>
-          )}
         </div>
-        {pendingCount > 0 && (
-          <p className="text-[13px] text-teal-700 bg-teal-50 border border-teal-100 rounded-md px-3 py-2 mt-2">
-            此日期有 <strong>{pendingCount}</strong> 項待匯報工作，點「刷新待匯報」寫入當日任務。
-          </p>
-        )}
         <p className="text-[13px] text-teal-600/70 mt-2">
           {office === 'hk' ? '🇭🇰 香港辦公室' : '🇨🇳 深圳辦公室'} ·
           {readOnly

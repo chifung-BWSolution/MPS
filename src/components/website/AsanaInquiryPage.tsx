@@ -3,6 +3,8 @@ import { ChevronRight, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { isSuperAdmin } from '@/lib/permissions';
 import { BwAsanaMailSettings } from '@/components/settings/BwAsanaMailSettings';
 import { FccAsanaMailSettings } from '@/components/settings/FccAsanaMailSettings';
@@ -477,12 +479,16 @@ function UnmatchedLog({ ruleCode, functionName }: { ruleCode: 'bw' | 'fcc'; func
 }
 
 export function AsanaInquiryPage() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { userInfo, systemUser } = useAuth();
   const [dept, setDept] = useState<Dept>('bw');
   const [section, setSection] = useState<Section>('records');
 
   if (!isSuperAdmin(userInfo?.role_tag, systemUser?.position)) {
-    return (
+    return isModern ? (
+      <PageHero kicker="網站系統" title="Asana 查詢" description="此頁面只限 Super Admin 查看。" />
+    ) : (
       <div className="space-y-4">
         <h1 className="text-[32px] font-bold tracking-tight">Asana 查詢</h1>
         <p className="text-[14px] text-muted-foreground">此頁面只限 Super Admin 查看。</p>
@@ -493,9 +499,12 @@ export function AsanaInquiryPage() {
   const sections = (dept === 'wp' ? SECTIONS.filter((item) => item.id === 'records' || item.id === 'notify') : SECTIONS);
 
   return (
-    <div className="flex h-[calc(100dvh-48px-var(--app-banner-h)-3rem)] flex-col gap-2 overflow-hidden">
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <h1 className="text-[20px] font-bold leading-none tracking-tight">Asana 查詢</h1>
+    <div className="flex h-[calc(100dvh-48px-var(--app-banner-h)-3rem)] flex-col gap-3 overflow-hidden">
+      {isModern ? (
+        <PageHero kicker="網站系統" title="Asana 查詢" description="檢視各部門查詢記錄、規則與通知設定。" />
+      ) : null}
+      <div className={`flex shrink-0 flex-wrap items-center gap-2 ${isModern ? 'm-toolbar' : ''}`}>
+        {isModern ? null : <h1 className="text-[20px] font-bold leading-none tracking-tight">Asana 查詢</h1>}
         {section !== 'notify' && (
           <div className="flex flex-wrap gap-1" role="tablist" aria-label="部門">
             {DEPTS.map((item) => (

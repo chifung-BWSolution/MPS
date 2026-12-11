@@ -29,6 +29,8 @@ import {
 } from '@/lib/instagram';
 import { supabase } from '@/lib/supabase';
 import { promoteKolApply } from '@/components/talent/kolCooperation';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 
 // =====================================================================
 // Types
@@ -417,6 +419,8 @@ function StatusBadge({ status }: { status: KolAuditStatus }) {
 // =====================================================================
 
 export function KolApplyModule() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const [rows, setRows] = useState<KolApplyRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -625,50 +629,91 @@ export function KolApplyModule() {
   };
 
   return (
-    <div className="space-y-0">
-      <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h1 className="text-[32px] font-bold tracking-tight">KOL申請列表</h1>
-            <p className="text-[14px] text-muted-foreground mt-1">
-              管理 KOL 報名申請、審核狀態，並可批准加入 KOL 列表。
-            </p>
+    <div className={isModern ? 'space-y-4' : 'space-y-0'}>
+      {isModern ? (
+        <PageHero
+          kicker="藝人管理"
+          title="KOL申請列表"
+          description="管理 KOL 報名申請、審核狀態，並可批准加入 KOL 列表。"
+          search={{
+            value: search,
+            onChange: setSearch,
+            placeholder: '搜尋姓名、IG、電話、電郵...',
+            ariaLabel: '搜尋申請',
+          }}
+          actions={
+            <>
+              <button type="button" className="m-btn m-btn-ghost disabled:cursor-not-allowed disabled:opacity-50" disabled>
+                <Upload />
+                匯入
+              </button>
+              <button type="button" className="m-btn m-btn-primary" onClick={openCreate}>
+                <Plus />
+                新增報名
+              </button>
+            </>
+          }
+          stats={[
+            { label: '總報名人數', value: counts.all, unit: '人' },
+            { label: '待處理', value: counts.pending, unit: '人' },
+            { label: '已加入資料庫', value: counts.added_to_db, unit: '人' },
+            { label: '轉化率', value: conversionRate, unit: '%' },
+          ]}
+        />
+      ) : null}
+      <div
+        className={
+          isModern
+            ? 'm-toolbar space-y-3'
+            : 'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'
+        }
+      >
+        {!isModern && (
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h1 className="text-[32px] font-bold tracking-tight">KOL申請列表</h1>
+              <p className="text-[14px] text-muted-foreground mt-1">
+                管理 KOL 報名申請、審核狀態，並可批准加入 KOL 列表。
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button type="button" variant="outline" className="h-10" disabled>
+                <Upload size={16} />
+                匯入
+              </Button>
+              <Button
+                type="button"
+                className="h-10 bg-emerald-600 hover:bg-emerald-700"
+                onClick={openCreate}
+              >
+                <Plus size={16} />
+                新增報名
+              </Button>
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <Button type="button" variant="outline" className="h-10" disabled>
-              <Upload size={16} />
-              匯入
-            </Button>
-            <Button
-              type="button"
-              className="h-10 bg-emerald-600 hover:bg-emerald-700"
-              onClick={openCreate}
-            >
-              <Plus size={16} />
-              新增報名
-            </Button>
+        )}
+
+        {!isModern && (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <StatCard label="總報名人數" value={counts.all} />
+            <StatCard label="待處理" value={counts.pending} tone="amber" />
+            <StatCard label="已加入資料庫" value={counts.added_to_db} tone="teal" />
+            <StatCard label="轉化率" value={`${conversionRate}%`} tone="violet" />
           </div>
-        </div>
+        )}
 
-        {/* Stats */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <StatCard label="總報名人數" value={counts.all} />
-          <StatCard label="待處理" value={counts.pending} tone="amber" />
-          <StatCard label="已加入資料庫" value={counts.added_to_db} tone="teal" />
-          <StatCard label="轉化率" value={`${conversionRate}%`} tone="violet" />
-        </div>
-
-        {/* Filters */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜尋姓名、IG、電話、電郵..."
-              className="pl-9 h-9 bg-white"
-            />
-          </div>
+          {!isModern && (
+            <div className="relative flex-1 min-w-[200px]">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="搜尋姓名、IG、電話、電郵..."
+                className="pl-9 h-9 bg-white"
+              />
+            </div>
+          )}
           <Select value={sourceFilter} onValueChange={setSourceFilter}>
             <SelectTrigger className="h-9 w-[160px] bg-white text-[13px]">
               <SelectValue placeholder="全部來源" />
@@ -684,7 +729,7 @@ export function KolApplyModule() {
           </Select>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className={isModern ? 'm-chips' : 'flex flex-wrap items-center gap-1.5'}>
           {STATUS_TABS.map((tab) => {
             const count = tab.id === 'all' ? counts.all : counts[tab.id];
             const active = statusTab === tab.id;
@@ -693,15 +738,25 @@ export function KolApplyModule() {
                 key={tab.id}
                 type="button"
                 onClick={() => setStatusTab(tab.id)}
-                className={cn(
-                  'px-3 py-1.5 rounded-full text-[12px] border transition-colors',
-                  active
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                )}
+                aria-pressed={active}
+                className={
+                  isModern
+                    ? 'm-chip'
+                    : cn(
+                        'px-3 py-1.5 rounded-full text-[12px] border transition-colors',
+                        active
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+                      )
+                }
               >
                 {tab.label}
-                <span className={cn('ml-1', active ? 'text-slate-300' : 'text-slate-400')}>
+                <span
+                  className={cn(
+                    isModern ? 'm-chip-count' : 'ml-1',
+                    !isModern && (active ? 'text-slate-300' : 'text-slate-400'),
+                  )}
+                >
                   {count}
                 </span>
               </button>
@@ -720,9 +775,10 @@ export function KolApplyModule() {
           載入失敗：{error}
         </div>
       ) : (
-        <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
+        <div className={isModern ? 'm-tablewrap' : 'rounded-xl border border-slate-200 bg-white overflow-x-auto'}>
+          <div className={isModern ? 'm-table-scroll' : undefined}>
           <table className="w-full min-w-[960px] text-[13px]">
-            <thead className="bg-slate-50 text-slate-600">
+            <thead className={isModern ? undefined : 'bg-slate-50 text-slate-600'}>
               <tr>
                 <th className="w-10 px-3 py-2">
                   <Checkbox
@@ -853,6 +909,7 @@ export function KolApplyModule() {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 

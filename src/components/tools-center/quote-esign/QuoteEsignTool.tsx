@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { Files, Inbox as InboxIcon, RefreshCw, Settings2 } from 'lucide-react';
 import { useQuoteInbox } from '@/hooks/useQuoteInbox';
 import { QuoteMissingSchema } from '../quote-shared/QuoteMissingSchema';
@@ -48,6 +50,8 @@ function replaceEsignHash(
  * 開單與 AI 拆項仍在 quote-event / quote-web。
  */
 export function QuoteEsignTool() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const state = useQuoteInbox();
   const [tab, setTab] = useState<Tab>('inbox');
   const [open, setOpen] = useState<{ kind: QuoteKind; id: string } | null>(() => readEsignLink().open);
@@ -107,6 +111,25 @@ export function QuoteEsignTool() {
 
   return (
     <div className="space-y-6">
+      {isModern ? (
+        <PageHero
+          kicker="工具中心"
+          title="報價簽署台"
+          badge={state.lastLoadedAt ? `更新於 ${new Date(state.lastLoadedAt).toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit' })}` : undefined}
+          description="集中處理已發出報價的待辦：補章、作廢、新版本、關聯專案與轉發票；開單仍在原報價工具。"
+          actions={
+            <button
+              type="button"
+              onClick={() => void state.reload()}
+              disabled={state.loading}
+              className="m-btn m-btn-ghost disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <RefreshCw className={state.loading ? 'animate-spin' : undefined} />
+              重新整理
+            </button>
+          }
+        />
+      ) : (
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-[32px] font-bold tracking-tight text-[#0d1a2d]">報價簽署台</h1>
@@ -131,6 +154,7 @@ export function QuoteEsignTool() {
           </button>
         </div>
       </div>
+      )}
 
       {state.missingSchema ? (
         <QuoteMissingSchema message="簽署功能尚未啟用：請先執行 supabase/migrations/20261209153000_quote_esign_v2.sql，建立生命週期欄位與簽署相關資料表。" />

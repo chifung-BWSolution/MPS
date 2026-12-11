@@ -536,7 +536,7 @@ export function ProjectAnalysis({ mode = 'team' }: { mode?: Mode }) {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className={layoutTheme === 'modern' ? 'm-toolbar flex flex-wrap items-center justify-between gap-3' : 'flex flex-wrap items-center justify-between gap-3'}>
           <div className="inline-flex flex-wrap rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-0.5">
             {REPORT_PROJECT_KIND_OPTIONS.map(({ id, label }) => (
               <button

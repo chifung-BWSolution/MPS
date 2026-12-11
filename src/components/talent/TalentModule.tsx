@@ -5,10 +5,9 @@ import {
   ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { splitModalChrome } from '@/components/ui/modal-layout';
+import { CrudModalFooter, ModalFooterProvider, splitModalChrome } from '@/components/ui/modal-layout';
 import { supabase } from '@/lib/supabase';
 import { getSiteOrigin } from '@/lib/siteUrl';
-import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
 import { PageHero } from '@/components/layout/modern/PageHero';
 import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
@@ -16,14 +15,9 @@ import { TalentApplicationFormV2 } from '@/components/settings/TalentApplication
 import { loadArtistApplication, updateArtistApplyV2, type ArtistApplyV2Form } from '@/lib/artist-apply-api';
 import { interviewRatingInsert } from '@/components/talent/kolRating';
 import { uploadTalentPhoto } from '@/lib/talentPhoto';
-import {
-  createPendingReportItem,
-  localDateString,
-  resolveStaffUuid,
-  updatePendingReportHours,
-} from '@/services/reportLinkService';
 import { VolunteerRecruitmentModule } from '@/components/marketing/VolunteerRecruitmentModule';
 import { KolListModule, type KolProfile } from '@/components/talent/KolListModule';
+import { KolProfilePage } from '@/components/talent/KolProfilePage';
 import { KolCooperatedModule } from '@/components/talent/KolCooperatedModule';
 import { KolApplyModule } from '@/components/talent/KolApplyModule';
 
@@ -395,6 +389,7 @@ interface TalentFormRow {
   interview_scheduled_at: string | null;
   audition_media_urls: string[] | null;
   report_hours: number | null;
+  audit_status: string | null;
 }
 
 interface ArtistApplyPhotoRow {
@@ -857,15 +852,16 @@ function TalentForm({
         {fileError && <p className="mt-1 text-[11.5px] text-rose-600">{fileError}</p>}
       </div>
 
-      {/* Actions */}
-      <div className="flex justify-end gap-2 pt-2">
+      <CrudModalFooter className="flex justify-end gap-2">
         <button
+          type="button"
           onClick={onCancel}
           className="px-4 py-2 text-[13px] text-muted-foreground hover:bg-muted rounded-md"
         >
           取消
         </button>
         <button
+          type="button"
           onClick={() => {
             if (!form.name?.trim()) { alert('請輸入姓名'); return; }
             const media = [
@@ -885,7 +881,7 @@ function TalentForm({
         >
           {submitLabel}
         </button>
-      </div>
+      </CrudModalFooter>
     </div>
   );
 }
@@ -1349,7 +1345,7 @@ function TalentList() {
       />
 
       {/* Filters */}
-      <div className="space-y-3">
+      <div className="m-toolbar space-y-3">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 px-3 py-1.5 border border-border rounded-md text-sm flex-1 max-w-[260px] bg-white">
             <Search size={14} className="text-muted-foreground" />
@@ -1403,7 +1399,7 @@ function TalentList() {
       </div>
 
       {filtered.length === 0 ? (
-        <EmptyState icon={Users} title="暫無藝人資料" hint="點擊右上「新增藝人」直接加入，或前往「新增藝人」頁面產生自助填表連結。" />
+        <EmptyState icon={Users} title="暫無藝人資料" hint="點擊右上「新增藝人」直接加入，或前往「新增與面試」頁面產生自助填表連結。" />
       ) : (
         <>
         <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-[0_2px_6px_rgba(0,20,40,0.05)] overflow-hidden">
@@ -1777,21 +1773,24 @@ function Modal({ title, onClose, children, width = 'max-w-[640px]', headerAction
   headerAction?: React.ReactNode;
 }) {
   const split = splitModalChrome(children);
+  const [footerHost, setFooterHost] = useState<HTMLDivElement | null>(null);
   return (
     <div className="fixed inset-0 m-0 z-[100] flex items-center justify-center bg-black/50">
-      <div className={cn('bg-white rounded-lg shadow-xl w-full max-h-[85vh] flex flex-col overflow-hidden', width)}>
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border shrink-0">
-          <h3 className="text-[16px] font-bold">{title}</h3>
-          <div className="flex items-center gap-2">
-            {headerAction}
-            <button onClick={onClose} className="p-1 hover:bg-muted rounded"><X size={16} /></button>
+      <ModalFooterProvider host={footerHost}>
+        <div className={cn('bg-white rounded-lg shadow-xl w-full max-h-[85vh] flex flex-col overflow-hidden', width)}>
+          <div className="flex items-center justify-between px-6 py-4 border-b border-border shrink-0">
+            <h3 className="text-[16px] font-bold">{title}</h3>
+            <div className="flex items-center gap-2">
+              {headerAction}
+              <button onClick={onClose} className="p-1 hover:bg-muted rounded"><X size={16} /></button>
+            </div>
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">{split.body}</div>
+          <div ref={setFooterHost} className="shrink-0 px-6 py-3 border-t border-border bg-white empty:hidden">
+            {split.footer}
           </div>
         </div>
-        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">{split.body}</div>
-        {split.footer ? (
-          <div className="shrink-0 px-6 py-3 border-t border-border bg-white">{split.footer}</div>
-        ) : null}
-      </div>
+      </ModalFooterProvider>
       {split.extras}
     </div>
   );
@@ -2137,249 +2136,8 @@ function CollaborationReviewModal({
   );
 }
 
-// =====================================================================
-// 2.2 Invite (self-fill flow)
-// =====================================================================
-interface SubmittedFormRow {
-  id: string;
-  invite_token: string | null;
-  name_zh: string | null;
-  name_en: string | null;
-  phone: string | null;
-  submitted_at: string;
-}
-
-function TalentInvite() {
-  const { talents, add, remove } = useTalents();
-  const [generated, setGenerated] = useState<{ token: string; talentId: string } | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [submissions, setSubmissions] = useState<SubmittedFormRow[]>([]);
-  const [submissionsLoading, setSubmissionsLoading] = useState(true);
-  const [submissionsError, setSubmissionsError] = useState<string | null>(null);
-
-  const refreshSubmissions = async () => {
-    setSubmissionsLoading(true);
-    try {
-      const { data, error } = await supabase
-        .from('kol_apply')
-        .select('id, name, name_en, phone, applied_at, raw_payload')
-        .eq('source', 'artist_form')
-        .order('applied_at', { ascending: false });
-      if (error) {
-        setSubmissionsError(error.message);
-        setSubmissions([]);
-      } else {
-        setSubmissions(((data ?? []) as {
-          id: string;
-          name: string | null;
-          name_en: string | null;
-          phone: string | null;
-          applied_at: string;
-          raw_payload?: { inviteToken?: string } | null;
-        }[]).map(row => ({
-          id: row.id,
-          invite_token: row.raw_payload?.inviteToken || null,
-          name_zh: row.name,
-          name_en: row.name_en,
-          phone: row.phone,
-          submitted_at: row.applied_at,
-        })));
-        setSubmissionsError(null);
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : '無法載入已填寫名單';
-      setSubmissionsError(msg);
-      setSubmissions([]);
-    } finally {
-      setSubmissionsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    refreshSubmissions();
-  }, []);
-
-  const generate = () => {
-    const token = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-    const id = newId();
-    add({
-      id,
-      name: '（待填寫）',
-      photoUrl: undefined,
-      galleryUrls: [],
-      region: 'HK',
-      categories: [],
-      hasLiveExperience: false,
-      cooperationStage: 'stage1',
-      recentVideoCount: 0,
-      hasInterviewed: false,
-      collaborations: [],
-      inviteToken: token,
-      inviteCreatedAt: new Date().toISOString(),
-    });
-    setGenerated({ token, talentId: id });
-    setCopied(false);
-  };
-
-  const inviteUrl = generated ? `${getSiteOrigin()}/talent/invite/${generated.token}` : '';
-
-  const pending = talents.filter(t => t.inviteToken && !t.inviteSubmittedAt);
-
-  return (
-    <div className="space-y-6">
-      <PageHeader title="新增藝人" subtitle="一鍵產生自助填表連結，發送給藝人填寫詳細資料。" />
-
-      <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-[0_2px_6px_rgba(0,20,40,0.05)] p-6 space-y-4">
-        <div className="flex items-start gap-3">
-          <div className="w-9 h-9 rounded-md bg-teal-50 flex items-center justify-center">
-            <Link2 size={18} className="text-teal-600" />
-          </div>
-          <div className="flex-1">
-            <h3 className="text-[14px] font-bold mb-1">產生填表連結</h3>
-            <p className="text-[12px] text-muted-foreground mb-3">
-              點擊「加入新人」後，系統會產生一個專屬連結。將連結傳送給藝人，他們可自行填寫姓名、照片、三圍、分類等資料；
-              完成後會自動加入藝人列表並標記為「Stage1：邀請」。
-            </p>
-            <button
-              onClick={generate}
-              className="flex items-center gap-1.5 px-4 py-2 bg-teal-600 text-white rounded-md text-[13px] font-medium hover:bg-teal-700"
-            >
-              <Plus size={14} />加入新人，產生連結
-            </button>
-          </div>
-        </div>
-
-        {generated && (
-          <div className="border-t border-border pt-4">
-            <label className="text-[12px] font-medium text-muted-foreground block mb-2">填表連結</label>
-            <div className="flex items-center gap-2">
-              <input
-                readOnly
-                value={inviteUrl}
-                className="flex-1 px-3 py-2 border border-border rounded-md text-[13px] bg-muted/30 font-mono bg-white"
-              />
-              <button
-                onClick={() => {
-                  navigator.clipboard.writeText(inviteUrl).then(() => {
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 1500);
-                  });
-                }}
-                className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] hover:bg-muted bg-white"
-              >
-                {copied ? <Check size={14} className="text-teal-600" /> : <Copy size={14} />}
-                {copied ? '已複製' : '複製'}
-              </button>
-            </div>
-            <p className="text-[11px] text-muted-foreground mt-2">
-              （示意連結 — 實際整合時可改為發送 SMS / WhatsApp / Email 自動化推送）
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* Pending list */}
-      <div>
-        <h3 className="text-[14px] font-bold mb-3">未填寫名單（{pending.length}）</h3>
-        {pending.length === 0 ? (
-          <EmptyState icon={Link2} title="目前沒有等待填表的藝人" hint="產生連結並發送給藝人後會顯示在這裡。" />
-        ) : (
-          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] divide-y divide-border">
-            {pending.map(t => (
-              <div key={t.id} className="px-4 py-3 flex items-center justify-between">
-                <div>
-                  <div className="text-[13px] font-medium">{t.name}</div>
-                  <div className="text-[11px] text-muted-foreground">
-                    產生時間：{t.inviteCreatedAt ? new Date(t.inviteCreatedAt).toLocaleString() : '—'}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => {
-                      const url = `${getSiteOrigin()}/talent/invite/${t.inviteToken}`;
-                      navigator.clipboard.writeText(url);
-                    }}
-                    className="text-[12px] px-3 py-1.5 border border-border rounded-md hover:bg-muted"
-                  >
-                    複製連結
-                  </button>
-                  <button
-                    onClick={() => {
-                      if (confirm('確定要刪除此筆未填寫紀錄嗎？')) {
-                        remove(t.id);
-                      }
-                    }}
-                    className="text-[12px] px-3 py-1.5 border border-rose-200 text-rose-600 rounded-md hover:bg-rose-50"
-                  >
-                    刪除
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Submitted list */}
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-[14px] font-bold">
-            已填寫名單（{submissionsLoading ? '…' : submissions.length}）
-          </h3>
-          <button
-            onClick={refreshSubmissions}
-            disabled={submissionsLoading}
-            className="text-[11px] px-2 py-1 border border-border rounded-md hover:bg-muted disabled:opacity-50"
-          >
-            {submissionsLoading ? '載入中…' : '重新整理'}
-          </button>
-        </div>
-        {submissionsError ? (
-          <div className="bg-rose-50 border border-rose-200 rounded-md px-4 py-3 text-[12px] text-rose-700">
-            載入失敗：{submissionsError}
-          </div>
-        ) : submissions.length === 0 && !submissionsLoading ? (
-          <EmptyState
-            icon={FileText}
-            title="尚未有人遞交表格"
-            hint="待藝人透過填表連結遞交後，這裡會顯示已填寫的表格紀錄。"
-          />
-        ) : (
-          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] divide-y divide-border">
-            {submissions.map(s => {
-              const displayName = s.name_zh || s.name_en || '（未填姓名）';
-              const url = `/talent/submissions/${s.id}`;
-              return (
-                <button
-                  key={s.id}
-                  onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}
-                  className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-teal-50/40 transition-colors"
-                >
-                  <div>
-                    <div className="text-[13px] font-medium flex items-center gap-1.5">
-                      {displayName}
-                      {s.phone && (
-                        <span className="text-[11px] font-normal text-muted-foreground">
-                          · {s.phone}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground">
-                      遞交時間：{new Date(s.submitted_at).toLocaleString('zh-HK')}
-                    </div>
-                  </div>
-                  <span className="text-[12px] text-teal-600 inline-flex items-center gap-1">
-                    開啟表格 <ExternalLink size={12} />
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
+// 新增藝人 and 面試安排 share kol_apply (source = artist_form).
+// Both flows live in TalentInterviews.
 
 // =====================================================================
 // 2.3 Categories
@@ -2498,7 +2256,6 @@ function InterviewRatingEditor({ talent, onSave, onCancel }: {
           placeholder="例如：1.5"
           className="w-full px-3 py-2 border border-border rounded-md text-[13px] bg-white"
         />
-        <p className="text-[11px] text-muted-foreground mt-1">完成面試時填寫，將自動帶入工作匯報</p>
       </div>
 
       <div>
@@ -2511,9 +2268,10 @@ function InterviewRatingEditor({ talent, onSave, onCancel }: {
         />
       </div>
 
-      <div className="flex justify-end gap-2 pt-2">
-        <button onClick={onCancel} className="px-4 py-2 text-[13px] hover:bg-muted rounded-md">取消</button>
+      <CrudModalFooter className="flex justify-end gap-2">
+        <button type="button" onClick={onCancel} className="px-4 py-2 text-[13px] hover:bg-muted rounded-md">取消</button>
         <button
+          type="button"
           onClick={() => {
             if (!reportHours || reportHours <= 0) {
               alert('請填寫匯報工時（必須大於 0）');
@@ -2525,7 +2283,7 @@ function InterviewRatingEditor({ talent, onSave, onCancel }: {
         >
           標記為已面試並保存
         </button>
-      </div>
+      </CrudModalFooter>
     </div>
   );
 }
@@ -2711,8 +2469,18 @@ function ClassifyArtistModal({
   );
 }
 
+const INTERVIEW_PIPELINE_STATUSES = new Set(['pending_review', 'auto_passed', 'approved']);
+
+function closedApplicationLabel(status: string | null): string {
+  if (status === 'rejected') return '不會取錄';
+  if (status === 'added_to_db') return '已取錄';
+  return '已處理';
+}
+
 function TalentInterviews() {
-  const { systemUser } = useAuth();
+  const { talents, add, remove } = useTalents();
+  const [generated, setGenerated] = useState<{ token: string; talentId: string } | null>(null);
+  const [copied, setCopied] = useState(false);
   const [rows, setRows] = useState<TalentFormRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -2730,7 +2498,6 @@ function TalentInterviews() {
         .from('kol_apply')
         .select('id, name, name_en, gender, phone, height, weight, raw_payload, applied_at, audit_status, interviewed, interview_rating, interview_overall, interview_notes, interview_scheduled_at, audition_media_urls, report_hours, kol_profile_id')
         .eq('source', 'artist_form')
-        .in('audit_status', ['pending_review', 'auto_passed', 'approved'])
         .order('applied_at', { ascending: false });
       if (error) {
         setError(error.message);
@@ -2763,6 +2530,7 @@ function TalentInterviews() {
             audition_media_urls: row.audition_media_urls || [],
             report_hours: row.report_hours != null ? Number(row.report_hours) : null,
             kol_profile_id: row.kol_profile_id,
+            audit_status: row.audit_status || null,
           };
         }) as TalentFormRow[]);
         setError(null);
@@ -2779,12 +2547,43 @@ function TalentInterviews() {
     refresh();
   }, []);
 
-  const notInterviewed = rows.filter(r => !r.interviewed);
-  const interviewed = rows.filter(r => r.interviewed);
-  const scheduledCount = rows.filter(r => r.interview_scheduled_at && !r.interviewed).length;
+  const pipeline = rows.filter(r => INTERVIEW_PIPELINE_STATUSES.has(r.audit_status || ''));
+  const closed = rows.filter(r => !INTERVIEW_PIPELINE_STATUSES.has(r.audit_status || ''));
+  const notInterviewed = pipeline.filter(r => !r.interviewed);
+  const interviewed = pipeline.filter(r => r.interviewed);
+  const scheduledCount = pipeline.filter(r => r.interview_scheduled_at && !r.interviewed).length;
+
+  const generate = () => {
+    const token = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    const id = newId();
+    add({
+      id,
+      name: '（待填寫）',
+      photoUrl: undefined,
+      galleryUrls: [],
+      region: 'HK',
+      categories: [],
+      hasLiveExperience: false,
+      cooperationStage: 'stage1',
+      recentVideoCount: 0,
+      hasInterviewed: false,
+      collaborations: [],
+      inviteToken: token,
+      inviteCreatedAt: new Date().toISOString(),
+    });
+    setGenerated({ token, talentId: id });
+    setCopied(false);
+  };
+
+  const inviteUrl = generated ? `${getSiteOrigin()}/talent/invite/${generated.token}` : '';
+  const pending = talents.filter(t => t.inviteToken && !t.inviteSubmittedAt);
+
+  const openForm = (id: string) => {
+    window.open(`/talent/submissions/${id}`, '_blank', 'noopener,noreferrer');
+  };
 
   const handleReject = async (row: TalentFormRow, _source: 'direct' | 'after_interview') => {
-    if (!confirm(`確定不會取錄「${formDisplayName(row)}」？此筆會從面試安排移除。`)) return;
+    if (!confirm(`確定不會取錄「${formDisplayName(row)}」？此筆會移到已處理。`)) return;
     try {
       const { error: updErr } = await supabase
         .from('kol_apply')
@@ -2915,6 +2714,14 @@ function TalentInterviews() {
             between 未見面名單 and 已面試藝人 rows regardless of trailing slot. */}
         <div className="flex items-center gap-1.5 shrink-0">
           <button
+            type="button"
+            onClick={() => openForm(r.id)}
+            className="text-[11.5px] px-2.5 py-1 border border-border rounded-md hover:bg-muted inline-flex items-center gap-1"
+          >
+            開啟表格
+            <ExternalLink size={11} />
+          </button>
+          <button
             onClick={() => setClassifyTarget({ row: r, source })}
             className="text-[11.5px] px-2.5 py-1 bg-emerald-600 text-white rounded-md hover:bg-emerald-700"
           >
@@ -2938,7 +2745,109 @@ function TalentInterviews() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="面試安排與評分" subtitle="管理未見面名單、面試排程及評分結果。" />
+      <PageHeader
+        title="新增與面試"
+        subtitle="產生自助填表連結，並在同一份申請名單上安排面試、評分與取錄。"
+        action={
+          <button
+            onClick={refresh}
+            disabled={loading}
+            className="text-[12px] px-3 py-1.5 border border-border rounded-md hover:bg-muted disabled:opacity-50 bg-white"
+          >
+            {loading ? '載入中…' : '重新整理'}
+          </button>
+        }
+      />
+
+      <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-[0_2px_6px_rgba(0,20,40,0.05)] p-6 space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-md bg-teal-50 flex items-center justify-center">
+            <Link2 size={18} className="text-teal-600" />
+          </div>
+          <div className="flex-1">
+            <h3 className="text-[14px] font-bold mb-1">產生填表連結</h3>
+            <p className="text-[12px] text-muted-foreground mb-3">
+              點擊「加入新人」後，系統會產生一個專屬連結。將連結傳送給藝人，他們可自行填寫姓名、照片、三圍、分類等資料；
+              完成後會自動加入藝人列表並標記為「Stage1：邀請」。
+            </p>
+            <button
+              onClick={generate}
+              className="flex items-center gap-1.5 px-4 py-2 bg-teal-600 text-white rounded-md text-[13px] font-medium hover:bg-teal-700"
+            >
+              <Plus size={14} />加入新人，產生連結
+            </button>
+          </div>
+        </div>
+
+        {generated && (
+          <div className="border-t border-border pt-4">
+            <label className="text-[12px] font-medium text-muted-foreground block mb-2">填表連結</label>
+            <div className="flex items-center gap-2">
+              <input
+                readOnly
+                value={inviteUrl}
+                className="flex-1 px-3 py-2 border border-border rounded-md text-[13px] bg-muted/30 font-mono bg-white"
+              />
+              <button
+                onClick={() => {
+                  navigator.clipboard.writeText(inviteUrl).then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1500);
+                  });
+                }}
+                className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] hover:bg-muted bg-white"
+              >
+                {copied ? <Check size={14} className="text-teal-600" /> : <Copy size={14} />}
+                {copied ? '已複製' : '複製'}
+              </button>
+            </div>
+            <p className="text-[11px] text-muted-foreground mt-2">
+              （示意連結 — 實際整合時可改為發送 SMS / WhatsApp / Email 自動化推送）
+            </p>
+          </div>
+        )}
+      </div>
+
+      <div>
+        <h3 className="text-[14px] font-bold mb-3">未填寫名單（{pending.length}）</h3>
+        {pending.length === 0 ? (
+          <EmptyState icon={Link2} title="目前沒有等待填表的藝人" hint="產生連結並發送給藝人後會顯示在這裡。" />
+        ) : (
+          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] divide-y divide-border">
+            {pending.map(t => (
+              <div key={t.id} className="px-4 py-3 flex items-center justify-between">
+                <div>
+                  <div className="text-[13px] font-medium">{t.name}</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    產生時間：{t.inviteCreatedAt ? new Date(t.inviteCreatedAt).toLocaleString() : '—'}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      const url = `${getSiteOrigin()}/talent/invite/${t.inviteToken}`;
+                      navigator.clipboard.writeText(url);
+                    }}
+                    className="text-[12px] px-3 py-1.5 border border-border rounded-md hover:bg-muted"
+                  >
+                    複製連結
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (confirm('確定要刪除此筆未填寫紀錄嗎？')) {
+                        remove(t.id);
+                      }
+                    }}
+                    className="text-[12px] px-3 py-1.5 border border-rose-200 text-rose-600 rounded-md hover:bg-rose-50"
+                  >
+                    刪除
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Stats */}
       <div className="grid grid-cols-3 gap-4">
@@ -2964,19 +2873,10 @@ function TalentInterviews() {
 
       {/* Not interviewed */}
       <div>
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-[14px] font-bold flex items-center gap-2">
-            <Calendar size={14} className="text-amber-600" />
-            未見面名單{loading ? '' : `（${notInterviewed.length}）`}
-          </h3>
-          <button
-            onClick={refresh}
-            disabled={loading}
-            className="text-[11px] px-2 py-1 border border-border rounded-md hover:bg-muted disabled:opacity-50"
-          >
-            {loading ? '載入中…' : '重新整理'}
-          </button>
-        </div>
+        <h3 className="text-[14px] font-bold mb-3 flex items-center gap-2">
+          <Calendar size={14} className="text-amber-600" />
+          未見面名單{loading ? '' : `（${notInterviewed.length}）`}
+        </h3>
         {notInterviewed.length === 0 && !loading ? (
           <EmptyState icon={Calendar} title="目前沒有未見面藝人" hint="待藝人遞交填表連結後會在這裡顯示。" />
         ) : (
@@ -3029,6 +2929,50 @@ function TalentInterviews() {
         )}
       </div>
 
+      <div>
+        <h3 className="text-[14px] font-bold mb-3 flex items-center gap-2">
+          <FileText size={14} className="text-muted-foreground" />
+          已處理{loading ? '' : `（${closed.length}）`}
+        </h3>
+        {closed.length === 0 && !loading ? (
+          <EmptyState icon={FileText} title="尚無已取錄或不取錄的申請" />
+        ) : (
+          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] divide-y divide-border">
+            {closed.map(r => {
+              const name = formDisplayName(r);
+              return (
+                <div key={r.id} className="px-4 py-3 flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                    <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center text-[12px] shrink-0">
+                      {(name || '?').slice(0, 1)}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-medium truncate">{name}</div>
+                      <div className="text-[11px] text-muted-foreground truncate">
+                        {[r.phone, r.submitted_at && `遞交：${new Date(r.submitted_at).toLocaleString('zh-HK')}`]
+                          .filter(Boolean)
+                          .join(' · ') || '—'}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-[11px] px-2 py-1 rounded-md bg-muted text-muted-foreground">
+                    {closedApplicationLabel(r.audit_status)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openForm(r.id)}
+                    className="text-[11.5px] px-2.5 py-1 border border-border rounded-md hover:bg-muted inline-flex items-center gap-1"
+                  >
+                    開啟表格
+                    <ExternalLink size={11} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* Rating modal */}
       {editing && (
         <Modal title={`面試評分 — ${formDisplayName(editing)}`} onClose={() => setEditing(null)}>
@@ -3054,12 +2998,6 @@ function TalentInterviews() {
             onCancel={() => setEditing(null)}
             onSave={async (rating, notes, scheduledAt, reportHours, mediaUrl) => {
               try {
-                const staffId = await resolveStaffUuid(systemUser);
-                if (!staffId) {
-                  alert('無法識別當前用戶，請確認員工資料已同步。');
-                  return;
-                }
-
                 const newMedia = mediaUrl
                   ? [...(editing.audition_media_urls || []), mediaUrl]
                   : editing.audition_media_urls || [];
@@ -3082,32 +3020,6 @@ function TalentInterviews() {
                     .from('kol_rating')
                     .insert(interviewRatingInsert(editing.kol_profile_id, rating, notes || null, null));
                   if (ratingErr) throw ratingErr;
-                }
-
-                const artistName = formDisplayName(editing);
-                if (!wasInterviewed) {
-                  await createPendingReportItem({
-                    staffId,
-                    reportDate: localDateString(),
-                    sourceModule: 'talent',
-                    sourceType: 'interview',
-                    sourceId: editing.id,
-                    category: 'talent_interview',
-                    title: `完成藝人面試 — ${artistName}`,
-                    suggestedHours: reportHours,
-                    metadata: {
-                      artistName,
-                      overall: computeOverall(rating),
-                    },
-                  });
-                } else {
-                  await updatePendingReportHours(
-                    staffId,
-                    'talent',
-                    'interview',
-                    editing.id,
-                    reportHours,
-                  );
                 }
 
                 setEditing(null);
@@ -3208,9 +3120,10 @@ function TalentCollaborated() {
 export function TalentModule({ subModule }: { subModule?: string }) {
   switch (subModule) {
     case 'overview': return <ModuleWorkspace moduleId="talent" />;
-    case 'invite': return <TalentInvite />;
+    case 'invite':
+    case 'interviews':
+      return <TalentInterviews />;
     case 'categories': return <TalentCategoriesView />;
-    case 'interviews': return <TalentInterviews />;
     case 'collaborated': return <TalentCollaborated />;
     case 'kol-food':
       return <KolListModule workflowView="food" />;
@@ -3228,6 +3141,8 @@ export function TalentModule({ subModule }: { subModule?: string }) {
       return <KolListModule workflowView="star" />;
     case 'kol-list':
       return <KolListModule workflowView="all" />;
+    case 'kol-profile':
+      return <KolProfilePage />;
     case 'kol-apply':
       return <KolApplyModule />;
     case 'kol-campaigns':

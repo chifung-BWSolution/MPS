@@ -863,6 +863,8 @@ function UnmatchedAdsDomainsModal({
 
 // ===== Website List =====
 function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site: WebsiteProfileFull) => void; profileTypeFilter?: 'all' | 'website' | 'system' }) {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { profiles: websiteProfiles, loading: profilesLoading, addProfile, updateProfile } = useWebsiteProfiles();
   const { records: clientProjects, updateRecord: updateClientProject } = useQuotationClientProjects();
   const {
@@ -998,13 +1000,10 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
     ),
   ).sort((a, b) => b.totalHours - a.totalHours);
 
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">{typeFilter === 'system' ? '系統列表' : typeFilter === 'website' ? '網站列表' : '網站系統列表'}</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">{typeFilter === 'system' ? '所有 System Profile 的管理樞紐。' : typeFilter === 'website' ? '所有 Website Profile 的管理樞紐。' : '所有網站與系統 Profile 的統一管理。'}</p>
-        </div>
+  const listTitle = typeFilter === 'system' ? '系統列表' : typeFilter === 'website' ? '網站列表' : '網站系統列表';
+  const listSubtitle = typeFilter === 'system' ? '所有 System Profile 的管理樞紐。' : typeFilter === 'website' ? '所有 Website Profile 的管理樞紐。' : '所有網站與系統 Profile 的統一管理。';
+
+  const listActions = (
         <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
@@ -1030,12 +1029,32 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
               待建立網域
             </button>
           ) : null}
-          <button onClick={() => setShowAddModal(true)} className="flex items-center gap-1.5 px-4 py-2 bg-teal-600 text-white rounded-md text-sm font-medium hover:bg-teal-700 transition-colors active:scale-[0.97]">
+          <button
+            onClick={() => setShowAddModal(true)}
+            className={isModern
+              ? 'm-btn m-btn-primary'
+              : 'flex items-center gap-1.5 px-4 py-2 bg-teal-600 text-white rounded-md text-sm font-medium hover:bg-teal-700 transition-colors active:scale-[0.97]'}
+          >
             <Plus size={14} />{typeFilter === 'system' ? '新增系統' : '新增網站'}
           </button>
         </div>
-      </div>
+  );
 
+  return (
+    <div className="space-y-6">
+      {isModern ? (
+        <PageHero kicker="網站系統" title={listTitle} description={listSubtitle} actions={listActions} />
+      ) : (
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div>
+          <h1 className="text-[32px] font-bold tracking-tight">{listTitle}</h1>
+          <p className="text-[14px] text-muted-foreground mt-1">{listSubtitle}</p>
+        </div>
+        {listActions}
+      </div>
+      )}
+
+      <div className="m-toolbar">
       <WebsiteListFilterBar
         profiles={websiteProfiles}
         searchQuery={searchQuery}
@@ -1053,6 +1072,7 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
         levelFilter={levelFilter}
         onLevelFilterChange={setLevelFilter}
       />
+      </div>
 
       {/* Results Count */}
       <div className="text-[12px] text-muted-foreground">
@@ -1060,7 +1080,10 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
       </div>
 
       {/* Content - Table Only */}
-      <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-[0_2px_6px_rgba(0,20,40,0.05)] overflow-hidden">
+      <div className={cn(
+        'bg-white rounded-md border border-[rgba(13,26,45,0.08)] overflow-hidden',
+        isModern ? 'shadow-card' : 'shadow-[0_2px_6px_rgba(0,20,40,0.05)]',
+      )}>
         {profilesLoading ? (
           <div className="flex items-center justify-center py-16 text-[13px] text-muted-foreground gap-2">
             <span className="animate-spin inline-block w-4 h-4 border-2 border-teal-600 border-t-transparent rounded-full" />
@@ -1301,6 +1324,8 @@ type FeaturedFilter = 'level_1_2' | 'all' | 'high_articles' | 'high_budget' | 'r
 
 // ===== Featured Websites =====
 function FeaturedWebsites({ onSelectSite }: { onSelectSite: (site: WebsiteProfileFull) => void }) {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { profiles: websiteProfiles } = useWebsiteProfiles();
   const [activeFilter, setActiveFilter] = useState<FeaturedFilter>('level_1_2');
 
@@ -1330,6 +1355,14 @@ function FeaturedWebsites({ onSelectSite }: { onSelectSite: (site: WebsiteProfil
 
   return (
     <div className="space-y-6">
+      {isModern ? (
+        <PageHero
+          kicker="網站系統"
+          title="重點網站"
+          description="已上線及重點追蹤的網站，含智能篩選器。"
+          stats={[{ label: '網站', value: String(featured.length), unit: '個' }]}
+        />
+      ) : (
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-[32px] font-bold tracking-tight">重點網站</h1>
@@ -1339,6 +1372,7 @@ function FeaturedWebsites({ onSelectSite }: { onSelectSite: (site: WebsiteProfil
           共 <span className="font-bold text-foreground">{featured.length}</span> 個網站
         </div>
       </div>
+      )}
 
       {/* Current filter description */}
       {filterDescription && (

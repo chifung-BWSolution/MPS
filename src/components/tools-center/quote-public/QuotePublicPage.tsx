@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ModalFooterProvider, splitModalChrome } from '@/components/ui/modal-layout';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { EventQuotePreview } from '@/components/tools-center/quote-event/EventQuotePreview';
@@ -288,21 +289,21 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
               </label>
             ))}
             <Textarea rows={3} value={note} onChange={(event) => setNote(event.target.value)} placeholder="補充說明" />
-            <Button type="button" disabled={busy} onClick={() => void submit(async () => {
-              const next = await quotePublic<PublicQuoteDto>({
-                action: 'decline',
-                token,
-                reason,
-                note,
-                origin: getSiteOrigin(),
-              });
-              setDto(next);
-              setMode('');
-            })}
-            >
-              送出
-            </Button>
           </div>
+          <Button type="button" disabled={busy} onClick={() => void submit(async () => {
+            const next = await quotePublic<PublicQuoteDto>({
+              action: 'decline',
+              token,
+              reason,
+              note,
+              origin: getSiteOrigin(),
+            });
+            setDto(next);
+            setMode('');
+          })}
+          >
+            送出
+          </Button>
         </Dialog>
       )}
 
@@ -402,16 +403,23 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
   }
 }
 
-function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const split = splitModalChrome(children);
+  const [footerHost, setFooterHost] = useState<HTMLDivElement | null>(null);
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center">
-      <div className="max-h-[90vh] w-full max-w-lg space-y-3 overflow-auto rounded-t-2xl bg-white p-4 sm:rounded-2xl">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold">{title}</h2>
-          <button type="button" className="text-sm text-slate-500" onClick={onClose}>關閉</button>
+      <ModalFooterProvider host={footerHost}>
+        <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white sm:rounded-2xl">
+          <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-4 py-3">
+            <h2 className="text-base font-semibold">{title}</h2>
+            <button type="button" className="text-sm text-slate-500" onClick={onClose}>關閉</button>
+          </div>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">{split.body}</div>
+          <div ref={setFooterHost} className="shrink-0 border-t border-slate-100 px-4 py-3 empty:hidden">
+            {split.footer}
+          </div>
         </div>
-        {children}
-      </div>
+      </ModalFooterProvider>
     </div>
   );
 }

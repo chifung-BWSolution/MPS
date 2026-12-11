@@ -3,6 +3,8 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { isSuperAdmin } from '@/lib/permissions';
 
 type StatsRow = {
@@ -147,6 +149,8 @@ function sourcePresentation(row: UnmatchedRow): { title: string; detail: string 
 }
 
 export function InquiryAdsStatsPage() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { userInfo, systemUser } = useAuth();
   const [dateFrom, setDateFrom] = useState(() => hongKongDate(-29));
   const [dateTo, setDateTo] = useState(() => hongKongDate(0));
@@ -294,7 +298,9 @@ export function InquiryAdsStatsPage() {
   }), { form_submits: 0, emailmeform_submits: 0, own_form_submits: 0 }), [visible]);
 
   if (!allowed) {
-    return (
+    return isModern ? (
+      <PageHero kicker="網站系統" title="查詢統計" description="此頁面只限 Super Admin 查看。" />
+    ) : (
       <div className="space-y-4">
         <h1 className="text-[32px] font-bold tracking-tight">查詢統計</h1>
         <p className="text-[14px] text-muted-foreground">此頁面只限 Super Admin 查看。</p>
@@ -343,7 +349,34 @@ export function InquiryAdsStatsPage() {
   };
 
   return (
-    <div className="flex h-[calc(100dvh-48px-var(--app-banner-h)-3rem)] flex-col gap-2 overflow-hidden">
+    <div className="flex h-[calc(100dvh-48px-var(--app-banner-h)-3rem)] flex-col gap-3 overflow-hidden">
+      {isModern ? (
+        <>
+        <PageHero
+          kicker="網站系統"
+          title="查詢統計"
+          description="廣告總花費是 Google 加 Meta。每個提交用廣告總花費除以表格提交。FC 是 Food Channels 品牌，WP 是 Wine，其餘歸 BW。"
+        />
+        <div className="m-toolbar flex flex-wrap gap-1" role="tablist" aria-label="品牌分類">
+          {(['all', ...INQUIRY_GROUPS] as const).map((group) => {
+            const active = departmentFilter === group;
+            return (
+              <button
+                key={group}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-pressed={active}
+                className="m-chip"
+                onClick={() => setDepartmentFilter(group)}
+              >
+                {group === 'all' ? '全部' : group} {groupCounts[group]}
+              </button>
+            );
+          })}
+        </div>
+        </>
+      ) : (
       <div className="flex shrink-0 flex-wrap items-end justify-between gap-2">
         <div>
           <h1 className="text-[22px] font-bold leading-none tracking-tight">查詢統計</h1>
@@ -376,7 +409,8 @@ export function InquiryAdsStatsPage() {
           })}
         </div>
       </div>
-      <div className="flex shrink-0 flex-wrap items-end gap-2">
+      )}
+      <div className={`flex shrink-0 flex-wrap items-end gap-2 ${isModern ? 'm-toolbar' : ''}`}>
         <label className="text-[12px] font-medium text-slate-800">
           由
           <input

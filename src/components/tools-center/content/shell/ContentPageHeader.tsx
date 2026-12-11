@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 
 export interface ContentPageHeaderProps {
   title: string;
@@ -25,6 +27,23 @@ export function ContentPageHeader({
   meta,
   className,
 }: ContentPageHeaderProps) {
+  const { layoutTheme } = useApp();
+  if (layoutTheme === 'modern') {
+    const kicker = typeof eyebrow === 'string' && eyebrow.trim() ? eyebrow : '工具中心';
+    return (
+      <div className={cn('space-y-3', className)}>
+        <PageHero
+          kicker={kicker}
+          title={title}
+          description={subtitle || undefined}
+          actions={actions}
+        />
+        {eyebrow && typeof eyebrow !== 'string' ? <div>{eyebrow}</div> : null}
+        {meta ? <div>{meta}</div> : null}
+      </div>
+    );
+  }
+
   return (
     <header className={cn('flex flex-wrap items-start justify-between gap-4', className)}>
       <div className="min-w-0 flex-1">

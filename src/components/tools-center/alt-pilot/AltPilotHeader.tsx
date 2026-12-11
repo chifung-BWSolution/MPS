@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { Activity, History, KeyRound, ScanSearch } from 'lucide-react';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { Button } from '@/components/ui/button';
 import { ModelUsagePill } from '@/components/tools-center/ModelUsagePill';
 import type { AltModelUsagePoint } from '@/lib/altModels.ts';
@@ -48,10 +50,21 @@ export function AltPilotHeader({
   grokbotStatus = null,
   onCopyOAuthLink,
 }: AltPilotHeaderProps) {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   return (
-    <div className="sticky top-[48px] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 border-b border-[rgba(13,26,45,0.06)] bg-[#f5f8fc]/95 backdrop-blur-sm">
+    <div className={isModern ? 'mb-5 space-y-3' : 'sticky top-[48px] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 border-b border-[rgba(13,26,45,0.06)] bg-[#f5f8fc]/95 backdrop-blur-sm'}>
+      {isModern ? (
+        <PageHero
+          kicker="工具中心"
+          title="ALT 助手"
+          description="用整頁文案與圖片畫面生成 ALT；批准後由 GrokBot 以最輕量方式填入平台。"
+        />
+      ) : null}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
+          {isModern ? null : (
+          <>
           <div className="flex items-center gap-2">
             <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#0D9488]/10 text-[#0D9488]">
               <ScanSearch size={16} />
@@ -61,6 +74,8 @@ export function AltPilotHeader({
           <p className="mt-1 text-[14px] text-muted-foreground">
             用整頁文案與圖片畫面生成 ALT；批准後由 GrokBot 以最輕量方式填入平台。
           </p>
+          </>
+          )}
           {grokbotStatus ? (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <span
@@ -156,6 +171,7 @@ export function AltPilotHeader({
         </div>
       </div>
 
+      <div className={isModern ? 'm-toolbar' : undefined}>
       <PageAnalyzeForm
         sites={sites}
         sitesLoading={sitesLoading}
@@ -167,8 +183,7 @@ export function AltPilotHeader({
         analyzing={analyzing}
         disabled={disabled}
       />
-
-
+      </div>
     </div>
   );
 }

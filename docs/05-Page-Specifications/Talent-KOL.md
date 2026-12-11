@@ -7,7 +7,8 @@
 | `#talent/list` | 藝人列表 | 查看藝人資料、技能及合作資訊。 |
 | `#talent/invite` | 新增藝人 | 開啟新增藝人流程。 |
 | `#talent/interviews` | 面試安排 | 查看或處理藝人面試安排。 |
-| `#talent/kol-list` | 全部KOL | 查看全部 KOL；現代版面另有類型／來源／狀態三組藥丸篩選。 |
+| `#talent/kol-list` | 全部KOL | 查看全部 KOL；現代版面另有類型／來源／狀態三組藥丸篩選。點一位 KOL 會打開該人的檔案頁。 |
+| `#talent/kol-profile?id=<kol_profile.id>` | KOL 檔案 | 單一位 KOL 的完整資料、面試記錄與合作記錄。`from` 可為 `food`、`beauty`、`new-beauty`，用來回到對應列表。 |
 | `#talent/kol-food` | 美食KOL | 只在經典版面出現；現代版面併入「全部KOL」。 |
 | `#talent/kol-beauty` | 美容KOL | 只在經典版面出現；現代版面併入「全部KOL」。 |
 | `#talent/kol-new-beauty` | 新美容KOL | 只在經典版面出現；現代版面併入「全部KOL」。 |
@@ -58,9 +59,26 @@
 
 申請記錄在 KOL 申請列表查閱。
 
+## 工作區：新加入KOL
+
+藝人管理工作區（`#talent/overview`）右側原本的「最近動態」改為「新加入KOL」。面板列出最近批核並加入資料庫的 KOL 檔案（`kol_apply.audit_status = added_to_db`，且已有 `kol_profile`；不含藝人表單 `source = artist_form`）。每一列顯示姓名、類型、來源、IG 與批核時間；點進去會打開 `#talent/kol-profile?id=<kol_profile.id>`。舊的 `#talent/kol-list?id=` 也會轉到同一頁。其他模組的工作區仍是全站最近動態。
+
+## KOL 檔案
+
+`#talent/kol-list`（以及經典版面的美食／美容／新美容列表）點一位 KOL，不再打開右側詳情抽屜，改為進入 `#talent/kol-profile?id=<kol_profile.id>`。
+
+檔案頁顯示這位 KOL 的全部欄位（基礎資料、社媒、工作流、約見、標籤與評分、其他），右側同時列出：
+
+- **面試記錄**：優先讀 `kol_apply` 上已有面試時間、評分、備註或試鏡連結的申請；若沒有，改顯示 `kol_rating` 裡 `rating_kind = interview` 的評分。
+- **合作記錄**：`kol_cooperation` 的過往合作。
+
+編輯、工作流（候選／約見／已合作／星級）、約見資料與「添加合作記錄」都在這一頁完成。新增 KOL 仍留在列表上的抽屜，儲存後進入新檔案。
+
 ## 修改紀錄
 
 | 日期 | 摘要 |
 | --- | --- |
+| 2026-12-11 | 全部 KOL 點擊改為進入 `#talent/kol-profile?id=`，頁面顯示完整資料、面試記錄與合作記錄。舊的 `#talent/kol-list?id=` 轉到同一頁。 |
+| 2026-12-11 | 藝人管理工作區右側「最近動態」改為「新加入KOL」，列出剛批核加入資料庫的 KOL，點列打開該筆資料。 |
 | 2026-12-10 | 現代版面把「美食／美容／新美容」三頁併入「全部KOL」，改用類型／來源／狀態三組藥丸篩選（組內多選、跨組相乘），預設只顯示未處理，且全部 KOL 自此包含新美容；經典版面行為不變。 |
 | 2026-12-01 | 按現行頁面、操作流程及資料範圍更新。 |

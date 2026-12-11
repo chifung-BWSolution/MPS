@@ -10,6 +10,8 @@ import {
   Search,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { useVideoWorkflow } from '@/hooks/useVideoWorkflow';
 import { useVchannels } from '@/hooks/useVchannels';
 import { fetchStaffDirectoryOptions } from '@/services/staffDirectoryService';
@@ -35,6 +37,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 type TalentOption = { id: string; displayName: string };
 
 export function VideoScheduleModule() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { loading: workflowLoading, getPreReviewVideos, getById, addVideo, updateVideo, advanceToProduction } = useVideoWorkflow();
   const { channels } = useVchannels();
 
@@ -187,6 +191,20 @@ export function VideoScheduleModule() {
   return (
     // 頂欄 48px + AppLayout p-6（上下各 24px）
     <div className="flex flex-col h-[calc(100vh-48px-var(--app-banner-h)-3rem)] overflow-hidden gap-3">
+      {isModern ? (
+        <div className="shrink-0">
+        <PageHero
+          kicker="影片製作"
+          title="拍攝排期"
+          description="日曆與準備工作清單：腳本、Model、場地、攝影師與到場人員。"
+          actions={
+            <button type="button" className="m-btn m-btn-primary shrink-0" onClick={openNew}>
+              <Plus /> 新建影片
+            </button>
+          }
+        />
+        </div>
+      ) : (
       <div className="shrink-0 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-[32px] font-bold tracking-tight">拍攝排期</h1>
@@ -198,11 +216,12 @@ export function VideoScheduleModule() {
           <Plus size={14} /> 新建影片
         </Button>
       </div>
+      )}
 
       <div className="flex-1 min-h-0 flex flex-col xl:flex-row gap-3">
         {/* 左側：篩選與列表同寬，列表右緣與年份下拉右緣對齊 */}
         <div className="w-full xl:w-[380px] xl:shrink-0 flex flex-col min-h-0 max-h-[40vh] xl:max-h-none gap-2">
-          <div className="flex items-center gap-2 shrink-0 w-full">
+          <div className="m-toolbar flex items-center gap-2 shrink-0 w-full">
             <Select value={vchannelFilter} onValueChange={setVchannelFilter}>
               <SelectTrigger className="h-9 w-[120px] text-[12px] shrink-0">
                 <SelectValue placeholder="Vchannel" />

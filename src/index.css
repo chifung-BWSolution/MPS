@@ -1058,10 +1058,34 @@
   text-decoration: none;
 }
 .m-feed-row:last-child { border-bottom: 0; }
+a.m-feed-row:hover b { color: var(--m-teal-700); }
 .m-feed-dot { width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: var(--m-teal); flex: none; }
 .m-feed-row b { font-weight: 600; color: var(--m-ink); }
 .m-feed-row .m-what { color: var(--m-muted); }
 .m-feed-time { margin-left: auto; flex: none; font-size: 9.8px; color: var(--m-muted-2); }
+.m-kol-thumb {
+  width: 36px;
+  height: 36px;
+  margin-top: 1px;
+  flex: none;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--m-teal-soft);
+}
+.m-kol-thumb--fallback {
+  display: grid;
+  place-items: center;
+  color: var(--m-teal-700);
+  font-size: 13px;
+  font-weight: 700;
+}
+.m-kol-meta {
+  display: block;
+  margin-top: 1px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--m-muted);
+}
 
 /* ---------------------------------------------------------------- 表格 */
 

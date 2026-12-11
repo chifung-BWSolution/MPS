@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useApp } from '@/context/AppContext';
 import { Check, Search } from 'lucide-react';
 import { fetchUserStaffIds } from '@/components/day-report/userStaffLookup';
 import { SearchableSelect } from '@/components/ui/searchable-select';
@@ -248,6 +249,8 @@ function DateRangeFields({
 }
 
 export function AdsChangeHistoryModule() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const [preset, setPreset] = useState<DateRangePreset>('30d');
   const [customFrom, setCustomFrom] = useState(() => daysAgoIso(30));
   const [customTo, setCustomTo] = useState(() => todayIso());
@@ -464,22 +467,22 @@ export function AdsChangeHistoryModule() {
 
   return (
     <div className="space-y-0">
-      <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
+      <div className={isModern ? 'mb-5 space-y-3' : 'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-1 min-w-[280px]">
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <div className="text-[11px] text-muted-foreground">變更記錄</div>
               <div className="text-[18px] font-bold">{visible.length}</div>
             </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <div className="text-[11px] text-muted-foreground">Campaigns</div>
               <div className="text-[18px] font-bold">{filteredCampaigns.length}</div>
             </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <div className="text-[11px] text-muted-foreground">Google Ads</div>
               <div className="text-[18px] font-bold">{googleChangeCount}</div>
             </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <div className="text-[11px] text-muted-foreground">Facebook Ads</div>
               <div className="text-[18px] font-bold">{facebookChangeCount}</div>
             </div>
@@ -499,7 +502,7 @@ export function AdsChangeHistoryModule() {
           </Button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="m-toolbar flex flex-wrap items-center gap-2">
           <DateRangeFields
             preset={preset}
             customFrom={customFrom}

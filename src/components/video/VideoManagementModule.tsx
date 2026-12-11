@@ -29,6 +29,8 @@ import {
   sortVideoOutputsByPublishDateDesc,
 } from '@/lib/videoOutputUtils';
 import type { VideoWorkflowMock } from '@/types/videoWorkflow';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { PlatformPublishModal } from '@/components/video/PlatformPublishModal';
@@ -89,6 +91,11 @@ const COORDINATION_STATUS_ITEMS = STATUS_SUMMARY_KEYS.map(status => ({
   label: VIDEO_OUTPUT_STATUS_LABELS[status],
   activeClassName: VIDEO_OUTPUT_STATUS_COLORS[status],
 }));
+
+const COORDINATION_VIEWS = [
+  { id: 'list' as const, label: '列表視圖' },
+  { id: 'status' as const, label: '狀態視圖' },
+] as const;
 
 function countVideosByStatus(videos: VideoOutput[]): Record<VideoOutputStatus, number> {
   const counts: Record<VideoOutputStatus, number> = {
@@ -228,6 +235,8 @@ function PlatformPublishRow({
 }
 
 export function VideoManagementModule() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { videos, loading, error, updateVideo, fetchVideos } = useVideoOutput();
   const { addVideo, updateVideo: updateWorkflowVideo, advanceToProduction, refreshVideos } = useVideoWorkflow();
   const { channels } = useVchannels();
@@ -420,47 +429,89 @@ export function VideoManagementModule() {
 
   return (
     <div>
-      <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-4 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2">
-            <h1 className="text-[32px] font-bold tracking-tight">影片統籌</h1>
-            <div
-              className="flex items-center gap-2 text-[14px]"
-              role="tablist"
-              aria-label="視圖切換"
-            >
-              {(
-                [
-                  { id: 'list' as const, label: '列表視圖' },
-                  { id: 'status' as const, label: '狀態視圖' },
-                ] as const
-              ).map((tab, index) => (
-                <span key={tab.id} className="contents">
-                  {index > 0 && <span className="text-muted-foreground/50 select-none">|</span>}
+      {isModern && (
+        <PageHero
+          kicker="影片製作"
+          title="影片統籌"
+          badge={`${yearFilter} 年 · ${contextVideos.length} 部`}
+          description="全局影片產出時間軸，查看所有狀態的影片記錄。"
+          search={{
+            value: searchQuery,
+            onChange: setSearchQuery,
+            placeholder: '搜尋主題或 Video Code…',
+            ariaLabel: '搜尋主題或 Video Code',
+          }}
+          actions={(
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <div className="m-chips" role="tablist" aria-label="視圖切換">
+                {COORDINATION_VIEWS.map(tab => (
                   <button
+                    key={tab.id}
                     type="button"
                     role="tab"
                     aria-selected={view === tab.id}
+                    aria-pressed={view === tab.id}
                     onClick={() => setView(tab.id)}
-                    className={cn(
-                      'pb-0.5 font-medium transition-colors',
-                      view === tab.id
-                        ? 'text-teal-700 border-b-2 border-teal-600'
-                        : 'text-muted-foreground hover:text-foreground',
-                    )}
+                    className="m-chip"
                   >
                     {tab.label}
                   </button>
-                </span>
-              ))}
+                ))}
+              </div>
+              <button type="button" className="m-btn m-btn-primary" onClick={openCreate}>
+                <Plus aria-hidden="true" />
+                新建影片
+              </button>
             </div>
+          )}
+          stats={[
+            { label: '待製作', value: statusCounts.pending, unit: '部', foot: <span>尚未開拍</span> },
+            { label: '製作中', value: statusCounts.in_production, unit: '部', foot: <span>進行中</span> },
+            { label: '待發佈', value: statusCounts.pending_publish, unit: '部', foot: <span>等待上架</span> },
+            { label: '已發佈', value: statusCounts.published, unit: '部', foot: <span>已上架</span> },
+          ]}
+        />
+      )}
+      <div className={isModern
+        ? 'mt-5 mb-4'
+        : 'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-4 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
+        {!isModern && (
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2">
+              <h1 className="text-[32px] font-bold tracking-tight">影片統籌</h1>
+              <div
+                className="flex items-center gap-2 text-[14px]"
+                role="tablist"
+                aria-label="視圖切換"
+              >
+                {COORDINATION_VIEWS.map((tab, index) => (
+                  <span key={tab.id} className="contents">
+                    {index > 0 && <span className="text-muted-foreground/50 select-none">|</span>}
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={view === tab.id}
+                      onClick={() => setView(tab.id)}
+                      className={cn(
+                        'pb-0.5 font-medium transition-colors',
+                        view === tab.id
+                          ? 'text-teal-700 border-b-2 border-teal-600'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+            <p className="text-[14px] text-muted-foreground mt-1">
+              全局影片產出時間軸，查看所有狀態的影片記錄。
+            </p>
           </div>
-          <p className="text-[14px] text-muted-foreground mt-1">
-            全局影片產出時間軸，查看所有狀態的影片記錄。
-          </p>
-        </div>
+        )}
 
-        <div className="flex items-center gap-3 flex-wrap">
+        <div className={cn('flex items-center gap-3 flex-wrap', isModern && 'm-toolbar')}>
           <Select value={String(yearFilter)} onValueChange={value => setYearFilter(Number(value))}>
             <SelectTrigger className="w-[100px] h-9 text-[12px]">
               <SelectValue placeholder="年份" />
@@ -488,25 +539,30 @@ export function VideoManagementModule() {
             </SelectContent>
           </Select>
 
-          <div className="relative flex-1 min-w-[200px] max-w-[280px]">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <input
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              placeholder="搜尋主題或 Video Code..."
-              className="w-full pl-9 pr-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
-            />
-          </div>
+          {!isModern && (
+            <div className="relative flex-1 min-w-[200px] max-w-[280px]">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder="搜尋主題或 Video Code..."
+                className="w-full pl-9 pr-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
+              />
+            </div>
+          )}
 
-          <div className="flex items-center gap-1.5">
+          <div className={isModern ? 'm-chips' : 'flex items-center gap-1.5'}>
             {(['all', 'internal', 'client'] as const).map(cat => (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setCategoryFilter(cat)}
+                aria-pressed={isModern ? categoryFilter === cat : undefined}
                 className={cn(
-                  'px-3 py-1.5 rounded text-[12px] font-medium transition-colors duration-200',
-                  categoryFilter === cat ? 'bg-teal-600 text-white' : 'bg-muted text-muted-foreground hover:bg-muted/80',
+                  isModern
+                    ? 'm-chip'
+                    : 'px-3 py-1.5 rounded text-[12px] font-medium transition-colors duration-200',
+                  !isModern && (categoryFilter === cat ? 'bg-teal-600 text-white' : 'bg-muted text-muted-foreground hover:bg-muted/80'),
                 )}
               >
                 {cat === 'all' ? '全部' : cat === 'internal' ? '內部項目' : '客戶項目'}
@@ -514,15 +570,17 @@ export function VideoManagementModule() {
             ))}
           </div>
 
-          <Button
-            type="button"
-            size="sm"
-            className="ml-auto h-9 px-3 bg-teal-600 hover:bg-teal-700 text-white"
-            onClick={openCreate}
-          >
-            <Plus size={14} className="mr-1.5" />
-            新建影片
-          </Button>
+          {!isModern && (
+            <Button
+              type="button"
+              size="sm"
+              className="ml-auto h-9 px-3 bg-teal-600 hover:bg-teal-700 text-white"
+              onClick={openCreate}
+            >
+              <Plus size={14} className="mr-1.5" />
+              新建影片
+            </Button>
+          )}
         </div>
       </div>
 

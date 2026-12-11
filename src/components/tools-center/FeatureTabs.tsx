@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
+import { useApp } from '@/context/AppContext';
 
 export interface FeatureTabItem<T extends string> {
   id: T;
@@ -35,12 +36,16 @@ export function FeatureTabs<T extends string>({
   ariaLabel,
   className,
 }: FeatureTabsProps<T>) {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   return (
     <div
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        'inline-flex w-fit max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-1 shadow-card',
+        isModern
+          ? 'm-chips'
+          : 'inline-flex w-fit max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-1 shadow-card',
         className,
       )}
     >
@@ -54,13 +59,16 @@ export function FeatureTabs<T extends string>({
             type="button"
             role="tab"
             aria-selected={active}
+            aria-pressed={isModern ? active : undefined}
             onClick={() => onChange(item.id)}
             title={item.title}
             className={cn(
-              'group inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3.5 py-2 text-[13px] font-semibold transition-colors',
-              active
+              isModern
+                ? 'm-chip'
+                : 'group inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3.5 py-2 text-[13px] font-semibold transition-colors',
+              !isModern && (active
                 ? 'bg-[#0d1a2d] text-white'
-                : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
+                : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]'),
             )}
           >
             {item.dot && (
@@ -75,7 +83,7 @@ export function FeatureTabs<T extends string>({
               <Icon
                 size={14}
                 strokeWidth={2}
-                className={active ? 'text-teal-300' : 'text-slate-400'}
+                className={isModern ? (active ? 'text-white' : undefined) : (active ? 'text-teal-300' : 'text-slate-400')}
               />
             )}
             {item.label}

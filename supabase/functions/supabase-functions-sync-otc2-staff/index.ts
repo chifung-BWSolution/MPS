@@ -1,5 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { enrollNewActiveStaff } from "../_shared/enrollNewActiveStaff.ts";
+import { selectNewActiveSyncIds } from "../_shared/newActiveAllowlist.ts";
 import { provisionAllStaffAuth, summarizeProvisionResults } from "../_shared/provisionStaffAuth.ts";
 
 const corsHeaders = {
@@ -406,6 +408,28 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    // First-time active OTC staff join the login allowlist. People already in
+    // staffs stay as they are, including active colleagues who use other systems.
+    const newActiveSyncIds = selectNewActiveSyncIds(
+      upsertData.map((row) => ({
+        otcStaffSyncId: row.otc_staff_sync_id,
+        status: row.status,
+      })),
+      existingIds,
+    );
+    let allowlistEnrolled = 0;
+    let allowlistSkipped = 0;
+    let allowlistError: string | null = null;
+    try {
+      const enrolled = await enrollNewActiveStaff(supabaseAdmin, newActiveSyncIds);
+      allowlistEnrolled = enrolled.enrolled;
+      allowlistSkipped = enrolled.skipped;
+      console.log("[sync-otc2-staff] Allowlist enroll:", enrolled);
+    } catch (enrollErr) {
+      allowlistError = enrollErr instanceof Error ? enrollErr.message : String(enrollErr);
+      console.error("[sync-otc2-staff] Allowlist enroll failed:", allowlistError);
+    }
+
     // Every allowlisted colleague gets an Auth login from staffs.private_phone.
     // A single failure must not skip the remaining accounts.
     let authCreated = 0;
@@ -450,6 +474,9 @@ Deno.serve(async (req: Request) => {
           auth_skipped: authSkipped,
           auth_failed: authFailed,
           auth_provision_error: authProvisionError,
+          allowlist_enrolled: allowlistEnrolled,
+          allowlist_skipped: allowlistSkipped,
+          allowlist_error: allowlistError,
         },
         synced_at: new Date().toISOString(),
       }),

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useApp } from '@/context/AppContext';
 import { ArrowUpDown, Download, Pencil, RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { resolveDateRange, useFacebookAdsData } from '@/hooks/useFacebookAdsData';
@@ -145,6 +146,8 @@ function readInitialListRange() {
 }
 
 export function FacebookAdsModule() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const [hashQuery, setHashQuery] = useState(() => parseAdsCampaignHashQuery());
 
   useEffect(() => {
@@ -426,26 +429,26 @@ export function FacebookAdsModule() {
 
   return (
     <div className="space-y-0">
-      <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
+      <div className={isModern ? 'mb-5 space-y-3' : 'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3 flex-1 min-w-[280px]">
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <div className="text-[11px] text-muted-foreground">Business</div>
               <div className="text-[18px] font-bold">{businesses.length}</div>
             </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <div className="text-[11px] text-muted-foreground">帳戶</div>
               <div className="text-[18px] font-bold">{filteredAccounts.length}</div>
             </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <div className="text-[11px] text-muted-foreground">Campaigns</div>
               <div className="text-[18px] font-bold">{filtered.length}</div>
             </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <div className="text-[11px] text-muted-foreground">Spend</div>
               <div className="text-[18px] font-bold">{formatMoneyFromMicros(totals.spendMicros)}</div>
             </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <div className="text-[11px] text-muted-foreground">Clicks / Conv</div>
               <div className="text-[18px] font-bold">
                 {totals.clicks.toLocaleString()} /{' '}
@@ -473,7 +476,7 @@ export function FacebookAdsModule() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="m-toolbar flex flex-wrap items-center gap-2">
           <Select value={preset} onValueChange={(v) => setPreset(v as DateRangePreset)}>
             <SelectTrigger className="w-[140px] h-9 text-[13px] bg-white">
               <SelectValue placeholder="期間" />

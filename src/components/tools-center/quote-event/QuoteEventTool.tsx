@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { FileText, Images, Plus, Tags } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FeatureTabs } from '../FeatureTabs';
@@ -36,6 +38,8 @@ export function QuoteEventTool() {
 }
 
 function QuoteEventToolContent() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const [tab, setTab] = useState<Tab>('quotes');
   const [editing, setEditing] = useState<EventQuote | 'new' | null>(null);
 
@@ -61,6 +65,22 @@ function QuoteEventToolContent() {
 
   return (
     <div className="space-y-6">
+      {isModern ? (
+        <PageHero
+          kicker="工具中心"
+          title="活動項目清單生成"
+          description="活動報價單、價目表與附錄圖庫；支援 AI 生成項目及匯入過往報價。"
+          actions={showQuoteActions ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <EventImportButton onImported={importQuote} />
+              <button type="button" className="m-btn m-btn-primary" onClick={() => setEditing('new')}>
+                <Plus />
+                新增報價單
+              </button>
+            </div>
+          ) : undefined}
+        />
+      ) : (
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-[32px] font-bold tracking-tight text-[#0d1a2d]">活動項目清單生成</h1>
@@ -82,6 +102,7 @@ function QuoteEventToolContent() {
           </div>
         )}
       </div>
+      )}
 
       {activeQuote || editing === 'new' ? (
         <EventQuoteEditor

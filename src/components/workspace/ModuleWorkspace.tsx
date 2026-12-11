@@ -5,7 +5,6 @@ import {
   ArrowUpRight,
   BarChart3,
   Building2,
-  CalendarCheck,
   CalendarClock,
   CalendarDays,
   CalendarRange,
@@ -56,13 +55,15 @@ import { mainMenuItems, type SubMenuItem } from '@/context/AppContext';
 import { canAccessSettings, isSuperAdmin } from '@/lib/permissions';
 import { SETTINGS_HOME_ID } from '@/lib/settingsCatalog';
 import { useRecentActivity } from '@/hooks/useRecentActivity';
+import { NewlyApprovedKolPanel } from '@/components/workspace/NewlyApprovedKolPanel';
 
 /**
  * 模組工作區（modern 主題）。
  *
  * 每個模組的第一頁＝工作區：一張 30px 大圓角 hero（標題、說明、搜尋、主 CTA）
- * 加上依側欄分組的入口卡，右側放全站最近動態。入口卡直接由 `mainMenuItems`
- * 推導，所以新增／下架頁面時工作區會自動跟上，不會有第二份選單。
+ * 加上依側欄分組的入口卡，右側放全站最近動態。藝人管理改放新加入KOL。
+ * 入口卡直接由 `mainMenuItems` 推導，所以新增／下架頁面時工作區會自動跟上，
+ * 不會有第二份選單。
  *
  * 卡片尺寸對齊工具中心的工具卡（3 欄、min-height 196、icon 42）。
  */
@@ -162,9 +163,8 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
   'video/link-cantonese-vo-prompt': '粵語聲演的語氣、節奏與停頓提示。',
 
   'talent/list': '藝人主檔：資料、分類與合作階段。',
-  'talent/invite': '產生專屬連結，讓新人自己填表。',
-  'talent/interviews': '面試排程與評分紀錄。',
-  'talent/kol-list': '全部 KOL，可用類型／來源／狀態篩選。',
+  'talent/invite': '產生填表連結，並在同一份名單上安排面試、評分與取錄。',
+  'talent/kol-list': '全部 KOL，可用類型／來源／狀態篩選。點一位 KOL 會打開個人檔案。',
   'talent/kol-cooperated': '已合作過的 KOL 與歷史紀錄。',
   'talent/kol-apply': 'KOL 申請表單的審核佇列。',
 
@@ -217,7 +217,6 @@ const ICONS: Record<string, ElementType> = {
   'ai-video-prompt': Sparkles,
   'link-cantonese-vo-prompt': Mic,
   invite: UserPlus,
-  interviews: CalendarCheck,
   'kol-list': Star,
   'kol-cooperated': Handshake,
   'kol-apply': Inbox,
@@ -317,10 +316,35 @@ function QuickLink({
   );
 }
 
+function RecentActivityPanel() {
+  const { items: activity, loading: activityLoading } = useRecentActivity();
+  return (
+    <div className="m-panel">
+      <div className="m-panel-head">
+        <h2 className="m-panel-title">
+          <History aria-hidden="true" />
+          最近動態
+        </h2>
+        <span className="m-panel-count">{activity.length}</span>
+      </div>
+      <div className="m-panel-body m-panel-body--flush">
+        <div className="m-feed">
+          {activityLoading ? (
+            <p className="m-feed-row">正在讀取最近動態…</p>
+          ) : activity.length === 0 ? (
+            <p className="m-feed-row">目前沒有新的團隊動態。</p>
+          ) : (
+            activity.slice(0, 6).map((entry) => <ActivityRow key={entry.id} entry={entry} />)
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ModuleWorkspace({ moduleId }: { moduleId: string }) {
   const { systemUser, userInfo } = useAuth();
   const [query, setQuery] = useState('');
-  const { items: activity, loading: activityLoading } = useRecentActivity();
 
   const menu = mainMenuItems.find((item) => item.id === moduleId);
   const copy = MODULE_WORKSPACE_COPY[moduleId];
@@ -450,26 +474,7 @@ export function ModuleWorkspace({ moduleId }: { moduleId: string }) {
         </div>
 
         <aside className="m-workspace-aside">
-          <div className="m-panel">
-            <div className="m-panel-head">
-              <h2 className="m-panel-title">
-                <History aria-hidden="true" />
-                最近動態
-              </h2>
-              <span className="m-panel-count">{activity.length}</span>
-            </div>
-            <div className="m-panel-body m-panel-body--flush">
-              <div className="m-feed">
-                {activityLoading ? (
-                  <p className="m-feed-row">正在讀取最近動態…</p>
-                ) : activity.length === 0 ? (
-                  <p className="m-feed-row">目前沒有新的團隊動態。</p>
-                ) : (
-                  activity.slice(0, 6).map((entry) => <ActivityRow key={entry.id} entry={entry} />)
-                )}
-              </div>
-            </div>
-          </div>
+          {moduleId === 'talent' ? <NewlyApprovedKolPanel /> : <RecentActivityPanel />}
 
           <div className="m-panel">
             <div className="m-panel-head">

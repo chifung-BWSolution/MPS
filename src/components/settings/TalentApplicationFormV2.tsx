@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Check, FileText, RotateCcw, Send } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { CrudModalFooter, useModalFooterHost } from '@/components/ui/modal-layout';
 import { SingleLineValue } from '@/components/ui/single-line-value';
 import { submitArtistApplyV2 } from '@/lib/artist-apply-api';
 import { SignaturePad } from './SignaturePad';
@@ -509,6 +510,7 @@ export function TalentApplicationFormV2({
   onSave,
 }: TalentApplicationFormV2Props = {}) {
   const readOnly = mode === 'view';
+  const footerHost = useModalFooterHost();
   const [form, setForm] = useState<FormState>(() => ({ ...initialState, ...(initialValue ?? {}) }));
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -583,6 +585,77 @@ export function TalentApplicationFormV2({
       </div>
     );
   }
+
+  const formActionBar = (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+        <div className="font-semibold text-teal-700">進度：{progressPercent}%</div>
+        <div className="text-muted-foreground">第 {currentStep + 1} / {totalSteps} 頁</div>
+        <div className="text-muted-foreground">
+          {mode === 'draft' && savedAt && <span className="text-teal-700">已於 {savedAt} 儲存草稿</span>}
+          {mode === 'draft' && !savedAt && '尚未儲存'}
+          {mode === 'edit' && submitError && <span className="text-rose-600">{submitError}</span>}
+          {mode === 'edit' && !submitError && (isLastStep ? '請確認資料後保存修改。' : '請完成本頁後進入下一頁。')}
+          {mode === 'submit' && submitError && <span className="text-rose-600">{submitError}</span>}
+          {mode === 'submit' && !submitError && (isLastStep ? '請確認資料後遞交表格。' : '請完成本頁後進入下一頁。')}
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          {!isFirstStep && (
+            <button
+              type="button"
+              onClick={goPrevious}
+              className="inline-flex items-center rounded-md border border-border bg-white px-3 py-2 text-[13px] font-medium text-[#0d1a2d] transition-colors hover:bg-muted/60"
+            >
+              上一頁
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleReset}
+            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-white px-3 py-2 text-[13px] font-medium text-[#0d1a2d] transition-colors hover:bg-muted/60"
+          >
+            <RotateCcw size={14} />
+            重設
+          </button>
+          {!isLastStep && (
+            <button
+              type="button"
+              onClick={goNext}
+              className="inline-flex items-center rounded-md bg-teal-600 px-4 py-2 text-[13px] font-bold text-white shadow-sm transition-colors hover:bg-teal-700"
+            >
+              下一頁
+            </button>
+          )}
+          {isLastStep && (mode === 'submit' || mode === 'edit' ? (
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={submitting}
+              className="inline-flex items-center gap-1.5 rounded-md bg-teal-600 px-4 py-2 text-[13px] font-bold text-white shadow-sm transition-colors hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <Send size={14} />
+              {submitting
+                ? (mode === 'edit' ? '正在保存…' : '正在遞交…')
+                : (mode === 'edit' ? '保存修改' : '遞交表格')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleSave}
+              className="inline-flex items-center gap-1.5 rounded-md bg-teal-600 px-4 py-2 text-[13px] font-bold text-white shadow-sm transition-colors hover:bg-teal-700"
+            >
+              <Send size={14} />
+              儲存草稿
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div className="mx-auto w-full max-w-[920px] space-y-5">
@@ -805,76 +878,13 @@ export function TalentApplicationFormV2({
         </>
       )}
 
-      {mode !== 'view' && (
+      {mode !== 'view' && (footerHost !== undefined ? (
+        <CrudModalFooter className="block w-full">{formActionBar}</CrudModalFooter>
+      ) : (
         <div className="sticky bottom-0 z-10 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white/95 px-5 py-3 shadow-[0_-2px_12px_rgba(0,20,40,0.06)] backdrop-blur">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[12px]">
-            <div className="font-semibold text-teal-700">進度：{progressPercent}%</div>
-            <div className="text-muted-foreground">第 {currentStep + 1} / {totalSteps} 頁</div>
-            <div className="text-muted-foreground">
-              {mode === 'draft' && savedAt && <span className="text-teal-700">已於 {savedAt} 儲存草稿</span>}
-              {mode === 'draft' && !savedAt && '尚未儲存'}
-              {mode === 'edit' && submitError && <span className="text-rose-600">{submitError}</span>}
-              {mode === 'edit' && !submitError && (isLastStep ? '請確認資料後保存修改。' : '請完成本頁後進入下一頁。')}
-              {mode === 'submit' && submitError && <span className="text-rose-600">{submitError}</span>}
-              {mode === 'submit' && !submitError && (isLastStep ? '請確認資料後遞交表格。' : '請完成本頁後進入下一頁。')}
-            </div>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              {!isFirstStep && (
-                <button
-                  type="button"
-                  onClick={goPrevious}
-                  className="inline-flex items-center rounded-md border border-border bg-white px-3 py-2 text-[13px] font-medium text-[#0d1a2d] transition-colors hover:bg-muted/60"
-                >
-                  上一頁
-                </button>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleReset}
-                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-white px-3 py-2 text-[13px] font-medium text-[#0d1a2d] transition-colors hover:bg-muted/60"
-              >
-                <RotateCcw size={14} />
-                重設
-              </button>
-              {!isLastStep && (
-                <button
-                  type="button"
-                  onClick={goNext}
-                  className="inline-flex items-center rounded-md bg-teal-600 px-4 py-2 text-[13px] font-bold text-white shadow-sm transition-colors hover:bg-teal-700"
-                >
-                  下一頁
-                </button>
-              )}
-              {isLastStep && (mode === 'submit' || mode === 'edit' ? (
-                <button
-                  type="button"
-                  onClick={handleSubmit}
-                  disabled={submitting}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-teal-600 px-4 py-2 text-[13px] font-bold text-white shadow-sm transition-colors hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  <Send size={14} />
-                  {submitting
-                    ? (mode === 'edit' ? '正在保存…' : '正在遞交…')
-                    : (mode === 'edit' ? '保存修改' : '遞交表格')}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleSave}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-teal-600 px-4 py-2 text-[13px] font-bold text-white shadow-sm transition-colors hover:bg-teal-700"
-                >
-                  <Send size={14} />
-                  儲存草稿
-                </button>
-              ))}
-            </div>
-          </div>
+          {formActionBar}
         </div>
-      )}
+      ))}
     </div>
   );
 }

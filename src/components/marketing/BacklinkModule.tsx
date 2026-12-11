@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useApp } from '@/context/AppContext';
 import { Plus, Search, ArrowLeft, Eye, Edit, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { useBacklinkPurchases } from '@/hooks/useBacklinkPurchases';
@@ -168,6 +169,8 @@ function SiteCell({
 }
 
 export function BacklinkModule() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { profiles: websites } = useWebsiteProfiles();
   const { companies } = useCompanies();
   const { brands } = useBrands();
@@ -519,29 +522,29 @@ export function BacklinkModule() {
 
   return (
     <div className="space-y-0">
-      <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
+      <div className={isModern ? 'mb-5 space-y-3' : 'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-1 min-w-[280px]">
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <span className="text-[11px] text-muted-foreground">購買筆數</span>
               <p className="text-[18px] font-bold">{stats.count}</p>
             </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <span className="text-[11px] text-muted-foreground">總連結數</span>
               <p className="text-[18px] font-bold">{stats.totalQty}</p>
             </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <span className="text-[11px] text-muted-foreground">費用合計 (USD)</span>
               <p className="text-[18px] font-bold">USD ${stats.usd.toLocaleString()}</p>
             </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <span className="text-[11px] text-muted-foreground">費用合計 (HKD)</span>
               <p className="text-[18px] font-bold">HKD ${stats.hkd.toLocaleString()}</p>
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="m-toolbar flex flex-wrap items-center gap-2">
           <Select value={yearFilter} onValueChange={setYearFilter}>
             <SelectTrigger className="w-[110px] h-9 text-[13px]">
               <SelectValue placeholder="年份" />

@@ -8,6 +8,8 @@
  */
 
 import { useMemo, useRef, useState } from 'react';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import {
   ChevronDown,
   ChevronUp,
@@ -62,6 +64,8 @@ const TAGS_VISIBLE = 10;
 type SourceFilter = 'all' | 'upload' | 'ai_generated';
 
 export function LibraryView({}: ContentViewProps) {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { assets, urls, loading, error, missingSchema, acting, refresh, upload, updateMeta, remove } =
     useSocialLibrary();
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -368,13 +372,22 @@ export function LibraryView({}: ContentViewProps) {
         if (event.dataTransfer.files.length > 0) void handleFiles(event.dataTransfer.files);
       }}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {isModern ? (
+        <PageHero
+          kicker="工具中心"
+          title="素材庫"
+          description={`共 ${assets.length} 張 · 拖放圖片到頁面任何位置就能上傳，文章封面與導流圖都從這裡挑。`}
+        />
+      ) : null}
+      <div className={isModern ? 'm-toolbar flex flex-wrap items-center justify-end gap-2' : 'flex flex-wrap items-center justify-between gap-2'}>
+        {isModern ? null : (
         <div>
           <h1 className="text-[17px] font-bold text-[#0d1a2d]">素材庫</h1>
           <p className="text-[11.5px] text-muted-foreground">
             共 {assets.length} 張 · 拖放圖片到頁面任何位置就能上傳，文章封面與導流圖都從這裡挑。
           </p>
         </div>
+        )}
         <div className="flex flex-wrap items-center gap-1.5">
           <Button size="sm" className="gap-1.5" onClick={() => inputRef.current?.click()} disabled={acting === 'upload'}>
             {acting === 'upload' ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}

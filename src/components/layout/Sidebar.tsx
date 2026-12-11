@@ -25,6 +25,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { AppLink } from '@/components/AppLink';
+import { useWindowHash } from '@/hooks/useWindowHash';
+import { readKolProfileFrom } from '@/lib/kolProfileNavigation';
 
 const moduleIcons: Record<string, React.ElementType> = {
   'dashboard': LayoutDashboard,
@@ -136,6 +138,7 @@ const SETTINGS_NAV_SUB_ITEMS: SubMenuItem[] = [
 
 export function Sidebar() {
   const { user, currentModule, currentSubModule, sidebarCollapsed, setSidebarCollapsed, layoutTheme } = useApp();
+  const hash = useWindowHash();
   const { systemUser, userInfo } = useAuth();
   const canSeeAdmin = canAccessSettings(systemUser?.role);
   const canSeeSuperAdmin = isSuperAdmin(userInfo?.role_tag, systemUser?.position);
@@ -152,11 +155,26 @@ export function Sidebar() {
       ? resolveSubModule(currentModule, 'overview')
       : currentSubModule;
 
+  // KOL 檔案不是側欄項目；高亮打開它的那個列表。
+  const kolProfileFrom = currentModule === 'talent' && currentSubModuleForNav === 'kol-profile'
+    ? readKolProfileFrom(hash)
+    : null;
+  const kolProfileNav =
+    currentSubModuleForNav === 'kol-profile'
+      ? kolProfileFrom === 'food'
+        ? 'kol-food'
+        : kolProfileFrom === 'beauty'
+          ? 'kol-beauty'
+          : kolProfileFrom === 'new-beauty'
+            ? 'kol-new-beauty'
+            : 'kol-list'
+      : null;
+
   // 工具中心：分類頁或工具頁都要高亮所屬分類，總覽則沒有 active 項目。
   const activeSubModule =
     currentModule === 'tools-center'
       ? toolsCenterCategoryIdForSubModule(currentSubModuleForNav)
-      : currentSubModuleForNav;
+      : kolProfileNav ?? currentSubModuleForNav;
 
   // 設置情境（設置總覽或集中過來的模組設定頁）：側欄改列「設置」清單。
   // 只有現代主題才有這個情境；經典主題沿用各模組原本的二級菜單。

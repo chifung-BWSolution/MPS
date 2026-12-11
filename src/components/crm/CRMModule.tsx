@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
+import { useQuotationSection } from '@/context/QuotationSectionContext';
 import { Search, Plus, Phone, Mail, Building2, Pencil, Loader2 } from 'lucide-react';
 import { BrandFieldBadge, StatusFieldBadge } from '@/components/ui/nullable-badge';
 import { toast } from 'sonner';
@@ -18,6 +21,10 @@ function BrandBadge({ label }: { label: string }) {
 }
 
 export function CRMModule({ subModule }: { subModule?: string }) {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
+  const { moduleId } = useQuotationSection();
+  const sectionKicker = moduleId === 'system-dev' ? '開發項目' : '市場項目';
   const { records: clients, loading, addClient, updateClient } = useQuotationClientList();
   const { brands } = useBrands();
   const brandLabel = (id: string) => {
@@ -88,6 +95,19 @@ export function CRMModule({ subModule }: { subModule?: string }) {
 
   return (
     <div className="space-y-6">
+      {isModern ? (
+        <PageHero
+          kicker={sectionKicker}
+          title={title}
+          description={subtitle}
+          actions={
+            <button type="button" className="m-btn m-btn-primary" onClick={openAddModal}>
+              <Plus />
+              新增客戶
+            </button>
+          }
+        />
+      ) : (
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
@@ -102,6 +122,7 @@ export function CRMModule({ subModule }: { subModule?: string }) {
           新增客戶
         </button>
       </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
@@ -118,7 +139,7 @@ export function CRMModule({ subModule }: { subModule?: string }) {
         </div>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="m-toolbar flex items-center gap-3">
         <div className="flex items-center gap-2 px-3 py-1.5 border border-border rounded-md text-sm flex-1 max-w-[280px] bg-white">
           <Search size={14} className="text-muted-foreground" />
           <input

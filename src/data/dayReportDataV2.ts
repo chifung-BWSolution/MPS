@@ -538,5 +538,3 @@ function getWorkingDaysInMonth(year: number, month: number): number {
   }
   return workingDays;
 }
-
-// Simulated "auto-pull" data for today — removed; use pending_report_items via reportLinkService.

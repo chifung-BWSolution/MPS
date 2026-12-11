@@ -1,7 +1,7 @@
-import { ReactNode } from 'react';
+import { ReactNode, useState } from 'react';
 import { X, AlertTriangle } from 'lucide-react';
 import { FixedOverlay } from '@/components/ui/fixed-overlay';
-import { CrudModalFooter, splitModalChrome } from '@/components/ui/modal-layout';
+import { CrudModalFooter, ModalFooterProvider, splitModalChrome } from '@/components/ui/modal-layout';
 
 export { CrudModalFooter };
 
@@ -16,6 +16,7 @@ interface CrudModalProps {
 }
 
 export function CrudModal({ isOpen, onClose, title, children, size = 'md', headerActions, footer }: CrudModalProps) {
+  const [footerHost, setFooterHost] = useState<HTMLDivElement | null>(null);
   if (!isOpen) return null;
 
   const sizeClass =
@@ -35,25 +36,25 @@ export function CrudModal({ isOpen, onClose, title, children, size = 'md', heade
   return (
     <FixedOverlay className="flex items-center justify-center">
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <div className={`relative bg-white rounded-lg shadow-xl w-full ${sizeClass} mx-4 flex flex-col overflow-hidden`}>
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border shrink-0">
-          <h2 className="text-[16px] font-bold">{title}</h2>
-          <div className="flex items-center gap-2">
-            {headerActions}
-            <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
-              <X size={18} />
-            </button>
+      <ModalFooterProvider host={footerHost}>
+        <div className={`relative bg-white rounded-lg shadow-xl w-full ${sizeClass} mx-4 flex flex-col overflow-hidden`}>
+          <div className="flex items-center justify-between px-6 py-4 border-b border-border shrink-0">
+            <h2 className="text-[16px] font-bold">{title}</h2>
+            <div className="flex items-center gap-2">
+              {headerActions}
+              <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
+                <X size={18} />
+              </button>
+            </div>
           </div>
-        </div>
-        <div className="px-6 py-4 overflow-y-auto flex-1 min-h-0">
-          {split.body}
-        </div>
-        {resolvedFooter ? (
-          <div className="shrink-0 px-6 py-3 border-t border-border bg-white">
+          <div className="px-6 py-4 overflow-y-auto flex-1 min-h-0">
+            {split.body}
+          </div>
+          <div ref={setFooterHost} className="shrink-0 px-6 py-3 border-t border-border bg-white empty:hidden">
             {resolvedFooter}
           </div>
-        ) : null}
-      </div>
+        </div>
+      </ModalFooterProvider>
       {split.extras}
     </FixedOverlay>
   );

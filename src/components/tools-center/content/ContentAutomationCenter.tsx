@@ -4,6 +4,7 @@ import { DatabaseZap, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/context/AuthContext';
+import { useApp } from '@/context/AppContext';
 import { useContentHealth } from '@/hooks/useContentHealth';
 import { useContentInbox } from '@/hooks/useContentInbox';
 import { useContentSites } from '@/hooks/useContentSites';
@@ -132,6 +133,8 @@ function HubTabs<T extends string>({
  * 官網與社媒收在同一套菜單：今日待辦、內容熱點、內容排期、素材庫、賬號管理、賬號分組。
  */
 export function ContentAutomationCenter() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { systemUser, loading: authLoading } = useAuth();
   const canManage = can({ role: systemUser?.role ?? null }, 'manage_settings');
   const [route, setRoute] = useState<ContentShellRoute>(readShell);
@@ -348,7 +351,7 @@ export function ContentAutomationCenter() {
   return (
     <div className="space-y-3">
       {/* 單行黏性工具列：固定高度，絕不因為告警變多而長高 */}
-      <div className="sticky top-[48px] z-30 -mx-6 border-b border-[rgba(13,26,45,0.06)] bg-[#f5f8fc]/95 px-6 py-2 backdrop-blur-sm">
+      <div className={isModern ? 'm-toolbar' : 'sticky top-[48px] z-30 -mx-6 border-b border-[rgba(13,26,45,0.06)] bg-[#f5f8fc]/95 px-6 py-2 backdrop-blur-sm'}>
         <div className="flex h-[36px] items-center gap-2">
           <div className="min-w-0 flex-1 overflow-x-auto">
             <SocialSubNav

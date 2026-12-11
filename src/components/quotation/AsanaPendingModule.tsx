@@ -3,6 +3,8 @@ import { RefreshCw, Search, Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { useQuotationSection } from '@/context/QuotationSectionContext';
 import { asanaProjectTypesMatchSection } from '@/lib/quotationSectionScope';
 import { useAsanaSyncedTasks, type AsanaSyncedTask } from '@/hooks/useAsanaSyncedTasks';
@@ -73,7 +75,10 @@ function formDefaultsFromTask(
 
 export function AsanaPendingModule() {
   const { systemUser } = useAuth();
-  const { allowedCodes, typeOptions } = useQuotationSection();
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
+  const { allowedCodes, typeOptions, moduleId } = useQuotationSection();
+  const sectionKicker = moduleId === 'system-dev' ? '開發項目' : '市場項目';
   const {
     tasks,
     loading,
@@ -242,19 +247,40 @@ export function AsanaPendingModule() {
     toast.success(reason ? '已在 Asana 標記完成並寫入取消跟進原因' : '已在 Asana 取消完成並清除取消跟進原因');
   };
 
+  const asanaHeaderDescription = sectionSources.length
+    ? `只同步這些 Asana 專案：${sectionSources.map((s) => s.projectName).join('、')}。${
+        sectionSources.some((s) => s.syncDateMode === 'all')
+          ? `${sectionSources.filter((s) => s.syncDateMode === 'all').map((s) => s.projectName).join('、')} 同步全部任務；其餘專案依建立日 ${sectionSources.find((s) => s.syncYearFrom && s.syncDateMode !== 'all')?.syncYearFrom ?? 2026} 年起篩選。`
+          : `任務依各專案日期規則篩選（目前為建立日 ${sectionSources.find((s) => s.syncYearFrom)?.syncYearFrom ?? 2026} 年起）。`
+      } 尚未匯入的項目需透過表單建立報價客戶項目。`
+    : '只同步已啟用的 Asana 專案，並依各專案的日期規則篩選任務。尚未匯入的項目需透過表單建立報價客戶項目。';
+
   return (
     <div className="space-y-6">
+      {isModern ? (
+        <PageHero
+          kicker={sectionKicker}
+          title="Asana 待匯入"
+          badge={lastSyncedAt && !error ? `最後同步 ${lastSyncedAt.slice(0, 19).replace('T', ' ')}` : undefined}
+          description={asanaHeaderDescription}
+          actions={
+            <button
+              type="button"
+              onClick={() => void handleSync()}
+              disabled={syncing}
+              className="m-btn m-btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <RefreshCw className={cn(syncing && 'animate-spin')} />
+              {syncing ? '同步中…' : '同步 Asana'}
+            </button>
+          }
+        />
+      ) : (
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-[24px] font-bold tracking-tight">Asana 待匯入</h1>
           <p className="text-[13px] text-muted-foreground mt-0.5 max-w-3xl">
-            {sectionSources.length
-              ? `只同步這些 Asana 專案：${sectionSources.map((s) => s.projectName).join('、')}。${
-                  sectionSources.some((s) => s.syncDateMode === 'all')
-                    ? `${sectionSources.filter((s) => s.syncDateMode === 'all').map((s) => s.projectName).join('、')} 同步全部任務；其餘專案依建立日 ${sectionSources.find((s) => s.syncYearFrom && s.syncDateMode !== 'all')?.syncYearFrom ?? 2026} 年起篩選。`
-                    : `任務依各專案日期規則篩選（目前為建立日 ${sectionSources.find((s) => s.syncYearFrom)?.syncYearFrom ?? 2026} 年起）。`
-                } 尚未匯入的項目需透過表單建立報價客戶項目。`
-              : '只同步已啟用的 Asana 專案，並依各專案的日期規則篩選任務。尚未匯入的項目需透過表單建立報價客戶項目。'}
+            {asanaHeaderDescription}
           </p>
         </div>
         <button
@@ -267,13 +293,14 @@ export function AsanaPendingModule() {
           {syncing ? '同步中…' : '同步 Asana'}
         </button>
       </div>
+      )}
 
       {error && (
         <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-800">
           無法載入 Asana 清單：{error}（請確認已執行 Supabase migration）
         </div>
       )}
-      {lastSyncedAt && !error && (
+      {!isModern && lastSyncedAt && !error && (
         <p className="text-[12px] text-muted-foreground">
           最後同步：{lastSyncedAt.slice(0, 19).replace('T', ' ')}
         </p>

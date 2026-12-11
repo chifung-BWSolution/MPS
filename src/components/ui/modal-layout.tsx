@@ -1,12 +1,36 @@
 import {
   Children,
   cloneElement,
+  createContext,
   isValidElement,
+  useContext,
   type ReactElement,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 
 export const MODAL_FOOTER_ATTR = 'data-modal-footer';
+
+/** `undefined` = not inside a popup. `null` = popup footer slot is not mounted yet. */
+const ModalFooterHostContext = createContext<HTMLElement | null | undefined>(undefined);
+
+export function ModalFooterProvider({
+  host,
+  children,
+}: {
+  host: HTMLElement | null;
+  children: ReactNode;
+}) {
+  return <ModalFooterHostContext.Provider value={host}>{children}</ModalFooterHostContext.Provider>;
+}
+
+export function useModalFooterHost(): HTMLElement | null | undefined {
+  return useContext(ModalFooterHostContext);
+}
+
+function isUnwrappableChrome(node: ReactElement): boolean {
+  return node.type === 'div';
+}
 
 function getTypeName(node: ReactElement): string {
   const type = node.type as { displayName?: string; name?: string } | string;
@@ -43,11 +67,18 @@ export function looksLikeActionFooter(node: ReactNode): boolean {
   return cls.includes('flex') && (cls.includes('justify-end') || cls.includes('justify-between'));
 }
 
+function isButtonNode(node: ReactNode): boolean {
+  if (!isValidElement(node)) return false;
+  return node.type === 'button' || getTypeName(node) === 'Button';
+}
+
 function extractFromWrapper(wrapper: ReactElement): { body: ReactElement; footer: ReactNode } | null {
   const inner = Children.toArray(wrapper.props.children);
   if (inner.length < 2) return null;
   const last = inner[inner.length - 1];
   if (!looksLikeActionFooter(last)) return null;
+  // A list of choices ends with a button too. Only lift a button when it is the sole one.
+  if (isButtonNode(last) && inner.filter(isButtonNode).length > 1) return null;
   return {
     body: cloneElement(wrapper, undefined, inner.slice(0, -1)),
     footer: last,
@@ -73,7 +104,7 @@ export function splitModalChrome(children: ReactNode): {
   }
 
   const last = main[main.length - 1];
-  if (looksLikeActionFooter(last)) {
+  if (looksLikeActionFooter(last) || isDirectSubmitButton(last)) {
     return {
       body: main.length === 1 ? null : main.slice(0, -1),
       footer: last,
@@ -81,7 +112,7 @@ export function splitModalChrome(children: ReactNode): {
     };
   }
 
-  if (main.length === 1 && isValidElement(last) && last.type === 'div') {
+  if (main.length === 1 && isValidElement(last) && isUnwrappableChrome(last)) {
     const extracted = extractFromWrapper(last);
     if (extracted) {
       return { body: extracted.body, footer: extracted.footer, extras };
@@ -132,6 +163,11 @@ export function splitDialogChrome(children: ReactNode): {
   };
 }
 
+function isDirectSubmitButton(node: ReactNode): boolean {
+  if (!isValidElement(node)) return false;
+  return getTypeName(node) === 'Button';
+}
+
 export function CrudModalFooter({
   children,
   className,
@@ -139,10 +175,14 @@ export function CrudModalFooter({
   children: ReactNode;
   className?: string;
 }) {
-  return (
+  const host = useModalFooterHost();
+  const node = (
     <div data-modal-footer="" className={className}>
       {children}
     </div>
   );
+  if (host === undefined) return node;
+  if (!host) return null;
+  return createPortal(node, host);
 }
 CrudModalFooter.displayName = 'CrudModalFooter';

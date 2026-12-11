@@ -10,6 +10,8 @@ import {
   DollarSign,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { useQuotationSection } from '@/context/QuotationSectionContext';
 import { useImportantDates } from '@/hooks/useImportantDates';
 import { applyLocationHash, buildSameOriginHref, handleAppHrefClick } from '@/lib/appNavigation';
@@ -191,7 +193,10 @@ function StatCard({
 }
 
 export function ImportantDatesModule() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { moduleId } = useQuotationSection();
+  const sectionKicker = moduleId === 'system-dev' ? '開發項目' : '市場項目';
   const { events, loading, error } = useImportantDates();
   const [view, setView] = useState<ImportantDateView>('month');
   const [cursor, setCursor] = useState(() => new Date());
@@ -247,7 +252,12 @@ export function ImportantDatesModule() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+      <div className={isModern ? 'space-y-4' : 'flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between'}>
+        {isModern ? (
+          <div className="min-w-0 flex-1">
+            <PageHero kicker={sectionKicker} title="重要日子" description={subtitle} />
+          </div>
+        ) : (
         <div className="flex items-start gap-3">
           <span className="mt-1 flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
             <CalendarDays size={20} />
@@ -257,7 +267,8 @@ export function ImportantDatesModule() {
             <p className="mt-1 text-[14px] text-muted-foreground">{subtitle}</p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        )}
+        <div className={isModern ? 'm-toolbar flex flex-wrap items-center gap-3' : 'flex flex-wrap items-center gap-3'}>
           <div className="flex items-center gap-2 text-[12px] text-muted-foreground">
             <span>數據來源</span>
             {IMPORTANT_DATE_BRANDS.map((brand) => (
@@ -265,18 +276,21 @@ export function ImportantDatesModule() {
                 key={brand}
                 type="button"
                 onClick={() => toggleBrand(brand)}
+                aria-pressed={isModern ? brands[brand] : undefined}
                 className={cn(
-                  'rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors',
-                  brands[brand]
+                  isModern
+                    ? 'm-chip'
+                    : 'rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors',
+                  !isModern && (brands[brand]
                     ? 'border-teal-600 bg-teal-600 text-white'
-                    : 'border-border bg-white text-muted-foreground hover:bg-muted',
+                    : 'border-border bg-white text-muted-foreground hover:bg-muted'),
                 )}
               >
                 {brand}
               </button>
             ))}
           </div>
-          <div className="flex overflow-hidden rounded-md border border-border bg-white">
+          <div className={isModern ? 'm-chips' : 'flex overflow-hidden rounded-md border border-border bg-white'}>
             {VIEW_OPTIONS.map((option) => {
               const Icon = option.icon;
               const active = view === option.id;
@@ -286,8 +300,10 @@ export function ImportantDatesModule() {
                   type="button"
                   onClick={() => setView(option.id)}
                   className={cn(
-                    'flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium transition-colors',
-                    active ? 'bg-teal-600 text-white' : 'text-muted-foreground hover:bg-muted',
+                    isModern
+                      ? 'm-chip'
+                      : 'flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium transition-colors',
+                    !isModern && (active ? 'bg-teal-600 text-white' : 'text-muted-foreground hover:bg-muted'),
                   )}
                   aria-pressed={active}
                 >

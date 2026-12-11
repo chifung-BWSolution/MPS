@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -97,12 +98,14 @@ export function EventPriceItemDialog({ item, onClose, onSave }: Props) {
           </EventField>
         </div>
         {error && <p className="text-xs text-destructive">{error}</p>}
-        <Button
-          disabled={saving || !form.category.trim() || !form.name.trim()}
-          onClick={() => void submit()}
-        >
-          {saving ? '儲存中…' : '儲存'}
-        </Button>
+        <DialogFooter>
+          <Button
+            disabled={saving || !form.category.trim() || !form.name.trim()}
+            onClick={() => void submit()}
+          >
+            {saving ? '儲存中…' : '儲存'}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

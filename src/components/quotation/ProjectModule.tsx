@@ -1,6 +1,8 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Search, ArrowLeft } from 'lucide-react';
 import { toast } from 'sonner';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { useQuotationSection } from '@/context/QuotationSectionContext';
 import { filterBySectionProjectTypes } from '@/lib/quotationSectionScope';
 import { useQuotationClientProjects, type QuotationClientProjectUpdate } from '@/hooks/useQuotationClientProjects';
@@ -226,7 +228,10 @@ function ProjectList({
 }
 
 export function ProjectModule() {
-  const { allowedTypes } = useQuotationSection();
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
+  const { allowedTypes, moduleId } = useQuotationSection();
+  const sectionKicker = moduleId === 'system-dev' ? '開發項目' : '市場項目';
   const { records, loading, error, lastSyncedAt, refresh, updateRecord } = useQuotationClientProjects();
   const { records: clientListRecords, addClient } = useQuotationClientList();
   const { detailId, openDetail, closeDetail } = useQuotationClientDetailId('projects');
@@ -346,6 +351,14 @@ export function ProjectModule() {
 
   return (
     <div className="space-y-6">
+      {isModern ? (
+        <PageHero
+          kicker={sectionKicker}
+          title="Project"
+          badge={lastSyncedAt ? `最後更新 ${new Date(lastSyncedAt).toLocaleString('zh-HK', { hour12: false })}` : undefined}
+          description="顯示狀態為「已確認」或「已結案」的專案，預設只顯示已確認（與 Pitching 共用 quotation_client_project 資料表）。"
+        />
+      ) : (
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-[22px] font-bold">Project</h1>
@@ -359,6 +372,7 @@ export function ProjectModule() {
           )}
         </div>
       </div>
+      )}
 
       {error && (
         <div className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-700">

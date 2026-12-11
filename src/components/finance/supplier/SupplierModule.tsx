@@ -1,9 +1,13 @@
 import { useSupplierJumpContext } from '@/hooks/useSupplierJump';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { WebPageSupplierModule } from './WebPageSupplierModule';
 import { SupplierTypesSettings } from './SupplierTypesSettings';
 import { SupplierJumpBanner } from './SupplierJumpBanner';
 
 export function SupplierModule({ subModule }: { subModule?: string }) {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const active = subModule || 'suppliers';
   const jump = useSupplierJumpContext();
   // 跳轉目標改變時重新初始化子頁的搜尋／表單預填。
@@ -31,10 +35,14 @@ export function SupplierModule({ subModule }: { subModule?: string }) {
   return (
     <div className="space-y-6">
       <SupplierJumpBanner jump={jump} />
-      <div>
-        <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
-        <p className="text-[14px] text-muted-foreground mt-1">{subtitle}</p>
-      </div>
+      {isModern ? (
+        <PageHero kicker="會計財務" title={title} description={subtitle} />
+      ) : (
+        <div>
+          <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
+          <p className="text-[14px] text-muted-foreground mt-1">{subtitle}</p>
+        </div>
+      )}
       {active === 'supplier-types' ? (
         <SupplierTypesSettings key={jumpKey} jump={jump} />
       ) : (

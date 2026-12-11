@@ -18,6 +18,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -162,6 +164,8 @@ function buildCellIndex(
 }
 
 export function PlanBoardView({ route, navigate }: ContentViewProps) {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { systemUser } = useAuth();
   const canEdit = can({ role: systemUser?.role ?? null }, 'write');
   const canManage = can({ role: systemUser?.role ?? null }, 'manage_settings');
@@ -596,13 +600,22 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      {isModern ? (
+        <PageHero
+          kicker="工具中心"
+          title="站點排程表"
+          description={`一眼看未來 ${dayRange} 天每個站點什麼時候發，以及哪些時段還沒選關鍵字。`}
+        />
+      ) : null}
+      <div className={isModern ? 'm-toolbar flex flex-wrap items-start justify-end gap-2' : 'flex flex-wrap items-start justify-between gap-2'}>
+        {isModern ? null : (
         <div>
           <h1 className="text-[17px] font-bold text-[#0d1a2d]">站點排程表</h1>
           <p className="text-[11.5px] text-muted-foreground">
             一眼看未來 {dayRange} 天每個站點什麼時候發，以及哪些時段還沒選關鍵字。
           </p>
         </div>
+        )}
         <div className="flex flex-wrap items-center gap-1.5">
           <SiteSelect
             value={selectedSiteId}

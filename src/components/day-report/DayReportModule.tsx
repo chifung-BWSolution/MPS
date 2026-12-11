@@ -1071,7 +1071,7 @@ function MonthlyReport() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="m-toolbar flex items-center justify-between">
         <select value={selectedMonth} onChange={(e) => setSelectedMonth(Number(e.target.value))} className="px-3 py-1.5 border border-border rounded-md text-[13px] bg-white">
           {Array.from({ length: 12 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}月</option>)}
         </select>

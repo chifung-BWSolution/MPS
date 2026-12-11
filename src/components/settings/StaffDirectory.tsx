@@ -298,6 +298,9 @@ export function StaffDirectory() {
       auth_skipped?: number;
       auth_failed?: number;
       auth_provision_error?: string | null;
+      allowlist_enrolled?: number;
+      allowlist_skipped?: number;
+      allowlist_error?: string | null;
     };
     synced_at?: string;
   } | null>(null);
@@ -848,6 +851,14 @@ export function StaffDirectory() {
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-100 text-sky-800 text-[11px] font-medium">
                   登入帳號 新建 {syncResult.stats.auth_created ?? 0} · 更新 {syncResult.stats.auth_updated ?? 0}
                 </span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[11px] font-medium">
+                  白名單新增 {syncResult.stats.allowlist_enrolled ?? 0}
+                </span>
+                {syncResult.stats.allowlist_error && (
+                  <span className="text-[11px] text-rose-700">
+                    白名單未更新：{syncResult.stats.allowlist_error}
+                  </span>
+                )}
                 {(syncResult.stats.auth_failed ?? 0) > 0 && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-100 text-rose-700 text-[11px] font-medium">
                     登入帳號失敗 {syncResult.stats.auth_failed}

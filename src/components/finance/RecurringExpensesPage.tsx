@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { ArrowDown, ArrowUp, ArrowUpDown, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useRecurringExpenses } from '@/hooks/useRecurringExpenses';
@@ -294,23 +296,35 @@ function RecurringExpenseList({ records }: { records: RecurringExpenseListRow[] 
 }
 
 export function RecurringExpensesPage() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { rows, loading, error, lastSyncedAt } = useRecurringExpenses();
+  const syncedLabel = lastSyncedAt
+    ? `最後更新 ${new Date(lastSyncedAt).toLocaleString('zh-HK', { hour12: false })}`
+    : undefined;
 
   return (
     <div className="space-y-6">
+      {isModern ? (
+        <PageHero
+          kicker="會計財務"
+          title="自動續訂管理"
+          badge={syncedLabel}
+          description="列出所有信用卡自動續訂支出，預設依下次扣款日由舊到新排序。"
+        />
+      ) : (
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-[22px] font-bold">自動續訂管理</h1>
           <p className="text-[13px] text-muted-foreground mt-1">
             列出所有信用卡自動續訂支出，預設依下次扣款日由舊到新排序。
           </p>
-          {lastSyncedAt && (
-            <p className="text-[11px] text-muted-foreground mt-1">
-              最後更新：{new Date(lastSyncedAt).toLocaleString('zh-HK', { hour12: false })}
-            </p>
-          )}
+          {syncedLabel ? (
+            <p className="text-[11px] text-muted-foreground mt-1">{syncedLabel}</p>
+          ) : null}
         </div>
       </div>
+      )}
 
       {error && (
         <div className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-700">
