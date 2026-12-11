@@ -768,7 +768,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         if (task) setGrokbotTask(task);
         const status = task?.status;
         if (!task || status === 'pending' || status === 'running') {
-          if (Date.now() - started < 30 * 60_000) {
+          if (Date.now() - started < 60 * 60_000) {
             grokbotPollRef.current = window.setTimeout(() => void tick(), 3_000);
           }
           return;

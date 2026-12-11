@@ -41,7 +41,7 @@
 
 ### 1.3 前端（已部署）
 
-- `AltPilotPage.tsx`：poll 由 90 秒改為最長 30 分鐘。
+- `AltPilotPage.tsx`：poll 由 90 秒改為最長 60 分鐘（涵蓋 late callback）。
 - `AltSyncPanel.tsx`：狀態中文 label、`attempts`、`last_error` 顯示。
 - `altTypes.ts`：task row 新增欄位型別。
 
