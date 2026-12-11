@@ -372,6 +372,57 @@ async function notify(
   }
 }
 
+/** 香港時區的 YYYY-MM-DD；帶入 ISO 時間就以該時間為準，否則用現在。 */
+function hkDate(iso?: string | null): string {
+  const parsed = iso ? new Date(iso) : new Date();
+  const base = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  return new Date(base.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/**
+ * 報價狀態回寫 Pitching 漏斗。
+ * 只前進：initial 才推 following_up；confirmed 只補 signed_date，不改更早的階段；
+ * closed 是人工結束的紀錄，任何自動回寫都不碰。
+ */
+async function syncPitchingStage(
+  admin: SupabaseClient,
+  projectId: string | null | undefined,
+  quoteStatus: string | null | undefined,
+  signedOn?: string | null,
+) {
+  if (!projectId) return null;
+  const status = normalizeQuoteStatus(quoteStatus);
+  const target =
+    status === "sent" || status === "revision"
+      ? "following_up"
+      : countsTowardQuoteRevenue(status)
+        ? "confirmed"
+        : null;
+  if (!target) return null;
+  const { data: project, error } = await admin
+    .from("quotation_client_project")
+    .select("id, status, signed_date")
+    .eq("id", projectId)
+    .maybeSingle();
+  if (error || !project) return null;
+  const current = text((project as { status?: unknown }).status, 20) || "initial";
+  if (current === "closed") return null;
+  if (target === "following_up" && current !== "initial") return null;
+  const patch: Record<string, unknown> = {};
+  if (target === "confirmed" && current !== "confirmed") patch.status = "confirmed";
+  if (target === "following_up") patch.status = "following_up";
+  const existingSigned = text((project as { signed_date?: unknown }).signed_date, 40);
+  if (target === "confirmed" && !existingSigned) patch.signed_date = hkDate(signedOn);
+  if (Object.keys(patch).length === 0) return null;
+  patch.updated_at = new Date().toISOString();
+  const { error: updateError } = await admin
+    .from("quotation_client_project")
+    .update(patch)
+    .eq("id", projectId);
+  if (updateError) fail(500, "db_error", updateError.message);
+  return { project_id: projectId, from: current, to: patch.status ?? current };
+}
+
 async function syncLinkedProject(admin: SupabaseClient, projectId: string | null | undefined, actor: string) {
   if (!projectId) return null;
   const { data: project, error } = await admin
@@ -675,7 +726,10 @@ async function handleSign(admin: SupabaseClient, req: Request, body: Record<stri
   quote.status = "customer_signed";
   await logEvent(admin, kind, quote.id, "sign", signerName, { method, version });
   await notify(admin, "customer_signed", quote, kind, share, safeOrigin(body.origin));
-  if (quote.project_id) await syncLinkedProject(admin, quote.project_id, signerName);
+  if (quote.project_id) {
+    await syncPitchingStage(admin, quote.project_id, "customer_signed", signedAt);
+    await syncLinkedProject(admin, quote.project_id, signerName);
+  }
   return dtoFor(admin, quote, kind, share);
 }
 
@@ -782,6 +836,7 @@ async function handleSend(admin: SupabaseClient, actor: ContentActor, body: Reco
     share.customer_email = email;
   }
   await patchQuote(admin, kind, quote.id, { status: "sent" });
+  await syncPitchingStage(admin, quote.project_id, "sent");
   await logEvent(admin, kind, quote.id, "send", actor.displayName || actor.email || "staff", { token: share.token });
   return { token: share.token, expires_at: share.expires_at };
 }
@@ -1076,7 +1131,10 @@ async function handleCounterSign(admin: SupabaseClient, actor: ContentActor, bod
     .maybeSingle();
   if (existingStamp) {
     await patchQuote(admin, kind, quote.id, { status: "completed" });
-    if (quote.project_id) await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
+    if (quote.project_id) {
+      await syncPitchingStage(admin, quote.project_id, "completed");
+      await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
+    }
     return { status: "completed", pdf_sha256: null };
   }
   const path = text(body.path, 500);
@@ -1118,6 +1176,7 @@ async function handleCounterSign(admin: SupabaseClient, actor: ContentActor, bod
   await logEvent(admin, kind, quote.id, "counter_sign", actor.displayName || "staff", { pdf_sha256: hash });
   await notify(admin, "completed", quote, kind, share, safeOrigin(body.origin), undefined, true);
   if (quote.project_id) {
+    await syncPitchingStage(admin, quote.project_id, "completed");
     await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
     await archivePdf(admin, quote, kind, path, actor.userId || "");
   }

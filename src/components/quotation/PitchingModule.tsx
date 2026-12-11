@@ -80,6 +80,10 @@ import { allowedStatusTargets, isAllowedStatusTransition, needsConversionPopup }
 import { QuotationBvCard } from '@/components/quotation/QuotationBvCard';
 import { ClientProjectSidePanel } from '@/components/quotation/ClientProjectSidePanel';
 import { PitchingInfoMetricsRow } from '@/components/quotation/PitchingInfoMetricsRow';
+import { PitchingQuoteSummaryCard } from '@/components/quotation/PitchingQuoteSummaryCard';
+import { quoteSummaryFor, usePitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
+import type { PitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
+import { QUOTE_STATUS_LABEL, normalizeQuoteStatus } from '@/lib/quoteEsign';
 import { CompletionPhotosSection } from '@/components/quotation/CompletionPhotosSection';
 import {
   QuotationClientProjectTableHeaders,
@@ -299,8 +303,15 @@ export function PitchingStatusSelect({
   );
 }
 
-export function ProjectDisplayNameCell({ record }: { record: PitchingRecord }) {
+export function ProjectDisplayNameCell({
+  record,
+  quoteSummary,
+}: {
+  record: PitchingRecord;
+  quoteSummary?: PitchingQuoteSummary;
+}) {
   const pitchingCode = record.pitchingId !== record.id ? record.pitchingId : '';
+  const quoteHint = quoteSummary && quoteSummary.count > 0 ? quoteSummary : null;
   return (
     <td className="px-4 py-3">
       <a
@@ -313,8 +324,19 @@ export function ProjectDisplayNameCell({ record }: { record: PitchingRecord }) {
       {pitchingCode ? (
         <p className="text-[11px] text-muted-foreground mt-0.5">{pitchingCode}</p>
       ) : null}
+      {quoteHint ? (
+        <p className="text-[11px] text-muted-foreground mt-0.5">
+          報價 {quoteHint.count} 張 ·{' '}
+          {quoteHint.latestStatus ? quoteStatusShortLabel(quoteHint.latestStatus) : '—'}
+        </p>
+      ) : null}
     </td>
   );
+}
+
+function quoteStatusShortLabel(status: string): string {
+  const label = QUOTE_STATUS_LABEL[normalizeQuoteStatus(status)];
+  return label ?? status;
 }
 
 function AsanaLogoIcon({ size = 13 }: { size?: number }) {
@@ -940,6 +962,8 @@ function PitchingList({
     () => listScoped.filter((p) => matchesPitchingDealFilter(p.status, p.inquiryDate, dealFilter)),
     [listScoped, dealFilter],
   );
+  const quoteProjectIds = useMemo(() => filtered.map((record) => record.id), [filtered]);
+  const { summary: quoteSummaries } = usePitchingQuoteSummary(quoteProjectIds);
   const { sorted, sortKey, sortDir, onSort } = useQuotationListSort(filtered, {
     sortKey: query.sort,
     sortDir: query.dir,
@@ -1030,7 +1054,10 @@ function PitchingList({
                       />
                     </td>
                     <td className="px-4 py-3 text-[13px] max-w-[180px]">{formatProjectTypes(record.projectTypeId)}</td>
-                    <ProjectDisplayNameCell record={record} />
+                    <ProjectDisplayNameCell
+                      record={record}
+                      quoteSummary={quoteSummaryFor(quoteSummaries, record.id)}
+                    />
                     <td className="px-4 py-3 text-[13px]">{formatRelatedClientName(record)}</td>
                     <td className="px-4 py-3 text-[13px]">{formatMainPmName(record)}</td>
                     <QuotationListMoneyCells
@@ -1434,6 +1461,7 @@ export function PitchingDetail({
             estimatedIncome={record.estimatedIncome}
             estimatedExpenses={record.estimatedExpenses}
           />
+          <PitchingQuoteSummaryCard projectId={record.id} />
           <CompletionPhotosSection projectId={record.id} />
           <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start">
             <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-6 space-y-5 min-w-0 overflow-hidden">
