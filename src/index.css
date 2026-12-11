@@ -536,6 +536,116 @@
   box-shadow: 0 4px 10px rgba(13, 148, 136, 0.22);
 }
 .m-chip .m-chip-count { font-size: 9.5px; font-weight: 700; opacity: 0.7; }
+.m-chip-ai svg { width: 12px; height: 12px; flex: none; }
+
+/* 側欄分組標題：工具中心的工作場景、設置的分組共用 */
+.side-group {
+  margin: 10px 8px 5px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #93a7b8;
+}
+
+/* 工具中心篩選工具列：左側條件、右側搜尋與排序 */
+.m-filterbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 9px 11px;
+  background: var(--m-card-bg);
+  border: 1px solid var(--m-line);
+  border-radius: var(--m-r-card);
+  box-shadow: var(--m-shadow-1), var(--m-gloss);
+}
+.m-filterbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.m-filterbar-divider {
+  width: 1px;
+  height: 18px;
+  flex: none;
+  background: var(--m-line-2);
+}
+.m-filterbar-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.m-filter-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--m-line-2);
+  background: #fff;
+  color: var(--m-muted-2);
+}
+.m-filter-search:focus-within {
+  border-color: var(--m-teal);
+  box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.12);
+}
+.m-filter-search svg { width: 13px; height: 13px; flex: none; }
+.m-filter-search input {
+  width: 178px;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font-size: 11.5px;
+  color: var(--m-ink);
+}
+.m-filter-search input::placeholder { color: var(--m-muted-2); }
+.m-filter-select {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--m-line-2);
+  background: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--m-ink-soft);
+}
+.m-filter-reset {
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--m-teal-700);
+  cursor: pointer;
+}
+.m-filter-reset:hover { background: var(--m-teal-soft); }
+.m-result-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--m-muted);
+}
+.m-result-line strong {
+  font-size: 12.5px;
+  color: var(--m-ink);
+  font-variant-numeric: tabular-nums;
+}
+.m-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
 
 .m-btn {
   display: inline-flex;
@@ -688,6 +798,7 @@
 .m-tool-status.new { color: #3f5d1d; background: #dcf5a3; }
 .m-tool-status.ai { color: #1d4ed8; background: #e4edff; }
 .m-tool-status.demo { color: #9d3d5c; background: #fde5ec; }
+.m-tool-flags { display: flex; align-items: center; gap: 4px; flex: none; }
 
 .m-tool h3 {
   margin: 11px 0 0;

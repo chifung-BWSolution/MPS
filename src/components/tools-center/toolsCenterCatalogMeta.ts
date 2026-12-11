@@ -14,7 +14,12 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
-export type ToolsCenterToolStatus = 'new' | 'ai' | 'demo' | 'live';
+/**
+ * 生命週期狀態。工具只能落在其中一種，代表它現在能不能用。
+ * 「AI 能力」不是狀態，而是另一個獨立布林（`ai`），否則
+ * 「已上線的 AI 工具」這種交集條件永遠篩不出來。
+ */
+export type ToolsCenterLifecycleStatus = 'new' | 'demo' | 'live';
 
 export interface ToolsCenterToolMeta {
   /** 卡片名稱下方的類型，例如「網站建置 · Framer」。 */
@@ -24,8 +29,13 @@ export interface ToolsCenterToolMeta {
   icon: LucideIcon;
   /** 使用現有 Tailwind 50/600 色階，不新增設計 token。 */
   iconClass: string;
-  status: ToolsCenterToolStatus;
-  /** 卡片頁腳資訊；之後若接真實目錄資料，可改由資料源提供。 */
+  /** 生命週期：新上架／Demo／已上線。 */
+  status: ToolsCenterLifecycleStatus;
+  /** 是否具備 AI 能力；與狀態互不影響，可自由交集。 */
+  ai: boolean;
+  /** 排序用的上架／更新日（YYYY-MM-DD）。 */
+  updatedAt: string;
+  /** 卡片頁腳顯示用；之後若接真實目錄資料，可改由資料源提供。 */
   updatedLabel: string;
 }
 
@@ -36,6 +46,8 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     icon: Frame,
     iconClass: 'bg-blue-50 text-blue-600',
     status: 'live',
+    ai: false,
+    updatedAt: '2026-12-08',
     updatedLabel: '12 月 8 日更新',
   },
   'alt-pilot': {
@@ -44,6 +56,8 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     icon: ScanLine,
     iconClass: 'bg-teal-50 text-teal-600',
     status: 'live',
+    ai: true,
+    updatedAt: '2026-12-07',
     updatedLabel: '12 月 7 日更新',
   },
   'social-automation': {
@@ -52,6 +66,8 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     icon: Share2,
     iconClass: 'bg-rose-50 text-rose-600',
     status: 'demo',
+    ai: false,
+    updatedAt: '2026-12-07',
     updatedLabel: '12 月 7 日更新',
   },
   crosspost: {
@@ -59,7 +75,9 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     description: '一份素材，同步產出 IG、FB、Threads、小紅書與 eDM 版本，字數與標籤一次到位。',
     icon: Layers3,
     iconClass: 'bg-blue-50 text-blue-600',
-    status: 'ai',
+    status: 'live',
+    ai: true,
+    updatedAt: '2026-12-06',
     updatedLabel: '12 月 6 日更新',
   },
   'tone-rewrite': {
@@ -67,7 +85,9 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     description: '用多角度轉寫拆出廣告切角，或用港式語氣校對把文字改對。',
     icon: PenLine,
     iconClass: 'bg-violet-50 text-violet-600',
-    status: 'ai',
+    status: 'live',
+    ai: true,
+    updatedAt: '2026-12-05',
     updatedLabel: '12 月 5 日更新',
   },
   'quote-event': {
@@ -76,6 +96,8 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     icon: FileCheck2,
     iconClass: 'bg-amber-50 text-amber-600',
     status: 'live',
+    ai: true,
+    updatedAt: '2026-12-03',
     updatedLabel: '12 月 3 日更新',
   },
   'quote-web': {
@@ -84,6 +106,8 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     icon: FileCode2,
     iconClass: 'bg-cyan-50 text-cyan-600',
     status: 'live',
+    ai: true,
+    updatedAt: '2026-12-03',
     updatedLabel: '12 月 3 日更新',
   },
   'quote-esign': {
@@ -92,6 +116,8 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     icon: FileSignature,
     iconClass: 'bg-emerald-50 text-emerald-600',
     status: 'new',
+    ai: false,
+    updatedAt: '2026-12-10',
     updatedLabel: '12 月 10 日更新',
   },
   'script-storyboard': {
@@ -100,6 +126,8 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     icon: ScrollText,
     iconClass: 'bg-indigo-50 text-indigo-600',
     status: 'new',
+    ai: true,
+    updatedAt: '2026-12-08',
     updatedLabel: '12 月 8 日更新',
   },
   'ai-video-prompt': {
@@ -108,6 +136,8 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     icon: Film,
     iconClass: 'bg-violet-50 text-violet-600',
     status: 'new',
+    ai: true,
+    updatedAt: '2026-12-04',
     updatedLabel: '12 月 4 日更新',
   },
   'cantonese-vo-prompt': {
@@ -116,6 +146,8 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     icon: Mic2,
     iconClass: 'bg-rose-50 text-rose-600',
     status: 'new',
+    ai: true,
+    updatedAt: '2026-12-04',
     updatedLabel: '12 月 4 日更新',
   },
 };
@@ -126,6 +158,8 @@ const FALLBACK_META: ToolsCenterToolMeta = {
   icon: Wrench,
   iconClass: 'bg-slate-50 text-slate-600',
   status: 'live',
+  ai: false,
+  updatedAt: '1970-01-01',
   updatedLabel: '已上線',
 };
 
