@@ -7,16 +7,6 @@
 
 /* ---------------------------------------------------------------- 側欄補充 */
 
-/* 最新上架的紅點：取代原本數量為 0 的狀態藥丸 */
-.snav .dot-new {
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 50%;
-  background: #ef5a7a;
-  box-shadow: 0 0 0 3px rgba(239, 90, 122, 0.14);
-}
-
 /* 最近使用：比主要導航小一級，不搶視覺 */
 .snav-sub a {
   min-height: 30px;
@@ -35,26 +25,6 @@
   flex: none;
 }
 .snav-sub a .tool-mini .icon { width: 10px; height: 10px; color: #fff; }
-
-/* 建議新工具：虛線按鈕，貼在側欄底部 */
-.side-cta {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-  height: 32px;
-  margin-bottom: 8px;
-  border: 1px dashed var(--line-strong);
-  border-radius: 10px;
-  background: #fff;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-soft);
-  cursor: pointer;
-}
-.side-cta:hover { border-color: var(--teal-line); background: var(--teal-soft); color: var(--teal-700); }
-.side-cta .icon { width: 13px; height: 13px; }
 
 /* 收起選單 */
 .side-collapse {

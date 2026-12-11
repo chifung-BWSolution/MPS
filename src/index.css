@@ -1202,36 +1202,6 @@
 }
 .tool-mini svg { width: 10px; height: 10px; }
 
-/* 側欄底部的「建議新工具」：虛線按鈕，不與上面的導覽項目搶視覺。 */
-.side-cta {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-  height: 32px;
-  border: 1px dashed var(--m-line-2);
-  border-radius: 10px;
-  background: #fff;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--m-ink-soft);
-  cursor: pointer;
-  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
-}
-.side-cta:hover { border-color: var(--m-teal); color: var(--m-teal-700); background: var(--m-teal-soft); }
-.side-cta svg { width: 13px; height: 13px; flex: none; }
-
-/* 有新工具時的紅點：取代「0 個」的數量徽章。 */
-.dot-new {
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 50%;
-  background: #ef5a7a;
-  box-shadow: 0 0 0 3px rgba(239, 90, 122, 0.14);
-}
-
 /* 項目卡 */
 .m-project { padding: 13px 15px; text-decoration: none; color: inherit; display: block; }
 .m-project-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
