@@ -105,8 +105,8 @@ export function AltSuggestionRow({
       </TableCell>
 
       <TableCell className="max-w-[190px]">
-        <div className="flex items-center gap-1.5">
-          <span className="truncate text-[12px] font-medium text-[#0d1a2d]" title={row.image.filename}>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0 truncate text-[12px] font-medium text-[#0d1a2d]" title={row.image.filename}>
             {row.image.filename || '未命名圖片'}
           </span>
           <AltLocationBadge location={row.image.location} />
@@ -116,7 +116,7 @@ export function AltSuggestionRow({
         </p>
         <div className="mt-0.5 flex flex-wrap items-center gap-1">
           {row.image.localContextLimited ? (
-            <span className="rounded border border-amber-200 bg-amber-50 px-1 text-[9px] text-amber-800">
+            <span className="shrink-0 whitespace-nowrap rounded border border-amber-200 bg-amber-50 px-1 text-[9px] text-amber-800">
               上下文不足
             </span>
           ) : null}

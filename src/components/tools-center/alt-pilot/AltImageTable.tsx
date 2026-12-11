@@ -81,7 +81,18 @@ export function AltImageTable({
   const someSelected = selectedRows.length > 0 && !allSelected;
   const selectedToGenerate = rows.filter((row) => isRowSelectedToGenerate(row, selected));
   const selectedApprovable = rows.filter((row) => isRowSelectedApprovable(row, selected));
-  const [fillConfirmOpen, setFillConfirmOpen] = useState(false);
+  /**
+   * 批量操作一律二次確認：預設全選之後，一次點擊就等於整頁的 Vision 呼叫或整批寫回，
+   * 沒有確認就太容易誤觸。
+   */
+  const [confirmAction, setConfirmAction] = useState<'generate' | 'fill' | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const openConfirm = (action: 'generate' | 'fill') => {
+    setConfirmAction(action);
+    setConfirmOpen(true);
+  };
+  const generatingCount = selectedToGenerate.length;
+  const fillingCount = selectedApprovable.length;
 
   return (
     <div className="overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
@@ -90,7 +101,7 @@ export function AltImageTable({
           <h2 className="text-[15px] font-semibold text-[#0d1a2d]">圖片與 ALT</h2>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
             生成時由 GrokBot 分析圖片主題並採集 Google「其他人也在搜」外部關鍵詞融入建議 ALT；批准時由 GrokBot 自動執行最輕量填入（裝飾圖建議{' '}
-            <code className="rounded bg-[#f5f8fc] px-1">alt=""</code>）。
+            <code className="rounded bg-[#f5f8fc] px-1">alt=""</code>）。預設全選整頁可處理的圖片，生成與填入都會先彈出確認。
           </p>
         </div>
 
@@ -110,7 +121,7 @@ export function AltImageTable({
             variant="outline"
             size="sm"
             className="h-8 gap-1.5 bg-white px-3 text-[12px]"
-            onClick={() => setFillConfirmOpen(true)}
+            onClick={() => openConfirm('fill')}
             disabled={generating || bulkBusy || selectedApprovable.length === 0}
             title="先確認，再批准已有建議 ALT、且沒有硬性問題的圖片，並交由 GrokBot 填入"
           >
@@ -121,8 +132,9 @@ export function AltImageTable({
             type="button"
             size="sm"
             className="h-8 gap-1.5 bg-[#0D9488] px-3 text-[12px] text-white hover:bg-[#0b8076]"
-            onClick={onGenerateSelected}
+            onClick={() => openConfirm('generate')}
             disabled={generating || bulkBusy || selectedToGenerate.length === 0}
+            title="先確認，再對勾選的圖片呼叫 GrokBot 生成建議 ALT"
           >
             {generating ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
             生成 ALT（{selectedToGenerate.length}）
@@ -145,23 +157,53 @@ export function AltImageTable({
         </div>
       ) : null}
 
-      <AlertDialog open={fillConfirmOpen} onOpenChange={setFillConfirmOpen}>
+      <AlertDialog
+        open={confirmOpen}
+        onOpenChange={(open) => {
+          if (!open) setConfirmOpen(false);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>填入 ALT？</AlertDialogTitle>
-            <AlertDialogDescription className="text-[12px] leading-relaxed">
-              將批准 {selectedApprovable.length} 張已有建議、且沒有硬性問題的圖片，並交給 GrokBot 用已登入的編輯器填入。寫入前會核對原來的 ALT，不一致就跳過。
+            <AlertDialogTitle>
+              {confirmAction === 'fill' ? '填入 ALT？' : '生成 ALT？'}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="space-y-2 text-[12px] leading-relaxed">
+              {confirmAction === 'fill' ? (
+                <>
+                  <span className="block">
+                    將批准 <strong>{fillingCount}</strong>{' '}
+                    張已有建議、且沒有硬性問題的圖片，並交給 GrokBot 用已登入的編輯器填入。寫入前會核對原來的 ALT，不一致就跳過。
+                  </span>
+                  <span className="block text-muted-foreground">
+                    這個數字跟著勾選走；要改範圍請先取消勾選，再回來按「填入ALT」。
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="block">
+                    將對選取的 <strong>{generatingCount}</strong> 張圖片呼叫 GrokBot：每張一次畫面分析與 Google「其他人也在搜」關鍵詞採集，分批送出（每批最多 6 張），需要一段時間並消耗今日配額。生成結果只寫入建議，不會自動批准或寫回網站。
+                  </span>
+                  {generatingCount > 20 ? (
+                    <span className="block rounded border border-amber-200 bg-amber-50 p-2 text-amber-800">
+                      這次會一次跑完整頁的 {generatingCount} 張。想中止就離開這個頁面（已完成的部分會保留，已消耗的呼叫不會退回），也可以取消後只勾你要的幾張。
+                    </span>
+                  ) : null}
+                </>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                setFillConfirmOpen(false);
-                onApproveSelected();
+                const action = confirmAction;
+                setConfirmOpen(false);
+                if (action === 'fill') onApproveSelected();
+                else if (action === 'generate') onGenerateSelected();
               }}
             >
-              確認填入
+              {confirmAction === 'fill' ? '確認填入' : `確認生成 ${generatingCount} 張`}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

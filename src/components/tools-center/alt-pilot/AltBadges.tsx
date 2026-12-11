@@ -62,7 +62,8 @@ export function AltRiskBadge({ risk, className }: { risk: AltRisk; className?: s
 
 export function AltLocationBadge({ location }: { location: AltImageLocation }) {
   return (
-    <span className="inline-flex items-center rounded border border-border bg-[#f5f8fc] px-1.5 py-0.5 text-[10px] text-muted-foreground">
+    // shrink-0 + whitespace-nowrap：檔名很長時，badge 不能被壓成一欄直排的「頁／首」。
+    <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded border border-border bg-[#f5f8fc] px-1.5 py-0.5 text-[10px] leading-4 text-muted-foreground">
       {ALT_LOCATION_LABELS[location]}
     </span>
   );

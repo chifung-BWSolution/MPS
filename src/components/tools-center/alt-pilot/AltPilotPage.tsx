@@ -475,7 +475,19 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         total: Math.max(bundle.run.image_count, bundle.suggestions.length),
         hasMore: bundle.suggestions.length < bundle.run.image_count,
       });
-      setSelected(new Set());
+      setSelected(
+        // 與分析後一致：重新打開一份分析紀錄時也預設全選可處理的圖片。
+        new Set(
+          bundle.suggestions
+            .filter(
+              (suggestion) =>
+                !suggestion.decorative &&
+                suggestion.status !== 'approved' &&
+                suggestion.status !== 'rejected',
+            )
+            .map(suggestionIdentity),
+        ),
+      );
       setDrafts({});
       setVerifyResult(null);
       setSyncPanelOpen(false);
@@ -972,11 +984,11 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
           hasMore: Boolean(data.has_more),
         });
         setSelected(
+          // 預設全選：勾選狀態就等於「這一頁可處理的圖片」。
+          // 誤觸的風險改由送出前的二次確認承擔（見 AltImageTable）。
           new Set(
             data.images
               .filter((image) => !image.decorative && !image.skipReason)
-              // 自動預選前 20 張，避免一次誤觸就把整頁（可能上百張）送去做 Vision。
-              .slice(0, 20)
               .map(imageIdentity),
           ),
         );
@@ -1015,8 +1027,15 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       const existingIdentities = new Set(images.map(imageIdentity));
       const appended = data.images.filter((image) => !existingIdentities.has(imageIdentity(image)));
       setImages((previous) => [...previous, ...appended]);
-      // 續載的圖片不自動勾選，避免一次把大量圖片送去 Vision。
-      setSelected(new Set());
+      // 續載的圖片一併納入全選，維持「勾選 = 這一頁可處理的圖片」的語意；
+      // 一次送出的量仍由送出前的二次確認把關。
+      setSelected((previous) => {
+        const next = new Set(previous);
+        for (const image of appended) {
+          if (!image.decorative && !image.skipReason) next.add(imageIdentity(image));
+        }
+        return next;
+      });
       const total = data.image_total ?? run.image_count ?? appended.length;
       const covered = coverage.covered + appended.length;
       setCoverage({ covered, total, hasMore: covered < total });
