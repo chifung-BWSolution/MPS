@@ -12,6 +12,8 @@ import {
 } from '@/components/website/WebsiteFormModal';
 import { useWebsiteProfiles } from '@/hooks/useWebsiteProfiles';
 import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
+import { PageHero } from '@/components/layout/modern/PageHero';
+import { useApp } from '@/context/AppContext';
 import { useQuotationClientProjects } from '@/hooks/useQuotationClientProjects';
 import { useCompanies } from '@/hooks/useCompanies';
 import { useBrands } from '@/hooks/useBrands';
@@ -310,6 +312,8 @@ function WebsiteDetail({
   const { records: clientProjects, updateRecord: updateClientProject } = useQuotationClientProjects();
   const { companies } = useCompanies();
   const { brands } = useBrands();
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
 
   useEffect(() => {
     setKeywordCount(site.keywordsCount);
@@ -416,14 +420,64 @@ function WebsiteDetail({
         <button
           type="button"
           onClick={() => setShowEditModal(true)}
-          className="flex items-center gap-1.5 px-4 py-2 border border-border rounded-md text-[13px] font-medium text-foreground bg-white hover:bg-muted/50 transition-colors active:scale-[0.97]"
+          className={cn(
+            'flex items-center gap-1.5 px-4 py-2 border border-border rounded-md text-[13px] font-medium text-foreground bg-white hover:bg-muted/50 transition-colors active:scale-[0.97]',
+            isModern && 'hidden',
+          )}
         >
           <Pencil size={14} /> 編輯
         </button>
       </div>
 
-      {/* Site Header */}
-      <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-[0_2px_6px_rgba(0,20,40,0.05)] p-5">
+      {/* Site Header：現代版面走 PageHero，經典版面保留原本的卡片 */}
+      {isModern && (
+        <PageHero
+          kicker="網站系統 · 網站詳情"
+          title={site.websiteName}
+          badge={site.profileType === 'system' ? '系統' : '網站'}
+          description={
+            <>
+              <a
+                href={toExternalHref(site.domainUrl)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-teal-700 hover:underline"
+              >
+                {site.domainUrl}
+              </a>
+              <span>
+                {' · '}
+                {displayText(site.platform)}
+                {' · '}
+                {displayText(site.brand)}
+                {' · '}
+                {displayText(statusConfig[site.status]?.label)}
+              </span>
+            </>
+          }
+          actions={
+            <button
+              type="button"
+              onClick={() => setShowEditModal(true)}
+              className="m-btn m-btn-ghost"
+            >
+              <Pencil size={14} /> 編輯網站
+            </button>
+          }
+          stats={[
+            { label: '頁面', value: site.pagesCount, unit: '頁' },
+            { label: '影片', value: site.videosCount, unit: '支' },
+            { label: '關鍵字', value: keywordCount, unit: '個' },
+            { label: '累計工時', value: site.totalHours, unit: 'h' },
+          ]}
+        />
+      )}
+      <div
+        className={cn(
+          'bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-[0_2px_6px_rgba(0,20,40,0.05)] p-5',
+          isModern && 'hidden',
+        )}
+      >
         <div className="flex items-center justify-between flex-wrap gap-4">
           <div>
             <div className="flex items-center gap-3">
@@ -477,16 +531,22 @@ function WebsiteDetail({
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-border pb-0">
+      <div className={cn(
+        'flex items-center gap-1 overflow-x-auto border-b border-border pb-0',
+        isModern && 'm-chips gap-1.5 border-b-0 pb-0',
+      )}>
         {tabs.map(tab => {
           const Icon = tab.icon;
           return (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
+              aria-pressed={isModern ? activeTab === tab.id : undefined}
               className={cn(
-                'flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium border-b-2 whitespace-nowrap transition-all',
-                activeTab === tab.id ? 'border-teal-600 text-teal-600' : 'border-transparent text-muted-foreground hover:text-foreground'
+                isModern
+                  ? 'm-chip'
+                  : 'flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium border-b-2 whitespace-nowrap transition-all',
+                !isModern && (activeTab === tab.id ? 'border-teal-600 text-teal-600' : 'border-transparent text-muted-foreground hover:text-foreground'),
               )}
             >
               <Icon size={13} />{tab.label}
@@ -499,7 +559,10 @@ function WebsiteDetail({
 
       {/* Tab Content */}
       {activeTab !== 'hours' && (
-      <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-[0_2px_6px_rgba(0,20,40,0.05)] p-5">
+      <div className={cn(
+        'bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-[0_2px_6px_rgba(0,20,40,0.05)] p-5',
+        isModern && 'shadow-card',
+      )}>
         {activeTab === 'overview' && (
           <div className="space-y-6">
             {/* KPI Cards */}

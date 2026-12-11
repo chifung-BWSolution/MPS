@@ -157,7 +157,7 @@ function ReceivableList({
         <FinanceStatCard label="未收合計" value={formatFinanceMoney(stats.outstanding)} accent="text-rose-600" />
       </div>
 
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="m-toolbar flex items-center gap-3 flex-wrap">
         <FinanceSearchInput
           value={searchQuery}
           onChange={setSearchQuery}

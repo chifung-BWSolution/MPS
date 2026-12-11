@@ -7,6 +7,7 @@ import { projects as allProjectsData } from '@/data/mockData';
 import { ProjectCategoryBadge, getProjectCategory } from '@/components/ui/project-category-badge';
 import { MutedFieldBadge, StatusFieldBadge, displayText } from '@/components/ui/nullable-badge';
 import { Button } from '@/components/ui/button';
+import { useApp } from '@/context/AppContext';
 import { Video } from '@/types/app';
 
 const statusConfig: Record<string, { label: string; color: string; bgColor: string; step: number }> = {
@@ -31,6 +32,8 @@ function getVideoProjectCategory(websiteName: string) {
 }
 
 function VideoDetail({ video, onBack }: { video: any; onBack: () => void }) {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const [activeTab, setActiveTab] = useState<'info' | 'websites' | 'projects' | 'distribution'>('info');
   const [linkedWebsites, setLinkedWebsites] = useState<string[]>(
     video.websiteName ? [video.websiteName] : []
@@ -109,7 +112,7 @@ function VideoDetail({ video, onBack }: { video: any; onBack: () => void }) {
       </div>
 
       {/* Context Bar */}
-      <div className="bg-slate-50 rounded-md border border-slate-200 p-3 flex items-center gap-4 text-[12px] text-muted-foreground">
+      <div className="m-detail-band bg-slate-50 rounded-md border border-slate-200 p-3 flex items-center gap-4 text-[12px] text-muted-foreground">
         <ProjectCategoryBadge category={getVideoProjectCategory(video.websiteName).category} clientName={getVideoProjectCategory(video.websiteName).clientName} />
         <span className="font-medium text-foreground">所屬公司:</span> {displayText(video.company)}
         <span className="mx-1">•</span>
@@ -121,16 +124,19 @@ function VideoDetail({ video, onBack }: { video: any; onBack: () => void }) {
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center border-b border-border gap-0">
+      <div className={cn('flex items-center gap-0 border-b border-border', isModern && 'm-chips gap-1.5 border-b-0')}>
         {tabs.map(tab => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
+            aria-pressed={isModern ? activeTab === tab.id : undefined}
             className={cn(
-              'px-4 py-2.5 text-[13px] font-medium transition-colors border-b-2 -mb-[1px]',
-              activeTab === tab.id
+              isModern
+                ? 'm-chip'
+                : 'px-4 py-2.5 text-[13px] font-medium transition-colors border-b-2 -mb-[1px]',
+              !isModern && (activeTab === tab.id
                 ? 'text-teal-600 border-teal-600'
-                : 'text-muted-foreground border-transparent hover:text-foreground'
+                : 'text-muted-foreground border-transparent hover:text-foreground'),
             )}
           >
             {tab.label}

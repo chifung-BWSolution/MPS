@@ -1722,7 +1722,7 @@ node scripts/push_kol_batches.mjs`}
             aria-label="關閉"
             onClick={closeDrawer}
           />
-          <aside className="relative w-full max-w-xl sm:max-w-2xl h-full bg-white shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
+          <aside className="m-drawer relative w-full max-w-xl sm:max-w-2xl h-full bg-white shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
             <div className="flex items-center justify-between gap-3 px-5 py-4 border-b shrink-0">
               <div className="min-w-0 flex-1">
                 <h2 className="text-[16px] font-semibold truncate">

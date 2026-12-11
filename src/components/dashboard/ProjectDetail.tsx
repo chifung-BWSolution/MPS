@@ -147,18 +147,18 @@ export function ProjectDetail({ projectId, onBack }: { projectId?: string; onBac
             </span>
           </div>
         </div>
-        <div className="flex gap-3">
-          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] px-4 py-3 text-right">
-            <span className="text-[11px] text-muted-foreground block">總工時</span>
-            <span className="text-[20px] font-bold text-teal-600">{Math.round(totalHours)}h</span>
+        <div className="flex gap-2.5">
+          <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] px-4 py-3 text-right">
+            <span className="m-stat-cell-label block text-[11px] text-muted-foreground">總工時</span>
+            <span className="m-stat-cell-value block mt-1 text-[20px] font-bold text-teal-600">{Math.round(totalHours)}h</span>
           </div>
-          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] px-4 py-3 text-right">
-            <span className="text-[11px] text-muted-foreground block">團隊人數</span>
-            <span className="text-[20px] font-bold">{team.length}</span>
+          <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] px-4 py-3 text-right">
+            <span className="m-stat-cell-label block text-[11px] text-muted-foreground">團隊人數</span>
+            <span className="m-stat-cell-value block mt-1 text-[20px] font-bold">{team.length}</span>
           </div>
-          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] px-4 py-3 text-right">
-            <span className="text-[11px] text-muted-foreground block">匯報筆數</span>
-            <span className="text-[20px] font-bold">{activities.length}</span>
+          <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] px-4 py-3 text-right">
+            <span className="m-stat-cell-label block text-[11px] text-muted-foreground">匯報筆數</span>
+            <span className="m-stat-cell-value block mt-1 text-[20px] font-bold">{activities.length}</span>
           </div>
         </div>
       </div>
@@ -175,7 +175,7 @@ export function ProjectDetail({ projectId, onBack }: { projectId?: string; onBac
           ) : activities.length === 0 ? (
             <div className="py-12 text-center text-[13px] text-muted-foreground">尚無 day report 工時記錄</div>
           ) : (
-            <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] overflow-hidden">
+            <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card overflow-hidden">
               <table className="w-full text-left">
                 <thead className="bg-muted/40 text-[11px] text-muted-foreground">
                   <tr>
@@ -210,7 +210,7 @@ export function ProjectDetail({ projectId, onBack }: { projectId?: string; onBac
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {team.map((m) => (
-                <div key={m.staffId} className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] p-4">
+                <div key={m.staffId} className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-4">
                   <div className="text-[14px] font-bold">{m.name}</div>
                   <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
                     <span>{m.entryCount} 筆匯報</span>

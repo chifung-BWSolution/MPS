@@ -948,26 +948,26 @@ function PitchingList({
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="text-[13px] font-medium text-muted-foreground">Pitching 總數</span>
-          <span className="text-[22px] font-bold block mt-1">{cards.total}</span>
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
+          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">Pitching 總數</span>
+          <span className="m-stat-cell-value block mt-1 text-[22px] font-bold">{cards.total}</span>
         </div>
-        <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="text-[13px] font-medium text-muted-foreground">{pitchingStatusConfig.initial.label}</span>
-          <span className={`text-[22px] font-bold block mt-1 ${pitchingStatusConfig.initial.color}`}>{cards.initial}</span>
+        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
+          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">{pitchingStatusConfig.initial.label}</span>
+          <span className={`m-stat-cell-value block mt-1 text-[22px] font-bold ${pitchingStatusConfig.initial.color}`}>{cards.initial}</span>
         </div>
-        <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="text-[13px] font-medium text-muted-foreground">{pitchingStatusConfig.following_up.label}</span>
-          <span className={`text-[22px] font-bold block mt-1 ${pitchingStatusConfig.following_up.color}`}>{cards.followingUp}</span>
+        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
+          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">{pitchingStatusConfig.following_up.label}</span>
+          <span className={`m-stat-cell-value block mt-1 text-[22px] font-bold ${pitchingStatusConfig.following_up.color}`}>{cards.followingUp}</span>
         </div>
-        <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="text-[13px] font-medium text-muted-foreground">{PITCHING_EXPIRED_LABEL}</span>
-          <span className="text-[22px] font-bold block mt-1 text-slate-500">{cards.failed}</span>
+        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
+          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">{PITCHING_EXPIRED_LABEL}</span>
+          <span className="m-stat-cell-value block mt-1 text-[22px] font-bold text-slate-500">{cards.failed}</span>
         </div>
       </div>
 
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="m-toolbar flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 min-w-[200px] max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={14} />
           <input

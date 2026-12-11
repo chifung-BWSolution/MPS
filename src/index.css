@@ -751,6 +751,26 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 詳情頁的資訊帶：比 hero 矮一級，用同一組漸層與圓角收斂頁面頂部 */
+.theme-modern .m-detail-band {
+  padding: 13px 18px;
+  border: 1px solid var(--m-hero-line);
+  border-radius: var(--m-r-hero);
+  background:
+    radial-gradient(420px 160px at 96% -60%, rgba(45, 212, 191, 0.2), transparent 62%),
+    linear-gradient(158deg, #ffffff 0%, #eef8f8 52%, #e9f1f9 100%);
+  box-shadow: var(--m-shadow-1);
+}
+
+/* 舊版頁面的凍結列：原本是半透明灰底＋毛玻璃，現代版面統一收成
+   不透明白底＋髮絲下界（不逐一改 20 多個頁面的 className）。 */
+.theme-modern .m-page [class*='bg-[#f5f8fc]/95'] {
+  background: rgba(255, 255, 255, 0.97);
+  border-bottom-color: var(--m-line);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 /* 列表頁的篩選列：白底 8px 面板，跟表格同一組層次 */
 .theme-modern .m-toolbar {
   padding: 10px 12px;
@@ -1197,6 +1217,36 @@
 /* 對話框與下拉面板 */
 .theme-modern [role='dialog'] {
   border-radius: var(--m-r-dialog);
+  border-color: var(--m-line);
+  box-shadow: 0 2px 6px rgba(11, 27, 43, 0.06), 0 28px 64px -32px rgba(11, 27, 43, 0.55);
+}
+.theme-modern [role='dialog'] h2 {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* 由右側滑入的全高抽屜不該有圓角：圓角只屬於浮在畫面中央的對話框。 */
+.theme-modern [role='dialog'][class~='inset-y-0'] {
+  border-radius: 0;
+}
+
+/* 自製的右側詳情抽屜（KOL 等）：髮絲分界＋一層向左的陰影 */
+.theme-modern .m-drawer {
+  border-left: 1px solid var(--m-line);
+  box-shadow: -28px 0 64px -44px rgba(11, 27, 43, 0.55);
+}
+.theme-modern .m-drawer > div:first-child {
+  border-bottom-color: var(--m-line-soft);
+}
+.theme-modern .m-drawer h3 {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--m-muted);
+}
+.theme-modern .m-drawer dl > div {
+  border-bottom-color: var(--m-line-soft);
 }
 
 .theme-modern .m-page [role='tablist'] button {

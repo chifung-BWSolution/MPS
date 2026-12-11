@@ -139,23 +139,23 @@ export function VideoDistribution() {
   return (
     <div className="space-y-5">
       {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-        <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-4">
-          <span className="text-[11px] text-muted-foreground">已上載</span>
-          <p className="text-[22px] font-bold text-teal-600">{uploadedCount}</p>
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5">
+        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-4">
+          <span className="m-stat-cell-label block text-[11px] text-muted-foreground">已上載</span>
+          <p className="m-stat-cell-value mt-1 text-[22px] font-bold text-teal-600">{uploadedCount}</p>
         </div>
-        <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-4">
-          <span className="text-[11px] text-muted-foreground">待上載</span>
-          <p className="text-[22px] font-bold text-amber-600">{pendingCount}</p>
+        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-4">
+          <span className="m-stat-cell-label block text-[11px] text-muted-foreground">待上載</span>
+          <p className="m-stat-cell-value mt-1 text-[22px] font-bold text-amber-600">{pendingCount}</p>
         </div>
-        <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-4">
-          <span className="text-[11px] text-muted-foreground">影片數</span>
-          <p className="text-[22px] font-bold">{records.length}</p>
+        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-4">
+          <span className="m-stat-cell-label block text-[11px] text-muted-foreground">影片數</span>
+          <p className="m-stat-cell-value mt-1 text-[22px] font-bold">{records.length}</p>
         </div>
       </div>
 
       {/* Filters + Action */}
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="m-toolbar flex items-center gap-3 flex-wrap">
         <div className="flex items-center gap-1 flex-wrap">
           {['all', 'youtube', 'facebook', 'instagram', 'xiaohongshu', 'tiktok'].map((p) => {
             const pc = platformConfig[p];
