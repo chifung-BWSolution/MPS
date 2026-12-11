@@ -76,9 +76,9 @@ export function PageAnalyzeForm({
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !analyzing && !disabled) onAnalyze();
           }}
-          placeholder={disabled ? 'ALT 助手已停用' : 'https://www.example.com/page 或 /page'}
+          placeholder={disabled ? 'ALT 助手已停用' : '貼上要檢查的網頁網址，例如 www.example.com/page'}
           className="h-9 bg-white pl-9"
-          aria-label="頁面 URL"
+          aria-label="網頁網址"
           autoComplete="off"
           spellCheck={false}
           disabled={disabled}
@@ -92,7 +92,7 @@ export function PageAnalyzeForm({
         className="h-9 gap-2 bg-[#0D9488] px-4 text-white hover:bg-[#0b8076]"
       >
         {analyzing ? <Loader2 size={15} className="animate-spin" /> : <ScanSearch size={15} />}
-        {disabled ? '已停用' : analyzing ? '分析中…' : '開始分析'}
+        {disabled ? '已停用' : analyzing ? '掃描中…' : '掃描圖片'}
       </Button>
     </div>
   );

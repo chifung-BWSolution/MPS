@@ -15,6 +15,11 @@ import {
   type AltSuggestionStatus,
 } from '@/lib/altTypes.ts';
 import { cn } from '@/lib/utils';
+import {
+  ALT_DISPLAY_STATUS_ICON,
+  ALT_DISPLAY_STATUS_META,
+  type AltDisplayStatus,
+} from './altStatus';
 
 const STATUS_CLASS: Record<AltSuggestionStatus | 'empty', string> = {
   empty: 'border-slate-200 bg-slate-50 text-slate-500',
@@ -46,6 +51,33 @@ export function AltStatusPill({
     >
       {label}
     </Badge>
+  );
+}
+
+/**
+ * 營運版狀態標籤（設計書 4.2）。
+ * 顯示的是「這個人接下來要做甚麼」，不是系統內部的 status 值。
+ */
+export function AltDisplayStatusPill({
+  status,
+  className,
+}: {
+  status: AltDisplayStatus;
+  className?: string;
+}) {
+  const meta = ALT_DISPLAY_STATUS_META[status];
+  return (
+    <span
+      title={meta.hint}
+      className={cn(
+        'inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-5',
+        meta.className,
+        className,
+      )}
+    >
+      <span aria-hidden className="shrink-0">{ALT_DISPLAY_STATUS_ICON[status]}</span>
+      <span className="truncate">{meta.label}</span>
+    </span>
   );
 }
 

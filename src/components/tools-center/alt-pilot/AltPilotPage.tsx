@@ -9,7 +9,6 @@ import {
   approveAltSuggestions,
   altErrorMessage,
   deleteAltRun,
-  fetchAltModelUsage,
   fetchAltRunBundle,
   fetchAltSettings,
   fetchAltUsageToday,
@@ -39,7 +38,6 @@ import {
   toJson,
   toTsv,
 } from '@/lib/altCsv.ts';
-import type { AltModelUsagePoint } from '@/lib/altModels.ts';
 import {
   buildAltCopyText,
   inferAltFillPlatform,
@@ -65,7 +63,6 @@ import type {
   AltRegenerateResponse,
   AltRow,
   AltGrokbotStatusResponse,
-  AltGrokbotTaskRow,
   AltRunRow,
   AltSettingsRow,
   AltSiteTargetRow,
@@ -75,20 +72,20 @@ import type {
 } from '@/lib/altTypes.ts';
 import { AltBatchPage } from './AltBatchPage';
 import { AltDetailDrawer } from './AltDetailDrawer';
-import { AltDiagnosticsPanel } from './AltDiagnosticsPanel';
 import { AltEmptyState } from './AltEmptyState';
 import { AltFillHandoffDialog } from './AltFillHandoffDialog';
 import { AltPilotDemoPage } from './AltPilotDemoPage';
-import { AltExportBar } from './AltExportBar';
 import { AltImageTable } from './AltImageTable';
 import { AltPilotHeader } from './AltPilotHeader';
-import { AltSyncPanel } from './AltSyncPanel';
+import { AltAdvancedSettingsDialog } from './AltAdvancedSettingsDialog';
+import { AltPublishDialog } from './AltPublishDialog';
+import { AltPublishFooter } from './AltPublishFooter';
+import { altProgressSummaryOf } from './altStatus';
 import {
   displayAlt,
   imageFromSuggestion,
   imageIdentity,
   isExportableSuggestion,
-  isPendingRow,
   pageFromRunRow,
   readAltPilotView,
   readRunIdFromHash,
@@ -103,8 +100,6 @@ import {
   runMatchesSiteRecord,
 } from '@/lib/altSiteTargets.ts';
 import { AltRunHistory } from './AltRunHistory';
-import { FramerPasteGuide } from './FramerPasteGuide';
-import { PageSummaryCard } from './PageSummaryCard';
 
 function canonicalPageUrl(raw: string): string {
   try {
@@ -312,7 +307,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const [view, setView] = useState<'single' | 'batch'>(readAltPilotView);
   const [settings, setSettings] = useState<AltSettingsRow | null>(null);
   const [usage, setUsage] = useState<AltUsageSummary | null>(null);
-  const [modelUsage, setModelUsage] = useState<AltModelUsagePoint[]>([]);
   const [runs, setRuns] = useState<AltRunRow[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [schemaMissing, setSchemaMissing] = useState(false);
@@ -346,14 +340,14 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   const [siteTargetsSchemaReady, setSiteTargetsSchemaReady] = useState(true);
   const [coverage, setCoverage] = useState<{ covered: number; total: number; hasMore: boolean } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [syncPanelOpen, setSyncPanelOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [handoffItems, setHandoffItems] = useState<AltFillHandoffItem[]>([]);
   const [handoffOAuthProvider, setHandoffOAuthProvider] = useState<'framer' | 'shopify' | null>(null);
   const [handoffMessage, setHandoffMessage] = useState('');
   const [grokbotStatus, setGrokbotStatus] = useState<AltGrokbotStatusResponse | null>(null);
   const [grokbotStatusLoaded, setGrokbotStatusLoaded] = useState(false);
-  const [grokbotTask, setGrokbotTask] = useState<AltGrokbotTaskRow | null>(null);
   const canManage = canManageAltPilot(user.role);
 
   const runIdRef = useRef<string | null>(null);
@@ -490,7 +484,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       );
       setDrafts({});
       setVerifyResult(null);
-      setSyncPanelOpen(false);
       setHandoffOpen(false);
       setHandoffItems([]);
       replaceRunHash(bundle.run.id);
@@ -504,25 +497,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       }, 0);
     }
   }, []);
-
-  const modelStamp = suggestions.map((item) => `${item.id}:${item.provider}`).join('|');
-
-  useEffect(() => {
-    if (schemaMissing || !settings?.enabled) return;
-    let cancelled = false;
-    void fetchAltModelUsage(run?.id ?? null)
-      .then((points) => {
-        if (!cancelled) setModelUsage(points);
-      })
-      .catch((modelError) => {
-        if (cancelled) return;
-        if (isAltSchemaMissing(modelError)) setSchemaMissing(true);
-        else setModelUsage([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [schemaMissing, settings?.enabled, run?.id, usage?.today, modelStamp]);
 
   useEffect(() => {
     let cancelled = false;
@@ -554,7 +528,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     setDrafts({});
     setVerifyResult(null);
     setCoverage(null);
-    setSyncPanelOpen(false);
     setHandoffOpen(false);
     setHandoffItems([]);
     replaceRunHash(null);
@@ -701,7 +674,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     [suggestions, drafts],
   );
   const exportableCount = liveSuggestions.filter(isExportableSuggestion).length;
-  const failedCount = suggestions.filter((suggestion) => suggestion.status === 'failed').length;
 
   // 批准後導航用：已確認 target > 公開 HTML 抽到的 platform_meta > 分析時 platform。
   const effectiveSiteTarget = siteTargetForRun(siteTarget, run);
@@ -733,13 +705,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     };
   };
 
-  const approvedSuggestionIds = liveSuggestions
-    .filter(
-      (suggestion) =>
-        suggestion.status === 'approved' &&
-        (suggestion.decorative || displayAlt(suggestion).length > 0),
-    )
-    .map((suggestion) => suggestion.id);
   const canFillFramer =
     fillPlatform === 'framer' &&
     Boolean(effectiveSiteTarget?.framer_project_id || effectiveSiteTarget?.framer_project_url) &&
@@ -765,7 +730,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     const tick = async () => {
       try {
         const task = await fetchGrokbotTask(taskId);
-        if (task) setGrokbotTask(task);
         const status = task?.status;
         if (!task || status === 'pending' || status === 'running') {
           if (Date.now() - started < 60 * 60_000) {
@@ -805,27 +769,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       });
       if (res.status === 'queued' && res.task_id) {
         toast.success(res.message);
-        setGrokbotTask({
-          id: res.task_id,
-          kind: 'fill_alt',
-          run_id: run.id,
-          site_id: run.site_id,
-          site_target_id: effectiveSiteTarget?.id || null,
-          platform: res.platform,
-          page_url: run.page_url,
-          status: 'pending',
-          idempotency_key: '',
-          payload: {},
-          result: { results: res.results } as AltGrokbotTaskRow['result'],
-          progress: { done: res.summary.synced, total: res.summary.total },
-          error: null,
-          worker_id: null,
-          created_by: null,
-          claimed_at: null,
-          completed_at: null,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        });
         pollGrokbotFillTask(res.task_id, run.id);
         return;
       }
@@ -1002,7 +945,10 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         void refreshRuns();
       } catch (analyzeError) {
         if (isAltSchemaMissing(analyzeError)) setSchemaMissing(true);
-        else setError(altErrorMessage(analyzeError));
+        else
+          setError(
+            `找不到此網頁。請檢查網址是否完整，然後再按「掃描圖片」。（${altErrorMessage(analyzeError)}）`,
+          );
         toast.error(altErrorMessage(analyzeError));
       } finally {
         setAnalyzing(false);
@@ -1061,7 +1007,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
       return;
     }
     if (!url.trim()) {
-      toast.info('請先貼上頁面 URL');
+      toast.info('尚未貼上網址。請先貼上要檢查的網頁網址，再按「掃描圖片」。');
       return;
     }
     void analyzeUrl(url);
@@ -1122,7 +1068,9 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
         toast.success('ALT 生成完成');
       } catch (generateError) {
         if (isAltSchemaMissing(generateError)) setSchemaMissing(true);
-        setError(altErrorMessage(generateError));
+        setError(
+          `系統現時繁忙，暫時未能生成。請稍候 10 秒後再按「重新生成」。（${altErrorMessage(generateError)}）`,
+        );
         toast.error(altErrorMessage(generateError));
         await refreshRun(run.id);
       } finally {
@@ -1221,10 +1169,7 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
 
       const approved = updated.find((row) => row.id === id) || saved;
       if (!shouldOpen) {
-        const copied = await copyTextToClipboard(
-          buildAltCopyText(alt, approved.decorative),
-        ).catch(() => false);
-        toast.success(copied ? '已批准並複製 ALT' : '已批准');
+        toast.success('已確認採用，稍後可一併更新至網站');
         return;
       }
       await runGrokbotFillIds([id], [approved]);
@@ -1294,74 +1239,21 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     }
   };
 
-  const handleApproveSelected = async () => {
-    const targets = rows.filter(
-      (row) => selected.has(imageIdentity(row.image)) && row.suggestion && isPendingRow(row),
-    );
-    if (targets.length === 0) {
-      toast.info('請選擇待批准或待生成的圖片');
-      return;
-    }
-
-    setBusyKey('bulk');
+  /** 把圖片標記為純裝飾（alt 留空），或取消這個標記。 */
+  const handleMarkDecorative = async (id: string, decorative: boolean) => {
+    const suggestion = suggestions.find((item) => item.id === id);
+    if (!suggestion) return;
+    setBusyKey(id);
     try {
-      const skipped: string[] = [];
-      const approvedIds: string[] = [];
-      for (const row of targets) {
-        const suggestion = row.suggestion!;
-        const draft = drafts[suggestion.id];
-        let current = suggestion;
-        if (draft != null && draft.trim() !== (suggestion.suggested_alt || '').trim()) {
-          const saved = await saveInlineAlt(suggestion.id, draft);
-          if (saved) current = saved;
-        }
-        const hardIssue = current.issues.find((issue) => issue.severity === 'hard');
-        if (hardIssue) {
-          skipped.push(`${current.filename || '圖片'}（${hardIssue.message}）`);
-          continue;
-        }
-        approvedIds.push(suggestion.id);
-      }
-      const updated = approvedIds.length > 0 ? await approveAltSuggestions(approvedIds, reviewerId) : [];
-      mergeSuggestions(updated);
-      await refreshRun(targets[0].suggestion!.run_id);
-      setSelected(new Set());
-      if (updated.length > 0) {
-        await runGrokbotFillIds(approvedIds, updated);
-      }
-      if (skipped.length > 0) {
-        toast.warning(
-          `已批准 ${updated.length} 張；${skipped.length} 張有硬性品質問題未批准：${skipped[0]}`,
-        );
-      }
-    } catch (approveError) {
-      toast.error(altErrorMessage(approveError));
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleRejectSelected = async () => {
-    const targets = rows.filter(
-      (row) =>
-        selected.has(imageIdentity(row.image)) &&
-        row.suggestion &&
-        row.suggestion.status !== 'approved',
-    );
-    if (targets.length === 0) {
-      toast.info('請先選擇圖片');
-      return;
-    }
-    setBusyKey('bulk');
-    try {
-      const ids = targets.map((row) => row.suggestion!.id);
-      const updated = await rejectAltSuggestions(ids, reviewerId);
-      mergeSuggestions(updated);
-      await refreshRun(targets[0].suggestion!.run_id);
-      setSelected(new Set());
-      toast.success(`已略過 ${updated.length} 張`);
-    } catch (rejectError) {
-      toast.error(altErrorMessage(rejectError));
+      const saved = await updateAltSuggestion(id, {
+        decorative,
+        ...(decorative ? { suggested_alt: '', short_alt: '', issues: [], risk: 'low' } : {}),
+      });
+      mergeSuggestions([saved]);
+      await refreshRun(suggestion.run_id);
+      toast.success(decorative ? '已標記為純裝飾圖片' : '已取消純裝飾標記');
+    } catch (decorativeError) {
+      toast.error(altErrorMessage(decorativeError));
     } finally {
       setBusyKey(null);
     }
@@ -1570,6 +1462,44 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
     return { enabled: true, reason: '' };
   })();
 
+  /** 第 1 步的單行進度摘要：共找到 / 已生成 / 待處理。 */
+  const progressSummary = run ? altProgressSummaryOf(rows) : null;
+
+  /** 平台連線中斷時才顯示的黃色警示；平時不佔畫面。 */
+  const offlineNotice =
+    grokbotStatusLoaded && grokbotStatus && !grokbotStatus.worker_online && !grokbotStatus.cloud_configured
+      ? '網站連線已中斷。請按右上角「進階設定」重新登入，或聯絡 IT 同事跟進。'
+      : null;
+
+  /** 已確認、可以發佈的圖片；同時用於「人手貼上指引」與「未完成清單」。 */
+  const publishItems: AltFillHandoffItem[] = liveSuggestions
+    .filter(
+      (suggestion) =>
+        suggestion.status === 'approved' &&
+        (suggestion.decorative || displayAlt(suggestion).length > 0),
+    )
+    .map((suggestion) => buildHandoffItem(suggestion));
+
+  const downloadPendingItems = (items: AltFillHandoffItem[]) => {
+    if (items.length === 0) {
+      toast.info('沒有需要人手處理的圖片。');
+      return;
+    }
+    const escapeCell = (value: string) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const lines = [
+      ['圖片檔名', '要貼上的說明', '貼上位置'].map(escapeCell).join(','),
+      ...items.map((item) =>
+        [item.filename, item.alt || '（留空）', item.target?.url || ''].map(escapeCell).join(','),
+      ),
+    ];
+    downloadTextFile(
+      `未完成清單-${run?.page_host || 'alt'}.csv`,
+      `\ufeff${lines.join('\r\n')}`,
+      'text/csv;charset=utf-8',
+    );
+    toast.success(`已下載 ${items.length} 張未完成清單`);
+  };
+
   const viewTabs = (
     <AltPilotViewTabs
       view={view}
@@ -1657,30 +1587,14 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
           onUrlChange={handleUrlChange}
           onAnalyze={handleAnalyze}
           analyzing={analyzing}
-          usage={usage}
-          settings={settings}
-          modelUsage={modelUsage}
-          onHistory={() => {
-            setHistoryOpen(true);
-            void refreshRuns();
-          }}
           disabled={Boolean(schemaMissing || (settings && !settings.enabled))}
           viewSwitch={viewTabs}
-          grokbotStatus={grokbotStatus}
-          onCopyOAuthLink={(provider) => void handleCopyOAuthLink(provider)}
-        />
-
-        <AltDiagnosticsPanel
-          siteId={siteId}
-          siteDomain={sites.find((site) => site.id === siteId)?.domainUrl || ''}
-          pageUrl={run?.page_url || url}
-          siteTarget={siteTarget}
-          schemaReady={siteTargetsSchemaReady}
-          canManage={canManage}
-          onSiteTargetSaved={(target) => {
-            setSiteTarget(target);
-            setSiteTargetsSchemaReady(true);
-          }}
+          summary={progressSummary}
+          hasMore={Boolean(coverage?.hasMore)}
+          onLoadMore={() => void handleLoadMore()}
+          loadingMore={loadingMore}
+          onOpenSettings={() => setSettingsOpen(true)}
+          offlineNotice={offlineNotice}
         />
 
         {error ? (
@@ -1720,26 +1634,12 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
 
             {run && page ? (
               <>
-                <PageSummaryCard
-                  page={page}
-                  run={run}
-                  keywords={keywords}
-                  keyword={keyword}
-                  onKeywordChange={handleKeywordChange}
-                  onReanalyze={handleReanalyze}
-                  reanalyzing={analyzing}
-                  onVerify={() => void handleVerify()}
-                  verifying={verifying}
-                  verifyResult={verifyResult}
-                  coverage={coverage}
-                  onLoadMore={() => void handleLoadMore()}
-                  loadingMore={loadingMore}
-                  grokbotLoggedIn={
-                    grokbotStatusLoaded
-                      ? Boolean(grokbotStatus?.worker_online || grokbotStatus?.cloud_configured)
-                      : null
-                  }
-                />
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <h2 className="text-[14px] font-semibold text-[#0d1a2d]">第 2 步：圖片檢查清單</h2>
+                  <p className="text-[11px] text-muted-foreground">
+                    逐張核對建議說明；確認採用後，最後在底部按「更新至網站」。
+                  </p>
+                </div>
 
                 <AltImageTable
                   rows={rows}
@@ -1747,86 +1647,92 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
                   onToggle={handleToggle}
                   onToggleAll={handleToggleAll}
                   onOpenDetail={setDetailIdentity}
-                  onCopy={(text) => void handleCopy(text)}
                   onApprove={(id, alt, options) => void handleApprove(id, alt, options)}
-                  onReject={(id) => void handleReject(id)}
                   onUnapprove={(id) => void handleUnapprove(id)}
                   onRegenerate={(id) => void handleRegenerate(id)}
                   onGenerateOne={handleGenerateOne}
                   onSaveAlt={handleSaveAlt}
                   onDraftChange={handleDraftChange}
+                  onMarkDecorative={(id, decorative) => void handleMarkDecorative(id, decorative)}
                   onGenerateSelected={() => {
                     const targets = rows
                       .filter((row) => isRowSelectedToGenerate(row, selected))
                       .map((row) => row.image);
                     void generateImages(targets);
                   }}
-                  onApproveSelected={() => void handleApproveSelected()}
-                  onRejectSelected={() => void handleRejectSelected()}
                   generating={generating}
                   progress={progress}
                   bulkBusy={busyKey === 'bulk'}
                   busyForRow={busyForRow}
-                  directFillEnabled={canFillFramer}
                 />
 
-                <AltExportBar
-                  generatedCount={exportableCount}
-                  failedCount={failedCount}
+                <AltPublishFooter
+                  confirmedCount={approvedCount}
+                  publishing={false}
+                  onPublish={() => setPublishOpen(true)}
                   onExportCsv={() => void handleExport('csv')}
                   onExportJson={() => void handleExport('json')}
                   onCopyAll={() => void handleCopyApproved()}
                   onMarkExported={() => void handleMarkExported()}
-                  canMarkExported={Boolean(run && run.status !== 'exported')}
-                  onOpenSync={() => {
-                    setSyncPanelOpen(true);
-                    window.setTimeout(() => {
-                      document
-                        .getElementById('alt-sync-panel')
-                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    }, 0);
-                  }}
-                  syncEnabled={syncReadiness.enabled}
-                  syncReason={syncReadiness.reason}
-                  syncLabel={`自動同步（${approvedCount}）`}
+                  exportDisabled={exportableCount === 0}
+                  canMarkExported={Boolean(run.status !== 'exported')}
                 />
 
-                <div id="alt-sync-panel">
-                  <AltSyncPanel
-                    run={run}
-                    siteTarget={effectiveSiteTarget}
-                    schemaReady={siteTargetsSchemaReady}
-                    approvedCount={approvedCount}
-                    canManage={canManage}
-                    approvedSuggestionIds={approvedSuggestionIds}
-                    canFillFramer={canFillFramer}
-                    onFillFramer={openFramerFill}
-                    grokbotStatus={grokbotStatus}
-                    onCopyOAuthLink={(provider) => void handleCopyOAuthLink(provider)}
-                    grokbotTask={grokbotTask}
-                    onRetryGrokbotTask={() => {
-                      const results = Array.isArray(grokbotTask?.result?.results)
-                        ? (grokbotTask?.result?.results as Array<{ suggestion_id?: string; status?: string }>)
-                        : [];
-                      const failedIds = results
-                        .filter((item) => item.status === 'failed' || item.status === 'conflict')
-                        .map((item) => String(item.suggestion_id || ''))
-                        .filter(Boolean);
-                      void runGrokbotFillIds(failedIds, suggestions.filter((row) => failedIds.includes(row.id)), {
-                        enqueueOffline: true,
-                      });
-                    }}
-                    onSynced={() => {
-                      if (run) void refreshRun(run.id);
-                    }}
-                  />
-                </div>
-
-                <FramerPasteGuide />
+                <AltPublishDialog
+                  open={publishOpen}
+                  onOpenChange={setPublishOpen}
+                  run={run}
+                  siteTarget={effectiveSiteTarget}
+                  syncReady={syncReadiness.enabled}
+                  syncBlockedReason={syncReadiness.reason}
+                  canManage={canManage}
+                  approvedCount={approvedCount}
+                  items={publishItems}
+                  onSynced={() => {
+                    if (run) void refreshRun(run.id);
+                  }}
+                  onDownloadPending={downloadPendingItems}
+                  onCopyText={(text) => void handleCopy(text)}
+                />
               </>
             ) : null}
           </>
         )}
+
+        <AltAdvancedSettingsDialog
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+          grokbotStatus={grokbotStatus}
+          onCopyOAuthLink={(provider) => void handleCopyOAuthLink(provider)}
+          usage={usage}
+          settings={settings}
+          siteId={siteId}
+          siteDomain={sites.find((site) => site.id === siteId)?.domainUrl || ''}
+          pageUrl={run?.page_url || url}
+          siteTarget={siteTarget}
+          schemaReady={siteTargetsSchemaReady}
+          canManage={canManage}
+          onSiteTargetSaved={(target) => {
+            setSiteTarget(target);
+            setSiteTargetsSchemaReady(true);
+          }}
+          onOpenHistory={() => {
+            setSettingsOpen(false);
+            setHistoryOpen(true);
+            void refreshRuns();
+          }}
+          page={page}
+          run={run}
+          keywords={keywords}
+          keyword={keyword}
+          onKeywordChange={handleKeywordChange}
+          onReanalyze={handleReanalyze}
+          reanalyzing={analyzing}
+          onVerify={() => void handleVerify()}
+          verifying={verifying}
+          verifyResult={verifyResult}
+          coverage={coverage}
+        />
 
         <AltRunHistory
           runs={runs}
