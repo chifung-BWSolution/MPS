@@ -414,6 +414,11 @@
   white-space: nowrap;
 }
 .m-hero-note b { color: var(--m-teal-700); }
+/* 工作區：頁數註記靠左、主 CTA 靠右（與搜尋框右緣對齊） */
+.m-hero-note--start {
+  margin-left: 0;
+  margin-right: auto;
+}
 
 /* KPI 帶：貼在 hero 底部，用髮絲線分格，不再是一排小白卡。
    欄數跟著實際格數走（2／3／4 格都不會留下空格）。 */
@@ -663,17 +668,17 @@
 .m-panel-body { padding: 12px 14px; }
 .m-panel-body--flush { padding: 0; }
 
-/* 分類入口卡：模組工作區的主要導覽單位 */
+/* 分類入口卡：尺寸與工具中心的工具卡一致（3 欄、min-height 196、icon 42） */
 .m-entry-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(242px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 .m-entry {
   display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  padding: 13px 14px;
+  flex-direction: column;
+  min-height: 196px;
+  padding: 15px 16px 13px;
   background: var(--m-card-bg);
   border: 1px solid var(--m-line);
   border-radius: var(--m-r-card);
@@ -687,48 +692,73 @@
   border-color: #bcd6e2;
   box-shadow: var(--m-shadow-2), var(--m-gloss);
 }
+.m-entry-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
 .m-entry-icon {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 42px;
+  height: 42px;
   flex: none;
   border-radius: 8px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
 }
-.m-entry-icon svg { width: 17px; height: 17px; }
-.m-entry-main { min-width: 0; flex: 1; }
+.m-entry-icon svg { width: 20px; height: 20px; }
+.m-entry-section {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  border-radius: 999px;
+  padding: 3px 7px;
+  color: #4c6a7d;
+  background: #eef4f8;
+  white-space: nowrap;
+}
 .m-entry-title {
   display: block;
-  font-size: 12.8px;
+  margin-top: 11px;
+  font-size: 14.5px;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
   color: var(--m-ink);
 }
 .m-entry-desc {
   display: block;
-  margin-top: 2px;
-  font-size: 11px;
-  line-height: 1.5;
+  margin-top: 7px;
+  font-size: 11.8px;
+  line-height: 1.6;
   color: var(--m-muted);
+  flex: 1;
 }
-.m-entry-meta {
+.m-entry-foot {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 7px;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--m-line);
   font-size: 10px;
-  font-weight: 600;
   color: var(--m-muted-2);
 }
 .m-entry-go {
-  margin-left: auto;
-  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
   flex: none;
-  color: var(--m-muted-2);
-  transition: transform 0.16s ease, color 0.16s ease;
+  border-radius: 50%;
+  border: 1px solid var(--m-line-2);
+  background: #fff;
+  color: #5a7184;
+  transition: all 0.16s ease;
 }
-.m-entry-go svg { width: 14px; height: 14px; }
-.m-entry:hover .m-entry-go { color: var(--m-teal); transform: translateX(2px); }
+.m-entry-go svg { width: 13px; height: 13px; }
+.m-entry:hover .m-entry-go { background: var(--m-ink); border-color: var(--m-ink); color: #99f6e4; }
 
 /* 列表頁的摘要格（會計財務等）：沿用 hero KPI 的密度，不再用 20px padding 的大白卡 */
 .theme-modern .m-stat-cell {
@@ -830,6 +860,55 @@
   transition: transform 0.16s ease, color 0.16s ease;
 }
 .m-quick:hover .m-quick-arrow { color: var(--m-teal); transform: translate(2px, -2px); }
+
+/* 工作區右欄：最近動態用頭像圈，快速前往用圖示磚 */
+.m-feed-avatar {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--m-teal-soft);
+  color: var(--m-teal-700);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.m-panel-count {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: #eef4f8;
+  color: #4f6a7e;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.m-quicklist > a + a { border-top: 1px solid var(--m-line-soft); }
+.m-quick .m-quick-icon {
+  display: grid;
+  place-items: center;
+  margin-top: 0;
+}
+.m-quick .m-quick-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.m-quick .m-quick-main b {
+  font-size: 12.6px;
+  font-weight: 600;
+  color: var(--m-ink);
+}
+.m-quick .m-quick-main span {
+  margin-top: 1px;
+  font-size: 10.5px;
+  color: var(--m-muted);
+}
 
 .m-tint-teal { background: var(--m-teal-soft); color: var(--m-teal-700); }
 .m-tint-amber { background: #fdf3e3; color: #b8770c; }
@@ -1098,6 +1177,7 @@
   .theme-modern .m-hero-top { grid-template-columns: minmax(0, 1fr); }
   .theme-modern .m-hero-actions { width: 100%; }
   .theme-modern .m-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .theme-modern .m-entry-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 960px) {
@@ -1247,6 +1327,18 @@
 }
 .theme-modern .m-drawer dl > div {
   border-bottom-color: var(--m-line-soft);
+}
+
+/* 左下角「設置」抽屜：全高、無圓角；抽屜內是原本的整頁設定，
+   只把頁面大標題降一級，其餘沿用原設計。 */
+.theme-modern .m-settings-drawer {
+  border-left: 1px solid var(--m-line);
+  border-radius: 0;
+  box-shadow: -28px 0 64px -44px rgba(11, 27, 43, 0.55);
+}
+.theme-modern .m-settings-drawer h1 {
+  font-size: 20px;
+  line-height: 1.25;
 }
 
 .theme-modern .m-page [role='tablist'] button {
