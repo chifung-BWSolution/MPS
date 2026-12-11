@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<title>MPS · 整合連接與憑證</title>
+<link rel="stylesheet" href="mock.css" />
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="brand-mark">M</div><div class="brand-name">行銷專案系統</div></div>
+  <nav class="topnav">
+    <span class="navitem"><svg class="i"><use href="#i-grid"/></svg>工作首頁</span>
+    <span class="navitem"><svg class="i"><use href="#i-clock"/></svg>工作匯報</span>
+    <span class="navitem"><svg class="i"><use href="#i-database"/></svg>市場項目</span>
+    <span class="navitem"><svg class="i"><use href="#i-layers"/></svg>開發項目</span>
+    <span class="navitem"><svg class="i"><use href="#i-globe"/></svg>網站系統</span>
+    <span class="navitem"><svg class="i"><use href="#i-activity"/></svg>行銷管理</span>
+    <span class="navitem"><svg class="i"><use href="#i-play"/></svg>影片製作</span>
+    <span class="navitem dim"><svg class="i"><use href="#i-users"/></svg>藝人管理</span>
+    <span class="navitem dim"><svg class="i"><use href="#i-plug"/></svg>工具中心</span>
+    <span class="navitem dim"><svg class="i"><use href="#i-key"/></svg>會計財務</span>
+    <span class="navitem on"><svg class="i"><use href="#i-settings"/></svg>系統設定</span>
+  </nav>
+  <div class="top-actions">
+    <div class="searchbox"><svg class="i"><use href="#i-search"/></svg>⌘K 搜尋</div>
+    <button class="theme-btn"><svg class="i"><use href="#i-palette"/></svg>現代</button>
+    <button class="icon-btn"><svg class="i"><use href="#i-bell"/></svg></button>
+    <button class="icon-btn"><svg class="i"><use href="#i-settings"/></svg></button>
+    <div class="avatar">陳</div>
+  </div>
+</header>
+
+<aside class="sidebar">
+  <div class="side-head">
+    <div class="task-icon" style="background:var(--teal-soft);color:var(--teal-700)"><svg class="i"><use href="#i-settings"/></svg></div>
+    <div><div class="t">系統設定</div><div class="s">設置與營運規則</div></div>
+  </div>
+  <div class="side-group">概覽</div>
+  <div class="side-item"><svg class="i"><use href="#i-grid"/></svg>設置總覽</div>
+  <div class="side-group">模組設定</div>
+  <div class="side-item"><svg class="i"><use href="#i-globe"/></svg>網站與追蹤<span class="count">2</span></div>
+  <div class="side-item"><svg class="i"><use href="#i-activity"/></svg>廣告與同步<span class="count">3</span></div>
+  <div class="side-item"><svg class="i"><use href="#i-users"/></svg>帳號與頻道<span class="count">3</span></div>
+  <div class="side-item"><svg class="i"><use href="#i-database"/></svg>業務主檔<span class="count">3</span></div>
+  <div class="side-group">營運自動化</div>
+  <div class="side-item"><svg class="i"><use href="#i-clock"/></svg>定時任務中心</div>
+  <div class="side-item"><svg class="i"><use href="#i-bell"/></svg>通知規則中心</div>
+  <div class="side-item"><svg class="i"><use href="#i-refresh"/></svg>資料同步健康</div>
+  <div class="side-group">連接與存取</div>
+  <div class="side-item on"><svg class="i"><use href="#i-plug"/></svg>整合連接與憑證</div>
+  <div class="side-item"><svg class="i"><use href="#i-shield"/></svg>權限矩陣</div>
+  <div class="side-item"><svg class="i"><use href="#i-globe"/></svg>地區與工作日</div>
+</aside>
+
+<main class="main">
+  <div class="hero">
+    <div class="hero-top">
+      <div>
+        <span class="kicker">系統設定 · 連接與存取</span>
+        <h1>整合連接與憑證<span class="hero-badge"><svg class="i" style="width:11px;height:11px"><use href="#i-alert"/></svg>2 個需要處理</span></h1>
+        <p class="desc">一個地方看清 GA4、Search Console、Google Ads、Meta、Asana、Resend 與 AI 工具的連接狀態、憑證到期、scope 與最後錯誤。</p>
+      </div>
+      <div class="pagehead-actions">
+        <button class="btn btn-ghost"><svg class="i"><use href="#i-refresh"/></svg>檢查全部</button>
+        <button class="btn btn-primary"><svg class="i"><use href="#i-plus"/></svg>新增連接</button>
+      </div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="k">已連接</div><div class="v teal">5<small>個平台</small></div><div class="f">最近檢查 09:12</div></div>
+      <div class="kpi"><div class="k">需重新授權</div><div class="v rose">1</div><div class="f">Google Ads · token 過期</div></div>
+      <div class="kpi"><div class="k">憑證即將到期</div><div class="v">1</div><div class="f">Resend API key · 14 日</div></div>
+      <div class="kpi"><div class="k">已連結帳戶</div><div class="v">18<small>個</small></div><div class="f">跨 5 個平台</div></div>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <div class="search"><svg class="i"><use href="#i-search"/></svg>搜尋平台、帳戶或品牌…</div>
+    <div class="chips">
+      <span class="chip on">全部 <span class="n">6</span></span>
+      <span class="chip">已連接 <span class="n">5</span></span>
+      <span class="chip">需授權 <span class="n">1</span></span>
+    </div>
+    <span class="spacer"></span>
+    <span class="tiny">憑證只顯示遮罩；完整 secret 不會回到前端</span>
+  </div>
+
+  <div style="display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:14px;align-items:start">
+    <div class="cards" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+      <div class="integration" style="border-color:rgba(216,63,104,.24)">
+        <div class="integration-top">
+          <div class="icon-tile google">G</div>
+          <span class="pill danger">需授權</span>
+        </div>
+        <h3>Google Ads</h3>
+        <div class="sub">4 個帳戶 · BWA / FCC / BWF / BWD</div>
+        <p class="desc">花費、點擊、轉換與 campaign 變更紀錄。Token 於今天 07:17 過期。</p>
+        <div class="integration-foot">
+          <span class="status"><svg class="i" style="width:11px;height:11px"><use href="#i-alert"/></svg>Token 過期</span>
+          <button class="btn btn-danger-soft btn-sm">重新授權</button>
+        </div>
+      </div>
+
+      <div class="integration">
+        <div class="integration-top">
+          <div class="icon-tile meta">f</div>
+          <span class="pill ok">已連接</span>
+        </div>
+        <h3>Meta Ads</h3>
+        <div class="sub">6 個 Business · 12 個廣告帳戶</div>
+        <p class="desc">Facebook / Instagram 廣告花費、轉換與 campaign 明細；最近同步 08:40。</p>
+        <div class="integration-foot">
+          <span class="status"><svg class="i" style="width:11px;height:11px"><use href="#i-check"/></svg>最後同步 08:40</span>
+          <button class="btn btn-ghost btn-sm">管理</button>
+        </div>
+      </div>
+
+      <div class="integration">
+        <div class="integration-top">
+          <div class="icon-tile ga4">A</div>
+          <span class="pill ok">已連接</span>
+        </div>
+        <h3>Google Analytics 4</h3>
+        <div class="sub">8 個 Property · 5 個品牌</div>
+        <p class="desc">Users、Sessions、Pageviews 與渠道；最近同步 08:00。</p>
+        <div class="integration-foot">
+          <span class="status"><svg class="i" style="width:11px;height:11px"><use href="#i-check"/></svg>最後同步 08:00</span>
+          <button class="btn btn-ghost btn-sm">管理</button>
+        </div>
+      </div>
+
+      <div class="integration">
+        <div class="integration-top">
+          <div class="icon-tile gsc">S</div>
+          <span class="pill ok">已連接</span>
+        </div>
+        <h3>Search Console</h3>
+        <div class="sub">5 個網站資源</div>
+        <p class="desc">曝光、點擊、平均排名與 query 明細；最近同步 08:15。</p>
+        <div class="integration-foot">
+          <span class="status"><svg class="i" style="width:11px;height:11px"><use href="#i-check"/></svg>最後同步 08:15</span>
+          <button class="btn btn-ghost btn-sm">管理</button>
+        </div>
+      </div>
+
+      <div class="integration">
+        <div class="integration-top">
+          <div class="icon-tile asana">A</div>
+          <span class="pill ok">已連接</span>
+        </div>
+        <h3>Asana</h3>
+        <div class="sub">3 個 workspace · Pitching 同步</div>
+        <p class="desc">Pitching 任務、附件與完成狀態；最近同步 09:15。</p>
+        <div class="integration-foot">
+          <span class="status"><svg class="i" style="width:11px;height:11px"><use href="#i-check"/></svg>最後同步 09:15</span>
+          <button class="btn btn-ghost btn-sm">管理</button>
+        </div>
+      </div>
+
+      <div class="integration">
+        <div class="integration-top">
+          <div class="icon-tile resend">R</div>
+          <span class="pill warn">即將到期</span>
+        </div>
+        <h3>Resend</h3>
+        <div class="sub">系統寄件 · 4 個寄件網域</div>
+        <p class="desc">所有系統電郵與通知；API key 將於 14 日後到期。</p>
+        <div class="integration-foot">
+          <span class="status"><svg class="i" style="width:11px;height:11px"><use href="#i-alert"/></svg>Key 14 日後到期</span>
+          <button class="btn btn-ghost btn-sm">更新 Key</button>
+        </div>
+      </div>
+
+    </div>
+
+    <aside class="panel" style="position:sticky;top:66px">
+      <div class="panel-head">
+        <div class="panel-title"><svg class="i"><use href="#i-plug"/></svg>Google Ads</div>
+        <span class="pill danger">需授權</span>
+      </div>
+      <div style="padding:12px 14px">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px">
+          <div class="metric"><div class="k">Token 到期</div><div class="v" style="font-size:11px;color:var(--rose)">今天 07:17</div><div class="s">已過期</div></div>
+          <div class="metric"><div class="k">已連結帳戶</div><div class="v">4 個</div><div class="s">1 個需授權</div></div>
+          <div class="metric"><div class="k">最後成功</div><div class="v" style="font-size:11px">昨天 07:15</div><div class="s">2m 14s</div></div>
+          <div class="metric"><div class="k">最後檢查</div><div class="v" style="font-size:11px">今天 09:12</div><div class="s">自動</div></div>
+        </div>
+
+        <div class="form-note" style="margin-top:10px;border-color:rgba(216,63,104,.18);background:var(--rose-soft);color:#9d3d5c">
+          最後錯誤：<b>invalid_grant</b><br/>Token has been expired or revoked.
+        </div>
+
+        <div style="margin-top:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
+            <span class="label" style="margin:0">已連結帳戶</span><span class="tag">4 個</span>
+          </div>
+          <div class="run-row" style="padding:6px 0"><span class="run-dot ok"></span><span class="run-time">BWA</span><span class="run-msg">12 個 campaign</span><span class="pill ok">正常</span></div>
+          <div class="run-row" style="padding:6px 0"><span class="run-dot ok"></span><span class="run-time">FCC</span><span class="run-msg">8 個 campaign</span><span class="pill ok">正常</span></div>
+          <div class="run-row" style="padding:6px 0"><span class="run-dot fail"></span><span class="run-time">BWF</span><span class="run-msg">Token 過期</span><span class="pill danger">需授權</span></div>
+          <div class="run-row" style="padding:6px 0;border-bottom:0"><span class="run-dot ok"></span><span class="run-time">BWD</span><span class="run-msg">5 個 campaign</span><span class="pill ok">正常</span></div>
+        </div>
+
+        <div style="margin-top:10px">
+          <span class="label">憑證</span>
+          <div class="input mono" style="margin-bottom:4px;font-size:9.5px">Client ID · 8123…googleusercontent.com</div>
+          <div class="input mono" style="margin-bottom:4px;font-size:9.5px">Secret · ••••••••••••••••</div>
+          <div class="input mono" style="font-size:9.5px">Redirect · /settings/connections/callback</div>
+        </div>
+      </div>
+      <div class="panel-foot" style="display:flex;gap:7px">
+        <button class="btn btn-ghost btn-sm"><svg class="i"><use href="#i-refresh"/></svg>測試連線</button>
+        <button class="btn btn-primary btn-sm" style="flex:1"><svg class="i"><use href="#i-refresh"/></svg>重新授權</button>
+      </div>
+    </aside>
+  </div>
+  <div class="caption">MPS · 系統設定擴充設計稿 04 / 整合連接與憑證</div>
+</main>
+<script src="icons.js"></script>
+</body>
+</html>

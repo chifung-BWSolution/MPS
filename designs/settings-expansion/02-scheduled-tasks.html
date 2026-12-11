@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<title>MPS · 定時任務中心</title>
+<link rel="stylesheet" href="mock.css" />
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="brand-mark">M</div><div class="brand-name">行銷專案系統</div></div>
+  <nav class="topnav">
+    <span class="navitem"><svg class="i"><use href="#i-grid"/></svg>工作首頁</span>
+    <span class="navitem"><svg class="i"><use href="#i-clock"/></svg>工作匯報</span>
+    <span class="navitem"><svg class="i"><use href="#i-database"/></svg>市場項目</span>
+    <span class="navitem"><svg class="i"><use href="#i-layers"/></svg>開發項目</span>
+    <span class="navitem"><svg class="i"><use href="#i-globe"/></svg>網站系統</span>
+    <span class="navitem"><svg class="i"><use href="#i-activity"/></svg>行銷管理</span>
+    <span class="navitem"><svg class="i"><use href="#i-play"/></svg>影片製作</span>
+    <span class="navitem dim"><svg class="i"><use href="#i-users"/></svg>藝人管理</span>
+    <span class="navitem dim"><svg class="i"><use href="#i-plug"/></svg>工具中心</span>
+    <span class="navitem dim"><svg class="i"><use href="#i-key"/></svg>會計財務</span>
+    <span class="navitem on"><svg class="i"><use href="#i-settings"/></svg>系統設定</span>
+  </nav>
+  <div class="top-actions">
+    <div class="searchbox"><svg class="i"><use href="#i-search"/></svg>⌘K 搜尋</div>
+    <button class="theme-btn"><svg class="i"><use href="#i-palette"/></svg>現代</button>
+    <button class="icon-btn"><svg class="i"><use href="#i-bell"/></svg></button>
+    <button class="icon-btn"><svg class="i"><use href="#i-settings"/></svg></button>
+    <div class="avatar">陳</div>
+  </div>
+</header>
+
+<aside class="sidebar">
+  <div class="side-head">
+    <div class="task-icon" style="background:var(--teal-soft);color:var(--teal-700)"><svg class="i"><use href="#i-settings"/></svg></div>
+    <div><div class="t">系統設定</div><div class="s">設置與營運規則</div></div>
+  </div>
+  <div class="side-group">概覽</div>
+  <div class="side-item"><svg class="i"><use href="#i-grid"/></svg>設置總覽</div>
+  <div class="side-group">模組設定</div>
+  <div class="side-item"><svg class="i"><use href="#i-globe"/></svg>網站與追蹤<span class="count">2</span></div>
+  <div class="side-item"><svg class="i"><use href="#i-activity"/></svg>廣告與同步<span class="count">3</span></div>
+  <div class="side-item"><svg class="i"><use href="#i-users"/></svg>帳號與頻道<span class="count">3</span></div>
+  <div class="side-item"><svg class="i"><use href="#i-database"/></svg>業務主檔<span class="count">3</span></div>
+  <div class="side-group">營運自動化</div>
+  <div class="side-item on"><svg class="i"><use href="#i-clock"/></svg>定時任務中心</div>
+  <div class="side-item"><svg class="i"><use href="#i-bell"/></svg>通知規則中心</div>
+  <div class="side-item"><svg class="i"><use href="#i-refresh"/></svg>資料同步健康</div>
+  <div class="side-group">連接與存取</div>
+  <div class="side-item"><svg class="i"><use href="#i-plug"/></svg>整合連接與憑證</div>
+  <div class="side-item"><svg class="i"><use href="#i-shield"/></svg>權限矩陣</div>
+  <div class="side-item"><svg class="i"><use href="#i-globe"/></svg>地區與工作日</div>
+  <div class="side-group">系統治理</div>
+  <div class="side-item"><svg class="i"><use href="#i-key"/></svg>用戶與角色</div>
+  <div class="side-item"><svg class="i"><use href="#i-database"/></svg>公司與品牌</div>
+</aside>
+
+<main class="main">
+  <div class="hero">
+    <div class="hero-top">
+      <div>
+        <span class="kicker">系統設定 · 營運自動化</span>
+        <h1>定時任務中心<span class="hero-badge"><svg class="i" style="width:11px;height:11px"><use href="#i-check"/></svg>1 個任務需注意</span></h1>
+        <p class="desc">所有 pg_cron／Edge Function 排程集中在這裡：開關、執行、耗時、失敗原因與重跑。日常同步不再只看各報表頁的「Refresh」。</p>
+      </div>
+      <div class="pagehead-actions">
+        <button class="btn btn-ghost"><svg class="i"><use href="#i-refresh"/></svg>重新整理</button>
+        <button class="btn btn-primary"><svg class="i"><use href="#i-plus"/></svg>新增任務</button>
+      </div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="k">啟用中</div><div class="v teal">8<small>/ 9</small></div><div class="f">1 個已停用</div></div>
+      <div class="kpi"><div class="k">最近 24 小時</div><div class="v">14<small>次</small></div><div class="f">成功 13 · 失敗 1</div></div>
+      <div class="kpi"><div class="k">失敗任務</div><div class="v rose">1<small>個</small></div><div class="f">Google Ads 增量</div></div>
+      <div class="kpi"><div class="k">下次執行</div><div class="v">09:00</div><div class="f">Asana Pitching 同步</div></div>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <div class="search"><svg class="i"><use href="#i-search"/></svg>搜尋任務、Edge Function 或說明…</div>
+    <div class="chips">
+      <span class="chip on">全部 <span class="n">9</span></span>
+      <span class="chip">啟用 <span class="n">8</span></span>
+      <span class="chip">停用 <span class="n">1</span></span>
+      <span class="chip">失敗 <span class="n">1</span></span>
+    </div>
+    <span class="spacer"></span>
+    <span class="tiny">時區：Asia/Hong_Kong</span>
+  </div>
+
+  <div class="split">
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title"><svg class="i"><use href="#i-clock"/></svg>任務</div>
+        <span class="tag">9 個</span>
+      </div>
+      <div class="task-list">
+        <div class="task-card on">
+          <div class="task-top">
+            <div class="task-icon"><svg class="i"><use href="#i-activity"/></svg></div>
+            <div style="min-width:0;flex:1">
+              <div class="task-name">Google Ads 每日增量</div>
+              <div class="task-sched">每日 07:15 · Asia/Hong_Kong</div>
+            </div>
+            <span class="pill danger">失敗</span>
+          </div>
+          <div class="task-meta"><span class="tiny">今天 07:15 · 2m 14s</span><span class="tiny" style="color:var(--rose)">1 次失敗</span></div>
+        </div>
+
+        <div class="task-card">
+          <div class="task-top">
+            <div class="task-icon"><svg class="i"><use href="#i-activity"/></svg></div>
+            <div style="min-width:0;flex:1">
+              <div class="task-name">Facebook Ads 每日增量</div>
+              <div class="task-sched">每日 07:30 · Asia/Hong_Kong</div>
+            </div>
+            <span class="pill ok">成功</span>
+          </div>
+          <div class="task-meta"><span class="tiny">今天 07:30 · 1m 48s</span><span class="tiny">下次 明 07:30</span></div>
+        </div>
+
+        <div class="task-card">
+          <div class="task-top">
+            <div class="task-icon"><svg class="i"><use href="#i-activity"/></svg></div>
+            <div style="min-width:0;flex:1">
+              <div class="task-name">GA4 每日增量</div>
+              <div class="task-sched">每日 08:00 · Asia/Hong_Kong</div>
+            </div>
+            <span class="pill ok">成功</span>
+          </div>
+          <div class="task-meta"><span class="tiny">今天 08:00 · 54s</span><span class="tiny">下次 明 08:00</span></div>
+        </div>
+
+        <div class="task-card">
+          <div class="task-top">
+            <div class="task-icon"><svg class="i"><use href="#i-globe"/></svg></div>
+            <div style="min-width:0;flex:1">
+              <div class="task-name">Search Console 每日增量</div>
+              <div class="task-sched">每日 08:15 · Asia/Hong_Kong</div>
+            </div>
+            <span class="pill ok">成功</span>
+          </div>
+          <div class="task-meta"><span class="tiny">今天 08:15 · 1m 02s</span><span class="tiny">下次 明 08:15</span></div>
+        </div>
+
+        <div class="task-card">
+          <div class="task-top">
+            <div class="task-icon"><svg class="i"><use href="#i-users"/></svg></div>
+            <div style="min-width:0;flex:1">
+              <div class="task-name">OTC2 員工同步</div>
+              <div class="task-sched">每日 06:00 · Asia/Hong_Kong</div>
+            </div>
+            <span class="pill ok">成功</span>
+          </div>
+          <div class="task-meta"><span class="tiny">今天 06:00 · 38s</span><span class="tiny">下次 明 06:00</span></div>
+        </div>
+
+        <div class="task-card">
+          <div class="task-top">
+            <div class="task-icon"><svg class="i"><use href="#i-refresh"/></svg></div>
+            <div style="min-width:0;flex:1">
+              <div class="task-name">Asana Pitching 同步</div>
+              <div class="task-sched">每 15 分鐘 · Asia/Hong_Kong</div>
+            </div>
+            <span class="pill ok">成功</span>
+          </div>
+          <div class="task-meta"><span class="tiny">今天 09:15 · 12s</span><span class="tiny">下次 09:30</span></div>
+        </div>
+
+      </div>
+      <div class="panel-foot" style="display:flex;align-items:center;justify-content:space-between">
+        <span class="tiny">顯示 6 / 9 個任務</span>
+        <button class="btn btn-ghost btn-sm">查看全部</button>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
+      <div class="panel">
+        <div class="detail-head">
+          <div class="detail-title">
+            <h2>Google Ads 每日增量</h2>
+            <span class="pill danger">失敗</span>
+            <span class="tag">pg_cron</span>
+          </div>
+          <p class="detail-desc">每天把 Google Ads 最近 7 日花費、點擊與轉換寫入報表表；失敗會影響「Google Ads」與「廣告成本趨勢」。</p>
+          <div class="detail-grid">
+            <div class="metric">
+              <div class="k"><svg class="i"><use href="#i-clock"/></svg>排程</div>
+              <div class="v">每日 07:15</div>
+              <div class="s">Asia/Hong_Kong · 0 15 7 * * *</div>
+            </div>
+            <div class="metric">
+              <div class="k"><svg class="i"><use href="#i-activity"/></svg>上次執行</div>
+              <div class="v" style="color:var(--rose)">今天 07:15</div>
+              <div class="s">失敗 · 2m 14s</div>
+            </div>
+            <div class="metric">
+              <div class="k"><svg class="i"><use href="#i-refresh"/></svg>下次執行</div>
+              <div class="v">明天 07:15</div>
+              <div class="s">已啟用</div>
+            </div>
+          </div>
+        </div>
+        <div class="panel-foot" style="display:flex;align-items:center;gap:8px">
+          <button class="btn btn-primary btn-sm"><svg class="i"><use href="#i-play"/></svg>立即執行</button>
+          <button class="btn btn-ghost btn-sm"><svg class="i"><use href="#i-pause"/></svg>停用任務</button>
+          <button class="btn btn-ghost btn-sm"><svg class="i"><use href="#i-external"/></svg>查看 Edge Function</button>
+          <span class="spacer" style="flex:1"></span>
+          <span class="tiny">最後修改：陳大文 · 2026-12-10 18:22</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div class="panel-title"><svg class="i"><use href="#i-alert"/></svg>最近一次錯誤</div>
+          <span class="tag">今天 07:17</span>
+        </div>
+        <div class="panel-body" style="padding:12px 14px">
+          <div style="border:1px solid rgba(216,63,104,.18);background:var(--rose-soft);border-radius:8px;padding:10px 11px;font-size:11px;line-height:1.6;color:#9d3d5c">
+            <b>Google Ads API quota exceeded</b><br/>
+            帳戶 <span class="mono">BWA-GoogleAds</span> 今日查詢次數已達上限；其餘 3 個帳戶已成功寫入。
+            建議把排程改到 08:15，或把帳戶分批。
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div class="panel-title"><svg class="i"><use href="#i-activity"/></svg>執行紀錄</div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="tiny">最新在前</span>
+            <button class="btn btn-ghost btn-sm">全部</button>
+          </div>
+        </div>
+        <div>
+          <div class="run-row"><span class="run-dot fail"></span><span class="run-time">今天 07:15</span><span class="run-msg">quota exceeded · BWA-GoogleAds</span><span class="run-dur">2m 14s</span><span class="pill danger">失敗</span></div>
+          <div class="run-row"><span class="run-dot ok"></span><span class="run-time">昨天 07:15</span><span class="run-msg">4 個帳戶 · 12,480 行</span><span class="run-dur">1m 58s</span><span class="pill ok">成功</span></div>
+          <div class="run-row"><span class="run-dot ok"></span><span class="run-time">12-09 07:15</span><span class="run-msg">4 個帳戶 · 11,920 行</span><span class="run-dur">2m 02s</span><span class="pill ok">成功</span></div>
+          <div class="run-row"><span class="run-dot ok"></span><span class="run-time">12-08 07:15</span><span class="run-msg">手動重跑 · 4 個帳戶</span><span class="run-dur">2m 21s</span><span class="pill ok">成功</span></div>
+          <div class="run-row"><span class="run-dot ok"></span><span class="run-time">12-07 07:15</span><span class="run-msg">4 個帳戶 · 11,104 行</span><span class="run-dur">1m 49s</span><span class="pill ok">成功</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="caption">MPS · 系統設定擴充設計稿 02 / 定時任務中心</div>
+</main>
+<script src="icons.js"></script>
+</body>
+</html>
