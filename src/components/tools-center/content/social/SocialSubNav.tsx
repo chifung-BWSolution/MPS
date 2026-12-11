@@ -1,28 +1,18 @@
-import {
-  CalendarDays,
-  Images,
-  LayoutDashboard,
-  Radar,
-  Settings2,
-  Users,
-  Waypoints,
-} from 'lucide-react';
+import { Images, LayoutDashboard, Settings2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { ContentShellPage } from '@/lib/contentShell.ts';
 import type { WorkbenchCounts } from '@/lib/contentWorkbench.ts';
 import { useContentWorkbench } from '@/hooks/useContentWorkbench';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
-export type ContentOpsNavPage = 'calendar' | 'radar' | 'library' | 'sites' | 'social' | 'groups';
-
-const ITEMS: { page: ContentOpsNavPage; label: string; icon: typeof LayoutDashboard }[] = [
-  { page: 'calendar', label: '內容排期', icon: CalendarDays },
-  { page: 'radar', label: '內容熱點', icon: Radar },
-  { page: 'library', label: '素材庫', icon: Images },
-  { page: 'sites', label: '官網站點', icon: Waypoints },
-  { page: 'social', label: '社媒賬號', icon: LayoutDashboard },
-  { page: 'groups', label: '賬號分組', icon: Users },
-];
+/**
+ * 工作台改版（計畫書 §二）：頂部只留三個入口。
+ *   `工作台`（預設首頁）· `素材庫`（含「熱點」分頁）· `⚙️ 設定`（按權限隱藏，僅主管）
+ *
+ * 官網站點／社媒賬號／賬號分組／自動營運開關全部收進「設定」，
+ * 前線營運人員不會在工作台誤觸賬號綁定或暫停自動排程。
+ */
+export type ContentOpsNavPage = 'workspace' | 'library' | 'settings';
 
 export interface SocialTodoBreakdown {
   /** 待審核（社媒批次＋網站文章） */
@@ -49,6 +39,8 @@ export interface SocialSubNavProps {
   /** 逾期未審主文包數（tooltip 顯示） */
   overdueCount?: number;
   accountAlert: boolean;
+  /** 「⚙️ 設定」是否可見（僅主管／管理員） */
+  canManage: boolean;
   onNavigate: (page: ContentOpsNavPage) => void;
 }
 
@@ -84,29 +76,34 @@ function resolveFromProps(props: SocialSubNavProps): ResolvedTodo | null {
   };
 }
 
-function navActive(item: ContentOpsNavPage, page: ContentShellPage, tab: string | null | undefined): boolean {
-  if (item === 'sites') return page === 'accounts' && tab !== 'social';
-  if (item === 'social') return page === 'accounts' && tab === 'social';
-  if (item === 'calendar') return page === 'calendar' || page === 'today';
-  return item === page;
+function navActive(item: ContentOpsNavPage, page: ContentShellPage): boolean {
+  if (item === 'workspace') return page === 'calendar' || page === 'today';
+  if (item === 'library') return page === 'library' || page === 'radar';
+  return page === 'admin' || page === 'accounts' || page === 'groups';
 }
 
 function NavShell({
   page,
-  tab,
   todo,
   accountAlert,
+  canManage,
   onNavigate,
 }: {
   page: ContentShellPage;
-  tab?: string | null;
   todo: ResolvedTodo;
   accountAlert: boolean;
+  canManage: boolean;
   onNavigate: (page: ContentOpsNavPage) => void;
 }) {
   const tooltipText = `待審 ${todo.breakdown.review} · 待我發佈 ${todo.breakdown.publish} · 異常 ${todo.breakdown.issue}${
     todo.overdue > 0 ? ` · 逾期 48h ${todo.overdue}` : ''
   }`;
+
+  const items: { page: ContentOpsNavPage; label: string; icon: typeof LayoutDashboard; show: boolean }[] = [
+    { page: 'workspace', label: '工作台', icon: LayoutDashboard, show: true },
+    { page: 'library', label: '素材庫', icon: Images, show: true },
+    { page: 'settings', label: '設定', icon: Settings2, show: canManage },
+  ];
 
   return (
     <nav
@@ -114,12 +111,13 @@ function NavShell({
       className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-1 shadow-card"
     >
       <TooltipProvider delayDuration={200}>
-        {ITEMS.map((item) => {
-          const active = navActive(item.page, page, tab);
-          const Icon = item.icon;
-          const badge =
-            item.page === 'calendar' ? (
-              todo.total > 0 ? (
+        {items
+          .filter((item) => item.show)
+          .map((item) => {
+            const active = navActive(item.page, page);
+            const Icon = item.icon;
+            const badge =
+              item.page === 'workspace' && todo.total > 0 ? (
                 <span
                   className={cn(
                     'rounded px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums',
@@ -128,50 +126,49 @@ function NavShell({
                 >
                   {todo.total > 99 ? '99+' : todo.total}
                 </span>
-              ) : null
-            ) : null;
+              ) : null;
 
-          return (
-            <Tooltip key={item.page}>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={() => onNavigate(item.page)}
-                  aria-current={active ? 'page' : undefined}
-                  className={cn(
-                    'relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12.5px] font-semibold transition-colors',
-                    active
-                      ? 'bg-[#0d1a2d] text-white'
-                      : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
-                  )}
-                >
-                  <Icon
-                    size={13}
-                    strokeWidth={2}
-                    className={active ? 'text-teal-300' : 'text-slate-400'}
-                  />
-                  {item.label}
-                  {badge}
-                  {item.page === 'social' && accountAlert && (
-                    <span
-                      className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-500"
-                      aria-label="有賬號需要處理"
+            return (
+              <Tooltip key={item.page}>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(item.page)}
+                    aria-current={active ? 'page' : undefined}
+                    className={cn(
+                      'relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12.5px] font-semibold transition-colors',
+                      active
+                        ? 'bg-[#0d1a2d] text-white'
+                        : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
+                    )}
+                  >
+                    <Icon
+                      size={13}
+                      strokeWidth={2}
+                      className={active ? 'text-teal-300' : 'text-slate-400'}
                     />
-                  )}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="text-[11px]">
-                {item.page === 'calendar'
-                  ? tooltipText
-                  : item.page === 'social' || item.page === 'sites'
-                    ? accountAlert
-                      ? '有社媒授權或網站連線需要處理'
-                      : '所有賬號連線正常'
-                    : item.label}
-              </TooltipContent>
-            </Tooltip>
-          );
-        })}
+                    {item.label}
+                    {badge}
+                    {item.page === 'workspace' && accountAlert && (
+                      <span
+                        className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-500"
+                        aria-label="有賬號需要處理"
+                      />
+                    )}
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="text-[11px]">
+                  {item.page === 'workspace'
+                    ? tooltipText
+                    : item.page === 'settings'
+                      ? accountAlert
+                        ? '有社媒授權或網站連線需要處理'
+                        : '官網站點、社媒賬號、賬號分組與自動營運'
+                      : '素材庫與內容熱點'}
+                </TooltipContent>
+              </Tooltip>
+            );
+          })}
       </TooltipProvider>
     </nav>
   );
@@ -192,24 +189,24 @@ function SelfFetchedNav(props: SocialSubNavProps) {
   return (
     <NavShell
       page={props.page}
-      tab={props.tab}
       todo={todo}
       accountAlert={props.accountAlert}
+      canManage={props.canManage}
       onNavigate={props.onNavigate}
     />
   );
 }
 
-/** 社媒自動化營運的六格菜單。審核室與管理設定不佔這一列。 */
+/** 社媒自動化營運的三格菜單。審核室與管理設定不佔這一列。 */
 export function SocialSubNav(props: SocialSubNavProps) {
   const resolved = resolveFromProps(props);
   if (resolved) {
     return (
       <NavShell
         page={props.page}
-        tab={props.tab}
         todo={resolved}
         accountAlert={props.accountAlert}
+        canManage={props.canManage}
         onNavigate={props.onNavigate}
       />
     );
@@ -220,36 +217,16 @@ export function SocialSubNav(props: SocialSubNavProps) {
     return (
       <NavShell
         page={props.page}
-        tab={props.tab}
         todo={{
           breakdown: props.todoBreakdown,
           total: props.todoCount ?? review + publish + issue,
           overdue: props.overdueCount ?? 0,
         }}
         accountAlert={props.accountAlert}
+        canManage={props.canManage}
         onNavigate={props.onNavigate}
       />
     );
   }
   return <SelfFetchedNav {...props} />;
-}
-
-export function AdminSettingsButton({ active, onClick }: { active: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-current={active ? 'page' : undefined}
-      title="管理設定"
-      className={cn(
-        'inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] font-semibold shadow-card',
-        active
-          ? 'border-[#0d1a2d] bg-[#0d1a2d] text-white'
-          : 'border-[rgba(13,26,45,0.08)] bg-white text-[#0d1a2d] hover:bg-slate-50',
-      )}
-    >
-      <Settings2 size={14} className={active ? 'text-teal-300' : 'text-slate-500'} />
-      管理設定
-    </button>
-  );
 }

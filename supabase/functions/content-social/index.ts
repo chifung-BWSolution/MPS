@@ -5555,6 +5555,7 @@ const WORKBENCH_ISSUE_SCAN_LIMIT = 1_000;
 
 const REVIEW_ARTICLE_STATUSES: readonly string[] = ["pending_review", "changes_requested"];
 const PUBLISH_ARTICLE_STATUSES: readonly string[] = ["approved", "scheduled", "publishing"];
+const PUBLISHED_ARTICLE_STATUSES: readonly string[] = ["published", "manual_done", "draft_published"];
 const FAILED_ARTICLE_STATUSES: readonly string[] = ["publish_failed", "verify_failed"];
 /** 不可被審核／派發／改期的分流包狀態 */
 const LOCKED_DISTRIBUTION_STATUSES: readonly string[] = ["published", "publishing", "cancelled"];
@@ -5699,7 +5700,7 @@ async function signedUrlsForAssets(
   return { urls, assets };
 }
 
-/** 工作台計數：4 個 head count 全站全量（不受分頁／篩選影響）。 */
+/** 工作台計數：全站全量 head count（不受分頁／篩選影響）。 */
 async function countWorkbench(db: Db): Promise<{
   counts: WorkbenchCounts;
   failedArticleIds: string[];
@@ -5708,23 +5709,25 @@ async function countWorkbench(db: Db): Promise<{
   const baseArticles = () =>
     db.from("content_articles").select("id", { count: "exact", head: true }).is("deleted_at", null);
 
-  const [reviewCount, publishCount, overdueCount, failureRows, failedPostRows] = await Promise.all([
-    baseArticles().in("status", [...REVIEW_ARTICLE_STATUSES]),
-    baseArticles().in("status", [...PUBLISH_ARTICLE_STATUSES]),
-    baseArticles().in("status", [...REVIEW_ARTICLE_STATUSES]).lt("created_at", cutoff48h),
-    db
-      .from("content_articles")
-      .select("id")
-      .is("deleted_at", null)
-      .in("status", [...FAILED_ARTICLE_STATUSES])
-      .limit(WORKBENCH_ISSUE_SCAN_LIMIT),
-    db
-      .from("content_social_posts")
-      .select("article_id")
-      .eq("status", "failed")
-      .not("article_id", "is", null)
-      .limit(WORKBENCH_ISSUE_SCAN_LIMIT),
-  ]);
+  const [reviewCount, publishCount, publishedCount, overdueCount, failureRows, failedPostRows] =
+    await Promise.all([
+      baseArticles().in("status", [...REVIEW_ARTICLE_STATUSES]),
+      baseArticles().in("status", [...PUBLISH_ARTICLE_STATUSES]),
+      baseArticles().in("status", [...PUBLISHED_ARTICLE_STATUSES]),
+      baseArticles().in("status", [...REVIEW_ARTICLE_STATUSES]).lt("created_at", cutoff48h),
+      db
+        .from("content_articles")
+        .select("id")
+        .is("deleted_at", null)
+        .in("status", [...FAILED_ARTICLE_STATUSES])
+        .limit(WORKBENCH_ISSUE_SCAN_LIMIT),
+      db
+        .from("content_social_posts")
+        .select("article_id")
+        .eq("status", "failed")
+        .not("article_id", "is", null)
+        .limit(WORKBENCH_ISSUE_SCAN_LIMIT),
+    ]);
 
   const failedIds = new Set<string>();
   for (const row of (failureRows.data ?? []) as { id: string }[]) failedIds.add(row.id);
@@ -5736,6 +5739,7 @@ async function countWorkbench(db: Db): Promise<{
     counts: {
       review: reviewCount.count ?? 0,
       publish: publishCount.count ?? 0,
+      published: publishedCount.count ?? 0,
       issues: failedIds.size,
       overdue48h: overdueCount.count ?? 0,
     },
@@ -5780,7 +5784,9 @@ async function handleWorkbenchList(
   // ---------- 篩選條件 ----------
   const tabRaw = asTrimmedString(body.tab) ?? "all";
   const tab: WorkbenchTab =
-    tabRaw === "review" || tabRaw === "publish" || tabRaw === "issues" ? tabRaw : "all";
+    tabRaw === "review" || tabRaw === "publish" || tabRaw === "published" || tabRaw === "issues"
+      ? tabRaw
+      : "all";
   const siteIdRaw = asTrimmedString(body.site_id);
   const siteId = siteIdRaw && siteIdRaw !== "all" ? siteIdRaw : null;
   const primaryTagRaw = asTrimmedString(body.primary_tag);
@@ -5853,7 +5859,9 @@ async function handleWorkbenchList(
     ? REVIEW_ARTICLE_STATUSES
     : tab === "publish"
       ? PUBLISH_ARTICLE_STATUSES
-      : null;
+      : tab === "published"
+        ? PUBLISHED_ARTICLE_STATUSES
+        : null;
   if (tabStatuses) query = query.in("status", [...tabStatuses]);
   if (tab === "issues") {
     // 異常 = 主文發佈／驗證失敗 ＋ 有 failed 分流包的主文（同一主文只算一次）

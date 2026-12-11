@@ -24,12 +24,21 @@ export type ContentShellPage =
   | 'review'
   | 'admin';
 
+/**
+ * 日曆頁的四個視圖（工作台改版 §三）：
+ *   - `list`     清單（預設，主文卡片一條一條看）
+ *   - `calendar` 週日曆（拖拉改期）
+ *   - `plan`     站點排程表（週日曆容器內的子視圖，深連結仍可直達）
+ *   - `logs`     發佈紀錄（「已發佈」頁籤的附屬入口）
+ */
+export type ContentShellView = 'list' | 'calendar' | 'plan' | 'logs';
+
 export interface ContentShellRoute {
   page: ContentShellPage;
   id: string | null;
   focus: ContentListFocus | null;
   tab: string | null;
-  view: 'list' | 'board' | null;
+  view: ContentShellView | null;
   source: 'seo' | 'social' | null;
   action: 'new' | null;
   type: 'social' | 'article' | null;
@@ -87,6 +96,33 @@ function withFocus(
   return { ...route, focus: isContentListFocus(focus) ? focus : null };
 }
 
+/**
+ * 工作台改版後只有 3 個頂部入口（計畫書 §二）：
+ *   `工作台`（calendar）· `素材庫`（library，含「熱點」分頁）· `⚙️ 設定`（admin，僅主管）
+ *
+ * 舊的 `radar` / `accounts` / `groups` 一律翻譯成上列三頁之一，
+ * 這樣日報、書籤與畫面裡的舊連結都還會落到正確位置。
+ */
+export function normalizeContentShellRoute(route: ContentShellRoute): ContentShellRoute {
+  const withView = (view: ContentShellView | null): ContentShellRoute => ({ ...route, view });
+  switch (route.page) {
+    case 'today':
+      return { ...route, page: 'calendar', tab: route.tab || 'review' };
+    case 'radar':
+      return { ...route, page: 'library', tab: route.tab || 'hotspot' };
+    case 'groups':
+      return { ...route, page: 'admin', tab: 'groups' };
+    case 'accounts':
+      return { ...route, page: 'admin', tab: route.tab === 'social' ? 'social' : 'sites' };
+    case 'calendar':
+      return withView(
+        route.view ?? (route.tab === 'plan' ? 'plan' : route.tab === 'logs' ? 'logs' : 'list'),
+      );
+    default:
+      return route;
+  }
+}
+
 /** 舊 zone + page（以及畫面裡仍呼叫的舊 navigate）→ 新工作台 */
 export function legacyCallToShell(
   zone: ContentZone,
@@ -98,7 +134,7 @@ export function legacyCallToShell(
   const focusValue = isContentListFocus(focus) ? focus : null;
 
   if (page === 'keywords') {
-    return { ...blank('today'), id: idValue, redirect: 'seo-radar' };
+    return { ...blank('calendar'), id: idValue, redirect: 'seo-radar' };
   }
 
   if (zone === 'social') {
@@ -106,18 +142,20 @@ export function legacyCallToShell(
       case 'overview':
         return { ...blank('calendar'), tab: 'review' };
       case 'radar':
-        return blank('radar');
+        // 熱點併進素材庫的第二個分頁（計畫書 §二、§5.1）
+        return { ...blank('library'), tab: 'hotspot' };
       case 'queue':
-        return { ...blank('calendar'), tab: 'all', view: 'board' };
+        return { ...blank('calendar'), tab: 'all' };
       case 'studio':
         return { ...blank('studio'), type: 'social', id: idValue };
       case 'calendar':
-        return { ...blank('calendar'), tab: 'week' };
+        return { ...blank('calendar'), tab: 'review', view: 'calendar' };
       case 'library':
-        return blank('library');
+        return { ...blank('library'), tab: 'library' };
       case 'accounts':
-        if (idValue === 'accounts') return { ...blank('accounts'), tab: 'social' };
-        return blank('groups');
+        return idValue === 'accounts'
+          ? { ...blank('admin'), tab: 'social' }
+          : { ...blank('admin'), tab: 'groups' };
       case 'usage':
         return { ...blank('admin'), tab: 'usage' };
       case 'settings':
@@ -129,12 +167,12 @@ export function legacyCallToShell(
 
   switch (page) {
     case 'sites':
-      return { ...blank('accounts'), tab: 'sites', id: idValue, focus: focusValue };
+      return normalizeContentShellRoute({ ...blank('admin'), tab: 'sites', id: idValue, focus: focusValue });
     case 'site':
-      if (!idValue) return { ...blank('accounts'), tab: 'sites', action: 'new' };
-      return { ...blank('accounts'), tab: 'sites', id: idValue };
+      if (!idValue) return { ...blank('admin'), tab: 'sites', action: 'new' };
+      return { ...blank('admin'), tab: 'sites', id: idValue };
     case 'plan':
-      return { ...blank('calendar'), tab: 'plan', id: idValue, focus: focusValue };
+      return { ...blank('calendar'), tab: 'publish', view: 'plan', id: idValue, focus: focusValue };
     case 'articles': {
       const tab = focusValue === 'pending' ? 'review' : focusValue === 'failed' ? 'issues' : 'all';
       return { ...blank('calendar'), tab, source: 'seo', id: idValue, focus: focusValue };
@@ -142,7 +180,7 @@ export function legacyCallToShell(
     case 'studio':
       return { ...blank('studio'), type: 'article', id: idValue };
     case 'publish':
-      return { ...blank('calendar'), tab: 'publish' };
+      return { ...blank('calendar'), tab: 'published', view: 'logs' };
     case 'digest':
       return { ...blank('admin'), tab: 'digest' };
     case 'usage':
@@ -190,25 +228,24 @@ export function parseContentShell(hash: string): ContentShellRoute {
   }
 
   const requested: ContentShellPage = isContentShellPage(pageParam) ? pageParam : 'calendar';
-  const page: ContentShellPage = requested === 'today' ? 'calendar' : requested;
   const viewParam = params.get('view');
   const sourceParam = params.get('source');
   const actionParam = params.get('action');
   const typeParam = params.get('type');
+  const view: ContentShellView | null =
+    viewParam === 'list' || viewParam === 'calendar' || viewParam === 'plan' || viewParam === 'logs'
+      ? viewParam
+      : null;
   return withFocus(
-    {
-      ...blank(page),
+    normalizeContentShellRoute({
+      ...blank(requested),
       id,
-      tab: requested === 'today'
-        ? (cleanId(params.get('tab')) && ['publish', 'issues', 'all', 'topics'].includes(String(params.get('tab')))
-          ? cleanId(params.get('tab'))
-          : 'review')
-        : (cleanId(params.get('tab')) ?? (page === 'calendar' ? 'review' : null)),
-      view: viewParam === 'board' || viewParam === 'list' ? viewParam : null,
+      tab: cleanId(params.get('tab')) ?? null,
+      view,
       source: sourceParam === 'seo' || sourceParam === 'social' ? sourceParam : null,
       action: actionParam === 'new' ? 'new' : null,
       type: typeParam === 'article' || typeParam === 'social' ? typeParam : null,
-    },
+    }),
     focus,
   );
 }
@@ -235,8 +272,8 @@ export function shellToLegacy(route: ContentShellRoute): ContentRoute {
     case 'library':
       return { zone: 'social', page: 'library', id: null, focus: null };
     case 'calendar':
-      if (route.tab === 'plan') return { zone: 'seo', page: 'plan', id: route.id, focus };
-      if (route.tab === 'logs') return { zone: 'seo', page: 'publish', id: route.id, focus };
+      if (route.view === 'plan') return { zone: 'seo', page: 'plan', id: route.id, focus };
+      if (route.view === 'logs') return { zone: 'seo', page: 'publish', id: route.id, focus };
       return { zone: 'social', page: 'calendar', id: null, focus: null };
     case 'accounts':
       if (route.action === 'new') return { zone: 'seo', page: 'site', id: null, focus: null };
@@ -255,9 +292,12 @@ export function shellToLegacy(route: ContentShellRoute): ContentRoute {
     case 'admin':
       if (route.tab === 'usage') return { zone: 'seo', page: 'usage', id: null, focus: null };
       if (route.tab === 'digest') return { zone: 'seo', page: 'digest', id: null, focus: null };
-      return { zone: 'seo', page: 'settings', id: null, focus: null };
+      if (route.tab === 'social') return { zone: 'social', page: 'accounts', id: 'accounts', focus: null };
+      if (route.tab === 'groups') return { zone: 'social', page: 'accounts', id: null, focus: null };
+      if (route.action === 'new') return { zone: 'seo', page: 'site', id: null, focus: null };
+      if (route.id) return { zone: 'seo', page: 'site', id: route.id, focus: null };
+      return { zone: 'seo', page: 'sites', id: null, focus: null };
     default:
-      if (route.view === 'board') return { zone: 'social', page: 'queue', id: null, focus: null };
       if (route.source === 'seo') {
         return { zone: 'seo', page: 'articles', id: route.id, focus };
       }

@@ -91,6 +91,7 @@ import { ContentStatusPill } from '../shell/ContentStatusPill';
 import { VisualArticleEditor } from '../shared/VisualArticleEditor';
 import { RegenerateContentDialog } from '../RegenerateContentDialog';
 import { SeoQaPanel } from '../seo/SeoQaPanel';
+import { advanceReviewQueue, clearReviewQueue, reviewQueuePosition } from './reviewQueue';
 
 // ============================================================
 // 共用小工具
@@ -304,7 +305,15 @@ export function ContentStudioView({ route, navigate }: ContentStudioViewProps) {
     );
   }
 
-  return <StudioBody detail={detail} route={route} studio={studio} onBack={goToday} />;
+  return (
+    <StudioBody
+      key={detail.article.id}
+      detail={detail}
+      route={route}
+      studio={studio}
+      onBack={goToday}
+    />
+  );
 }
 
 // ============================================================
@@ -332,6 +341,30 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
   const editable = !EDITABLE_EXCLUDED.has(article.status);
   const reviewable = REVIEWABLE_STATUSES.has(article.status);
   const reschedulable = RESCHEDULABLE_STATUSES.has(article.status);
+
+  // ---- 連續審核佇列（計畫書 §四）：進入本頁時判斷自己在不在佇列中 ----
+  const [queueInfo] = useState(() => reviewQueuePosition(article.id));
+
+  const goNextInQueue = useCallback(() => {
+    const next = advanceReviewQueue(article.id);
+    if (!next) {
+      toast.success('連續審核完成', { description: '待審佇列已全部看完。' });
+      onBack();
+      return;
+    }
+    window.location.hash = buildContentShellHash({
+      ...route,
+      page: 'review' as ContentShellRoute['page'],
+      type: 'article',
+      id: next,
+      tab: null,
+      view: null,
+      source: null,
+      action: null,
+      focus: null,
+      redirect: null,
+    });
+  }, [article.id, onBack, route]);
 
   // ---- 主文編輯狀態（含 SEO 欄位） ----
   const [title, setTitle] = useState(article.title ?? '');
@@ -836,12 +869,49 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
       setRejectOpen(false);
       setRejectReason('');
       setRejectError(null);
+      if (queueInfo.active) goNextInQueue();
     } catch (thrown) {
       toast.error(contentErrorMessage(thrown));
     } finally {
       setBusy(null);
     }
-  }, [article.id, busy, rejectCode, rejectReason, studio]);
+  }, [article.id, busy, goNextInQueue, queueInfo.active, rejectCode, rejectReason, studio]);
+
+  /** 連續審核：通過這篇直接用預設排期（沿用既有排期或現在 +1 小時），不彈時間對話框 */
+  const approveAndNext = useCallback(async () => {
+    if (busy) return;
+    if (dirty) {
+      const saved = await saveAll({ silent: true });
+      if (!saved) return;
+    }
+    setBusy('approveNext');
+    try {
+      const result = await studio.reviewPackage({
+        article_id: article.id,
+        decision: 'approve',
+        include_distributions: true,
+      });
+      toast.success('已通過，載入下一篇', {
+        description:
+          result.approved_post_ids.length > 0
+            ? `同步通過 ${result.approved_post_ids.length} 個分組。`
+            : '主文已批准。',
+      });
+      if (result.warnings.length > 0) {
+        toast.warning('部分分組未同步', { description: result.warnings.join('；') });
+      }
+      goNextInQueue();
+    } catch (thrown) {
+      if (isVersionConflictError(thrown)) {
+        toast.error('版本衝突，已重新載入最新內容');
+        await studio.refresh();
+      } else {
+        toast.error(contentErrorMessage(thrown));
+      }
+    } finally {
+      setBusy(null);
+    }
+  }, [article.id, busy, dirty, goNextInQueue, saveAll, studio]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1815,6 +1885,59 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {queueInfo.active && (
+              <span className="mr-1 inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700">
+                連續審核 {queueInfo.index}/{queueInfo.total}
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearReviewQueue();
+                    toast.message('已退出連續審核');
+                    onBack();
+                  }}
+                  className="ml-0.5 rounded px-1 text-emerald-600 hover:bg-emerald-100"
+                  aria-label="退出連續審核"
+                  title="退出連續審核"
+                >
+                  ✕
+                </button>
+              </span>
+            )}
+
+            {queueInfo.active && canApproveAll && reviewable && (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1.5 border-rose-200 px-2.5 text-[11.5px] text-rose-600 hover:text-rose-700"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    setRejectReason('');
+                    setRejectError(null);
+                    setRejectOpen(true);
+                  }}
+                >
+                  <XCircle size={12} /> 退回並下一篇
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8 gap-1.5 bg-emerald-600 px-3 text-[12px] hover:bg-emerald-700"
+                  disabled={busy !== null}
+                  onClick={() => void approveAndNext()}
+                  title="通過這篇並自動載入下一篇待審文章"
+                >
+                  {busy === 'approveNext' ? (
+                    <Loader2 size={13} className="animate-spin" />
+                  ) : (
+                    <Check size={13} />
+                  )}
+                  通過並下一篇
+                </Button>
+              </>
+            )}
+
             {canApproveAll && reviewable && (
               <Button
                 type="button"
