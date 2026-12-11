@@ -2313,7 +2313,11 @@ Deno.serve(async (req: Request) => {
     const action = asString(body.action);
 
     // Worker callback path：唔需要 Supabase 用戶 JWT，只用 webhook token 驗證。
-    if (action === "grokbot_task_result") {
+    // 同時接受舊 routine 的 body（冇 action，只有 task_id + results），避免 401。
+    const isGrokbotCallback =
+      action === "grokbot_task_result" ||
+      (!action && Boolean(asString(body.task_id).trim()) && Array.isArray(body.results));
+    if (isGrokbotCallback) {
       const expected = (Deno.env.get("GROK_BOT_FILL_WEBHOOK_TOKEN") || "").trim();
       const provided = asString(body.token).trim();
       if (!expected || !safeEqual(provided, expected)) {
