@@ -5,6 +5,7 @@ import { useQuotationProjectTypes } from '@/hooks/useQuotationProjectTypes';
 import {
   QUOTATION_PROJECT_TYPE_SECTION_LABELS,
   QUOTATION_PROJECT_TYPE_SECTIONS,
+  isQuotationProjectTypeSection,
   slugifyProjectTypeCode,
   type QuotationProjectType,
   type QuotationProjectTypeSection,
@@ -23,36 +24,45 @@ type TypeForm = {
   isActive: boolean;
 };
 
-const emptyForm = (): TypeForm => ({
+const emptyForm = (section: QuotationProjectTypeSection = 'quotation'): TypeForm => ({
   code: '',
   display: '',
   codeInitial: '',
-  section: 'quotation',
+  section,
   isActive: true,
 });
 
-export function QuotationProjectTypesSettings() {
+/**
+ * `moduleScope` 是保留給「從某個模組進入」的情境（例如舊的模組設置入口）：
+ * - 帶 `quotation` → 只列市場項目，新增時鎖定所屬模組。
+ * - 帶 `system-dev` → 只列開發項目。
+ * - 由頂部「系統設定」進入（無 scope）→ 全域視角，可自由篩選。
+ */
+export function QuotationProjectTypesSettings({ moduleScope }: { moduleScope?: string }) {
+  const scopedSection: QuotationProjectTypeSection | undefined =
+    moduleScope && isQuotationProjectTypeSection(moduleScope) ? moduleScope : undefined;
   const { types, loading, error, addType, updateType } = useQuotationProjectTypes();
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<QuotationProjectType | null>(null);
-  const [form, setForm] = useState<TypeForm>(emptyForm());
+  const [form, setForm] = useState<TypeForm>(() => emptyForm(scopedSection ?? 'quotation'));
   const [saving, setSaving] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return types.filter((type) =>
-      !q
-      || type.display.toLowerCase().includes(q)
-      || type.code.toLowerCase().includes(q)
-      || type.codeInitial.toLowerCase().includes(q)
-      || QUOTATION_PROJECT_TYPE_SECTION_LABELS[type.section].toLowerCase().includes(q),
-    );
-  }, [types, search]);
+    return types.filter((type) => {
+      if (scopedSection && type.section !== scopedSection) return false;
+      return !q
+        || type.display.toLowerCase().includes(q)
+        || type.code.toLowerCase().includes(q)
+        || type.codeInitial.toLowerCase().includes(q)
+        || QUOTATION_PROJECT_TYPE_SECTION_LABELS[type.section].toLowerCase().includes(q);
+    });
+  }, [types, search, scopedSection]);
 
   const openCreate = () => {
     setEditing(null);
-    setForm(emptyForm());
+    setForm(emptyForm(scopedSection ?? 'quotation'));
     setModalOpen(true);
   };
 
@@ -134,6 +144,14 @@ export function QuotationProjectTypesSettings() {
           新增類型
         </Button>
       </div>
+      {scopedSection ? (
+        <p className="flex flex-wrap items-center gap-2 rounded-md border border-teal-100 bg-teal-50/60 px-3 py-2 text-[12px] text-teal-800">
+          <span className="font-medium">目前範圍：{QUOTATION_PROJECT_TYPE_SECTION_LABELS[scopedSection]}</span>
+          <span className="text-teal-700/70">
+            只顯示此模組的項目類型；新增時「所屬模組」已鎖定。
+          </span>
+        </p>
+      ) : null}
       {error ? <p className="text-[12px] text-red-600">{error}</p> : null}
 
       <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card overflow-hidden">
@@ -247,7 +265,8 @@ export function QuotationProjectTypesSettings() {
               onChange={(e) =>
                 setForm((prev) => ({ ...prev, section: e.target.value as QuotationProjectTypeSection }))
               }
-              className="w-full h-9 px-3 border border-border rounded-md text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-teal-600"
+              disabled={Boolean(scopedSection)}
+              className="w-full h-9 px-3 border border-border rounded-md text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-teal-600 disabled:bg-muted/50 disabled:text-muted-foreground"
             >
               {QUOTATION_PROJECT_TYPE_SECTIONS.map((section) => (
                 <option key={section} value={section}>
@@ -255,6 +274,11 @@ export function QuotationProjectTypesSettings() {
                 </option>
               ))}
             </select>
+            {scopedSection ? (
+              <p className="text-[11px] text-muted-foreground mt-1">
+                由目前模組鎖定，需切換模組或到系統設定修改。
+              </p>
+            ) : null}
           </div>
           <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2.5">
             <div>

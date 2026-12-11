@@ -6,6 +6,7 @@ import {
   LEGACY_MODULE_SETTINGS_ROUTES,
   SETTINGS_CATALOG,
   SETTINGS_CATALOG_IDS,
+  SETTINGS_CATEGORIES,
   SETTINGS_HOME_ID,
   SETTINGS_NAV_ITEMS,
   CLASSIC_MODULE_SETTINGS_ROUTES,
@@ -20,13 +21,23 @@ import {
   isLayoutTheme,
   resolveInitialLayoutTheme,
 } from '../src/lib/layoutTheme.ts';
+import {
+  SETTINGS_CATEGORY_SHORT_LABELS,
+  SETTINGS_HUB_CARD_COPY,
+  SETTINGS_HUB_CARD_ORDER,
+} from '../src/lib/settingsHubConfig.ts';
+import { resolveSidebarHomeTarget } from '../src/lib/sidebarHome.ts';
+import {
+  LEGACY_SETTINGS_CATEGORIES,
+  LEGACY_SETTINGS_CATEGORY_BY_ITEM,
+} from '../src/lib/settingsHubLegacy.ts';
 
 /**
- * 「設置」集中化契約：
- * 1. 11 個原本散落在模組二級菜單的設定頁，全部住在 #settings/<id>。
- * 2. 舊網址（#video/channels 等）都有轉址對照。
- * 3. 側欄左下角在賬號分割線上方有「設置」入口；進入設置情境時側欄改列設置清單。
- * 4. 設置總覽是仿工具中心的卡片牆，卡片一律 module="settings"。
+ * 「設置」改版契約（設計書 v1.0）：
+ * 1. 11 個設定頁全部住在 #settings/<id>，舊網址有轉址對照。
+ * 2. 設置總覽分成 4 大類型，每類 2–3 項，卡片是工具中心式（徽章＋說明＋狀態＋主按鈕）。
+ * 3. 左下角不再有重複的「設置」入口；完整清單由頂部「系統設定」側欄提供。
+ * 4. 側欄「返回」回到當前模組首頁（設置／系統設定分開文案）。
  */
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -116,8 +127,14 @@ for (const id of EXPECTED_SETTINGS_IDS) {
   );
 }
 assert.match(appContext, /const moduleSettingsSubMenus[\s\S]{0,160}SETTINGS_CATALOG\.map/, '設置清單要由目錄產生');
-assert.match(settingsBlock, /defaultSub: 'profile'/, '系統設定維持個人設定為預設頁');
+assert.match(settingsBlock, /defaultSub: SETTINGS_HOME_ID/, '系統設定預設落在設置總覽');
 assert.match(settingsBlock, /id: SETTINGS_HOME_ID/, '系統設定模組要保留設置總覽路由');
+assert.match(settingsBlock, /id: 'profile'[^}]*hidden: true/, '個人設定已移到右上角齒輪，路由保留但不在側欄');
+assert.doesNotMatch(
+  appContext,
+  /sub === SETTINGS_HOME_ID\)[\s\S]{0,80}resolveSubModule\('settings', 'profile'\)/,
+  '經典版面也要能打開設置總覽，不可再轉去個人設定',
+);
 assert.match(settingsBlock, /\.\.\.moduleSettingsSubMenus/, '系統設定模組要掛上集中過來的設定頁');
 assert.match(appContext, /LEGACY_MODULE_SETTINGS_ROUTES\[/, 'resolveRoute 要處理舊網址轉址');
 assert.match(appContext, /CLASSIC_MODULE_SETTINGS_ROUTES\[/, 'resolveRoute 要處理經典主題的 #settings/* 退回');
@@ -127,35 +144,188 @@ assert.match(appContext, /themeIntroVisible/, 'AppContext 要提供首次提示�
 assert.match(appContext, /setActiveLayoutTheme/, '主題切換要同步給 resolveRoute');
 assert.match(appContext, /resolveRoute/, 'resolveRoute 仍是唯一路由入口');
 
-// 4. 側欄：賬號分割線上方有「設置」，設置情境改列設置清單
+// 4. 4 大類型：2 / 3 / 3 / 3 共 11 項
+const EXPECTED_CATEGORY_IDS = [
+  'website-tracking',
+  'ads-alerts',
+  'accounts-auth',
+  'master-data',
+];
+assert.deepEqual(
+  SETTINGS_CATEGORIES.map((category) => category.id),
+  EXPECTED_CATEGORY_IDS,
+  '設置總覽必須剛好 4 大類型，且順序固定',
+);
+const EXPECTED_CATEGORY_COUNTS = {
+  'website-tracking': 2,
+  'ads-alerts': 3,
+  'accounts-auth': 3,
+  'master-data': 3,
+};
+for (const category of SETTINGS_CATEGORIES) {
+  assert.ok(category.label && category.description && category.dotClass, `${category.id} 需要標題、說明與色點`);
+  const count = SETTINGS_CATALOG.filter((item) => item.categoryId === category.id).length;
+  assert.equal(count, EXPECTED_CATEGORY_COUNTS[category.id], `${category.id} 的設定數不正確`);
+}
+assert.equal(
+  Object.values(EXPECTED_CATEGORY_COUNTS).reduce((total, count) => total + count, 0),
+  11,
+  '4 大類型必須覆蓋全部 11 項設定',
+);
+for (const item of SETTINGS_CATALOG) {
+  assert.ok(EXPECTED_CATEGORY_IDS.includes(item.categoryId), `${item.id} 分類不在 4 大類型內`);
+  assert.ok(SETTINGS_CATEGORY_SHORT_LABELS[item.categoryId], `${item.id} 缺少篩選短標籤`);
+}
+
+// 5. 卡片文案與動作：11 項都要有類型標籤、狀態徽章、說明、摘要與主按鈕
+assert.deepEqual(
+  [...SETTINGS_HUB_CARD_ORDER].sort(),
+  [...EXPECTED_SETTINGS_IDS].sort(),
+  '卡片順序表必須覆蓋全部 11 項設定',
+);
+for (const id of EXPECTED_SETTINGS_IDS) {
+  const copy = SETTINGS_HUB_CARD_COPY[id];
+  assert.ok(copy, `${id} 缺少設置總覽卡片文案`);
+  for (const field of ['typeLabel', 'badge', 'description', 'statusSummary', 'primaryLabel']) {
+    assert.ok(copy[field] && copy[field].trim(), `${id} 的 ${field} 不可為空`);
+  }
+  assert.ok(copy.description.length >= 20, `${id} 的用途說明太短`);
+}
+// 主按鈕要用具體動詞，而不是「開啟設定」。
+assert.equal(SETTINGS_HUB_CARD_COPY['analytics-connections'].primaryLabel, '管理連接');
+assert.equal(SETTINGS_HUB_CARD_COPY['ads-data-sync'].primaryLabel, '設定同步');
+assert.equal(SETTINGS_HUB_CARD_COPY['channels'].primaryLabel, '管理頻道');
+assert.equal(SETTINGS_HUB_CARD_COPY['work-categories'].primaryLabel, '編輯規則');
+
+// 6. 側欄：移除左下角重複「設置」入口；頂部系統設定仍列完整清單
 const sidebar = read('src/components/layout/Sidebar.tsx');
-const shortcutIndex = sidebar.indexOf('Settings shortcut');
-const accountIndex = sidebar.indexOf('User Profile Section');
-assert.ok(shortcutIndex > 0, '側欄要有設置入口');
-assert.ok(accountIndex > shortcutIndex, '設置入口必須在賬號區塊之前（分割線上方）');
+assert.doesNotMatch(sidebar, /模組設置/, '左下角不再有模組「設置」入口');
+assert.doesNotMatch(sidebar, /onOpenModuleSettings|ModuleSettingsDrawer|aria-haspopup="dialog"/, '不再掛設置抽屜');
+assert.doesNotMatch(sidebar, /<span>設置<\/span>/, '側欄底部不再渲染「設置」按鈕');
+assert.match(sidebar, /SETTINGS_MODULE_NAV_SUB_ITEMS/, '系統設定側欄要有完整設置清單');
 assert.match(
   sidebar,
-  /module="settings"[\s\S]{0,120}subModule=\{SETTINGS_HOME_ID\}/,
-  '設置入口要指向 #settings/home',
+  /isModernTheme && isSettingsModule[\s\S]{0,120}SETTINGS_MODULE_NAV_SUB_ITEMS/,
+  '現代主題的系統設定側欄要補回設置總覽與 11 項設定',
 );
+assert.match(sidebar, /resolveSidebarHomeTarget/, '返回動線要由共用邏輯決定');
+assert.match(sidebar, /sidebarHomeTarget\.label/, '返回按鈕文案要跟著當前模組變');
 assert.match(sidebar, /isSettingsContextSubModule/, '側欄要辨識設置情境');
 assert.match(sidebar, /visibleSubItems\.map/, '側欄仍直接列出可點頁面');
 assert.match(sidebar, /classicOnly && isModernTheme/, '現代主題要隱藏 classicOnly 設置項');
-assert.match(sidebar, /\{isModernTheme && \(/, '左下角「設置」入口只在現代主題出現');
-assert.match(sidebar, /isModernTheme && currentModule === 'settings'/, '設置情境只在現代主題生效');
+const appLayout = read('src/components/layout/AppLayout.tsx');
+assert.doesNotMatch(appLayout, /ModuleSettingsDrawer/, '版面不再掛設置抽屜');
 
-// 5. 設置頁由 SettingsModule 渲染，總覽為卡片牆
+// 7. 返回當前模組首頁（設計書 §2.2）
+assert.deepEqual(
+  resolveSidebarHomeTarget({
+    moduleId: 'settings',
+    moduleLabel: '系統設定',
+    isSettingsContext: true,
+    isAtModuleHome: false,
+  }),
+  { label: '返回設置首頁', module: 'settings', subModule: SETTINGS_HOME_ID },
+  '設置子頁要返回設置首頁',
+);
+assert.deepEqual(
+  resolveSidebarHomeTarget({
+    moduleId: 'settings',
+    moduleLabel: '系統設定',
+    isSettingsContext: false,
+    isAtModuleHome: false,
+  }),
+  { label: '返回系統設定首頁', module: 'settings' },
+  '系統設定子頁要返回系統設定首頁',
+);
+assert.deepEqual(
+  resolveSidebarHomeTarget({
+    moduleId: 'website',
+    moduleLabel: '網站系統',
+    isSettingsContext: false,
+    isAtModuleHome: false,
+  }),
+  { label: '返回網站系統首頁', module: 'website' },
+  '其他模組要返回自己的首頁',
+);
+assert.deepEqual(
+  resolveSidebarHomeTarget({
+    moduleId: 'dashboard',
+    moduleLabel: '工作首頁',
+    isSettingsContext: false,
+    isAtModuleHome: false,
+  }),
+  { label: '返回工作首頁', module: 'dashboard' },
+  '工作首頁的模組名稱已含「首頁」，不可重複疊字',
+);
+assert.equal(
+  resolveSidebarHomeTarget({
+    moduleId: 'video',
+    moduleLabel: '影片製作',
+    isSettingsContext: false,
+    isAtModuleHome: true,
+  }),
+  null,
+  '已在模組首頁時不渲染返回按鈕',
+);
+
+// 8. 設置頁本體與項目類型的模組 scope（保留能力，現由完整設定頁使用）
+const moduleSettingPage = read('src/components/settings/ModuleSettingPage.tsx');
+for (const id of EXPECTED_SETTINGS_IDS) {
+  assert.ok(moduleSettingPage.includes(`'${id}'`) || moduleSettingPage.includes(`${id}:`), `ModuleSettingPage 缺少 ${id} 的頁面渲染`);
+}
+const projectTypes = read('src/components/quotation/QuotationProjectTypesSettings.tsx');
+assert.match(projectTypes, /moduleScope/, '項目類型要接受模組 scope');
+assert.match(projectTypes, /type\.section !== scopedSection/, '項目類型要按所屬模組過濾');
+assert.match(projectTypes, /disabled=\{Boolean\(scopedSection\)\}/, '新增時所屬模組要鎖定');
+
+// 9. 設置總覽依主題分流：現代 4 類工具中心式；經典保留原 5 類
+assert.equal(LEGACY_SETTINGS_CATEGORIES.length, 5, '經典版面保留原本 5 個分類');
+assert.deepEqual(
+  LEGACY_SETTINGS_CATEGORIES.map((category) => category.id),
+  ['day-report', 'project', 'video', 'marketing', 'website'],
+  '經典分類順序要與改版前一致',
+);
+assert.deepEqual(
+  Object.keys(LEGACY_SETTINGS_CATEGORY_BY_ITEM).sort(),
+  [...EXPECTED_SETTINGS_IDS].sort(),
+  '經典分類要覆蓋全部 11 項設定',
+);
 const settingsModule = read('src/components/settings/SettingsModule.tsx');
 const hub = read('src/components/settings/SettingsHub.tsx');
+const hubModern = read('src/components/settings/SettingsHubModern.tsx');
+const hubClassic = read('src/components/settings/SettingsHubClassic.tsx');
 assert.match(settingsModule, /SettingsHub/, 'SettingsModule 要渲染設置總覽');
-for (const id of EXPECTED_SETTINGS_IDS) {
-  assert.ok(settingsModule.includes(id), `SettingsModule 缺少 ${id} 的頁面渲染`);
-}
-assert.match(hub, /SETTINGS_CATALOG/, '卡片牆要由目錄產生');
-assert.match(hub, /module="settings"/, '卡片要導向 #settings/<id>');
-assert.match(hub, /!item\.adminOnly \|\| canSeeAdmin/, '卡片要按權限過濾');
+assert.match(settingsModule, /ModuleSettingPage/, 'SettingsModule 要重用設定頁本體');
+assert.match(hub, /layoutTheme === 'modern'/, '設置總覽要依版面主題分流');
+assert.match(hub, /SettingsHubModern/, '現代版要渲染新設置總覽');
+assert.match(hub, /SettingsHubClassic/, '經典版要渲染原本的設置總覽');
+assert.match(hubModern, /SETTINGS_CATEGORIES/, '現代卡片牆要由 4 大類型產生');
+assert.match(hubModern, /PageHero/, '現代版設置總覽要有工具中心式頁頭與指標列');
+assert.match(hubModern, /stats=\{\[/, '頁頭要有總覽指標');
+assert.match(hubModern, /m-chips/, '要有類型篩選膠囊');
+assert.match(hubModern, /SETTINGS_CATEGORY_SHORT_LABELS/, '篩選要用短標籤');
+assert.match(hubModern, /categoryFilter/, '類型篩選要有狀態');
+assert.match(hubModern, /normalizedQuery/, '關鍵字搜尋要即時過濾卡片');
+assert.match(hubModern, /m-grid m-grid-3/, '卡片要用 2–3 欄響應式網格');
+assert.match(hubModern, /ModernSettingsCard/, '現代版要用工具中心式卡片');
+assert.match(hubModern, /m-btn m-btn-primary m-btn-sm/, '卡片要有實心主操作按鈕');
+assert.match(hubModern, /settingsHubCardCopy/, '卡片文案要由設定檔提供');
+assert.match(hubModern, /!item\.adminOnly \|\| canSeeAdmin/, '卡片要按權限過濾');
+assert.match(hubModern, /module="settings"/, '主按鈕要導向 #settings/<id>');
+assert.match(hubClassic, /LEGACY_SETTINGS_CATEGORIES/, '經典版要用原本 5 類目錄');
+assert.match(hubClassic, /legacySettingsCategory/, '經典版要按原模組分類');
+assert.match(hubClassic, /模組設定/, '經典卡片保留「模組設定」頁腳');
+assert.match(hubClassic, /開啟設定/, '經典卡片保留「開啟設定」動作');
+assert.match(hubClassic, /AppLink/, '經典卡片維持整張卡片可點');
+const topNav = read('src/components/layout/TopNav.tsx');
+assert.match(
+  topNav,
+  /const isActive = currentModule === menuItem\.id;/,
+  '#settings/* 要一併高亮頂部「系統設定」',
+);
+assert.match(topNav, /module="dashboard"[\s\S]{0,80}返回工作首頁/, 'Logo 要成為全站工作首頁入口');
 
-// 6. 版面主題：預設現代、可切換回經典，且首次進入有提示
+// 10. 版面主題：預設現代、可切換回經典，且首次進入有提示
 assert.equal(DEFAULT_LAYOUT_THEME, 'modern', '第一次進入預設現代版面');
 assert.equal(isLayoutTheme('modern'), true);
 assert.equal(isLayoutTheme(''), false);
@@ -164,7 +334,6 @@ assert.equal(LAYOUT_THEME_LABELS.classic, '經典');
 assert.equal(LAYOUT_THEME_STORAGE_KEY.includes('theme'), true);
 assert.equal(LAYOUT_THEME_SWITCH_ENABLED, true, '主題切換入口要開放');
 assert.equal(resolveInitialLayoutTheme(), 'modern', '未儲存過主題時初始版面是現代');
-const topNav = read('src/components/layout/TopNav.tsx');
 assert.match(topNav, /LAYOUT_THEME_SWITCH_ENABLED && \(/, '切換按鈕要受旗標控制');
 assert.match(topNav, /setLayoutTheme/, '頂部導覽保留主題切換實作');
 assert.match(topNav, /LAYOUT_THEME_LABELS\[layoutTheme\]/, '切換按鈕要顯示目前主題');
@@ -172,8 +341,15 @@ assert.match(topNav, /themeIntroVisible/, '第一次進入要顯示浮窗');
 assert.match(topNav, /已套用現代版面/, '浮窗要說明目前已套用現代版面');
 assert.match(topNav, /切換到\{LAYOUT_THEME_LABELS/, '浮窗要提供切換到另一個主題');
 assert.match(topNav, /保留\{LAYOUT_THEME_LABELS/, '浮窗要提供保留目前主題');
-assert.match(topNav, /左下角「設置」/, '浮窗要說明現代版面的設置入口');
-assert.match(topNav, /右上角搜尋框右邊/, '浮窗要指出主題切換按鈕位置');
+assert.match(topNav, /頂部「系統設定」/, '浮窗要說明設置已收歸頂部「系統設定」');
+assert.match(topNav, /右上角齒輪/, '浮窗要指出主題切換在右上角齒輪選單');
+// 右上角齒輪：全域設定（個人設定＋版面主題）
+assert.match(topNav, /aria-haspopup="menu"/, '右上角要有齒輪選單');
+assert.match(topNav, /settingsMenuOpen/, '齒輪選單要有開關狀態');
+assert.match(topNav, /aria-label="全域設定"/, '齒輪選單要是全域設定');
+assert.match(topNav, /subModule="profile"/, '個人設定要從齒輪選單進入');
+assert.match(topNav, /role="menuitemradio"/, '版面主題要在齒輪選單內切換');
+assert.match(topNav, /\['modern', 'classic'\]/, '齒輪選單要提供現代／經典兩個選項');
 const themeLib = read('src/lib/layoutTheme.ts');
 assert.match(themeLib, /DEFAULT_LAYOUT_THEME: LayoutTheme = 'modern'/, '預設主題必須是現代');
 assert.match(themeLib, /LAYOUT_THEME_SWITCH_ENABLED = true/, '切換入口旗標預設開放');
@@ -186,12 +362,14 @@ assert.match(
   '首次進入才顯示提示',
 );
 
-// 7. 全站現代皮膚：模組內容要掛 .m-page，classic 不掛
+// 11. 全站現代皮膚：模組內容要掛 .m-page，classic 不掛
 const home = read('src/components/home.tsx');
 assert.match(home, /layoutTheme === 'modern' \? 'm-page/, '模組內容要在 modern 下掛 m-page');
 const css = read('src/index.css');
 assert.match(css, /\.theme-modern \.m-page h1/, '現代皮膚要覆寫頁面標題');
 assert.match(css, /\[class~='shadow-card'\]/, '現代皮膚要覆寫 shadow-card 卡片');
 assert.match(css, /\.theme-modern \.m-page table/, '現代皮膚要覆寫資料表');
+assert.match(css, /\.m-tool-status\.setting/, '設置總覽要有專用的狀態徽章樣式');
+assert.doesNotMatch(css, /m-settings-drawer/, '左下角設置抽屜已移除，不應留下樣式');
 
 console.log('settings hub: ok');

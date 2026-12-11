@@ -1,9 +1,8 @@
 import { useApp, mainMenuItems } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings } from '@/lib/permissions';
-import { isSettingsContextSubModule } from '@/lib/settingsCatalog';
 import { LAYOUT_THEME_LABELS, LAYOUT_THEME_SWITCH_ENABLED } from '@/lib/layoutTheme';
-import { Search, Bell, LogOut, Palette, ArrowLeftRight, X } from 'lucide-react';
+import { Search, Bell, LogOut, Palette, UserCircle, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { AppLink } from '@/components/AppLink';
@@ -40,12 +39,31 @@ export function TopNav() {
   const { systemUser, userInfo, signOut } = useAuth();
   const [searchFocused, setSearchFocused] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [edges, setEdges] = useState({ left: false, right: false });
   const navRef = useRef<HTMLElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
+  const settingsMenuRef = useRef<HTMLDivElement>(null);
+
+  // 右上角齒輪：點外面或按 Esc 收起。
+  useEffect(() => {
+    if (!settingsMenuOpen) return;
+    const onMouseDown = (event: MouseEvent) => {
+      if (!settingsMenuRef.current?.contains(event.target as Node)) setSettingsMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSettingsMenuOpen(false);
+    };
+    window.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [settingsMenuOpen]);
 
   const handleSignOut = async () => {
     if (signingOut) return;
@@ -165,15 +183,20 @@ export function TopNav() {
 
   return (
     <header className="fixed top-[var(--app-banner-h)] left-0 right-0 h-[48px] bg-[#0d1a2d] text-white z-40 flex items-center">
-      {/* Logo */}
-      <div className="flex items-center gap-2.5 px-5 h-full border-r border-white/10 shrink-0">
+      {/* Logo：統一回全站大首頁的入口（側欄的「返回」只回當前模組首頁） */}
+      <AppLink
+        module="dashboard"
+        aria-label="返回工作首頁"
+        title="返回工作首頁"
+        className="flex items-center gap-2.5 px-5 h-full border-r border-white/10 shrink-0 no-underline text-inherit transition-colors hover:bg-white/5"
+      >
         <div className="w-7 h-7 rounded-md bg-teal-600 flex items-center justify-center">
           <span className="text-white font-bold text-xs">M</span>
         </div>
         <span className="font-bold text-[14px] tracking-tight whitespace-nowrap hidden md:inline">
           行銷專案系統
         </span>
-      </div>
+      </AppLink>
 
       {/* Main Navigation */}
       <div className="relative h-[48px] min-w-0 flex-1 self-stretch">
@@ -193,12 +216,8 @@ export function TopNav() {
           <div ref={trackRef} className="flex h-[48px] w-max items-stretch">
             {visibleMenuItems.map((menuItem) => {
               const Icon = moduleIcons[menuItem.id] || LayoutDashboard;
-              // 現代主題的設置情境由左下角「設置」入口負責，頂部系統設定不再高亮。
-              const isSettingsContext =
-                menuItem.id === 'settings' &&
-                currentModule === 'settings' &&
-                isSettingsContextSubModule(currentSubModule);
-              const isActive = currentModule === menuItem.id && !isSettingsContext;
+              // 設置總覽與 11 項模組設定都收歸「系統設定」，因此 #settings/* 一律高亮它。
+              const isActive = currentModule === menuItem.id;
 
               return (
                 <AppLink
@@ -247,30 +266,28 @@ export function TopNav() {
           />
         </div>
 
-        {/* 版面主題切換：現代（預設，新的頁頭與卡片版面）／經典（原樣）。
-            旗標在 src/lib/layoutTheme.ts；關閉時按鈕與首次提示都不顯示。 */}
-        {LAYOUT_THEME_SWITCH_ENABLED && (
-          <div className="relative shrink-0">
+        {/* 全域設定（右上角齒輪）：個人設定與版面主題。
+            個人設定已從「系統設定」側欄移出，主題切換也一併收進來。 */}
+        <div className="relative shrink-0" ref={settingsMenuRef}>
           <button
             type="button"
-            onClick={() => setLayoutTheme(layoutTheme === 'modern' ? 'classic' : 'modern')}
-            title={`版面主題：${LAYOUT_THEME_LABELS[layoutTheme]}（點擊切換）`}
-            aria-label={`版面主題：${LAYOUT_THEME_LABELS[layoutTheme]}，點擊切換`}
-            aria-expanded={themeIntroVisible}
+            onClick={() => setSettingsMenuOpen((open) => !open)}
+            title="全域設定"
+            aria-label="全域設定"
+            aria-haspopup="menu"
+            aria-expanded={settingsMenuOpen}
             className={cn(
-              'flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors duration-200',
-              layoutTheme === 'modern'
-                ? 'border-teal-500/60 bg-teal-500/15 text-teal-200 hover:bg-teal-500/25'
-                : 'border-white/20 bg-white/5 text-white/75 hover:bg-white/10 hover:text-white'
+              'p-1.5 rounded-md transition-colors duration-200',
+              settingsMenuOpen
+                ? 'bg-white/15 text-white'
+                : 'text-white/70 hover:text-white hover:bg-white/10',
             )}
           >
-            <Palette size={13} className="shrink-0" />
-            <span className="hidden sm:inline">{LAYOUT_THEME_LABELS[layoutTheme]}</span>
-            <ArrowLeftRight size={10} className="shrink-0 opacity-70" />
+            <Settings size={16} />
           </button>
 
-          {/* 第一次進入的浮窗：預設經典，詢問是否切換到現代，並指出切換按鈕位置 */}
-          {themeIntroVisible && (
+          {/* 第一次進入的浮窗：指出全域設定與版面主題的位置 */}
+          {LAYOUT_THEME_SWITCH_ENABLED && themeIntroVisible && !settingsMenuOpen && (
             <div
               role="dialog"
               aria-label="版面主題提示"
@@ -297,14 +314,13 @@ export function TopNav() {
               </div>
 
               <p className="mt-2 text-[12px] leading-relaxed text-[#0d1a2d]/70">
-                現代版面使用新的頁頭與卡片版面，並把各模組的設定集中到左下角「設置」；經典版面保留原本各模組側欄的設置項，兩者可隨時切換。
+                現代版面使用新的頁頭與卡片版面，並把各模組的設定統一收在頂部「系統設定」；經典版面保留原本各模組側欄的設置項與 5 類設置目錄，兩者可隨時切換。
               </p>
 
               <div className="mt-2 flex items-start gap-1.5 rounded-md bg-teal-50 px-2.5 py-2 text-[11px] leading-relaxed text-teal-800">
                 <Palette size={13} className="mt-px shrink-0" />
                 <span>
-                  主題切換按鈕就在右上角搜尋框右邊，也就是目前顯示「
-                  {LAYOUT_THEME_LABELS[layoutTheme]}」的這個按鈕。
+                  版面主題就在右上角齒輪選單內，選「現代」或「經典」即可切換。
                 </span>
               </div>
 
@@ -326,8 +342,66 @@ export function TopNav() {
               </div>
             </div>
           )}
+
+          {settingsMenuOpen && (
+            <div
+              role="menu"
+              aria-label="全域設定"
+              className="absolute right-0 top-[36px] z-[110] w-[252px] overflow-hidden rounded-lg border border-border bg-white text-left normal-case tracking-normal shadow-xl"
+            >
+              <AppLink
+                module="settings"
+                subModule="profile"
+                role="menuitem"
+                onClick={() => setSettingsMenuOpen(false)}
+                className="flex items-start gap-2.5 px-3 py-2.5 text-inherit no-underline transition-colors hover:bg-[#f5f8fc]"
+              >
+                <UserCircle size={16} className="mt-0.5 shrink-0 text-teal-600" />
+                <span className="min-w-0">
+                  <span className="block text-[12.5px] font-medium text-[#0d1a2d]">個人設定</span>
+                  <span className="mt-0.5 block text-[10.5px] text-muted-foreground">
+                    姓名、電郵、職位與系統角色
+                  </span>
+                </span>
+              </AppLink>
+
+              {LAYOUT_THEME_SWITCH_ENABLED && (
+                <div className="border-t border-border/60 px-3 py-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      版面主題
+                    </span>
+                    <span className="text-[10.5px] font-medium text-teal-700">
+                      {LAYOUT_THEME_LABELS[layoutTheme]}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 grid grid-cols-2 gap-1">
+                    {(['modern', 'classic'] as const).map((theme) => (
+                      <button
+                        key={theme}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={layoutTheme === theme}
+                        onClick={() => {
+                          setLayoutTheme(theme);
+                          setSettingsMenuOpen(false);
+                        }}
+                        className={cn(
+                          'h-7 rounded-md border text-[11px] font-medium transition-colors',
+                          layoutTheme === theme
+                            ? 'border-teal-600 bg-teal-50 text-teal-700'
+                            : 'border-border bg-white text-[#0d1a2d]/65 hover:border-teal-200 hover:text-teal-700',
+                        )}
+                      >
+                        {LAYOUT_THEME_LABELS[theme]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
-        )}
 
         <button className="relative p-1.5 rounded-md hover:bg-white/10 transition-colors duration-200">
           <Bell size={16} className="text-white/70" />

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, type ComponentType } from 'react';
+import { lazy, Suspense, useState, useEffect } from 'react';
 import { cn } from '@/lib/utils';
 import { Edit, Trash2, Shield, X, Plus, Save, FileText, UserCircle } from 'lucide-react';
 import { CompanyManagementSettings } from './CompanyManagementSettings';
@@ -18,92 +18,21 @@ import { mainMenuItems, useApp } from '@/context/AppContext';
 import { PageHero } from '@/components/layout/modern/PageHero';
 import { supabase } from '@/lib/supabase';
 import { canAccessSettings } from '@/lib/permissions';
-import { lazyNamed } from '@/lib/lazyNamed';
-import {
-  SETTINGS_HOME_ID,
-  settingsCatalogItemById,
-  type SettingsCatalogItem,
-} from '@/lib/settingsCatalog';
+import { SETTINGS_HOME_ID, settingsCatalogItemById } from '@/lib/settingsCatalog';
 import { useSystemOptions } from '@/hooks/useSystemOptions';
 import { toast } from 'sonner';
+import { ModuleSettingPage } from './ModuleSettingPage';
 
 const PrdSettings = lazy(() => import('./development/PrdSettings'));
 const DailyCommandLogsSettings = lazy(() => import('./development/DailyCommandLogsSettings'));
 const DevelopmentCostSettings = lazy(() => import('./development/DevelopmentCostSettings'));
 
-/**
- * 從各模組二級菜單集中過來的設定頁。路由一律住 `#settings/<id>`，
- * 舊網址由 `AppContext.resolveRoute` 轉址。
- */
-const WorkCategoriesManager = lazyNamed(() => import('@/components/day-report/WorkCategoriesManager'), 'WorkCategoriesManager');
-const QuotationDocTypesSettings = lazyNamed(() => import('@/components/quotation/QuotationDocTypesSettings'), 'QuotationDocTypesSettings');
-const QuotationProjectTypesSettings = lazyNamed(() => import('@/components/quotation/QuotationProjectTypesSettings'), 'QuotationProjectTypesSettings');
-const VideoChannelsSettingsPage = lazyNamed(() => import('@/components/video/VideoChannelsSettingsPage'), 'VideoChannelsSettingsPage');
-const VideoAccountsList = lazyNamed(() => import('@/components/video/VideoAccountsList'), 'VideoAccountsList');
-const VideoLoginMethodsModule = lazyNamed(() => import('@/components/video/VideoLoginMethodsModule'), 'VideoLoginMethodsModule');
-const AdsDataSyncModule = lazyNamed(() => import('@/components/marketing/AdsDataSyncModule'), 'AdsDataSyncModule');
-const AdsTagsSettingsModule = lazyNamed(() => import('@/components/marketing/AdsTagsSettingsModule'), 'AdsTagsSettingsModule');
-const AdsEmailAlertModule = lazyNamed(() => import('@/components/marketing/AdsEmailAlertModule'), 'AdsEmailAlertModule');
-const FormSettingsPage = lazyNamed(() => import('@/components/website/FormSettingsPage'), 'FormSettingsPage');
-const AnalyticsConnectionsModule = lazyNamed(() => import('@/components/website/AnalyticsConnectionsModule'), 'AnalyticsConnectionsModule');
-
-const MODULE_SETTING_PAGE_BY_ID: Record<string, ComponentType> = {
-  'work-categories': WorkCategoriesManager,
-  'doc-types': QuotationDocTypesSettings,
-  'project-types': QuotationProjectTypesSettings,
-  channels: VideoChannelsSettingsPage,
-  accounts: VideoAccountsList,
-  'login-methods': VideoLoginMethodsModule,
-  'ads-data-sync': AdsDataSyncModule,
-  'ads-tags': AdsTagsSettingsModule,
-  'ads-email-alert': AdsEmailAlertModule,
-  'form-settings': FormSettingsPage,
-  'analytics-connections': AnalyticsConnectionsModule,
-};
-
-function ModuleSettingPage({ item }: { item: SettingsCatalogItem }) {
-  const { layoutTheme } = useApp();
-  const Page = MODULE_SETTING_PAGE_BY_ID[item.id];
-  const body = Page ? (
-    <Suspense
-      fallback={
-        <p role="status" className="text-[13px] text-muted-foreground">
-          載入設定…
-        </p>
-      }
-    >
-      <Page />
-    </Suspense>
-  ) : (
-    <div className="rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-6 text-[13px] text-muted-foreground">
-      此設定頁尚未連接。
-    </div>
-  );
-
-  // 頁面自己帶大標題（頻道設定、平台帳號…）就照原樣渲染，避免重複標題。
-  if (item.ownsHeader) return body;
-
-  return (
-    <div className="space-y-6">
-      {layoutTheme === 'modern' ? (
-        <PageHero kicker="系統設定" title={item.label} description={item.description} />
-      ) : (
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">{item.label}</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">{item.description}</p>
-        </div>
-      )}
-      {body}
-    </div>
-  );
-}
-
 export function SettingsModule({ subModule }: { subModule?: string }) {
   const { systemUser } = useAuth();
   const { layoutTheme } = useApp();
-  const activeTab = subModule || 'profile';
+  const activeTab = subModule || SETTINGS_HOME_ID;
 
-  // 左下角「設置」入口：集中過來的模組設定總覽。
+  // 頂部「系統設定」→ 設置總覽：全系統 11 項模組設定的卡片牆。
   if (activeTab === SETTINGS_HOME_ID) {
     return <SettingsHub />;
   }

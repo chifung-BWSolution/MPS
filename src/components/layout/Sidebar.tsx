@@ -7,6 +7,7 @@ import {
   SETTINGS_HOME_ID,
   isSettingsContextSubModule,
 } from '@/lib/settingsCatalog';
+import { resolveSidebarHomeTarget } from '@/lib/sidebarHome';
 import {
   LayoutDashboard,
   FileText,
@@ -124,8 +125,11 @@ function getRoleLabel(role: string) {
   }
 }
 
-/** 「設置」情境的側欄清單：總覽 + 各模組集中過來的設定頁。 */
-const SETTINGS_NAV_SUB_ITEMS: SubMenuItem[] = [
+/**
+ * 頂部「系統設定」的側欄：設置總覽 + 全系統 11 項模組設定。
+ * 左下角「設置」只理當前模組，完整清單由這裡提供（規格 §2.3）。
+ */
+const SETTINGS_MODULE_NAV_SUB_ITEMS: SubMenuItem[] = [
   { id: SETTINGS_HOME_ID, label: '設置總覽' },
   ...SETTINGS_CATALOG.map((item) => ({
     id: item.id,
@@ -160,12 +164,29 @@ export function Sidebar() {
 
   // 設置情境（設置總覽或集中過來的模組設定頁）：側欄改列「設置」清單。
   // 只有現代主題才有這個情境；經典主題沿用各模組原本的二級菜單。
+  const isSettingsModule = currentModule === 'settings';
   const isSettingsContext =
-    isModernTheme && currentModule === 'settings' && isSettingsContextSubModule(currentSubModule);
+    isModernTheme && isSettingsModule && isSettingsContextSubModule(currentSubModule);
 
-  const navSubItems = isSettingsContext
-    ? SETTINGS_NAV_SUB_ITEMS
-    : currentMenuData?.subMenus ?? [];
+  // 返回動線：回到「當前所屬一級菜單的首頁」，不再一律跳工作首頁（設計書 §2.2）。
+  // 設置與系統設定同屬 settings 模組，但依目前子頁分辨要回哪個首頁。
+  const isAtModuleHome =
+    currentModule === 'settings'
+      ? isSettingsContext
+        ? currentSubModule === SETTINGS_HOME_ID
+        : currentSubModule === 'profile'
+      : currentSubModuleForNav === resolveSubModule(currentModule);
+  const sidebarHomeTarget = resolveSidebarHomeTarget({
+    moduleId: currentModule,
+    moduleLabel: currentMenuData?.label ?? '',
+    isSettingsContext,
+    isAtModuleHome,
+  });
+
+  const navSubItems =
+    isModernTheme && isSettingsModule
+      ? [...SETTINGS_MODULE_NAV_SUB_ITEMS, ...(currentMenuData?.subMenus ?? [])]
+      : currentMenuData?.subMenus ?? [];
   const visibleSubItems = navSubItems.filter((subItem) => {
     if (subItem.hidden || subItem.retired) return false;
     // 「總覽」工作區只屬於現代版面；經典版面維持原本的第一頁。
@@ -206,19 +227,20 @@ export function Sidebar() {
         )}
       </div>
 
-      {/* Back to Dashboard shortcut */}
-      {currentModule !== 'dashboard' && (
+      {/* 返回當前模組首頁（設置／系統設定會分別回到自己的首頁） */}
+      {sidebarHomeTarget && (
         <div className="px-2 pt-2">
           <AppLink
-            module="dashboard"
+            module={sidebarHomeTarget.module}
+            subModule={sidebarHomeTarget.subModule}
             className={cn(
               'w-full flex items-center gap-2 px-3 py-2 rounded-md text-[12px] text-muted-foreground hover:text-teal-600 hover:bg-teal-50 transition-all duration-200 no-underline',
               sidebarCollapsed && 'justify-center px-0'
             )}
-            title={sidebarCollapsed ? '返回首頁' : undefined}
+            title={sidebarHomeTarget.label}
           >
             <Home size={14} className="shrink-0" />
-            {!sidebarCollapsed && <span>返回首頁</span>}
+            {!sidebarCollapsed && <span>{sidebarHomeTarget.label}</span>}
           </AppLink>
         </div>
       )}
@@ -246,30 +268,6 @@ export function Sidebar() {
           )
         )}
       </nav>
-
-      {/* Settings shortcut — 固定在賬號分割線上方（現代主題） */}
-      {isModernTheme && (
-        <div className="px-2 pb-1">
-          <AppLink
-            module="settings"
-            subModule={SETTINGS_HOME_ID}
-            aria-current={isSettingsContext ? 'page' : undefined}
-            className={cn(
-              'w-full flex items-center gap-2.5 py-2 rounded-md text-[13px] font-medium transition-all duration-200 no-underline px-3',
-              isSettingsContext
-                ? isModernTheme
-                  ? 'bg-[#e6f6f4] text-teal-700 shadow-[inset_3px_0_0_#0d9488]'
-                  : 'bg-teal-50 text-teal-700 border border-teal-100'
-                : 'text-[#0d1a2d]/70 hover:bg-[#f5f8fc] hover:text-[#0d1a2d]',
-              sidebarCollapsed && 'justify-center px-0'
-            )}
-            title={sidebarCollapsed ? '設置' : undefined}
-          >
-            <Settings size={15} className="shrink-0" />
-            {!sidebarCollapsed && <span>設置</span>}
-          </AppLink>
-        </div>
-      )}
 
       {/* User Profile Section */}
       <div className="p-3 border-t border-[rgba(13,26,45,0.06)]">

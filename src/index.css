@@ -980,6 +980,8 @@
 .m-tool-status.new { color: #3f5d1d; background: #dcf5a3; }
 .m-tool-status.ai { color: #1d4ed8; background: #e4edff; }
 .m-tool-status.demo { color: #9d3d5c; background: #fde5ec; }
+/* 設置總覽：狀態徽章描述的是管理範疇（同步、規則、驗證…），不是工具上架狀態。 */
+.m-tool-status.setting { color: var(--m-teal-700); background: var(--m-teal-soft); }
 
 .m-tool h3 {
   margin: 11px 0 0;
@@ -1327,18 +1329,6 @@
 }
 .theme-modern .m-drawer dl > div {
   border-bottom-color: var(--m-line-soft);
-}
-
-/* 左下角「設置」抽屜：全高、無圓角；抽屜內是原本的整頁設定，
-   只把頁面大標題降一級，其餘沿用原設計。 */
-.theme-modern .m-settings-drawer {
-  border-left: 1px solid var(--m-line);
-  border-radius: 0;
-  box-shadow: -28px 0 64px -44px rgba(11, 27, 43, 0.55);
-}
-.theme-modern .m-settings-drawer h1 {
-  font-size: 20px;
-  line-height: 1.25;
 }
 
 .theme-modern .m-page [role='tablist'] button {

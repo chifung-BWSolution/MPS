@@ -137,9 +137,6 @@ export function resolveRoute(module: string, sub?: string): { module: string; su
   // - 現代：舊模組網址 → #settings/*（集中設置）
   // - 經典：有人直接開 #settings/* 時，退回原本所屬模組頁
   if (getActiveLayoutTheme() === 'classic') {
-    if (module === 'settings' && sub === SETTINGS_HOME_ID) {
-      return { module: 'settings', subModule: resolveSubModule('settings', 'profile') };
-    }
     const classicTarget = CLASSIC_MODULE_SETTINGS_ROUTES[sub ?? ''];
     if (module === 'settings' && classicTarget) {
       return {
@@ -227,7 +224,7 @@ const quotationSectionSubMenus: SubMenuItem[] = [
 /**
  * 各模組原本的二級「設置／設定」頁，現已集中到 `#settings/<id>`。
  * 這裡只保留 hidden 路由，讓 `resolveRoute` 仍然認得這些 subModule；
- * 側欄由「設置」入口與設置總覽卡片牆負責。
+ * 完整清單由頂部「系統設定」側欄與設置總覽卡片牆負責。
  */
 const moduleSettingsSubMenus: SubMenuItem[] = SETTINGS_CATALOG.map((item) => ({
   id: item.id,
@@ -443,11 +440,12 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'settings',
     label: '系統設定',
-    // 頂部導覽「系統設定」的預設頁仍是個人設定；「設置」入口另行指定 home。
-    defaultSub: 'profile',
+    // 「系統設定」預設落在設置總覽；個人設定已移到右上角齒輪選單，
+    // 但仍保留 hidden 路由讓舊書籤與齒輪連結可用。
+    defaultSub: SETTINGS_HOME_ID,
     subMenus: [
       { id: SETTINGS_HOME_ID, label: '設置總覽', hidden: true },
-      { id: 'profile', label: '個人設定', section: '個人與組織' },
+      { id: 'profile', label: '個人設定', section: '個人與組織', hidden: true },
       { id: 'staff-directory', label: '員工列表', section: '個人與組織', adminOnly: true },
       { id: 'users', label: '用戶管理', section: '個人與組織', adminOnly: true },
       { id: 'roles', label: '角色權限', section: '個人與組織', adminOnly: true },
