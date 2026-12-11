@@ -26,6 +26,13 @@ import {
   SETTINGS_HUB_CARD_COPY,
   SETTINGS_HUB_CARD_ORDER,
 } from '../src/lib/settingsHubConfig.ts';
+import {
+  SETTINGS_DOMAINS,
+  SETTINGS_PAGE_TOTAL,
+  SETTINGS_TOTAL_WITH_HOME,
+  settingsDomainPageCount,
+  settingsPageLocation,
+} from '../src/lib/settingsDomains.ts';
 import { resolveSidebarHomeTarget } from '../src/lib/sidebarHome.ts';
 import {
   LEGACY_SETTINGS_CATEGORIES,
@@ -232,7 +239,7 @@ assert.match(
 assert.match(sidebar, /resolveSidebarHomeTarget/, '返回動線要由共用邏輯決定');
 assert.match(sidebar, /sidebarHomeTarget\.label/, '返回按鈕文案要跟著當前模組變');
 assert.match(sidebar, /isSettingsContextSubModule/, '側欄要辨識設置情境');
-assert.match(sidebar, /visibleSubItems\.map/, '側欄仍直接列出可點頁面');
+assert.match(sidebar, /sidebarNavItems\.map/, '側欄仍直接列出可點頁面');
 assert.match(sidebar, /classicOnly && isModernTheme/, '現代主題要隱藏 classicOnly 設置項');
 const appLayout = read('src/components/layout/AppLayout.tsx');
 assert.doesNotMatch(appLayout, /ModuleSettingsDrawer/, '版面不再掛設置抽屜');
@@ -320,19 +327,23 @@ assert.match(settingsModule, /ModuleSettingPage/, 'SettingsModule 要重用設�
 assert.match(hub, /layoutTheme === 'modern'/, '設置總覽要依版面主題分流');
 assert.match(hub, /SettingsHubModern/, '現代版要渲染新設置總覽');
 assert.match(hub, /SettingsHubClassic/, '經典版要渲染原本的設置總覽');
-assert.match(hubModern, /SETTINGS_CATEGORIES/, '現代卡片牆要由 4 大類型產生');
-assert.match(hubModern, /PageHero/, '現代版設置總覽要有工具中心式頁頭與指標列');
-assert.match(hubModern, /stats=\{\[/, '頁頭要有總覽指標');
-assert.match(hubModern, /m-chips/, '要有類型篩選膠囊');
-assert.match(hubModern, /SETTINGS_CATEGORY_SHORT_LABELS/, '篩選要用短標籤');
-assert.match(hubModern, /categoryFilter/, '類型篩選要有狀態');
+assert.match(hubModern, /SETTINGS_DOMAINS/, '現代總覽要按五大管理領域分組');
+assert.match(hubModern, /PageHero/, '現代版設置總覽要有工具中心式的頁頭與指標列');
+assert.match(hubModern, /stats=\{\[/, '頁頭要有設定指標');
 assert.match(hubModern, /normalizedQuery/, '關鍵字搜尋要即時過濾卡片');
 assert.match(hubModern, /m-grid m-grid-3/, '卡片要用 2–3 欄響應式網格');
-assert.match(hubModern, /ModernSettingsCard/, '現代版要用工具中心式卡片');
-assert.match(hubModern, /m-btn m-btn-primary m-btn-sm/, '卡片要有實心主操作按鈕');
-assert.match(hubModern, /settingsHubCardCopy/, '卡片文案要由設定檔提供');
-assert.match(hubModern, /!item\.adminOnly \|\| canSeeAdmin/, '卡片要按權限過濾');
-assert.match(hubModern, /module="settings"/, '主按鈕要導向 #settings/<id>');
+assert.match(hubModern, /DomainCard/, '現代版要用領域入口卡');
+assert.match(hubModern, /visibleSettingsDomains/, '領域入口要按權限過濾');
+assert.match(hubModern, /module="settings"/, '主按鈕要指向 #settings/<id>');
+const domainHub = read('src/components/settings/SettingsDomainHub.tsx');
+assert.match(domainHub, /HubPillBar/, '領域頁要有分類藥丸');
+assert.match(domainHub, /PageHero/, '領域頁要有 Hero 與 KPI');
+assert.match(domainHub, /m-tool-status setting/, '設定卡要有類型與範疇標籤');
+assert.match(domainHub, /visibleDomainGroups/, '領域頁卡片要按權限過濾');
+const settingsSidebarNav = read('src/components/layout/SettingsSidebarNav.tsx');
+assert.match(settingsSidebarNav, /visibleSettingsDomains/, '側欄要按權限列出五大領域');
+assert.match(settingsSidebarNav, /SETTINGS_TOTAL_WITH_HOME/, '側欄總覽徽章要含總覽本身');
+assert.match(sidebar, /SettingsSidebarNav/, '系統設定側欄要改用六入口版本');
 assert.match(hubClassic, /LEGACY_SETTINGS_CATEGORIES/, '經典版要用原本 5 類目錄');
 assert.match(hubClassic, /legacySettingsCategory/, '經典版要按原模組分類');
 assert.match(hubClassic, /模組設定/, '經典卡片保留「模組設定」頁腳');
@@ -473,5 +484,46 @@ assert.match(css, /\[class~='shadow-card'\]/, '現代皮膚要覆寫 shadow-card
 assert.match(css, /\.theme-modern \.m-page table/, '現代皮膚要覆寫資料表');
 assert.match(css, /\.m-tool-status\.setting/, '設置總覽要有專用的狀態徽章樣式');
 assert.doesNotMatch(css, /m-settings-drawer/, '左下角設置抽屜已移除，不應留下樣式');
+
+// 13. 五大管理領域：分組、計數與權限要跟側欄／總覽／領域頁三邊一致。
+assert.equal(SETTINGS_DOMAINS.length, 5, '系統設定要有五大管理領域');
+assert.deepEqual(
+  SETTINGS_DOMAINS.map((domain) => domain.id),
+  ['data-ops', 'org-access', 'automation', 'commerce', 'monitoring'],
+  '五個領域的順序要跟設計書一致',
+);
+const allDomainPageIds = SETTINGS_DOMAINS.flatMap((domain) =>
+  domain.groups.flatMap((group) => group.pages.map((page) => page.id)),
+);
+assert.equal(
+  allDomainPageIds.length,
+  new Set(allDomainPageIds).size,
+  '每個設定頁只能屬於一個領域',
+);
+assert.equal(SETTINGS_PAGE_TOTAL, 32, '五大領域合計 32 頁');
+assert.equal(SETTINGS_TOTAL_WITH_HOME, 33, '加上設置總覽共 33 頁');
+assert.equal(
+  SETTINGS_DOMAINS.filter((domain) => domain.adminOnly).length,
+  4,
+  '只有「數據與維運」對團隊開放',
+);
+for (const domain of SETTINGS_DOMAINS) {
+  assert.equal(
+    settingsDomainPageCount(domain),
+    domain.groups.reduce((total, group) => total + group.pages.length, 0),
+    `${domain.id} 的頁數要等於分段合計`,
+  );
+  assert.ok(domain.kpis.length === 4, `${domain.id} 要有 4 張 KPI`);
+  for (const group of domain.groups) {
+    assert.ok(group.pages.length > 0, `${group.id} 不可有空分段`);
+    for (const page of group.pages) {
+      assert.ok(page.label && page.description, `${page.id} 需要標題與說明`);
+      assert.ok(page.typeLabel, `${page.id} 需要類型標籤`);
+      assert.equal(settingsPageLocation(page.id)?.domain.id, domain.id, `${page.id} 要能反查領域`);
+    }
+  }
+}
+// 領域頁的 id 必須不是「設置總覽」本身，也不能重複佔用模組設定頁以外的路由。
+assert.equal(allDomainPageIds.includes('home'), false, '領域清單不可包含設置總覽');
 
 console.log('settings hub: ok');
