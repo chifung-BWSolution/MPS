@@ -476,8 +476,8 @@ export function buildGrokBotCloudFillBody(input: {
 }
 
 /**
- * 每一種已識別平台都交給雲端 Grok Bot。
- * 它用自己已登入的工作階段操作編輯器；本機 Chrome 與手動複製不是這條路由。
+ * 有已連接的 server-side credential 就先用 direct API，不再依賴本機 app／雲端電腦。
+ * 沒有 credential 或有圖層問題時，才 fallback 到雲端 Grok Bot。
  */
 export function resolveGrokbotFillRoute(input: {
   platform: AltPlatform;
@@ -488,10 +488,24 @@ export function resolveGrokbotFillRoute(input: {
   workerOnline: boolean;
   enqueueOffline?: boolean;
 }): GrokbotFillRouteDecision {
+  if (input.platform === 'framer' && input.framerConnected && input.framerProjectConfigured) {
+    return {
+      route: 'framer_oauth_mcp',
+      oauthProvider: null,
+      reason: 'Framer OAuth 已連接，直接經 MCP 寫入 ALT，不需要本機 Grok Bot。',
+    };
+  }
+  if (input.platform === 'shopify' && input.shopifyCredentialConnected && input.shopifyShopConfigured) {
+    return {
+      route: 'shopify_oauth_api',
+      oauthProvider: null,
+      reason: 'Shopify Admin API 已連接，直接寫入 ALT，不需要本機 Grok Bot。',
+    };
+  }
   const label = ALT_PLATFORM_LABELS[input.platform] || input.platform;
   return {
     route: 'grok_bot_cloud',
     oauthProvider: null,
-    reason: `已交給雲端 Grok Bot，用已登入的工作階段在${label}編輯器填入 ALT。`,
+    reason: `沒有可用的 server-side credential，已交給雲端 Grok Bot，用已登入的工作階段在${label}編輯器填入 ALT。`,
   };
 }

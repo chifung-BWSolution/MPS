@@ -526,6 +526,7 @@ export type AltSyncMappingMethod =
   | 'shopify_file'
   | 'shopify_article_body'
   | 'shopify_page_body'
+  | 'shopify_product_media'
   | 'manual'
   | 'none';
 
