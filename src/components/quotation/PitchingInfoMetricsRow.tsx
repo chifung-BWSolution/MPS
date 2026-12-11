@@ -22,9 +22,9 @@ function MetricCard({
   valueClassName?: string;
 }) {
   return (
-    <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5 min-w-0">
-      <span className="text-[13px] font-medium text-muted-foreground tracking-wide">{label}</span>
-      <span className={cn('text-[28px] font-bold leading-none block mt-2 tabular-nums truncate', valueClassName)}>
+    <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5 min-w-0">
+      <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground tracking-wide">{label}</span>
+      <span className={cn('m-stat-cell-value mt-2 block text-[28px] font-bold leading-none tabular-nums truncate', valueClassName)}>
         {value}
       </span>
     </div>

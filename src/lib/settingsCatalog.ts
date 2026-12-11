@@ -3,17 +3,16 @@
  *
  * - 路由一律住 `#settings/<id>`；舊網址（例如 `#video/channels`）由
  *   `AppContext.resolveRoute` 依 `legacyRoutes` 自動轉址。
- * - 側欄左下角「設置」入口、設置總覽卡片牆、SettingsModule 的頁面渲染
- *   都以這份清單為唯一來源。
+ * - 頂部「系統設定」側欄、設置總覽卡片牆、SettingsModule 的頁面渲染
+ *   都以這份清單為唯一來源；左下角不再另設「設置」快捷入口。
  */
 export const SETTINGS_HOME_ID = 'home';
 
 export type SettingsCategoryId =
-  | 'day-report'
-  | 'project'
-  | 'video'
-  | 'marketing'
-  | 'website';
+  | 'website-tracking'
+  | 'ads-alerts'
+  | 'accounts-auth'
+  | 'master-data';
 
 export interface SettingsCategory {
   id: SettingsCategoryId;
@@ -23,36 +22,38 @@ export interface SettingsCategory {
   dotClass: string;
 }
 
+/**
+ * 設置總覽的分類：不再按一級模組切分，而是按「同一維運流程中會一起
+ * 配置、檢查或排錯」重組（設計書 §3）。
+ */
 export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
   {
-    id: 'day-report',
-    label: '工作匯報',
-    description: '匯報工作類型的必填與關聯規則。',
-    dotClass: 'bg-teal-500',
+    id: 'website-tracking',
+    label: '網站分析與追蹤串接',
+    description:
+      '表單轉換、來源歸因與 GA4、Search Console、廣告追蹤 ID 一起設定，一次完成網站上線與追蹤檢查。',
+    dotClass: 'bg-blue-500',
   },
   {
-    id: 'project',
-    label: '項目與報價',
-    description: '文件類型與項目類型等報價主檔。',
-    dotClass: 'bg-amber-500',
-  },
-  {
-    id: 'video',
-    label: '影片製作',
-    description: '頻道、平台帳號與登入方式的維運設定。',
-    dotClass: 'bg-violet-500',
-  },
-  {
-    id: 'marketing',
-    label: '行銷管理',
-    description: '廣告數據同步、標籤與成效預警通知。',
+    id: 'ads-alerts',
+    label: '廣告數據同步、標籤與預警',
+    description:
+      '廣告成效數據管線的完整閉環：標籤分類歸因、排程同步抓數、異常預警通知。',
     dotClass: 'bg-rose-500',
   },
   {
-    id: 'website',
-    label: '網站系統',
-    description: '查詢表單與分析工具的連接設定。',
-    dotClass: 'bg-blue-500',
+    id: 'accounts-auth',
+    label: '帳號、頻道與登入驗證',
+    description:
+      '集中管理身分識別、頻道歸屬與驗證安全；新增成員或排查帳號權限時毋須跨區查找。',
+    dotClass: 'bg-violet-500',
+  },
+  {
+    id: 'master-data',
+    label: '業務主檔與分類規則',
+    description:
+      '系統底層的分類標準與表單必填規則；變動頻率較低，獨立成區避免干擾日常平台串接與數據維運。',
+    dotClass: 'bg-amber-500',
   },
 ] as const;
 
@@ -78,7 +79,7 @@ export const SETTINGS_CATALOG: readonly SettingsCatalogItem[] = [
     label: '工作類型',
     description:
       '管理匯報工作類別的關聯規則 — 必填、選填或不關聯，並可多選網站或系統、客戶項目、影片頻道、Asana 項目。',
-    categoryId: 'day-report',
+    categoryId: 'master-data',
     section: '設置',
     legacyRoutes: ['day-report/work-categories'],
   },
@@ -86,7 +87,7 @@ export const SETTINGS_CATALOG: readonly SettingsCatalogItem[] = [
     id: 'doc-types',
     label: '文件類型',
     description: '管理項目文件可選用的類型。',
-    categoryId: 'project',
+    categoryId: 'master-data',
     section: '設置',
     legacyRoutes: ['quotation/doc-types', 'system-dev/doc-types'],
   },
@@ -94,7 +95,7 @@ export const SETTINGS_CATALOG: readonly SettingsCatalogItem[] = [
     id: 'project-types',
     label: '項目類型',
     description: '管理項目可選用的類型，以及 Pitching 編號前綴。',
-    categoryId: 'project',
+    categoryId: 'master-data',
     section: '設置',
     legacyRoutes: ['quotation/project-types', 'system-dev/project-types'],
   },
@@ -102,7 +103,7 @@ export const SETTINGS_CATALOG: readonly SettingsCatalogItem[] = [
     id: 'channels',
     label: '頻道設定',
     description: '管理 Vchannel 基本信息及相應平台信息。',
-    categoryId: 'video',
+    categoryId: 'accounts-auth',
     section: '設定',
     ownsHeader: true,
     legacyRoutes: ['video/channels'],
@@ -111,7 +112,7 @@ export const SETTINGS_CATALOG: readonly SettingsCatalogItem[] = [
     id: 'accounts',
     label: '平台帳號',
     description: '管理 Vchannel 對應的平台帳號（Login），支援多頻道共用。',
-    categoryId: 'video',
+    categoryId: 'accounts-auth',
     section: '設定',
     ownsHeader: true,
     legacyRoutes: ['video/accounts'],
@@ -120,7 +121,7 @@ export const SETTINGS_CATALOG: readonly SettingsCatalogItem[] = [
     id: 'login-methods',
     label: '登入方式',
     description: '管理影片製作相關帳號的登入方式、聯絡資料與雙重驗證。',
-    categoryId: 'video',
+    categoryId: 'accounts-auth',
     section: '設定',
     ownsHeader: true,
     legacyRoutes: ['video/login-methods'],
@@ -130,7 +131,7 @@ export const SETTINGS_CATALOG: readonly SettingsCatalogItem[] = [
     label: '廣告數據同步',
     description:
       '觸發並監控 Google Ads、Facebook Ads、GA4 與 Search Console 同步。日常增量由每日 cron 處理。',
-    categoryId: 'marketing',
+    categoryId: 'ads-alerts',
     section: '設定',
     ownsHeader: true,
     legacyRoutes: [
@@ -143,7 +144,7 @@ export const SETTINGS_CATALOG: readonly SettingsCatalogItem[] = [
     id: 'ads-tags',
     label: '廣告標籤',
     description: '管理 Google Ads / Facebook Ads Campaign 共用標籤，並以啟用狀態控制是否可套用。',
-    categoryId: 'marketing',
+    categoryId: 'ads-alerts',
     section: '設定',
     legacyRoutes: ['marketing/ads-tags'],
   },
@@ -151,7 +152,7 @@ export const SETTINGS_CATALOG: readonly SettingsCatalogItem[] = [
     id: 'ads-email-alert',
     label: '電郵預警通知',
     description: '以品牌檢視相對上一期的成效變化，並把 CPC/CPA 上升預警電郵寄給同事。',
-    categoryId: 'marketing',
+    categoryId: 'ads-alerts',
     section: '設定',
     ownsHeader: true,
     legacyRoutes: ['marketing/ads-email-alert'],
@@ -160,7 +161,7 @@ export const SETTINGS_CATALOG: readonly SettingsCatalogItem[] = [
     id: 'form-settings',
     label: '表格設定',
     description: '設定網站查詢表單的欄位、通知與顯示方式。',
-    categoryId: 'website',
+    categoryId: 'website-tracking',
     section: '連接設定',
     ownsHeader: true,
     legacyRoutes: ['website/form-settings'],
@@ -169,7 +170,7 @@ export const SETTINGS_CATALOG: readonly SettingsCatalogItem[] = [
     id: 'analytics-connections',
     label: '分析工具連接',
     description: '連接 GA4、Search Console、Google Ads 與 Facebook Ads 帳戶。',
-    categoryId: 'website',
+    categoryId: 'website-tracking',
     section: '連接設定',
     ownsHeader: true,
     legacyRoutes: ['website/analytics-connections'],

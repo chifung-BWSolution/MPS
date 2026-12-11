@@ -100,7 +100,7 @@ function BvStatCard({
       type="button"
       onClick={onClick}
       className={cn(
-        'text-left bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5 transition-colors',
+        'm-stat-cell text-left bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5 transition-colors',
         active && ring,
       )}
     >

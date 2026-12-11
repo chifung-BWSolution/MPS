@@ -299,7 +299,7 @@ export function Sidebar() {
         </div>
       )}
 
-      {/* Sub-menu Navigation：一般模組直接列頁面；設置與工具中心各自有分組 */}
+      {/* Sub-menu Navigation：一般模組直接列頁面；工具中心另有分組 */}
       <nav className="flex-1 overflow-y-auto py-3 px-2">
         {isToolsCenterModern ? (
           <ToolsCenterSidebarNav

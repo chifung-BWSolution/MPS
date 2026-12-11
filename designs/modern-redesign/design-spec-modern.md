@@ -1,5 +1,7 @@
 # MPS 現代版面（modern theme）設計規格
 
+> ⚠️ 這份 v1.2 已被 **v2（工作區版）** 取代，请看 `design-spec-modern-v2.md`。本文件保留作歷史對照。
+
 > 版本：v1.2 · 2026-12-10  
 > 狀態：**全站現代皮膚已在本地落地**（`layoutTheme` 開關、殼層、PageHero、儀表板／我的項目／工具中心／Google Ads／設置）。未 commit、未 push、未部署。  
 > 目的：把 MPS 的 WebUI 重新設計成「現代」版面，作為 modern theme；classic theme 原樣保留。

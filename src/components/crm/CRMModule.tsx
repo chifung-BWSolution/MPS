@@ -103,18 +103,18 @@ export function CRMModule({ subModule }: { subModule?: string }) {
         </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="text-[13px] font-medium text-muted-foreground">合作中</span>
-          <span className="text-[24px] font-bold block mt-1 text-teal-600">{activeCount}</span>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
+          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">合作中</span>
+          <span className="m-stat-cell-value block mt-1 text-[24px] font-bold text-teal-600">{activeCount}</span>
         </div>
-        <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="text-[13px] font-medium text-muted-foreground">潛在客戶</span>
-          <span className="text-[24px] font-bold block mt-1 text-amber-600">{prospectCount}</span>
+        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
+          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">潛在客戶</span>
+          <span className="m-stat-cell-value block mt-1 text-[24px] font-bold text-amber-600">{prospectCount}</span>
         </div>
-        <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="text-[13px] font-medium text-muted-foreground">已停止</span>
-          <span className="text-[24px] font-bold block mt-1 text-slate-500">{inactiveCount}</span>
+        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
+          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">已停止</span>
+          <span className="m-stat-cell-value block mt-1 text-[24px] font-bold text-slate-500">{inactiveCount}</span>
         </div>
       </div>
 

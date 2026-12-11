@@ -114,7 +114,7 @@ export function QuoteEsignDetailDrawer({
       onMouseDown={onClose}
     >
       <aside
-        className="flex h-full w-full max-w-[460px] flex-col bg-[#f8fafc] shadow-2xl"
+        className="m-drawer flex h-full w-full max-w-[460px] flex-col bg-[#f8fafc] shadow-2xl"
         onMouseDown={(event) => event.stopPropagation()}
       >
         {/* 固定頂部：識別資訊 + 主要入口 */}

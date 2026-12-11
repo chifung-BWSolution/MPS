@@ -11,6 +11,7 @@ import { getSiteOrigin } from '@/lib/siteUrl';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
 import { PageHero } from '@/components/layout/modern/PageHero';
+import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
 import { TalentApplicationFormV2 } from '@/components/settings/TalentApplicationFormV2';
 import { loadArtistApplication, updateArtistApplyV2, type ArtistApplyV2Form } from '@/lib/artist-apply-api';
 import { interviewRatingInsert } from '@/components/talent/kolRating';
@@ -3206,6 +3207,7 @@ function TalentCollaborated() {
 // =====================================================================
 export function TalentModule({ subModule }: { subModule?: string }) {
   switch (subModule) {
+    case 'overview': return <ModuleWorkspace moduleId="talent" />;
     case 'invite': return <TalentInvite />;
     case 'categories': return <TalentCategoriesView />;
     case 'interviews': return <TalentInterviews />;

@@ -3,6 +3,7 @@ import { AlertTriangle, ChevronLeft, ChevronRight, Link, Sparkles, Users, BarCha
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
 import { PageHero } from '@/components/layout/modern/PageHero';
+import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { Calendar as DayPickerCalendar } from '@/components/ui/calendar';
@@ -970,11 +971,11 @@ function TeamOverview() {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm p-4"><span className="text-[12px] text-muted-foreground">團隊人數</span><span className="text-[22px] font-bold block mt-1">{staffMembersV2.length}</span></div>
-        <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm p-4"><span className="text-[12px] text-muted-foreground">年度總工時</span><span className="text-[22px] font-bold block mt-1 text-teal-600">{totalYearHours}h</span></div>
-        <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm p-4"><span className="text-[12px] text-muted-foreground">部門數</span><span className="text-[22px] font-bold block mt-1">{departments.length}</span></div>
-        <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm p-4"><span className="text-[12px] text-muted-foreground">平均AI使用率</span><span className="text-[22px] font-bold block mt-1 text-purple-600">{avgAiRate.toFixed(0)}%</span></div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+        <div className="m-stat-cell bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm p-4"><span className="m-stat-cell-label block text-[12px] text-muted-foreground">團隊人數</span><span className="m-stat-cell-value block mt-1 text-[22px] font-bold">{staffMembersV2.length}</span></div>
+        <div className="m-stat-cell bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm p-4"><span className="m-stat-cell-label block text-[12px] text-muted-foreground">年度總工時</span><span className="m-stat-cell-value block mt-1 text-[22px] font-bold text-teal-600">{totalYearHours}h</span></div>
+        <div className="m-stat-cell bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm p-4"><span className="m-stat-cell-label block text-[12px] text-muted-foreground">部門數</span><span className="m-stat-cell-value block mt-1 text-[22px] font-bold">{departments.length}</span></div>
+        <div className="m-stat-cell bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm p-4"><span className="m-stat-cell-label block text-[12px] text-muted-foreground">平均AI使用率</span><span className="m-stat-cell-value block mt-1 text-[22px] font-bold text-purple-600">{avgAiRate.toFixed(0)}%</span></div>
       </div>
 
       <div className="flex items-center justify-end">
@@ -1122,6 +1123,7 @@ function MonthlyReport() {
 // ============================
 export function DayReportModule({ subModule }: { subModule?: string }) {
   const { layoutTheme } = useApp();
+  if (subModule === 'overview') return <ModuleWorkspace moduleId="day-report" />;
   const getTitle = () => {
     switch (subModule) {
       case 'submit': return { title: '提交匯報', subtitle: '支援香港/深圳雙辦公室 · 本週與上週匯報總覽 · 常用項目快速填入 · 週六加班匯報 · 多日假期申報 · AI 追蹤 · 8h驗證。' };

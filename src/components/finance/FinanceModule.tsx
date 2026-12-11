@@ -8,6 +8,7 @@ import { DueSoonExpensesPage } from '@/components/finance/DueSoonExpensesPage';
 import { PayablesPage } from '@/components/finance/PayablesPage';
 import { ReceivablesPage } from '@/components/finance/ReceivablesPage';
 import { RecurringExpensesPage } from '@/components/finance/RecurringExpensesPage';
+import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
 
 // 供應商自「供應管理」併入，只在打開該分組時下載，不拖累其餘財務頁。
 const SupplierModule = lazyNamed(
@@ -26,6 +27,8 @@ function SupplierFallback() {
 
 export function FinanceModule({ subModule }: { subModule?: string }) {
   switch (subModule) {
+    case 'overview':
+      return <ModuleWorkspace moduleId="finance" />;
     case 'due-soon':
       return <DueSoonExpensesPage />;
     case 'receivables':

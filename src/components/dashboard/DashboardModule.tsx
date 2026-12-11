@@ -315,7 +315,7 @@ function ModernDashboardOverview() {
 
       <div className="m-note">
         <span>
-          現代版面：頁頭與卡片沿用 designs/modern-redesign 的規格，數字口徑與經典版面一致；可在右上角切回經典比對。
+          現代版面 v2：30px 工作區頁頭＋8px 白卡＋13px 表格；數字口徑與經典版面一致，可在右上角切回經典比對。
         </span>
       </div>
     </div>

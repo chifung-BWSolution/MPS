@@ -31,6 +31,9 @@ import {
   runMatchesSiteRecord,
 } from '../src/lib/altSiteTargets.ts';
 import {
+  bingImagesSearchUrl,
+  googleSuggestUrl,
+  mentionsHongKong,
   parseBingImagesSimilarHtml,
   parseGoogleImagesRelatedHtml,
   parseGoogleSerpRelatedHtml,
@@ -1048,6 +1051,45 @@ try {
   );
   assert.deepEqual(fetchedHosts, ['https://peer.example/meeting']);
   assert.deepEqual(sampledAlts, ['香港寫字樓玻璃會議桌訂造方案']);
+
+  // 英文 seed 要自己帶 Hong Kong，並禁止再套中文修飾詞（否則會變「訂造 corporate lobby」）
+  const englishPage = page();
+  englishPage.lang = 'en';
+  englishPage.title = 'Office Fit Out';
+  englishPage.h1 = 'Hong Kong office fit out';
+  const englishQueries = buildCommercialSuggestQueries('office fit out', englishPage);
+  assert.equal(englishQueries[0], 'office fit out');
+  assert.ok(englishQueries.includes('office fit out Hong Kong'));
+  assert.equal(englishQueries.some((item) => /訂造|設計|香港/.test(item)), false);
+  // 香港站要用 hl=zh-HK，不再用 zh-TW；Bing 圖片要帶 cc=HK
+  assert.ok(googleSuggestUrl('寫字樓裝修', 'zh-HK', 'HK').includes('hl=zh-HK'));
+  assert.ok(googleSuggestUrl('office fit out', 'en', 'HK').includes('hl=en'));
+  assert.ok(bingImagesSearchUrl('timber slat wall').includes('cc=HK'));
+  assert.equal(mentionsHongKong('<html lang="zh-HK"></html>'), true);
+  assert.equal(mentionsHongKong('<html><img alt="uk lobby"></html>'), false);
+
+  // 同行頁抽樣只收香港：外國 ccTLD 不抓，gTLD 要有香港字樣才收
+  const hkOnlyFetches: string[] = [];
+  const hkOnlyAlts = await sampleCompetitorPageAlts(
+    [
+      'https://www.london-studio.co.uk/lobby',
+      'https://global-studio.example/lobby',
+      'https://hk-studio.com.hk/lobby',
+    ],
+    'self.example',
+    async (input) => {
+      hkOnlyFetches.push(String(input));
+      return new Response('<html><img alt="寫字樓接待處木飾面設計方案"></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      });
+    },
+  );
+  assert.deepEqual(hkOnlyFetches, [
+    'https://global-studio.example/lobby',
+    'https://hk-studio.com.hk/lobby',
+  ]);
+  assert.deepEqual(hkOnlyAlts, ['寫字樓接待處木飾面設計方案']);
 
   const seedPrompt = buildGrokbotVisualSeedPrompt({
     page: page(),

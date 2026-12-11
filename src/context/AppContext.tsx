@@ -20,6 +20,8 @@ import {
   type LayoutTheme,
 } from '@/lib/layoutTheme';
 import { beginPageNavigation } from '@/lib/supabaseFetch';
+import { fetchDeniedPathsForRole } from '@/hooks/usePagePermissions';
+import { canAccessSettings } from '@/lib/permissions';
 import { applyLocationHash, buildSameOriginHref, installAppNavGestureListener } from '@/lib/appNavigation';
 import { buildSupplierJumpQuery } from '@/lib/supplierJump';
 
@@ -44,12 +46,32 @@ export interface SubMenuItem {
   superAdminOnly?: boolean;
   /** 只在「經典」主題出現（現代主題把設置頁集中到「設置」，KOL 分類頁則併進「全部KOL」的藥丸篩選）。 */
   classicOnly?: boolean;
+  /** 只在「現代」主題出現（經典主題完全看不到，直接開網址也會回首頁）。 */
+  modernOnly?: boolean;
 }
+
+/** 只在現代主題提供的系統設定子頁；經典主題直接開網址時回設置總覽。 */
+const MODERN_ONLY_SETTINGS_SUBMODULES = new Set([
+  'scheduled-tasks',
+  'notification-rules',
+  'integrations',
+  'permissions-matrix',
+  'notification-preferences',
+  'login-security',
+]);
 
 export function resolveSubModule(module: string, sub?: string): string {
   const menuItem = mainMenuItems.find(m => m.id === module);
   const defaultSub = menuItem?.defaultSub || menuItem?.subMenus[0]?.id || 'overview';
-  if (!sub) return isQuotationSectionModule(module) ? 'pitching' : defaultSub;
+  // 「總覽」工作區是現代版面才有的入口：經典版面要落回原本的第一個功能頁，
+  // 否則切回經典的人會看到一個新加的空白工作區。
+  if (menuItem?.defaultSub === 'overview' && getActiveLayoutTheme() === 'classic' && (!sub || sub === 'overview')) {
+    const firstFunctional = menuItem.subMenus.find(
+      (item) => item.id !== 'overview' && !item.hidden && !item.retired,
+    );
+    if (firstFunctional) return firstFunctional.id;
+  }
+  if (!sub) return defaultSub;
   // Legacy alias: 影片管理 → 影片統籌
   if (module === 'video' && sub === 'management') return 'coordination';
   // Legacy alias: Google / Facebook Ads 同步 → 廣告數據同步
@@ -129,8 +151,8 @@ export function resolveRoute(module: string, sub?: string): { module: string; su
   // - 現代：舊模組網址 → #settings/*（集中設置）
   // - 經典：有人直接開 #settings/* 時，退回原本所屬模組頁
   if (getActiveLayoutTheme() === 'classic') {
-    if (module === 'settings' && sub === SETTINGS_HOME_ID) {
-      return { module: 'settings', subModule: resolveSubModule('settings', 'profile') };
+    if (module === 'settings' && MODERN_ONLY_SETTINGS_SUBMODULES.has(sub ?? '')) {
+      return { module: 'settings', subModule: SETTINGS_HOME_ID };
     }
     const classicTarget = CLASSIC_MODULE_SETTINGS_ROUTES[sub ?? ''];
     if (module === 'settings' && classicTarget) {
@@ -219,7 +241,7 @@ const quotationSectionSubMenus: SubMenuItem[] = [
 /**
  * 各模組原本的二級「設置／設定」頁，現已集中到 `#settings/<id>`。
  * 這裡只保留 hidden 路由，讓 `resolveRoute` 仍然認得這些 subModule；
- * 側欄由「設置」入口與設置總覽卡片牆負責。
+ * 完整清單由頂部「系統設定」側欄與設置總覽卡片牆負責。
  */
 const moduleSettingsSubMenus: SubMenuItem[] = SETTINGS_CATALOG.map((item) => ({
   id: item.id,
@@ -269,7 +291,9 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'day-report',
     label: '工作匯報',
+    defaultSub: 'overview',
     subMenus: [
+      { id: 'overview', label: '總覽' },
       { id: 'submit', label: '提交匯報', section: '每日必做' },
       { id: 'today-team', label: '今日團隊', section: '每日必做' },
       { id: 'team-view', label: '匯報統計', section: '管理分析' },
@@ -282,17 +306,25 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'quotation',
     label: '市場項目',
-    subMenus: [...quotationSectionSubMenus, ...marketingSupplierSubMenus],
+    defaultSub: 'overview',
+    subMenus: [
+      { id: 'overview', label: '總覽' },
+      ...quotationSectionSubMenus,
+      ...marketingSupplierSubMenus,
+    ],
   },
   {
     id: 'system-dev',
     label: '開發項目',
-    subMenus: quotationSectionSubMenus,
+    defaultSub: 'overview',
+    subMenus: [{ id: 'overview', label: '總覽' }, ...quotationSectionSubMenus],
   },
   {
     id: 'website',
     label: '網站系統',
+    defaultSub: 'overview',
     subMenus: [
+      { id: 'overview', label: '總覽' },
       { id: 'list', label: '網站列表', section: '站點與數據' },
       { id: 'traffic', label: '網站流量', section: '站點與數據' },
       { id: 'gsc', label: 'Search Console', section: '站點與數據' },
@@ -305,7 +337,9 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'marketing',
     label: '行銷管理',
+    defaultSub: 'overview',
     subMenus: [
+      { id: 'overview', label: '總覽' },
       { id: 'google-ads', label: 'Google Ads', section: '付費廣告' },
       { id: 'facebook-ads', label: 'Facebook Ads', section: '付費廣告' },
       { id: 'ads-cost-trend', label: '廣告成本趨勢', section: '付費廣告' },
@@ -321,7 +355,9 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'video',
     label: '影片製作',
+    defaultSub: 'overview',
     subMenus: [
+      { id: 'overview', label: '總覽' },
       { id: 'coordination', label: '影片統籌', section: '管理模組' },
       { id: 'schedule', label: '拍攝排期', section: '製作流程' },
       { id: 'production', label: '影片製作', section: '製作流程' },
@@ -346,7 +382,9 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'talent',
     label: '藝人管理',
+    defaultSub: 'overview',
     subMenus: [
+      { id: 'overview', label: '總覽' },
       { id: 'list', label: '藝人列表', section: '藝人' },
       { id: 'invite', label: '新增藝人', section: '藝人' },
       { id: 'interviews', label: '面試安排', section: '藝人' },
@@ -402,7 +440,9 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'finance',
     label: '會計財務',
+    defaultSub: 'overview',
     subMenus: [
+      { id: 'overview', label: '總覽' },
       { id: 'receivables', label: '應收未收', section: '應收與收入' },
       { id: 'annual-fees', label: '年度收費', section: '應收與收入' },
       { id: 'bad-debts', label: '壞帳列表', section: '應收與收入' },
@@ -417,11 +457,20 @@ export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'settings',
     label: '系統設定',
-    // 頂部導覽「系統設定」的預設頁仍是個人設定；「設置」入口另行指定 home。
-    defaultSub: 'profile',
+    // 「系統設定」預設落在設置總覽；個人設定已移到右上角齒輪選單，
+    // 但仍保留 hidden 路由讓舊書籤與齒輪連結可用。
+    defaultSub: SETTINGS_HOME_ID,
     subMenus: [
       { id: SETTINGS_HOME_ID, label: '設置總覽', hidden: true },
-      { id: 'profile', label: '個人設定', section: '個人與組織' },
+      { id: 'profile', label: '個人設定', section: '個人與組織', hidden: true },
+      // 現代主題新增的營運設定；經典主題完全隱藏。
+      { id: 'scheduled-tasks', label: '定時任務中心', section: '營運自動化', modernOnly: true, adminOnly: true },
+      { id: 'notification-rules', label: '通知規則中心', section: '營運自動化', modernOnly: true, adminOnly: true },
+      { id: 'integrations', label: '整合連接與憑證', section: '連接與存取', modernOnly: true, adminOnly: true },
+      { id: 'permissions-matrix', label: '權限矩陣', section: '連接與存取', modernOnly: true, adminOnly: true },
+      // 全域設定：不在側欄出現，由右上角齒輪進入。
+      { id: 'notification-preferences', label: '通知偏好', section: '個人與安全', modernOnly: true, hidden: true },
+      { id: 'login-security', label: '登入與安全', section: '個人與安全', modernOnly: true, hidden: true },
       { id: 'staff-directory', label: '員工列表', section: '個人與組織', adminOnly: true },
       { id: 'users', label: '用戶管理', section: '個人與組織', adminOnly: true },
       { id: 'roles', label: '角色權限', section: '個人與組織', adminOnly: true },
@@ -463,6 +512,9 @@ interface AppContextType {
   /** 第一次進入（尚未選過主題）時顯示一次介紹浮窗。 */
   themeIntroVisible: boolean;
   dismissThemeIntro: () => void;
+  /** 頁面權限矩陣：path 為 `module` 或 `module/submodule`，沒有設定時回傳 fallback。 */
+  canAccessPage: (path: string, fallback?: boolean) => boolean;
+  refreshPagePermissions: () => Promise<void>;
 }
 
 const fallbackUser: User = {
@@ -571,17 +623,41 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => installAppNavGestureListener(), []);
 
-  // 切換主題後，把目前網址重新解析成該主題的有效路由
-  // （例如 #settings/home ⇄ 原本的模組頁、經典 ↔ 現代）。
-  useEffect(() => {
-    const resolved = resolveRoute(currentModule, currentSubModule);
-    if (resolved.module === currentModule && resolved.subModule === currentSubModule) return;
-    window.location.replace(`#${resolved.module}/${resolved.subModule}`);
-  }, [layoutTheme, currentModule, currentSubModule]);
+  // 切換版面主題**不改網址、不換頁**：主題只影響外觀（.theme-modern 的 CSS）
+  // 與少數以主題決定的頁面內容（例如經典版面沒有「總覽」工作區，由
+  // ModuleRouter 在原頁改成該模組的第一個功能頁）。任何「切換後重新解析
+  // 路由」的動作都會把使用者踢離當前頁，所以這裡刻意不做。
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(null);
   const [selectedBrandId, setSelectedBrandId] = useState<string | null>(null);
+
+  // 頁面權限矩陣：只快取「被拒絕」的路徑；表未建立或讀取失敗時全部沿用預設。
+  const [deniedPagePaths, setDeniedPagePaths] = useState<Set<string>>(new Set());
+  const refreshPagePermissions = useCallback(async () => {
+    if (layoutTheme !== 'modern') {
+      setDeniedPagePaths(new Set());
+      return;
+    }
+    const denied = await fetchDeniedPathsForRole(systemUser?.role);
+    setDeniedPagePaths(denied);
+  }, [layoutTheme, systemUser?.role]);
+
+  useEffect(() => {
+    void refreshPagePermissions();
+  }, [refreshPagePermissions]);
+
+  const canAccessPage = useCallback(
+    (path: string, fallback = true) => {
+      // 權限矩陣是現代主題的功能；經典主題完全沿用原本的導覽與權限。
+      if (layoutTheme !== 'modern') return true;
+      // 管理層／系統開發／公司行政不受矩陣限制，避免把自己鎖在設定頁外。
+      if (systemUser?.role && canAccessSettings(systemUser.role)) return true;
+      if (!path) return fallback;
+      return !deniedPagePaths.has(path);
+    },
+    [deniedPagePaths, layoutTheme, systemUser?.role],
+  );
 
   // Derive the user dynamically from the authenticated systemUser profile
   const user: User = useMemo(() => {
@@ -651,6 +727,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setLayoutTheme,
         themeIntroVisible,
         dismissThemeIntro,
+        canAccessPage,
+        refreshPagePermissions,
       }}
     >
       {children}

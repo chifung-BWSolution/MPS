@@ -29,7 +29,7 @@ import type {
 const SOCIAL_FUNCTION = 'content-social';
 const POLL_INTERVAL_MS = 20_000;
 
-const EMPTY_COUNTS: WorkbenchCounts = { review: 0, publish: 0, issues: 0, overdue48h: 0 };
+const EMPTY_COUNTS: WorkbenchCounts = { review: 0, publish: 0, published: 0, issues: 0, overdue48h: 0 };
 
 export const DEFAULT_WORKBENCH_PARAMS: Required<WorkbenchListParams> = {
   tab: 'review',
@@ -75,6 +75,7 @@ function normalizeWorkbenchResponse(payload: unknown): WorkbenchListResponse | n
     counts: {
       review: toNumber(counts.review),
       publish: toNumber(counts.publish),
+      published: toNumber(counts.published),
       issues: toNumber(counts.issues),
       overdue48h: toNumber(counts.overdue48h),
     },

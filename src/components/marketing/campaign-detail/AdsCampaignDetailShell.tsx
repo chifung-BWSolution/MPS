@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { DateRangePreset } from '@/types/googleAds';
 import { cn } from '@/lib/utils';
+import { useApp } from '@/context/AppContext';
 import { buildWebsiteDetailHref } from '@/lib/websiteNavigation';
 import { useAdsCampaignTagNames } from '@/hooks/useAdsCampaignTagNames';
 import type { AdsAdvisorSnapshot } from '@/types/adsAdvisor';
@@ -85,6 +86,8 @@ export function AdsCampaignDetailShell({
   detailTabContent,
 }: AdsCampaignDetailShellProps) {
   const [advisorOpen, setAdvisorOpen] = useState(false);
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const campaignRowId =
     model.accountId && model.campaignId ? `${model.accountId}:${model.campaignId}` : null;
   const { tagNames } = useAdsCampaignTagNames(model.platform, campaignRowId);
@@ -102,7 +105,14 @@ export function AdsCampaignDetailShell({
 
   return (
     <div className={cn('space-y-0', advisorOpen && 'pr-[400px]')}>
-      <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
+      <div
+        className={cn(
+          'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 border-b',
+          isModern
+            ? 'bg-white/97 border-[rgba(11,27,43,0.08)]'
+            : 'bg-[#f5f8fc]/95 backdrop-blur-sm border-[rgba(13,26,45,0.06)]',
+        )}
+      >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 mb-1.5">
@@ -236,17 +246,20 @@ export function AdsCampaignDetailShell({
         </div>
 
         {detailTabs && detailTabs.length > 0 ? (
-          <div className="flex items-center gap-1 -mb-3">
+          <div className={cn('flex items-center gap-1', isModern ? '-mb-3.5' : '-mb-3')}>
             {detailTabs.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => onDetailTabChange?.(tab.id)}
+                aria-pressed={isModern ? activeDetailTab === tab.id : undefined}
                 className={cn(
-                  'px-3 py-2 text-[13px] font-medium border-b-2 whitespace-nowrap transition-colors',
-                  activeDetailTab === tab.id
+                  isModern
+                    ? 'm-chip'
+                    : 'px-3 py-2 text-[13px] font-medium border-b-2 whitespace-nowrap transition-colors',
+                  !isModern && (activeDetailTab === tab.id
                     ? 'border-teal-600 text-teal-700'
-                    : 'border-transparent text-muted-foreground hover:text-foreground',
+                    : 'border-transparent text-muted-foreground hover:text-foreground'),
                 )}
               >
                 {tab.label}

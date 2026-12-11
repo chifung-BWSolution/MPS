@@ -658,7 +658,12 @@ function termsFromResponseText(chunks: readonly string[]): string[] {
  */
 function webSearchPrompt(seeds: readonly string[]): string {
   const topics = seeds.map((seed) => `「${seed}」`).join('、');
-  return `用一次網路搜尋，找出香港同行網站上與${topics}同類圖片常用的 ALT 詞彙，以及買家還會搜尋的商業短詞。排除論壇、字典、負面與圖庫詞。只回傳 JSON：{"terms":["短詞"]}`;
+  return [
+    `用一次網路搜尋，找出香港同行網站上與${topics}同類圖片常用的 ALT 詞彙，以及香港買家還會搜尋的商業短詞。`,
+    '只准參考香港來源：.hk 網域，或明確以香港市場為主的公司網站。',
+    '不要引用英國、美國、澳洲、加拿大、內地或台灣網站，也不要用國際連鎖店、外國品牌或外國零售商（例如 Bunnings、IKEA 全球站、Houzz）的用語。',
+    '排除論壇、字典、負面與圖庫詞。只回傳 JSON：{"terms":["短詞"]}',
+  ].join('');
 }
 
 async function searchViaXaiResponsesOnce(
