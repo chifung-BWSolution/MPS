@@ -481,7 +481,7 @@ async function dispatchCloudGrokBot(
   }));
   const now = new Date().toISOString();
   if (accepted) {
-    const deadline = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    const deadline = new Date(Date.now() + 30 * 60 * 1000).toISOString();
     await admin
       .from("alt_grokbot_tasks")
       .update({
@@ -886,10 +886,14 @@ export async function recordGrokbotTaskResult(
   if (!task) throw new Error("找不到 Grok Bot 任務");
   if (task.kind !== "fill_alt") throw new Error("這個任務不是 ALT 填入任務");
 
-  const terminal = ["succeeded", "partial", "failed", "cancelled"].includes(task.status);
   const existing = Array.isArray(task.result?.results)
     ? (task.result.results as AltGrokbotFillItemResult[])
     : [];
+  const lateRetry =
+    task.status === "failed" &&
+    existing.length === 0 &&
+    ["worker_timeout", "dispatch_timeout"].includes(asString(task.last_error).trim());
+  const terminal = ["succeeded", "partial", "failed", "cancelled"].includes(task.status) && !lateRetry;
   if (terminal) {
     return {
       task_id: task.id,

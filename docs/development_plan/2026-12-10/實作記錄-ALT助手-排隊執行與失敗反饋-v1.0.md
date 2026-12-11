@@ -39,19 +39,26 @@
 - `index.ts` 在 `authenticate` 前處理 callback，讓 routine 可直接 POST。
 - `alt-pilot` 以 `--no-verify-jwt` 部署，callback 不需要用戶 JWT；正常 action 仍由 `authenticate` 保護。
 
-### 1.3 前端（程式已改，未部署）
+### 1.3 前端（已部署）
 
 - `AltPilotPage.tsx`：poll 由 90 秒改為最長 30 分鐘。
 - `AltSyncPanel.tsx`：狀態中文 label、`attempts`、`last_error` 顯示。
 - `altTypes.ts`：task row 新增欄位型別。
 
-> 前端未部署，production 仍是舊 build；需要部署後才生效。
+> 已隨 commit `d9efeb2` 推上 `origin/main`，Vercel production **success**。
 
 ### 1.4 Routine
 
 Webhook body 已加 `task_id`、`callback_url`、`callback_token`，並在 `context` 明確要求完成後 POST callback。
 
-**未完成**：ALT Fill routine 的「指令」文字本身未更新；目前依賴 webhook `context`。建議下一步用 chat 更新 routine，將 callback 寫入固定指令。
+ALT Fill routine 的固定指令已透過 Grok Bot chat 更新，會：
+
+- POST 到 `payload.callback_url`
+- 帶 `Authorization: Bearer <callback_token>`
+- 逐張回報 `synced / conflict / failed`
+- callback 失敗時回報 `callback_failed`
+
+另外，Edge Function 現在同時接受有 `action` 和**沒有 `action`**（只有 `task_id` + `results`）的 callback body，避免舊 routine 回 401。
 
 ---
 
@@ -77,19 +84,25 @@ DB 驗證：
 
 測試 task 已刪除。
 
-### 2.2 Watchdog
+### 2.2 Watchdog（30／45 分鐘）
 
-插入兩個 stale task：
+- `pending` 超過 10 分鐘 → `dispatch_timeout`
+- `running` 未 claimed，且超過 `deadline_at`（預設 dispatched + 30 分鐘）→ `worker_timeout`
+- `running` 已 claimed 超過 45 分鐘 → `worker_timeout`
 
-- `pending` 11 分鐘前
-- `running` 11 分鐘前、`claimed_at is null`
+實測：
 
-執行 `select public.alt_grokbot_watchdog();` 後：
+| 情境 | 結果 |
+|---|---|
+| pending 11 分鐘前 | failed / dispatch_timeout |
+| running，dispatched 31 分鐘前、deadline 已過 | failed / worker_timeout |
+| running，dispatched 31 分鐘前、deadline 仍有 20 分鐘 | 保持 running |
+| running，claimed 46 分鐘前 | failed / worker_timeout |
 
-| task | status | last_error |
-|---|---|---|
-| pending | failed | dispatch_timeout |
-| running | failed | worker_timeout |
+另外，callback 支援 **late override**：
+
+- task 是 `failed` + `worker_timeout` + 未有 result → 接受 callback，改為 `succeeded/partial/failed`
+- 其他 terminal（例如 `dispatch_failed`）不會被覆寫
 
 測試 task 已刪除。
 
@@ -110,8 +123,8 @@ alt grokbot tests passed
 ## 3. 未完成／待驗證
 
 - [ ] 真實 `grokbot_fill` end-to-end（需要登入的用戶 JWT）：批准 → task pending → webhook → task running → callback → succeeded。
-- [ ] ALT Fill routine 固定指令加入 callback（目前靠 context）。
-- [ ] 前端部署（poll 30 分鐘、狀態 label）。
+- [x] ALT Fill routine 固定指令加入 callback（已更新）。
+- [x] 前端部署（poll 30 分鐘、狀態 label；Vercel success）。
 - [ ] 1 站 canary（Shopify）與失敗演練（停 worker → worker_timeout）。
 - [ ] 頁面重新整理後載入最近 task（計劃 Phase 4，未實作）。
 

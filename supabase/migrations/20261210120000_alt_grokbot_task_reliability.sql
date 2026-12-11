@@ -34,7 +34,7 @@ begin
   get diagnostics changed = row_count;
   affected := affected + changed;
 
-  -- running: dispatched but worker never claimed it within 10 minutes
+  -- running: dispatched but worker never claimed it before its deadline (default 30 min)
   update public.alt_grokbot_tasks
      set status = 'failed',
          last_error = 'worker_timeout',
@@ -43,11 +43,11 @@ begin
    where kind = 'fill_alt'
      and status = 'running'
      and claimed_at is null
-     and coalesce(dispatched_at, created_at) < now() - interval '10 minutes';
+     and coalesce(deadline_at, coalesce(dispatched_at, created_at) + interval '30 minutes') < now();
   get diagnostics changed = row_count;
   affected := affected + changed;
 
-  -- running: claimed but no callback within 30 minutes
+  -- running: claimed but no callback within 45 minutes
   update public.alt_grokbot_tasks
      set status = 'failed',
          last_error = 'worker_timeout',
@@ -56,7 +56,7 @@ begin
    where kind = 'fill_alt'
      and status = 'running'
      and claimed_at is not null
-     and claimed_at < now() - interval '30 minutes';
+     and claimed_at < now() - interval '45 minutes';
   get diagnostics changed = row_count;
   affected := affected + changed;
 
