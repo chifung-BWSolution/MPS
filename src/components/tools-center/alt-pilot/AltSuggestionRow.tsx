@@ -1,20 +1,15 @@
 import { useEffect, useState } from 'react';
 import {
+  Check,
   ImageOff,
   Loader2,
-  MoreHorizontal,
   PanelRightOpen,
   RefreshCw,
   Sparkles,
+  Undo2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { ALT_LOCATION_LABELS, type AltRow } from '@/lib/altTypes.ts';
@@ -47,8 +42,6 @@ export interface AltSuggestionRowProps {
   onGenerateOne: () => void;
   onSaveAlt: (alt: string) => void;
   onDraftChange: (alt: string) => void;
-  /** true = 標記為純裝飾圖片（留空）；false = 取消這個標記。 */
-  onMarkDecorative: (decorative: boolean) => void;
   busy: boolean;
 }
 
@@ -67,7 +60,6 @@ export function AltSuggestionRow({
   onGenerateOne,
   onSaveAlt,
   onDraftChange,
-  onMarkDecorative,
   busy,
 }: AltSuggestionRowProps) {
   const suggestion = row.suggestion;
@@ -209,7 +201,7 @@ export function AltSuggestionRow({
           ) : null}
         </div>
 
-        <div className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-1.5">
+        <div className="mt-1.5 flex items-center gap-1.5">
           <Button
             type="button"
             variant="outline"
@@ -227,56 +219,33 @@ export function AltSuggestionRow({
               type="button"
               variant="outline"
               size="sm"
-              className="h-9 w-full justify-center border-[#0d1a2d]/12 bg-white px-2 text-[12px] font-medium text-[#334155] shadow-none hover:bg-[#f8fafc]"
+              className={CIRCLE_BUTTON}
               onClick={onUnapprove}
               disabled={busy}
+              title="取消確認"
+              aria-label="取消確認"
             >
-              取消確認
+              <Undo2 />
             </Button>
           ) : (
             <Button
               type="button"
               size="sm"
-              className="h-9 w-full justify-center gap-1 bg-[#0D9488] px-2 text-[12px] font-medium text-white shadow-none hover:bg-[#0b8076]"
+              className={cn(CIRCLE_BUTTON, 'border-[#0D9488] bg-[#0D9488] text-white hover:bg-[#0b8076] hover:text-white')}
               onClick={() => onApprove(decorative ? '' : draft.trim(), { openFill: false })}
               disabled={approveDisabled}
               title="確認這張圖片的 ALT，稍後一併更新至網站"
+              aria-label="確認採用"
             >
-              {busy ? <Loader2 className="animate-spin" /> : null}
-              確認採用
+              {busy ? <Loader2 className="animate-spin" /> : <Check />}
             </Button>
           )}
-
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className={CIRCLE_BUTTON}
-                disabled={busy}
-                title="更多操作"
-                aria-label="更多操作"
-              >
-                <MoreHorizontal />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" side="bottom" className="w-[220px]">
-              <DropdownMenuItem onSelect={onOpenDetail}>查看詳情</DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() => onMarkDecorative(!decorative)}
-                disabled={!suggestion || busy}
-              >
-                {decorative ? '取消純裝飾標記' : '標記為純排版裝飾圖（留空）'}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
 
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="h-9 w-full justify-center gap-1 border-[#0d1a2d]/12 bg-white px-2 text-[12px] font-medium text-[#334155] shadow-none hover:border-[#0D9488]/45 hover:bg-[#f0fdfa] hover:text-[#0f766e]"
+            className="h-8 min-w-0 flex-1 justify-center gap-1 border-[#0d1a2d]/12 bg-white px-2 text-[12px] font-medium text-[#334155] shadow-none hover:border-[#0D9488]/45 hover:bg-[#f0fdfa] hover:text-[#0f766e]"
             onClick={suggestion ? onRegenerate : onGenerateOne}
             disabled={busy}
             title={generated ? '重新生成 ALT' : '生成 ALT'}

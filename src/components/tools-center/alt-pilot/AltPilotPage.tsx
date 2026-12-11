@@ -1216,25 +1216,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
   };
 
   /** 把圖片標記為純裝飾（alt 留空），或取消這個標記。 */
-  const handleMarkDecorative = async (id: string, decorative: boolean) => {
-    const suggestion = suggestions.find((item) => item.id === id);
-    if (!suggestion) return;
-    setBusyKey(id);
-    try {
-      const saved = await updateAltSuggestion(id, {
-        decorative,
-        ...(decorative ? { suggested_alt: '', short_alt: '', issues: [], risk: 'low' } : {}),
-      });
-      mergeSuggestions([saved]);
-      await refreshRun(suggestion.run_id);
-      toast.success(decorative ? '已標記為純裝飾圖片' : '已取消純裝飾標記');
-    } catch (decorativeError) {
-      toast.error(altErrorMessage(decorativeError));
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
   const handleToggle = (identity: string) => {
     setSelected((previous) => {
       const next = new Set(previous);
@@ -1594,7 +1575,6 @@ function AltPilotRealPage({ onPreviewDemo }: { onPreviewDemo: () => void }) {
                   onGenerateOne={handleGenerateOne}
                   onSaveAlt={handleSaveAlt}
                   onDraftChange={handleDraftChange}
-                  onMarkDecorative={(id, decorative) => void handleMarkDecorative(id, decorative)}
                   onGenerateSelected={() => {
                     const targets = rows
                       .filter((row) => isRowSelectedToGenerate(row, selected))
