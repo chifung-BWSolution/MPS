@@ -46,6 +46,8 @@ type DbRow = {
   event_venue: string | null;
   estimated_pax: number | null;
   quote_items: unknown;
+  primary_quote_kind: string | null;
+  primary_quote_id: string | null;
   assigned_pm: string | null;
   assigned_pm_name: string | null;
   main_pm_id: string | null;
@@ -135,6 +137,11 @@ function mapRow(row: DbRow): PitchingRecord {
     eventVenue: (row.event_venue || '').trim() || undefined,
     estimatedPax: row.estimated_pax != null ? Number(row.estimated_pax) : undefined,
     quoteItems: parseQuoteItems(row.quote_items),
+    primaryQuoteKind:
+      row.primary_quote_kind === 'event' || row.primary_quote_kind === 'web'
+        ? row.primary_quote_kind
+        : undefined,
+    primaryQuoteId: (row.primary_quote_id || '').trim() || undefined,
     asanaTaskGid: row.asana_task_gid ?? undefined,
     asanaProjectGid: row.asana_project_gid ?? undefined,
     asanaProjectName: row.asana_project_name ?? undefined,
@@ -177,6 +184,8 @@ export type QuotationClientProjectUpdate = Partial<
     | 'eventVenue'
     | 'estimatedPax'
     | 'quoteItems'
+    | 'primaryQuoteKind'
+    | 'primaryQuoteId'
     | 'assignedPmName'
     | 'mainPmId'
     | 'mainPmName'
@@ -350,6 +359,18 @@ export function useQuotationClientProjects() {
     }
     if (data.quoteItems !== undefined) {
       row.quote_items = data.quoteItems?.length ? data.quoteItems : null;
+    }
+    if (data.primaryQuoteKind !== undefined || data.primaryQuoteId !== undefined) {
+      const kind = data.primaryQuoteKind?.trim();
+      const quoteId = data.primaryQuoteId?.trim();
+      // 兩欄必須一起有值或一起清空，否則約束會擋。
+      if (kind && quoteId) {
+        row.primary_quote_kind = kind;
+        row.primary_quote_id = quoteId;
+      } else {
+        row.primary_quote_kind = null;
+        row.primary_quote_id = null;
+      }
     }
     let resolvedProjectTypeId: string | null | undefined;
     if (data.projectTypeId !== undefined) {

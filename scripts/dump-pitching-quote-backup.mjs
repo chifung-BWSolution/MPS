@@ -18,6 +18,9 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const REF = 'kwcevjcmdjadhrygjyfp';
 const PROBE = process.argv.includes('--probe');
+const labelIndex = process.argv.indexOf('--label');
+const LABEL =
+  labelIndex === -1 ? 'pitching-quotation-fields' : String(process.argv[labelIndex + 1] || '').trim() || 'pitching-quotation-fields';
 
 /** 本次 migration 會接觸的表，加上讀取來源的對照表。 */
 const TABLES = [
@@ -188,7 +191,7 @@ async function main() {
   }
   if (PROBE) return;
 
-  const dirName = `pitching-quotation-fields-${stamp()}`;
+  const dirName = `${LABEL}-${stamp()}`;
   const outDir = path.join(ROOT, 'backups', dirName);
   mkdirSync(outDir, { recursive: true });
 

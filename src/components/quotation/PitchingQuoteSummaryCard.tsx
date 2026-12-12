@@ -1,27 +1,60 @@
-import { ExternalLink } from 'lucide-react';
+import { useState } from 'react';
+import { Check, ExternalLink, Loader2, Star } from 'lucide-react';
 import { QuoteStatusBadge } from '@/components/tools-center/quote-shared/QuoteStatusBadge';
 import { formatQuotationListMoney } from '@/lib/quotationListMoney';
+import type { QuoteKind } from '@/lib/quoteEsign';
 import {
+  EMPTY_PITCHING_QUOTE_SUMMARY,
   quoteEsignHref,
-  quoteSummaryFor,
-  usePitchingQuoteSummary,
+  type PitchingQuoteSummary,
 } from '@/hooks/usePitchingQuoteSummary';
 
+const KIND_LABEL: Record<QuoteKind, string> = {
+  event: 'BWL 活動',
+  web: 'BWT 開發',
+};
+
 /**
- * Pitching 詳情頁的關聯報價摘要。
- * 只讀：顯示張數、最新狀態與已簽金額，操作一律導去報價簽署台。
+ * Pitching 詳情頁的關聯報價清單（受控）。
+ *
+ * 每張報價一列，可切換「主要報價」——Pitching 頂部 4 張財務卡片只同步主要報價。
+ * 資料由 PitchingDetail 統一查一次後傳入，避免同一頁重複請求。
  */
-export function PitchingQuoteSummaryCard({ projectId }: { projectId: string }) {
-  const { summary, loading, error } = usePitchingQuoteSummary(projectId ? [projectId] : []);
-  const data = quoteSummaryFor(summary, projectId);
+export function PitchingQuoteSummaryCard({
+  data = EMPTY_PITCHING_QUOTE_SUMMARY,
+  loading = false,
+  error = null,
+  onSetPrimary,
+}: {
+  data?: PitchingQuoteSummary;
+  loading?: boolean;
+  error?: string | null;
+  onSetPrimary?: (kind: QuoteKind, quoteId: string) => Promise<boolean>;
+}) {
+  const [switching, setSwitching] = useState<string | null>(null);
   const hasQuotes = data.count > 0;
+
+  const setPrimary = async (kind: QuoteKind, quoteId: string) => {
+    if (!onSetPrimary || switching) return;
+    setSwitching(`${kind}:${quoteId}`);
+    try {
+      await onSetPrimary(kind, quoteId);
+    } finally {
+      setSwitching(null);
+    }
+  };
 
   return (
     <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <span className="text-[13px] font-medium text-muted-foreground">關聯報價 Quotes</span>
-          {hasQuotes ? <QuoteStatusBadge status={data.latestStatus} /> : null}
+          {hasQuotes ? (
+            <span className="text-[12px] text-muted-foreground">
+              {data.count} 張
+              {data.activeCount !== data.count ? `（有效 ${data.activeCount}）` : ''}
+            </span>
+          ) : null}
         </div>
         <a
           href={hasQuotes ? quoteEsignHref(data.latestKind, data.latestQuoteId) : '#tools-center/quote-esign'}
@@ -39,28 +72,54 @@ export function PitchingQuoteSummaryCard({ projectId }: { projectId: string }) {
       ) : !hasQuotes ? (
         <p className="mt-3 text-[12.5px] text-muted-foreground">尚未建立關聯報價。</p>
       ) : (
-        <div className="mt-3 flex flex-wrap items-baseline gap-x-6 gap-y-2 text-[13px]">
-          <span>
-            <span className="text-muted-foreground">報價張數 </span>
-            <span className="font-medium tabular-nums">{data.count}</span>
-            {data.activeCount !== data.count ? (
-              <span className="text-[11.5px] text-muted-foreground">（有效 {data.activeCount}）</span>
-            ) : null}
-          </span>
-          <span>
-            <span className="text-muted-foreground">已簽金額 HKD </span>
-            <span className="font-medium tabular-nums">
-              {data.signedAmount > 0 ? formatQuotationListMoney(data.signedAmount) : '—'}
-            </span>
-          </span>
-          {data.latestQuoteNo ? (
-            <span>
-              <span className="text-muted-foreground">最新編號 </span>
-              <span className="font-medium">{data.latestQuoteNo}</span>
-            </span>
-          ) : null}
-        </div>
+        <ul className="mt-3 divide-y divide-[rgba(13,26,45,0.06)]">
+          {data.quotes.map((quote) => {
+            const key = `${quote.kind}:${quote.id}`;
+            const busy = switching === key;
+            return (
+              <li key={key} className="flex flex-wrap items-center gap-2 py-2.5">
+                {quote.isPrimary ? (
+                  <span className="inline-flex h-[20px] items-center gap-1 rounded border border-amber-200 bg-amber-50 px-1.5 text-[10.5px] font-medium text-amber-700">
+                    <Star size={10} /> 主要
+                  </span>
+                ) : null}
+                <span className="inline-flex h-[20px] shrink-0 items-center rounded border border-slate-200 bg-slate-50 px-1.5 text-[10.5px] font-medium text-slate-600">
+                  {KIND_LABEL[quote.kind]}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
+                  {quote.quoteNo || '（未編號）'}
+                  {quote.title ? <span className="text-muted-foreground"> · {quote.title}</span> : null}
+                </span>
+                <QuoteStatusBadge status={quote.status} />
+                <span className="w-[92px] shrink-0 text-right text-[13px] font-medium tabular-nums">
+                  {formatQuotationListMoney(quote.amount)}
+                </span>
+                {quote.isPrimary || !onSetPrimary ? (
+                  <span className="w-[92px] shrink-0" />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void setPrimary(quote.kind, quote.id)}
+                    disabled={busy}
+                    className="inline-flex w-[92px] shrink-0 items-center justify-center gap-1 rounded-md border border-[rgba(13,26,45,0.12)] px-2 py-1 text-[11.5px] font-medium text-[#0d1a2d] transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700 disabled:opacity-50"
+                  >
+                    {busy ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />}
+                    設為主要
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
+
+      {hasQuotes ? (
+        <p className="mt-3 text-[11.5px] text-muted-foreground">
+          已簽金額 HKD {data.signedAmount > 0 ? formatQuotationListMoney(data.signedAmount) : '—'}
+          {' · '}
+          頂部財務卡片只同步主要報價
+        </p>
+      ) : null}
     </div>
   );
 }

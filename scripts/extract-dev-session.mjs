@@ -3,7 +3,7 @@
  * 只為在 localhost dev server 重現登入態做視覺驗證。
  * 不印出任何 token 值；輸出檔寫到系統暫存目錄。
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -19,12 +19,25 @@ const dir = join(
   'leveldb',
 );
 
-// 002701.log 由 Chrome 佔用，先以共享模式複製到暫存目錄再讀。
-const files = [
-  join(dir, '002703.ldb'),
-  join(dir, '000005.ldb'),
-  join(tmpdir(), 'leveldb-002701.log'),
-];
+/** LevelDB 會 compact 出新的 .ldb 與 .log；每次都按修改時間取最新的幾個。 */
+function newestFiles() {
+  try {
+    return readdirSync(dir)
+      .filter((name) => name.endsWith('.ldb') || name.endsWith('.log'))
+      .map((name) => {
+        const full = join(dir, name);
+        return { full, mtime: statSync(full).mtimeMs };
+      })
+      .sort((a, b) => b.mtime - a.mtime)
+      .slice(0, 4)
+      .map((entry) => entry.full);
+  } catch {
+    return [];
+  }
+}
+
+// 被 Chrome 佔用的檔案要先以共享模式複製到暫存目錄；這裡只處理腳本可讀的那些。
+const files = newestFiles();
 
 function readText(file) {
   try {
@@ -61,21 +74,19 @@ const candidates = [];
 for (const file of files) {
   const text = readText(file);
   if (!text) continue;
-  let keyIdx = text.indexOf(KEY);
-  while (keyIdx !== -1) {
-    const start = text.indexOf('{"access_token"', keyIdx);
-    if (start !== -1) {
-      const json = sliceJson(text, start);
-      if (json) {
-        try {
-          const parsed = JSON.parse(json);
-          if (parsed?.access_token) candidates.push(parsed);
-        } catch {
-          /* 可能跨 chunk，換下一個位置 */
-        }
+  // 記錄可能不再緊跟 key，直接全文掃 `{"access_token"` 的每個出現位置。
+  let start = text.indexOf('{"access_token"');
+  while (start !== -1) {
+    const json = sliceJson(text, start);
+    if (json) {
+      try {
+        const parsed = JSON.parse(json);
+        if (parsed?.access_token) candidates.push(parsed);
+      } catch {
+        /* 跨 block 被截斷，換下一個位置 */
       }
     }
-    keyIdx = text.indexOf(KEY, keyIdx + KEY.length);
+    start = text.indexOf('{"access_token"', start + 1);
   }
 }
 

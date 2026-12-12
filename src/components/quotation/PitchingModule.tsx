@@ -81,10 +81,12 @@ import { ClientProjectSidePanel } from '@/components/quotation/ClientProjectSide
 import { PitchingInfoMetricsRow } from '@/components/quotation/PitchingInfoMetricsRow';
 import { PitchingQuoteSummaryCard } from '@/components/quotation/PitchingQuoteSummaryCard';
 import { PitchingQuoteItemsTab } from '@/components/quotation/PitchingQuoteItemsTab';
-import { quoteSummaryFor, usePitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
+import { QuoteDraftDrawer } from '@/components/quotation/QuoteDraftDrawer';
+import { primaryQuotesFrom, quoteSummaryFor, usePitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
 import type { PitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
 import { QUOTE_STATUS_LABEL, normalizeQuoteStatus } from '@/lib/quoteEsign';
 import { quoteToolKindForProjectType } from '@/lib/quotePrefillFromPitching';
+import { setPrimaryQuoteForPitching } from '@/lib/pitchingQuoteSync';
 import { CompletionPhotosSection } from '@/components/quotation/CompletionPhotosSection';
 import {
   QuotationClientProjectTableHeaders,
@@ -1027,7 +1029,8 @@ function PitchingList({
     [listScoped, dealFilter],
   );
   const quoteProjectIds = useMemo(() => filtered.map((record) => record.id), [filtered]);
-  const { summary: quoteSummaries } = usePitchingQuoteSummary(quoteProjectIds);
+  const primaryQuoteMap = useMemo(() => primaryQuotesFrom(filtered), [filtered]);
+  const { summary: quoteSummaries } = usePitchingQuoteSummary(quoteProjectIds, primaryQuoteMap);
   const { sorted, sortKey, sortDir, onSort } = useQuotationListSort(filtered, {
     sortKey: query.sort,
     sortDir: query.dir,
@@ -1219,6 +1222,7 @@ export function PitchingDetail({
   onBack,
   onEdit,
   onSave,
+  onRefresh,
 }: {
   record: PitchingRecord;
   clientOptions: ClientOption[];
@@ -1227,6 +1231,8 @@ export function PitchingDetail({
   onBack: () => void;
   onEdit: () => void;
   onSave: (id: string, data: QuotationClientProjectUpdate) => Promise<{ error: { message: string } | null }>;
+  /** 外部寫入（如切換主要報價）後重抓列表。 */
+  onRefresh?: () => Promise<void>;
 }) {
   const [activeTab, setActiveTab] = useState<
     | 'info'
@@ -1245,6 +1251,8 @@ export function PitchingDetail({
   const [saving, setSaving] = useState(false);
   const [pendingStatus, setPendingStatus] = useState<PitchingStatus | null>(null);
   const [docEditor, setDocEditor] = useState(() => readInvoiceReceiptDoc());
+  const [quoteDrawerOpen, setQuoteDrawerOpen] = useState(false);
+  const [quoteDrawerAutoCreate, setQuoteDrawerAutoCreate] = useState(false);
   const tabListRef = useRef<HTMLDivElement>(null);
   const { moduleId } = useQuotationSection();
   const { types: quotationProjectTypes } = useQuotationProjectTypes();
@@ -1311,6 +1319,17 @@ export function PitchingDetail({
   }, [activeTab]);
 
   const remaining = calcRemainingDays(draft.inquiryDate, draft.status);
+
+  // 關聯報價只查一次：頂部財務卡片的空狀態與報價清單共用同一份資料。
+  const primaryQuoteRef =
+    record.primaryQuoteKind && record.primaryQuoteId
+      ? { kind: record.primaryQuoteKind, id: record.primaryQuoteId }
+      : null;
+  const quoteSummaryState = usePitchingQuoteSummary(
+    [record.id],
+    primaryQuoteRef ? { [record.id]: primaryQuoteRef } : {},
+  );
+  const quoteSummary = quoteSummaryFor(quoteSummaryState.summary, record.id);
 
   // AI 助手預設需求：提案描述 + 活動資料，讓 PM 不用重打一次。
   const quoteItemsAiContext = [
@@ -1525,15 +1544,17 @@ export function PitchingDetail({
           >
             <FileSignature size={14} /> 報價簽署
           </AppLink>
-          <AppLink
-            module="tools-center"
-            subModule={newQuoteKind === 'event' ? 'quote-event' : 'quote-web'}
-            query={`pitching=${encodeURIComponent(record.id)}`}
-            title="以此 Pitching 建立報價單草稿，客戶、PM 與提案描述會自動帶入"
-            className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-teal-700 no-underline hover:bg-teal-50 transition-colors"
+          <button
+            type="button"
+            onClick={() => {
+              setQuoteDrawerAutoCreate(false);
+              setQuoteDrawerOpen(true);
+            }}
+            title="以此 Pitching 在右側抽屜建立報價單草稿，客戶、PM、活動資料與提案項目會自動帶入"
+            className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-teal-700 hover:bg-teal-50 transition-colors active:scale-[0.97]"
           >
             <FileText size={14} /> 開報價單
-          </AppLink>
+          </button>
           {/* Status change stays on the detail page for development; will become admin-only later. */}
           <PitchingStatusSelect
             value={draft.status}
@@ -1573,13 +1594,59 @@ export function PitchingDetail({
       <div className="min-w-0 flex-1 space-y-6">
       {activeTab === 'info' && (
         <div className="space-y-6">
-          <PitchingInfoMetricsRow
-            projectId={record.id}
-            status={draft.status}
-            estimatedIncome={record.estimatedIncome}
-            estimatedExpenses={record.estimatedExpenses}
+          {quoteSummary.count > 0 ? (
+            <PitchingInfoMetricsRow
+              projectId={record.id}
+              status={draft.status}
+              estimatedIncome={record.estimatedIncome}
+              estimatedExpenses={record.estimatedExpenses}
+            />
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed border-teal-200 bg-teal-50/60 px-5 py-4">
+              <div className="min-w-0">
+                <p className="text-[13.5px] font-medium text-[#0d1a2d]">尚未建立報價</p>
+                <p className="mt-0.5 text-[12px] text-muted-foreground">
+                  財務卡片會在建立報價後自動展開；先用提案項目開一張草稿，或直接手動開報價單。
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuoteDrawerAutoCreate(true);
+                    setQuoteDrawerOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-teal-600 px-3 py-2 text-[12.5px] font-medium text-white transition-colors hover:bg-teal-700"
+                >
+                  <Sparkles size={13} /> 用 AI 生成報價草稿
+                </button>
+                <AppLink
+                  module="tools-center"
+                  subModule={newQuoteKind === 'event' ? 'quote-event' : 'quote-web'}
+                  query={`pitching=${encodeURIComponent(record.id)}`}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-3 py-2 text-[12.5px] font-medium text-[#0d1a2d] no-underline transition-colors hover:border-teal-300 hover:text-teal-700"
+                >
+                  <FileText size={13} /> 手動開報價單
+                </AppLink>
+              </div>
+            </div>
+          )}
+          <PitchingQuoteSummaryCard
+            data={quoteSummary}
+            loading={quoteSummaryState.loading}
+            error={quoteSummaryState.error}
+            onSetPrimary={async (kind, quoteId) => {
+              try {
+                await setPrimaryQuoteForPitching(record.id, kind, quoteId);
+                await onRefresh?.();
+                toast.success('主要報價已更新');
+                return true;
+              } catch (err) {
+                toast.error(`切換主要報價失敗：${err instanceof Error ? err.message : String(err)}`);
+                return false;
+              }
+            }}
           />
-          <PitchingQuoteSummaryCard projectId={record.id} />
           <CompletionPhotosSection projectId={record.id} />
           <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start">
             <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-6 space-y-5 min-w-0 overflow-hidden">
@@ -1792,6 +1859,17 @@ export function PitchingDetail({
           onConfirm={(patch) => applyStatusChange(pendingStatus, patch)}
         />
       )}
+
+      <QuoteDraftDrawer
+        open={quoteDrawerOpen}
+        pitchingId={record.id}
+        kind={newQuoteKind === 'event' ? 'event' : 'web'}
+        autoCreate={quoteDrawerAutoCreate}
+        onClose={() => setQuoteDrawerOpen(false)}
+        onSaved={() => {
+          void onRefresh?.();
+        }}
+      />
     </div>
   );
 }
@@ -1958,6 +2036,7 @@ export function PitchingModule() {
           onBack={closeDetail}
           onEdit={() => openEditModal(selectedRecord)}
           onSave={handleSaveRecord}
+          onRefresh={refresh}
         />
         {formModal}
       </>

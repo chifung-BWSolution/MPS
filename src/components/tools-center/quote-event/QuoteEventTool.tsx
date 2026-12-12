@@ -7,6 +7,7 @@ import { useEventQuotes } from '@/hooks/useEventQuotes';
 import { useEventPriceItems } from '@/hooks/useEventPriceItems';
 import { useQuoteGallery } from '@/hooks/useQuoteGallery';
 import type { EventQuote } from '@/types/eventQuote';
+import { syncPitchingQuoteFinancials } from '@/lib/pitchingQuoteSync';
 import {
   clearPitchingPrefillParam,
   fetchPitchingQuotePrefill,
@@ -82,6 +83,15 @@ function QuoteEventToolContent() {
     if (prefill) {
       clearPitchingPrefillParam();
       setPrefill(null);
+    }
+    // 報價 → Pitching 財務回寫；同步失敗不影響報價已儲存。
+    if (saved.project_id && saved.id) {
+      void syncPitchingQuoteFinancials(saved.project_id, {
+        kind: 'event',
+        quoteId: saved.id,
+      }).catch((err) => {
+        toast.error(`Pitching 財務同步失敗：${err instanceof Error ? err.message : String(err)}`);
+      });
     }
     return saved;
   };

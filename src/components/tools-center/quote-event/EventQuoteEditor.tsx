@@ -37,12 +37,14 @@ interface Props {
   prices: PriceItem[];
   images: QuoteGalleryImage[];
   categories: QuoteImageCategory[];
+  /** 嵌在側滑抽屜時隱藏 A4 預覽與匯出，只留表單。 */
+  compact?: boolean;
   onClose: () => void;
   onSave: (quote: EventQuote) => Promise<EventQuote>;
   onReplaced: (quote: EventQuote) => void;
 }
 
-export function EventQuoteEditor({ quote, prefill, prices, images, categories, onClose, onSave, onReplaced }: Props) {
+export function EventQuoteEditor({ quote, prefill, prices, images, categories, compact = false, onClose, onSave, onReplaced }: Props) {
   const [q, setQ] = useState<EventQuote>(() => {
     if (quote) return withTermDefaults(normalizeEventQuote(quote));
     const base = emptyQuote();
@@ -151,21 +153,29 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, o
           </AppLink>
         )}
         <div className="flex-1" />
-        <Button variant="outline" onClick={() => setPreviewOpen(true)} disabled={!!busy}>
-          <Eye className="w-4 h-4 mr-1" />預覽
-        </Button>
+        {!compact && (
+          <>
+            <Button variant="outline" onClick={() => setPreviewOpen(true)} disabled={!!busy}>
+              <Eye className="w-4 h-4 mr-1" />預覽
+            </Button>
+          </>
+        )}
         <Button variant="outline" onClick={() => void save()} disabled={!!busy || locked}>
           {busy === 'save' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4 mr-1" />}
           儲存
         </Button>
-        <QuoteDownloadButton
-          disabled={!!busy}
-          loading={busy === 'pdf'}
-          onDownload={(format) => void download(format)}
-        />
-        <Button onClick={printQuote} disabled={!!busy}>
-          <Printer className="w-4 h-4 mr-1" />打印
-        </Button>
+        {!compact && (
+          <>
+            <QuoteDownloadButton
+              disabled={!!busy}
+              loading={busy === 'pdf'}
+              onDownload={(format) => void download(format)}
+            />
+            <Button onClick={printQuote} disabled={!!busy}>
+              <Printer className="w-4 h-4 mr-1" />打印
+            </Button>
+          </>
+        )}
       </div>
 
       <QuoteLifecyclePanel
@@ -191,8 +201,8 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, o
         prepare={persist}
       />
 
-      <div className="flex flex-col xl:flex-row gap-6 items-start">
-        <div className={`w-full xl:w-[480px] shrink-0 rounded-xl border border-[rgba(13,26,45,0.08)] bg-white overflow-hidden ${locked ? 'pointer-events-none opacity-80' : ''}`}>
+      <div className={compact ? 'flex flex-col gap-4 items-start' : 'flex flex-col xl:flex-row gap-6 items-start'}>
+        <div className={`w-full ${compact ? '' : 'xl:w-[480px]'} shrink-0 rounded-xl border border-[rgba(13,26,45,0.08)] bg-white overflow-hidden ${locked ? 'pointer-events-none opacity-80' : ''}`}>
           <QuoteSection title="基本資料">
             <EventBasicInfo
               q={q}
@@ -234,18 +244,20 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, o
           </QuoteSection>
         </div>
 
-        <div className="flex-1 min-w-0 w-full rounded-xl bg-[#ececea] p-6 overflow-auto">
-          <div className="mx-auto w-fit">
-            <EventQuotePreview
-              ref={previewRef}
-              q={q}
-              docType={overlay.docType || q.doc_type}
-              images={images}
-              categories={categories}
-              overlay={overlay}
-            />
+        {!compact && (
+          <div className="flex-1 min-w-0 w-full rounded-xl bg-[#ececea] p-6 overflow-auto">
+            <div className="mx-auto w-fit">
+              <EventQuotePreview
+                ref={previewRef}
+                q={q}
+                docType={overlay.docType || q.doc_type}
+                images={images}
+                categories={categories}
+                overlay={overlay}
+              />
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       <EventQuotePreviewDialog

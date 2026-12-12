@@ -17,20 +17,22 @@ import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const REF = 'kwcevjcmdjadhrygjyfp';
-const VERSION = '20261212020700';
-const NAME = 'pitching_quotation_fields';
-const MIGRATION_FILE = path.join(
-  ROOT,
-  'supabase',
-  'migrations',
-  `${VERSION}_${NAME}.sql`,
-);
 
 const DRY_RUN = process.argv.includes('--dry-run');
 const APPLY = process.argv.includes('--apply');
+const argOf = (name, fallback) => {
+  const i = process.argv.indexOf(name);
+  return i === -1 ? fallback : process.argv[i + 1];
+};
+
+const VERSION = argOf('--version', '20261212020700');
+const NAME = argOf('--name', 'pitching_quotation_fields');
+/** `column:type,column:type` */
+const EXPECT = argOf('--expect', 'event_time:text,event_venue:text,estimated_pax:integer,quote_items:jsonb');
+const MIGRATION_FILE = path.join(ROOT, 'supabase', 'migrations', `${VERSION}_${NAME}.sql`);
 
 if (!DRY_RUN && !APPLY) {
-  console.error('用法：node scripts/apply-pitching-quotation-migration.mjs --dry-run | --apply');
+  console.error('用法：node scripts/apply-pitching-quotation-migration.mjs --dry-run | --apply [--version V] [--name N] [--expect col:type,...]');
   process.exit(1);
 }
 
@@ -69,20 +71,22 @@ async function query(sql) {
   return text ? JSON.parse(text) : null;
 }
 
-const EXPECTED_COLUMNS = [
-  { column_name: 'event_time', data_type: 'text' },
-  { column_name: 'event_venue', data_type: 'text' },
-  { column_name: 'estimated_pax', data_type: 'integer' },
-  { column_name: 'quote_items', data_type: 'jsonb' },
-];
+const EXPECTED_COLUMNS = EXPECT.split(',')
+  .map((pair) => pair.trim())
+  .filter(Boolean)
+  .map((pair) => {
+    const [column_name, data_type] = pair.split(':').map((part) => part.trim());
+    return { column_name, data_type };
+  });
 
 async function verify() {
+  const columnList = EXPECTED_COLUMNS.map((c) => `'${c.column_name}'`).join(', ');
   const rows = await query(`
     SELECT column_name, data_type, is_nullable
     FROM information_schema.columns
     WHERE table_schema = 'public'
       AND table_name = 'quotation_client_project'
-      AND column_name IN ('event_time', 'event_venue', 'estimated_pax', 'quote_items')
+      AND column_name IN (${columnList})
     ORDER BY column_name;
   `);
   const found = new Map((rows ?? []).map((r) => [r.column_name, r]));

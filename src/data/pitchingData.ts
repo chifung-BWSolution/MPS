@@ -40,6 +40,9 @@ export interface PitchingExpenseItem {
 /** 提案項目明細的來源：PM 手動輸入，或由 AI 助手生成。 */
 export type PitchingQuoteItemSource = 'manual' | 'ai_assistant';
 
+/** 報價種類：活動報價（event_quotes）與開發報價（web_quotes）。 */
+export type PitchingQuoteKind = 'event' | 'web';
+
 /**
  * 提案項目明細（quotation_client_project.quote_items）。
  * 開報價單時折算成報價單 items：price = quantity × unit_price。
@@ -145,6 +148,12 @@ export interface PitchingRecord {
   estimatedPax?: number;
   /** 提案項目明細（含 AI 助手生成）；開報價單時預載入報價單項目表。 */
   quoteItems?: PitchingQuoteItem[];
+  /**
+   * 主要報價（Primary Quote）：Pitching 頂部財務卡片只同步這一筆。
+   * kind + id 一起有值或一起為 undefined，undefined 代表未指定、前端回落最新一筆。
+   */
+  primaryQuoteKind?: PitchingQuoteKind;
+  primaryQuoteId?: string;
   asanaLink?: string;
   /**
    * 媒體發佈 links for BWL client projects.
