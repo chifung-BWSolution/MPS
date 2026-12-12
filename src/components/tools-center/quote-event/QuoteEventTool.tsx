@@ -1,11 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FileText, Images, Plus, Tags } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { FeatureTabs } from '../FeatureTabs';
 import { useEventQuotes } from '@/hooks/useEventQuotes';
 import { useEventPriceItems } from '@/hooks/useEventPriceItems';
 import { useQuoteGallery } from '@/hooks/useQuoteGallery';
 import type { EventQuote } from '@/types/eventQuote';
+import {
+  clearPitchingPrefillParam,
+  fetchPitchingQuotePrefill,
+  readPitchingPrefillId,
+  type PitchingQuotePrefill,
+} from '@/lib/quotePrefillFromPitching';
 import { EventGallery } from './EventGallery';
 import { EventPriceList } from './EventPriceList';
 import { EventQuoteEditor } from './EventQuoteEditor';
@@ -38,10 +45,31 @@ export function QuoteEventTool() {
 function QuoteEventToolContent() {
   const [tab, setTab] = useState<Tab>('quotes');
   const [editing, setEditing] = useState<EventQuote | 'new' | null>(null);
+  const [prefill, setPrefill] = useState<PitchingQuotePrefill | null>(null);
 
   const quotesState = useEventQuotes();
   const priceState = useEventPriceItems();
   const galleryState = useQuoteGallery();
+
+  // 從 Pitching 帶 `?pitching=<id>` 進來就開一張預填草稿。
+  useEffect(() => {
+    const pitchingId = readPitchingPrefillId();
+    if (!pitchingId) return;
+    let cancelled = false;
+    void fetchPitchingQuotePrefill(pitchingId).then((next) => {
+      if (cancelled) return;
+      if (!next) {
+        toast.error('找不到這筆 Pitching，已改為空白報價單');
+        clearPitchingPrefillParam();
+        return;
+      }
+      setPrefill(next);
+      setEditing('new');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const activeQuote = editing === 'new' ? null : editing;
   const showQuoteActions = editing == null && tab === 'quotes' && !quotesState.missingSchema;
@@ -51,6 +79,10 @@ function QuoteEventToolContent() {
       ? await quotesState.updateQuote(quote)
       : await quotesState.createQuote(quote);
     setEditing(saved);
+    if (prefill) {
+      clearPitchingPrefillParam();
+      setPrefill(null);
+    }
     return saved;
   };
 
@@ -65,7 +97,7 @@ function QuoteEventToolContent() {
         <div>
           <h1 className="text-[32px] font-bold tracking-tight text-[#0d1a2d]">活動項目清單生成</h1>
           <p className="text-[14px] text-muted-foreground mt-1">
-            活動報價單、價目表與附錄圖庫；支援 AI 生成項目及匯入過往報價。
+            活動報價單、價目表與附錄圖庫；支援匯入過往報價。
           </p>
         </div>
         {showQuoteActions && (
@@ -87,6 +119,7 @@ function QuoteEventToolContent() {
         <EventQuoteEditor
           key={activeQuote?.id || 'new'}
           quote={activeQuote}
+          prefill={activeQuote ? null : prefill}
           prices={priceState.items}
           images={galleryState.images}
           categories={galleryState.categories}

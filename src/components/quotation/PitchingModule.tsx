@@ -1,5 +1,5 @@
 import { Suspense, useState, useMemo, useEffect, useRef, type ReactNode } from 'react';
-import { Search, Plus, FileText, MessageSquare, ArrowLeft, Link2, Save, X, DollarSign, User, Pencil, Clock, FolderOpen, Wallet, Banknote, PieChart, CalendarDays, ShieldCheck, Loader2, FileSignature } from 'lucide-react';
+import { Search, Plus, FileText, MessageSquare, ArrowLeft, Link2, Save, X, DollarSign, User, Pencil, Clock, FolderOpen, Wallet, Banknote, PieChart, CalendarDays, ShieldCheck, Loader2, FileSignature, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { AppLink } from '@/components/AppLink';
@@ -63,6 +63,7 @@ import {
   type PitchingRecord,
   type PitchingStatus,
   type PitchingExpenseItem,
+  type PitchingQuoteItem,
 } from '@/data/pitchingData';
 import { PitchingBudgetTab } from '@/components/quotation/PitchingBudgetTab';
 import { PitchingDocsTab } from '@/components/quotation/PitchingDocsTab';
@@ -78,6 +79,12 @@ import { allowedStatusTargets, isAllowedStatusTransition, needsConversionPopup }
 import { QuotationBvCard } from '@/components/quotation/QuotationBvCard';
 import { ClientProjectSidePanel } from '@/components/quotation/ClientProjectSidePanel';
 import { PitchingInfoMetricsRow } from '@/components/quotation/PitchingInfoMetricsRow';
+import { PitchingQuoteSummaryCard } from '@/components/quotation/PitchingQuoteSummaryCard';
+import { PitchingQuoteItemsTab } from '@/components/quotation/PitchingQuoteItemsTab';
+import { quoteSummaryFor, usePitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
+import type { PitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
+import { QUOTE_STATUS_LABEL, normalizeQuoteStatus } from '@/lib/quoteEsign';
+import { quoteToolKindForProjectType } from '@/lib/quotePrefillFromPitching';
 import { CompletionPhotosSection } from '@/components/quotation/CompletionPhotosSection';
 import {
   QuotationClientProjectTableHeaders,
@@ -119,6 +126,12 @@ export type PitchingFormValues = {
   mainPmId: string;
   webandsystemListId: string;
   asanaLink: string;
+  /** 活動時間，自由文字（例：18:00 - 22:30）。 */
+  eventTime: string;
+  /** 活動地點／場地。 */
+  eventVenue: string;
+  /** 預計參與人數，表單內存字串，提交時轉整數。 */
+  estimatedPax: string;
 };
 
 export type ClientOption = QuotationClientSelectOption;
@@ -148,6 +161,9 @@ const emptyForm = (defaultMainPmId = ''): PitchingFormValues => ({
   mainPmId: defaultMainPmId,
   webandsystemListId: '',
   asanaLink: '',
+  eventTime: '',
+  eventVenue: '',
+  estimatedPax: '',
 });
 
 function formFromRecord(record: PitchingRecord, clientOptions: ClientOption[]): PitchingFormValues {
@@ -167,7 +183,19 @@ function formFromRecord(record: PitchingRecord, clientOptions: ClientOption[]): 
     mainPmId: record.mainPmId ?? '',
     webandsystemListId: record.webandsystemListId ?? '',
     asanaLink: record.asanaLink ?? '',
+    eventTime: record.eventTime ?? '',
+    eventVenue: record.eventVenue ?? '',
+    estimatedPax: record.estimatedPax != null ? String(record.estimatedPax) : '',
   };
+}
+
+/** 表單內的預計人數字串轉整數；空白、負值、非數字都視為未填。 */
+function parseEstimatedPax(value: string): number | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) return undefined;
+  return Math.round(parsed);
 }
 
 export function pitchingFormToUpdate(form: PitchingFormValues): QuotationClientProjectUpdate {
@@ -186,6 +214,9 @@ export function pitchingFormToUpdate(form: PitchingFormValues): QuotationClientP
     mainPmId: form.mainPmId.trim(),
     webandsystemListId: form.webandsystemListId.trim(),
     asanaLink: form.asanaLink.trim() || undefined,
+    eventTime: form.eventTime.trim() || undefined,
+    eventVenue: form.eventVenue.trim() || undefined,
+    estimatedPax: parseEstimatedPax(form.estimatedPax),
   };
 }
 
@@ -297,8 +328,15 @@ export function PitchingStatusSelect({
   );
 }
 
-export function ProjectDisplayNameCell({ record }: { record: PitchingRecord }) {
+export function ProjectDisplayNameCell({
+  record,
+  quoteSummary,
+}: {
+  record: PitchingRecord;
+  quoteSummary?: PitchingQuoteSummary;
+}) {
   const pitchingCode = record.pitchingId !== record.id ? record.pitchingId : '';
+  const quoteHint = quoteSummary && quoteSummary.count > 0 ? quoteSummary : null;
   return (
     <td className="px-4 py-3">
       <a
@@ -311,8 +349,19 @@ export function ProjectDisplayNameCell({ record }: { record: PitchingRecord }) {
       {pitchingCode ? (
         <p className="text-[11px] text-muted-foreground mt-0.5">{pitchingCode}</p>
       ) : null}
+      {quoteHint ? (
+        <p className="text-[11px] text-muted-foreground mt-0.5">
+          報價 {quoteHint.count} 張 ·{' '}
+          {quoteHint.latestStatus ? quoteStatusShortLabel(quoteHint.latestStatus) : '—'}
+        </p>
+      ) : null}
     </td>
   );
+}
+
+function quoteStatusShortLabel(status: string): string {
+  const label = QUOTE_STATUS_LABEL[normalizeQuoteStatus(status)];
+  return label ?? status;
 }
 
 function AsanaLogoIcon({ size = 13 }: { size?: number }) {
@@ -849,6 +898,45 @@ export function PitchingFormModal({
               style={{ height: '9.75rem', minHeight: '9.75rem', maxHeight: '9.75rem' }}
             />
           </div>
+
+          <div className="border-t border-border pt-4 space-y-4">
+            <h4 className="text-[13px] font-semibold text-foreground">活動資料 Event Details</h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="text-[12px] font-medium text-muted-foreground block mb-1">活動時間 Event Time</label>
+                <Input
+                  value={form.eventTime}
+                  onChange={(e) => setForm((prev) => ({ ...prev, eventTime: e.target.value }))}
+                  placeholder="例：18:00 - 22:30"
+                  className="h-9 text-[13px]"
+                />
+              </div>
+              <div>
+                <label className="text-[12px] font-medium text-muted-foreground block mb-1">活動地點 Venue</label>
+                <Input
+                  value={form.eventVenue}
+                  onChange={(e) => setForm((prev) => ({ ...prev, eventVenue: e.target.value }))}
+                  placeholder="例：香港君悅酒店大禮堂"
+                  className="h-9 text-[13px]"
+                />
+              </div>
+              <div>
+                <label className="text-[12px] font-medium text-muted-foreground block mb-1">預計人數 Estimated Pax</label>
+                <Input
+                  type="number"
+                  min={0}
+                  inputMode="numeric"
+                  value={form.estimatedPax}
+                  onChange={(e) => setForm((prev) => ({ ...prev, estimatedPax: e.target.value }))}
+                  placeholder="例：200"
+                  className="h-9 text-[13px]"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              開報價單時，活動日期、時間、地點與預計人數會一併帶入；留空則報價單對應欄位保持空白。
+            </p>
+          </div>
         </section>
 
         <section className="space-y-3 border-t border-border pt-5">
@@ -938,6 +1026,8 @@ function PitchingList({
     () => listScoped.filter((p) => matchesPitchingDealFilter(p.status, p.inquiryDate, dealFilter)),
     [listScoped, dealFilter],
   );
+  const quoteProjectIds = useMemo(() => filtered.map((record) => record.id), [filtered]);
+  const { summary: quoteSummaries } = usePitchingQuoteSummary(quoteProjectIds);
   const { sorted, sortKey, sortDir, onSort } = useQuotationListSort(filtered, {
     sortKey: query.sort,
     sortDir: query.dir,
@@ -1028,7 +1118,10 @@ function PitchingList({
                       />
                     </td>
                     <td className="px-4 py-3 text-[13px] max-w-[180px]">{formatProjectTypes(record.projectTypeId)}</td>
-                    <ProjectDisplayNameCell record={record} />
+                    <ProjectDisplayNameCell
+                      record={record}
+                      quoteSummary={quoteSummaryFor(quoteSummaries, record.id)}
+                    />
                     <td className="px-4 py-3 text-[13px]">{formatRelatedClientName(record)}</td>
                     <td className="px-4 py-3 text-[13px]">{formatMainPmName(record)}</td>
                     <QuotationListMoneyCells
@@ -1075,6 +1168,7 @@ type DetailDraft = {
   status: PitchingStatus;
   estimatedIncome: number | undefined;
   estimatedExpenses: PitchingExpenseItem[];
+  quoteItems: PitchingQuoteItem[];
 };
 
 function draftFromRecord(record: PitchingRecord, clientOptions: ClientOption[]): DetailDraft {
@@ -1097,6 +1191,7 @@ function draftFromRecord(record: PitchingRecord, clientOptions: ClientOption[]):
     status: record.status,
     estimatedIncome: record.estimatedIncome,
     estimatedExpenses: record.estimatedExpenses ?? [],
+    quoteItems: record.quoteItems ?? [],
   };
 }
 
@@ -1120,18 +1215,31 @@ function ReadOnlyField({
 export function PitchingDetail({
   record,
   clientOptions,
+  clientContact,
   onBack,
   onEdit,
   onSave,
 }: {
   record: PitchingRecord;
   clientOptions: ClientOption[];
+  /** 客戶檔案（quotation_client_list）的聯絡方式；按 client_id 取得，不重複存在 Pitching。 */
+  clientContact?: { contactPerson: string; phone: string; email: string };
   onBack: () => void;
   onEdit: () => void;
   onSave: (id: string, data: QuotationClientProjectUpdate) => Promise<{ error: { message: string } | null }>;
 }) {
   const [activeTab, setActiveTab] = useState<
-    'info' | 'schedule' | 'followups' | 'hours' | 'docs' | 'income' | 'budget' | 'expense' | 'cost' | 'sla'
+    | 'info'
+    | 'quote-items'
+    | 'schedule'
+    | 'followups'
+    | 'hours'
+    | 'docs'
+    | 'income'
+    | 'budget'
+    | 'expense'
+    | 'cost'
+    | 'sla'
   >('info');
   const [draft, setDraft] = useState<DetailDraft>(() => draftFromRecord(record, clientOptions));
   const [saving, setSaving] = useState(false);
@@ -1139,9 +1247,11 @@ export function PitchingDetail({
   const [docEditor, setDocEditor] = useState(() => readInvoiceReceiptDoc());
   const tabListRef = useRef<HTMLDivElement>(null);
   const { moduleId } = useQuotationSection();
+  const { types: quotationProjectTypes } = useQuotationProjectTypes();
   const showServicePeriods = moduleId === 'system-dev';
   const clientCompany = companyNamesForClient(draft.clientId, clientOptions);
   const clientPage = quotationProjectSubModule(record.status);
+  const newQuoteKind = quoteToolKindForProjectType(draft.projectTypeId, quotationProjectTypes);
 
   useEffect(() => {
     const sync = () => setDocEditor(readInvoiceReceiptDoc());
@@ -1194,6 +1304,21 @@ export function PitchingDetail({
   }, [activeTab]);
 
   const remaining = calcRemainingDays(draft.inquiryDate, draft.status);
+
+  // AI 助手預設需求：提案描述 + 活動資料，讓 PM 不用重打一次。
+  const quoteItemsAiContext = [
+    draft.description.trim(),
+    [
+      record.handoverDate ? `活動日期：${record.handoverDate}` : '',
+      record.eventTime ? `活動時間：${record.eventTime}` : '',
+      record.eventVenue ? `活動地點：${record.eventVenue}` : '',
+      record.estimatedPax != null ? `預計人數：${record.estimatedPax} 人` : '',
+    ]
+      .filter(Boolean)
+      .join('；'),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
   const persist = async (data: QuotationClientProjectUpdate, successMessage?: string) => {
     setSaving(true);
@@ -1276,6 +1401,11 @@ export function PitchingDetail({
     estimatedExpenses?: PitchingExpenseItem[];
   }) => persist(patch, '預計收入支出已更新');
 
+  const handleQuoteItemsPersist = async (items: PitchingQuoteItem[]) => {
+    const ok = await persist({ quoteItems: items }, '提案項目已更新');
+    if (!ok) setDraft((prev) => ({ ...prev, quoteItems: record.quoteItems ?? [] }));
+  };
+
   const handleSlaPersist = async (sla: QuotationClientProjectUpdate['sla']) =>
     persist({ sla }, 'SLA 已更新');
 
@@ -1315,6 +1445,7 @@ export function PitchingDetail({
   const tabs = (
     [
       { id: 'info', label: '基本資訊', icon: FileText },
+      { id: 'quote-items', label: '提案項目', icon: Sparkles },
       { id: 'schedule', label: '項目排程', icon: CalendarDays },
       { id: 'followups', label: 'Asana 記錄', icon: MessageSquare },
       { id: 'hours', label: '工作時數', icon: Clock },
@@ -1387,6 +1518,15 @@ export function PitchingDetail({
           >
             <FileSignature size={14} /> 報價簽署
           </AppLink>
+          <AppLink
+            module="tools-center"
+            subModule={newQuoteKind === 'event' ? 'quote-event' : 'quote-web'}
+            query={`pitching=${encodeURIComponent(record.id)}`}
+            title="以此 Pitching 建立報價單草稿，客戶、PM 與提案描述會自動帶入"
+            className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-teal-700 no-underline hover:bg-teal-50 transition-colors"
+          >
+            <FileText size={14} /> 開報價單
+          </AppLink>
           {/* Status change stays on the detail page for development; will become admin-only later. */}
           <PitchingStatusSelect
             value={draft.status}
@@ -1432,6 +1572,7 @@ export function PitchingDetail({
             estimatedIncome={record.estimatedIncome}
             estimatedExpenses={record.estimatedExpenses}
           />
+          <PitchingQuoteSummaryCard projectId={record.id} />
           <CompletionPhotosSection projectId={record.id} />
           <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start">
             <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-6 space-y-5 min-w-0 overflow-hidden">
@@ -1450,10 +1591,26 @@ export function PitchingDetail({
                     <ReadOnlyField label="公司名稱 (Eng)">
                       {clientCompany.companyNameEn || '—'}
                     </ReadOnlyField>
+                    <ReadOnlyField label="聯絡人 Contact">
+                      {clientContact?.contactPerson || '—'}
+                    </ReadOnlyField>
+                    <ReadOnlyField label="客戶電話 Phone">
+                      {clientContact?.phone || '—'}
+                    </ReadOnlyField>
+                    <ReadOnlyField label="客戶電郵 Email">
+                      {clientContact?.email || '—'}
+                    </ReadOnlyField>
                   </div>
                   <ReadOnlyField label="查詢日期">{draft.inquiryDate || '—'}</ReadOnlyField>
                   <ReadOnlyField label="簽約日期">{draft.signedDate || '—'}</ReadOnlyField>
                   <ReadOnlyField label="交付日期/活動日期">{draft.handoverDate || '—'}</ReadOnlyField>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <ReadOnlyField label="活動時間">{record.eventTime || '—'}</ReadOnlyField>
+                    <ReadOnlyField label="活動地點">{record.eventVenue || '—'}</ReadOnlyField>
+                    <ReadOnlyField label="預計人數">
+                      {record.estimatedPax != null ? `${record.estimatedPax} 人` : '—'}
+                    </ReadOnlyField>
+                  </div>
                   <ReadOnlyField label="合約開始日期">{draft.contractStartDate || '—'}</ReadOnlyField>
                   <ReadOnlyField label="合約結束日期">{draft.contractEndDate || '—'}</ReadOnlyField>
                   {showServicePeriods && SERVICE_PERIOD_FIELDS.map((field) => (
@@ -1534,6 +1691,16 @@ export function PitchingDetail({
             </p>
           </div>
         </div>
+      )}
+
+      {activeTab === 'quote-items' && (
+        <PitchingQuoteItemsTab
+          items={draft.quoteItems}
+          onChange={(quoteItems) => setDraft((prev) => ({ ...prev, quoteItems }))}
+          onSave={() => handleQuoteItemsPersist(draft.quoteItems)}
+          saving={saving}
+          aiContext={quoteItemsAiContext}
+        />
       )}
 
       {activeTab === 'schedule' && (
@@ -1713,6 +1880,9 @@ export function PitchingModule() {
       status: 'initial',
       webandsystemListId: form.webandsystemListId.trim() || undefined,
       asanaLink: form.asanaLink.trim() || undefined,
+      eventTime: form.eventTime.trim() || undefined,
+      eventVenue: form.eventVenue.trim() || undefined,
+      estimatedPax: parseEstimatedPax(form.estimatedPax),
     });
     if (addErr) {
       toast.error(`新增失敗：${addErr.message}`);
@@ -1768,6 +1938,16 @@ export function PitchingModule() {
         <PitchingDetail
           record={selectedRecord}
           clientOptions={pitchingClientOptions}
+          clientContact={(() => {
+            const client = clientListRecords.find((row) => row.id === selectedRecord.clientId);
+            return client
+              ? {
+                  contactPerson: client.contactPerson || '',
+                  phone: client.phone || '',
+                  email: client.email || '',
+                }
+              : undefined;
+          })()}
           onBack={closeDetail}
           onEdit={() => openEditModal(selectedRecord)}
           onSave={handleSaveRecord}

@@ -63,11 +63,15 @@ function formDefaultsFromTask(
     handoverDate: '',
     contractStartDate: '',
     contractEndDate: '',
+    servicePeriods: {},
     description: task.description,
     projectTypeId: '',
     mainPmId: matchedPm || fallbackPmId,
     webandsystemListId: '',
     asanaLink: task.asanaLink,
+    eventTime: '',
+    eventVenue: '',
+    estimatedPax: '',
   };
 }
 

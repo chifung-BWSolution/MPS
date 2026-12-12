@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ArrowLeft, Eye, FileSignature, Loader2, Printer, Save, Sparkles } from 'lucide-react';
+import { ArrowLeft, Eye, FileSignature, Loader2, Printer, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLink } from '@/components/AppLink';
 import { Button } from '@/components/ui/button';
@@ -10,12 +10,10 @@ import { exportEventQuoteXlsx } from '@/lib/quoteXlsx';
 import { printQuoteElement } from '@/lib/quotePrint';
 import type {
   EventQuote,
-  EventQuoteItem,
   PriceItem,
   QuoteGalleryImage,
   QuoteImageCategory,
 } from '@/types/eventQuote';
-import { EventAIPanel } from './EventAIPanel';
 import { EventAppendixPicker } from './EventAppendixPicker';
 import { EventBasicInfo } from './EventBasicInfo';
 import { EventCostAnalysis } from './EventCostAnalysis';
@@ -29,10 +27,13 @@ import { QuoteDownloadButton, type QuoteDownloadFormat } from '../quote-shared/Q
 import { QuoteLifecyclePanel } from '../quote-shared/QuoteLifecyclePanel';
 import { fetchEventQuote } from '@/lib/quoteEsignApi';
 import { isPayloadLocked, normalizeQuoteStatus } from '@/lib/quoteEsign';
+import { prefillEventQuote, type PitchingQuotePrefill } from '@/lib/quotePrefillFromPitching';
 import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
 
 interface Props {
   quote: EventQuote | null;
+  /** 從 Pitching 開單時帶進來的預填值；只在新建時生效。 */
+  prefill?: PitchingQuotePrefill | null;
   prices: PriceItem[];
   images: QuoteGalleryImage[];
   categories: QuoteImageCategory[];
@@ -41,12 +42,13 @@ interface Props {
   onReplaced: (quote: EventQuote) => void;
 }
 
-export function EventQuoteEditor({ quote, prices, images, categories, onClose, onSave, onReplaced }: Props) {
-  const [q, setQ] = useState<EventQuote>(() =>
-    quote ? withTermDefaults(normalizeEventQuote(quote)) : emptyQuote(),
-  );
+export function EventQuoteEditor({ quote, prefill, prices, images, categories, onClose, onSave, onReplaced }: Props) {
+  const [q, setQ] = useState<EventQuote>(() => {
+    if (quote) return withTermDefaults(normalizeEventQuote(quote));
+    const base = emptyQuote();
+    return prefill ? prefillEventQuote(base, prefill) : base;
+  });
   const [busy, setBusy] = useState<'' | 'save' | 'pdf'>('');
-  const [aiOpen, setAiOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [overlay, setOverlay] = useState<QuotePreviewOverlay>({});
   const previewRef = useRef<HTMLDivElement>(null);
@@ -128,15 +130,6 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
     }
   };
 
-  const importAi = (result: { overview: string; items: EventQuoteItem[] }) => {
-    setQ((prev) => ({
-      ...prev,
-      overview: result.overview || prev.overview,
-      items: [...prev.items, ...result.items],
-    }));
-    setAiOpen(false);
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -158,9 +151,6 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
           </AppLink>
         )}
         <div className="flex-1" />
-        <Button variant="outline" onClick={() => setAiOpen(true)} disabled={locked}>
-          <Sparkles className="w-4 h-4 mr-1" />AI 助手
-        </Button>
         <Button variant="outline" onClick={() => setPreviewOpen(true)} disabled={!!busy}>
           <Eye className="w-4 h-4 mr-1" />預覽
         </Button>
@@ -257,8 +247,6 @@ export function EventQuoteEditor({ quote, prices, images, categories, onClose, o
           </div>
         </div>
       </div>
-
-      <EventAIPanel open={aiOpen} onClose={() => setAiOpen(false)} prices={prices} onImport={importAi} />
 
       <EventQuotePreviewDialog
         open={previewOpen}

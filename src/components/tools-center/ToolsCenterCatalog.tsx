@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
   ArrowRight,
   Check,
-  Clock,
   FileCheck2,
   Globe,
   Grid2x2,
@@ -156,7 +155,6 @@ function ModernToolCard({ tool, favorite }: { tool: CatalogTool; favorite: boole
       <div className="m-tool-sub">{meta.subtitle}</div>
       <p>{meta.description}</p>
       <div className="m-tool-foot">
-        <span>{meta.updatedLabel}</span>
         <span className="flex items-center gap-1.5">
           <FavoriteToggle toolId={tool.id} active={favorite} />
           <span className="m-tool-go" aria-hidden="true">
@@ -204,11 +202,7 @@ function ClassicToolCard({ tool }: { tool: CatalogTool }) {
         {meta.description}
       </p>
 
-      <div className="mt-auto flex min-h-[43px] items-center justify-between gap-3 border-t border-[rgba(13,26,45,0.07)]">
-        <span className="inline-flex items-center gap-1 text-[10.5px] text-muted-foreground">
-          <Clock size={11} />
-          {meta.updatedLabel}
-        </span>
+      <div className="mt-auto flex min-h-[43px] items-center justify-end gap-3 border-t border-[rgba(13,26,45,0.07)]">
         <span className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-700">
           開啟工具
           <ArrowRight size={11} />
@@ -314,7 +308,7 @@ export function ToolsCenterCatalog({
   const description =
     presetCopy?.description ??
     activeCategory?.description ??
-    '集中收錄行銷、建站、活動與影片製作流程中的內部效率工具與 AI 助手，點擊卡片即可開啟使用。';
+    '集中收錄營銷、建站、活動與影片製作流程中的內部效率工具與 AI 助手，點擊卡片即可開啟使用。';
 
   const pills: HubPill[] = [
     { id: 'all', label: '全部工具', count: summary.total, icon: Grid2x2 },

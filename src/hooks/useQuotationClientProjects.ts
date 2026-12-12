@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { QUERY_CACHE_KEYS, cachedQuery, invalidateCachedQuery, isAbortError, peekCachedQuery } from '@/lib/queryCache';
-import { PITCHING_CURRENCY, optionalIsoDate, type PitchingExpenseItem, type PitchingRecord, type PitchingStatus } from '@/data/pitchingData';
+import { PITCHING_CURRENCY, optionalIsoDate, parseQuoteItems, type PitchingExpenseItem, type PitchingQuoteItem, type PitchingRecord, type PitchingStatus } from '@/data/pitchingData';
 import { parseMediaPublications } from '@/lib/mediaPublications';
 import { parseProjectSla, type ProjectSla } from '@/lib/projectSla';
 import { parseServicePeriods, type ServicePeriods } from '@/lib/servicePeriods';
@@ -42,6 +42,10 @@ type DbRow = {
   service_periods: ServicePeriods | null;
   description: string | null;
   project_types: string | null;
+  event_time: string | null;
+  event_venue: string | null;
+  estimated_pax: number | null;
+  quote_items: unknown;
   assigned_pm: string | null;
   assigned_pm_name: string | null;
   main_pm_id: string | null;
@@ -127,6 +131,10 @@ function mapRow(row: DbRow): PitchingRecord {
     servicePeriods: parseServicePeriods(row.service_periods),
     description: row.description ?? undefined,
     projectTypeId: row.project_types || '',
+    eventTime: (row.event_time || '').trim() || undefined,
+    eventVenue: (row.event_venue || '').trim() || undefined,
+    estimatedPax: row.estimated_pax != null ? Number(row.estimated_pax) : undefined,
+    quoteItems: parseQuoteItems(row.quote_items),
     asanaTaskGid: row.asana_task_gid ?? undefined,
     asanaProjectGid: row.asana_project_gid ?? undefined,
     asanaProjectName: row.asana_project_name ?? undefined,
@@ -165,6 +173,10 @@ export type QuotationClientProjectUpdate = Partial<
     | 'servicePeriods'
     | 'description'
     | 'projectTypeId'
+    | 'eventTime'
+    | 'eventVenue'
+    | 'estimatedPax'
+    | 'quoteItems'
     | 'assignedPmName'
     | 'mainPmId'
     | 'mainPmName'
@@ -250,6 +262,13 @@ export function useQuotationClientProjects() {
         service_periods: parseServicePeriods(data.servicePeriods),
         description: data.description ?? null,
         project_types: projectType.id,
+        event_time: data.eventTime?.trim() || null,
+        event_venue: data.eventVenue?.trim() || null,
+        estimated_pax:
+          data.estimatedPax == null || !Number.isFinite(Number(data.estimatedPax))
+            ? null
+            : Math.max(0, Math.round(Number(data.estimatedPax))),
+        quote_items: data.quoteItems?.length ? data.quoteItems : null,
         assigned_pm: data.assignedPm || null,
         assigned_pm_name: data.assignedPmName || '',
         main_pm_id: data.mainPmId?.trim() || null,
@@ -321,6 +340,17 @@ export function useQuotationClientProjects() {
     }
     if (data.servicePeriods !== undefined) row.service_periods = parseServicePeriods(data.servicePeriods);
     if (data.description !== undefined) row.description = data.description || null;
+    if (data.eventTime !== undefined) row.event_time = data.eventTime?.trim() || null;
+    if (data.eventVenue !== undefined) row.event_venue = data.eventVenue?.trim() || null;
+    if (data.estimatedPax !== undefined) {
+      row.estimated_pax =
+        data.estimatedPax == null || !Number.isFinite(Number(data.estimatedPax))
+          ? null
+          : Math.max(0, Math.round(Number(data.estimatedPax)));
+    }
+    if (data.quoteItems !== undefined) {
+      row.quote_items = data.quoteItems?.length ? data.quoteItems : null;
+    }
     let resolvedProjectTypeId: string | null | undefined;
     if (data.projectTypeId !== undefined) {
       const projectType = await projectTypeIdForWrite(data.projectTypeId);

@@ -17,10 +17,25 @@ interface Props {
   onClose: () => void;
   prices: PriceItem[];
   onImport: (result: AiResult) => void;
+  /** 開啟時預填的需求描述（提案描述＋活動資料），PM 可再修改。 */
+  defaultPrompt?: string;
+  /** 匯入按鈕文案；Pitching 提案項目用「加入提案項目」。 */
+  importLabel?: string;
 }
 
-export function EventAIPanel({ open, onClose, prices, onImport }: Props) {
-  const [prompt, setPrompt] = useState('');
+/**
+ * AI 提案助手：依活動需求生成建議項目，交給 Pitching 的提案項目清單。
+ * 原本掛在活動報價編輯器，現已遷到 Pitching。
+ */
+export function EventAIPanel({
+  open,
+  onClose,
+  prices,
+  onImport,
+  defaultPrompt = '',
+  importLabel = '加入提案項目',
+}: Props) {
+  const [prompt, setPrompt] = useState(defaultPrompt);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<AiResult | null>(null);
   const [generationKey, setGenerationKey] = useState('');
@@ -55,7 +70,7 @@ export function EventAIPanel({ open, onClose, prices, onImport }: Props) {
     >
       <div className="flex items-center justify-between px-5 h-14 border-b shrink-0">
         <span className="flex items-center gap-2 font-semibold">
-          <Sparkles className="w-4 h-4 text-teal-600" />AI 報價助手
+          <Sparkles className="w-4 h-4 text-teal-600" />AI 提案助手
         </span>
         <button type="button" onClick={onClose} className="text-muted-foreground hover:text-foreground">
           <X className="w-4 h-4" />
@@ -103,7 +118,7 @@ export function EventAIPanel({ open, onClose, prices, onImport }: Props) {
                 setResult(null);
               }}
             >
-              一鍵導入報價單
+              {importLabel}
             </Button>
           </div>
         )}
