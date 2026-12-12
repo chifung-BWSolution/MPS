@@ -51,6 +51,8 @@ export type PitchingAiApplyPayload = {
     unit_price: number;
     source: 'ai_assistant';
   }>;
+  /** 是否覆寫 PM 手動改過的欄位（預設 false）。 */
+  overwriteUserEdited: boolean;
 };
 
 interface Props {
@@ -75,6 +77,12 @@ export function PitchingAiPanel({ open, onClose, pitching, projectTypes, onApply
   const [result, setResult] = useState<PitchingAiFillResult | null>(null);
   const [selectedFields, setSelectedFields] = useState<Record<string, boolean>>({});
   const [selectedItems, setSelectedItems] = useState<Record<number, boolean>>({});
+  const [overwriteUserEdited, setOverwriteUserEdited] = useState(false);
+
+  const lockedFields = useMemo(
+    () => new Set(pitching.userEditedFields ?? []),
+    [pitching.userEditedFields],
+  );
 
   const fieldEntries = useMemo(() => {
     if (!result) return [];
@@ -82,8 +90,9 @@ export function PitchingAiPanel({ open, onClose, pitching, projectTypes, onApply
       key,
       ...result.pitching_fields[key],
       writable: WRITABLE_FIELDS.has(key),
+      locked: lockedFields.has(key),
     }));
-  }, [result]);
+  }, [result, lockedFields]);
 
   const toggleField = (key: string) =>
     setSelectedFields((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -94,7 +103,13 @@ export function PitchingAiPanel({ open, onClose, pitching, projectTypes, onApply
     if (!result) return;
     const fields: Record<string, boolean> = {};
     for (const key of PITCHING_AI_FIELD_KEYS) {
-      if (result.pitching_fields[key] && WRITABLE_FIELDS.has(key)) fields[key] = true;
+      if (
+        result.pitching_fields[key] &&
+        WRITABLE_FIELDS.has(key) &&
+        (!lockedFields.has(key) || overwriteUserEdited)
+      ) {
+        fields[key] = true;
+      }
     }
     const items: Record<number, boolean> = {};
     result.quotation_draft.line_items.forEach((_, index) => {
@@ -137,10 +152,12 @@ export function PitchingAiPanel({ open, onClose, pitching, projectTypes, onApply
       const normalized = normalizePitchingAiFill(response);
       setResult(normalized);
 
-      // 預設勾選：可寫回且有值的欄位；項目全部勾選。
+      // 預設勾選：可寫回、有值、且不是人工已改過的欄位；項目全部勾選。
       const fields: Record<string, boolean> = {};
       for (const key of PITCHING_AI_FIELD_KEYS) {
-        if (normalized.pitching_fields[key] && WRITABLE_FIELDS.has(key)) fields[key] = true;
+        if (normalized.pitching_fields[key] && WRITABLE_FIELDS.has(key) && !lockedFields.has(key)) {
+          fields[key] = true;
+        }
       }
       const items: Record<number, boolean> = {};
       normalized.quotation_draft.line_items.forEach((_, index) => {
@@ -164,7 +181,9 @@ export function PitchingAiPanel({ open, onClose, pitching, projectTypes, onApply
     if (!result) return;
     const fields: Record<string, string> = {};
     for (const entry of fieldEntries) {
-      if (entry.writable && selectedFields[entry.key]) fields[entry.key] = result.pitching_fields[entry.key].value;
+      if (entry.writable && selectedFields[entry.key]) {
+        fields[entry.key] = result.pitching_fields[entry.key].value;
+      }
     }
     const items = result.quotation_draft.line_items
       .map((item, index) => ({ item, index }))
@@ -186,7 +205,7 @@ export function PitchingAiPanel({ open, onClose, pitching, projectTypes, onApply
     setApplying(true);
     setError('');
     try {
-      await onApply({ result, fields, items });
+      await onApply({ result, fields, items, overwriteUserEdited });
       setResult(null);
       setSelectedFields({});
       setSelectedItems({});
@@ -283,7 +302,7 @@ export function PitchingAiPanel({ open, onClose, pitching, projectTypes, onApply
 
         {result ? (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[12px] font-medium text-foreground">
                 解析結果（{fieldEntries.filter((f) => f.writable).length} 個可寫回欄位 ·{' '}
                 {result.quotation_draft.line_items.length} 個項目）
@@ -296,6 +315,17 @@ export function PitchingAiPanel({ open, onClose, pitching, projectTypes, onApply
                 全選
               </button>
             </div>
+
+            {lockedFields.size > 0 ? (
+              <label className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={overwriteUserEdited}
+                  onChange={(event) => setOverwriteUserEdited(event.target.checked)}
+                />
+                覆寫人工已改的欄位（共 {lockedFields.size} 個，預設跳過）
+              </label>
+            ) : null}
 
             {fieldEntries.length ? (
               <div className="space-y-2">
@@ -310,7 +340,7 @@ export function PitchingAiPanel({ open, onClose, pitching, projectTypes, onApply
                       type="checkbox"
                       className="mt-0.5"
                       checked={entry.writable ? Boolean(selectedFields[entry.key]) : false}
-                      disabled={!entry.writable}
+                      disabled={!entry.writable || (entry.locked && !overwriteUserEdited)}
                       onChange={() => toggleField(entry.key)}
                     />
                     <span className="min-w-0 flex-1">
@@ -323,6 +353,11 @@ export function PitchingAiPanel({ open, onClose, pitching, projectTypes, onApply
                         >
                           {CONFIDENCE_LABEL[entry.confidence]}
                         </span>
+                        {entry.locked ? (
+                          <span className="rounded border border-slate-300 bg-white px-1 text-[10px] text-slate-600">
+                            人工已改
+                          </span>
+                        ) : null}
                         {!entry.writable ? (
                           <span className="text-[10.5px] text-slate-500">需在客戶檔案更新</span>
                         ) : null}

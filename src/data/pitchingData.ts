@@ -107,6 +107,46 @@ export function quoteItemSubtotal(item: Pick<PitchingQuoteItem, 'quantity' | 'un
   return Math.round(item.quantity * item.unit_price);
 }
 
+/**
+ * 人工鎖定欄位守衛：接受 jsonb 陣列或 JSON 字串，只留非空字串並去重。
+ */
+export function parseUserEditedFields(raw: unknown): string[] {
+  if (raw == null) return [];
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      return [];
+    }
+  } else {
+    return [];
+  }
+  const seen = new Set<string>();
+  for (const entry of list) {
+    if (typeof entry !== 'string') continue;
+    const key = entry.trim();
+    if (key) seen.add(key);
+  }
+  return [...seen];
+}
+
+/** 把新欄位併入既有人工鎖定清單。 */
+export function withUserEditedFields(
+  existing: readonly string[] | null | undefined,
+  added: readonly string[],
+): string[] {
+  const next = new Set((existing ?? []).filter(Boolean));
+  for (const key of added) {
+    const trimmed = key.trim();
+    if (trimmed) next.add(trimmed);
+  }
+  return [...next];
+}
+
 /** 項目明細合計。 */
 export function quoteItemsTotal(items: readonly PitchingQuoteItem[]): number {
   return items.reduce((sum, item) => sum + quoteItemSubtotal(item), 0);
@@ -154,6 +194,10 @@ export interface PitchingRecord {
    */
   primaryQuoteKind?: PitchingQuoteKind;
   primaryQuoteId?: string;
+  /** 人工編輯過的欄位名；AI 自動填表預設跳過這些欄位。 */
+  userEditedFields?: string[];
+  /** AI 自動填入但尚未人工確認的欄位名。 */
+  aiSuggestedFields?: string[];
   asanaLink?: string;
   /**
    * 媒體發佈 links for BWL client projects.

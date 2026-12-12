@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { QUERY_CACHE_KEYS, cachedQuery, invalidateCachedQuery, isAbortError, peekCachedQuery } from '@/lib/queryCache';
-import { PITCHING_CURRENCY, optionalIsoDate, parseQuoteItems, type PitchingExpenseItem, type PitchingQuoteItem, type PitchingRecord, type PitchingStatus } from '@/data/pitchingData';
+import { PITCHING_CURRENCY, optionalIsoDate, parseQuoteItems, parseUserEditedFields, type PitchingExpenseItem, type PitchingQuoteItem, type PitchingRecord, type PitchingStatus } from '@/data/pitchingData';
 import { parseMediaPublications } from '@/lib/mediaPublications';
 import { parseProjectSla, type ProjectSla } from '@/lib/projectSla';
 import { parseServicePeriods, type ServicePeriods } from '@/lib/servicePeriods';
@@ -48,6 +48,8 @@ type DbRow = {
   quote_items: unknown;
   primary_quote_kind: string | null;
   primary_quote_id: string | null;
+  user_edited_fields: unknown;
+  ai_suggested_fields: unknown;
   assigned_pm: string | null;
   assigned_pm_name: string | null;
   main_pm_id: string | null;
@@ -142,6 +144,8 @@ function mapRow(row: DbRow): PitchingRecord {
         ? row.primary_quote_kind
         : undefined,
     primaryQuoteId: (row.primary_quote_id || '').trim() || undefined,
+    userEditedFields: parseUserEditedFields(row.user_edited_fields),
+    aiSuggestedFields: parseUserEditedFields(row.ai_suggested_fields),
     asanaTaskGid: row.asana_task_gid ?? undefined,
     asanaProjectGid: row.asana_project_gid ?? undefined,
     asanaProjectName: row.asana_project_name ?? undefined,
@@ -186,6 +190,8 @@ export type QuotationClientProjectUpdate = Partial<
     | 'quoteItems'
     | 'primaryQuoteKind'
     | 'primaryQuoteId'
+    | 'userEditedFields'
+    | 'aiSuggestedFields'
     | 'assignedPmName'
     | 'mainPmId'
     | 'mainPmName'
@@ -371,6 +377,12 @@ export function useQuotationClientProjects() {
         row.primary_quote_kind = null;
         row.primary_quote_id = null;
       }
+    }
+    if (data.userEditedFields !== undefined) {
+      row.user_edited_fields = data.userEditedFields?.length ? data.userEditedFields : null;
+    }
+    if (data.aiSuggestedFields !== undefined) {
+      row.ai_suggested_fields = data.aiSuggestedFields?.length ? data.aiSuggestedFields : null;
     }
     let resolvedProjectTypeId: string | null | undefined;
     if (data.projectTypeId !== undefined) {

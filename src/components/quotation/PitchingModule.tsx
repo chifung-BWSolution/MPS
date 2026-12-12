@@ -64,6 +64,7 @@ import {
   type PitchingStatus,
   type PitchingExpenseItem,
   type PitchingQuoteItem,
+  withUserEditedFields,
 } from '@/data/pitchingData';
 import { PitchingBudgetTab } from '@/components/quotation/PitchingBudgetTab';
 import { PitchingDocsTab } from '@/components/quotation/PitchingDocsTab';
@@ -83,12 +84,15 @@ import { PitchingQuoteSummaryCard } from '@/components/quotation/PitchingQuoteSu
 import { PitchingQuoteItemsTab } from '@/components/quotation/PitchingQuoteItemsTab';
 import { QuoteDraftDrawer } from '@/components/quotation/QuoteDraftDrawer';
 import { PitchingAiPanel, type PitchingAiApplyPayload } from '@/components/quotation/PitchingAiPanel';
+import { InlineField, type FieldTone } from '@/components/quotation/InlineField';
+import { PitchingCommandPalette, type PitchingCommand } from '@/components/quotation/PitchingCommandPalette';
 import { primaryQuotesFrom, quoteSummaryFor, usePitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
 import type { PitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
 import { QUOTE_STATUS_LABEL, normalizeQuoteStatus } from '@/lib/quoteEsign';
 import { quoteToolKindForProjectType } from '@/lib/quotePrefillFromPitching';
 import { setPrimaryQuoteForPitching } from '@/lib/pitchingQuoteSync';
 import { invokeContentFunction } from '@/lib/contentApi';
+import { dateOrderWarnings, gpRatioWarning } from '@/lib/pitchingGuards';
 import { CompletionPhotosSection } from '@/components/quotation/CompletionPhotosSection';
 import {
   QuotationClientProjectTableHeaders,
@@ -1319,6 +1323,9 @@ export function PitchingDetail({
   const [quoteDrawerOpen, setQuoteDrawerOpen] = useState(false);
   const [quoteDrawerAutoCreate, setQuoteDrawerAutoCreate] = useState(false);
   const [aiPanelOpen, setAiPanelOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  /** AI 套用前的欄位快照，供 Toast 的「復原上次 AI 變更」使用。 */
+  const aiUndoRef = useRef<QuotationClientProjectUpdate | null>(null);
   const tabListRef = useRef<HTMLDivElement>(null);
   const { moduleId } = useQuotationSection();
   const { types: quotationProjectTypes } = useQuotationProjectTypes();
@@ -1333,6 +1340,17 @@ export function PitchingDetail({
   const headerClientLabel = [headerClientName, headerContactName].filter(Boolean).join(' · ');
   const clientPage = quotationProjectSubModule(record.status);
   const newQuoteKind = quoteToolKindForProjectType(draft.projectTypeId, quotationProjectTypes);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     const sync = () => setDocEditor(readInvoiceReceiptDoc());
@@ -1396,6 +1414,28 @@ export function PitchingDetail({
     primaryQuoteRef ? { [record.id]: primaryQuoteRef } : {},
   );
   const quoteSummary = quoteSummaryFor(quoteSummaryState.summary, record.id);
+
+  // 即時防呆：日期順序與 GP 紅線（只提示，不阻擋儲存）。
+  const guardWarnings = useMemo(() => {
+    const estimated = estimatedMoneyFor({
+      estimatedIncome: record.estimatedIncome,
+      estimatedExpenses: record.estimatedExpenses,
+    });
+    const ratio =
+      estimated.income != null && estimated.income > 0 && estimated.gp != null
+        ? estimated.gp / estimated.income
+        : null;
+    return [
+      ...dateOrderWarnings({
+        inquiryDate: draft.inquiryDate,
+        signedDate: draft.signedDate,
+        handoverDate: draft.handoverDate,
+        contractStartDate: draft.contractStartDate,
+        contractEndDate: draft.contractEndDate,
+      }),
+      ...gpRatioWarning(ratio),
+    ];
+  }, [draft, record.estimatedIncome, record.estimatedExpenses]);
 
   // AI 助手預設需求：提案描述 + 活動資料，讓 PM 不用重打一次。
   const quoteItemsAiContext = [
@@ -1498,30 +1538,74 @@ export function PitchingDetail({
     if (!ok) setDraft((prev) => ({ ...prev, quoteItems: record.quoteItems ?? [] }));
   };
 
-  /** AI Smart Fill 套用：只寫勾選的欄位；客戶聯絡資訊留在客戶檔案，不在此寫入。 */
-  const handleAiApply = async (payload: PitchingAiApplyPayload) => {
-    const patch: QuotationClientProjectUpdate = {};
-    const f = payload.fields;
+  /** 行內編輯提交：寫值 + 記入人工鎖定、從 AI 建議移除。 */
+  const commitField = async (
+    field: string,
+    patch: QuotationClientProjectUpdate,
+  ): Promise<boolean> => {
+    const nextAi = (record.aiSuggestedFields ?? []).filter((key) => key !== field);
+    return persist({
+      ...patch,
+      userEditedFields: withUserEditedFields(record.userEditedFields, [field]),
+      aiSuggestedFields: nextAi,
+    });
+  };
 
-    if (f.display_name) patch.displayName = f.display_name;
-    if (f.project_type) {
-      const matched = quotationProjectTypes.find(
-        (type) => type.id === f.project_type || type.code === f.project_type,
-      );
-      if (matched) patch.projectTypeId = matched.id;
-    }
-    if (f.inquiry_date) patch.inquiryDate = f.inquiry_date;
-    if (f.signed_date) patch.signedDate = f.signed_date;
-    if (f.handover_date) patch.handoverDate = f.handover_date;
-    if (f.contract_start_date) patch.contractStartDate = f.contract_start_date;
-    if (f.contract_end_date) patch.contractEndDate = f.contract_end_date;
-    if (f.event_time) patch.eventTime = f.event_time;
-    if (f.event_venue) patch.eventVenue = f.event_venue;
-    if (f.estimated_pax) {
-      const pax = Number(f.estimated_pax);
+  /** 三態：人工改過＝已確認；AI 寫入未確認＝AI 建議；其餘＝已確認。 */
+  const toneFor = (field: string): FieldTone => {
+    if (record.userEditedFields?.includes(field)) return 'confirmed';
+    if (record.aiSuggestedFields?.includes(field)) return 'ai_suggested';
+    return 'confirmed';
+  };
+
+  /** AI Smart Fill 套用：只寫勾選的欄位，預設跳過 PM 手改過的；套用前留快照可復原。 */
+  const handleAiApply = async (payload: PitchingAiApplyPayload) => {
+    const edited = new Set(record.userEditedFields ?? []);
+    const f = payload.fields;
+    const patch: QuotationClientProjectUpdate = {};
+    const previous: QuotationClientProjectUpdate = {};
+    const applied: string[] = [];
+    const skipped: string[] = [];
+
+    const put = (key: string, value: string | undefined, apply: (v: string) => void, restore: () => void) => {
+      if (!value) return;
+      if (edited.has(key) && !payload.overwriteUserEdited) {
+        skipped.push(key);
+        return;
+      }
+      apply(value);
+      restore();
+      applied.push(key);
+    };
+
+    put('display_name', f.display_name, (v) => { patch.displayName = v; }, () => { previous.displayName = record.displayName; });
+    put('inquiry_date', f.inquiry_date, (v) => { patch.inquiryDate = v; }, () => { previous.inquiryDate = record.inquiryDate; });
+    put('signed_date', f.signed_date, (v) => { patch.signedDate = v; }, () => { previous.signedDate = record.signedDate ?? ''; });
+    put('handover_date', f.handover_date, (v) => { patch.handoverDate = v; }, () => { previous.handoverDate = record.handoverDate ?? ''; });
+    put('contract_start_date', f.contract_start_date, (v) => { patch.contractStartDate = v; }, () => { previous.contractStartDate = record.contractStartDate ?? ''; });
+    put('contract_end_date', f.contract_end_date, (v) => { patch.contractEndDate = v; }, () => { previous.contractEndDate = record.contractEndDate ?? ''; });
+    put('event_time', f.event_time, (v) => { patch.eventTime = v; }, () => { previous.eventTime = record.eventTime ?? ''; });
+    put('event_venue', f.event_venue, (v) => { patch.eventVenue = v; }, () => { previous.eventVenue = record.eventVenue ?? ''; });
+    put('description', f.description, (v) => { patch.description = v; }, () => { previous.description = record.description ?? ''; });
+    put('estimated_pax', f.estimated_pax, (v) => {
+      const pax = Number(v);
       if (Number.isFinite(pax) && pax >= 0) patch.estimatedPax = Math.round(pax);
+    }, () => { previous.estimatedPax = record.estimatedPax; });
+
+    if (f.project_type) {
+      if (edited.has('project_type') && !payload.overwriteUserEdited) {
+        skipped.push('project_type');
+      } else {
+        const matched = quotationProjectTypes.find(
+          (type) => type.id === f.project_type || type.code === f.project_type,
+        );
+        if (matched) {
+          patch.projectTypeId = matched.id;
+          previous.projectTypeId = record.projectTypeId ?? '';
+          applied.push('project_type');
+        }
+      }
     }
-    if (f.description) patch.description = f.description;
 
     if (payload.items.length) {
       const existing = record.quoteItems ?? [];
@@ -1537,13 +1621,52 @@ export function PitchingDetail({
           source: 'ai_assistant' as const,
         })),
       ];
+      previous.quoteItems = existing;
     }
 
     if (!Object.keys(patch).length) {
-      toast.error('沒有可寫回的欄位');
+      toast.error(
+        skipped.length
+          ? `勾選的欄位都是人工已改過的（${skipped.length} 個），需要勾「覆寫人工已改的欄位」`
+          : '沒有可寫回的欄位',
+      );
       return;
     }
-    await persist(patch, 'AI 結果已套用');
+
+    const nextEdited = (record.userEditedFields ?? []).filter(
+      (key) => !(payload.overwriteUserEdited && applied.includes(key)),
+    );
+    patch.userEditedFields = nextEdited;
+    patch.aiSuggestedFields = withUserEditedFields(
+      (record.aiSuggestedFields ?? []).filter((key) => !applied.includes(key)),
+      applied,
+    );
+    previous.userEditedFields = record.userEditedFields ?? [];
+    previous.aiSuggestedFields = record.aiSuggestedFields ?? [];
+
+    const ok = await persist(patch);
+    if (!ok) return;
+
+    aiUndoRef.current = previous;
+    toast.success(
+      skipped.length
+        ? `AI 結果已套用（略過 ${skipped.length} 個人工欄位）`
+        : 'AI 結果已套用',
+      {
+        action: {
+          label: '復原上次 AI 變更',
+          onClick: () => void undoAiApply(),
+        },
+      },
+    );
+  };
+
+  const undoAiApply = async () => {
+    const prev = aiUndoRef.current;
+    if (!prev) return;
+    aiUndoRef.current = null;
+    const ok = await persist(prev);
+    if (ok) toast.success('已復原上次 AI 變更');
   };
 
   const handleSlaPersist = async (sla: QuotationClientProjectUpdate['sla']) =>
@@ -1582,6 +1705,42 @@ export function PitchingDetail({
     asanaTaskGid: record.asanaTaskGid,
   });
   const showSlaTab = draft.status === 'confirmed';
+  const commandItems: PitchingCommand[] = [
+    {
+      id: 'open-quote',
+      label: '開報價單',
+      hint: '右側抽屜',
+      keywords: '報價 quotation 開單',
+      run: () => {
+        setQuoteDrawerAutoCreate(false);
+        setQuoteDrawerOpen(true);
+      },
+    },
+    {
+      id: 'ai-fill',
+      label: 'AI 填表（Smart Fill）',
+      hint: '解析對話',
+      keywords: 'ai smart fill 解析',
+      run: () => setAiPanelOpen(true),
+    },
+    ...allowedStatusTargets(record.status).map((status) => ({
+      id: `status-${status}`,
+      label: `切換為「${pitchingStatusConfig[status].label}」`,
+      hint: '狀態',
+      keywords: '狀態 status 切換',
+      run: () => void handleStatusChange(status),
+    })),
+    {
+      id: 'esign',
+      label: '在報價簽署台打開',
+      hint: '簽署台',
+      keywords: 'esign 簽署 報價',
+      run: () => {
+        window.location.hash = `tools-center/quote-esign?project=${encodeURIComponent(record.id)}`;
+      },
+    },
+  ];
+
   const tabs = (
     [
       { id: 'info', label: '基本資訊', icon: FileText },
@@ -1716,6 +1875,15 @@ export function PitchingDetail({
       <div className="min-w-0 flex-1 space-y-6">
       {activeTab === 'info' && (
         <div className="space-y-6">
+          {guardWarnings.length ? (
+            <div className="space-y-1.5 rounded-md border border-amber-200 bg-amber-50 px-4 py-3">
+              {guardWarnings.map((warning) => (
+                <p key={`${warning.field}:${warning.message}`} className="text-[12.5px] text-amber-800">
+                  ⚠ {warning.message}
+                </p>
+              ))}
+            </div>
+          ) : null}
           {quoteSummary.count > 0 ? (
             <PitchingInfoMetricsRow
               projectId={record.id}
@@ -1777,9 +1945,13 @@ export function PitchingDetail({
                   <ReadOnlyField label="客戶 Customer">
                     {headerClientLabel || '—'}
                   </ReadOnlyField>
-                  <ReadOnlyField label="提案顯示名稱">
-                    {draft.displayName.trim() || '—'}
-                  </ReadOnlyField>
+                  <InlineField
+                    label="提案顯示名稱"
+                    value={draft.displayName}
+                    tone={toneFor('display_name')}
+                    placeholder="未命名提案"
+                    onCommit={(next) => commitField('display_name', { displayName: next })}
+                  />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <ReadOnlyField label="公司名稱 (中文)">
                       {clientCompany.companyNameZh || '—'}
@@ -1797,18 +1969,75 @@ export function PitchingDetail({
                       {clientContact?.email || '—'}
                     </ReadOnlyField>
                   </div>
-                  <ReadOnlyField label="查詢日期">{draft.inquiryDate || '—'}</ReadOnlyField>
-                  <ReadOnlyField label="簽約日期">{draft.signedDate || '—'}</ReadOnlyField>
-                  <ReadOnlyField label="交付日期/活動日期">{draft.handoverDate || '—'}</ReadOnlyField>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <ReadOnlyField label="活動時間">{record.eventTime || '—'}</ReadOnlyField>
-                    <ReadOnlyField label="活動地點">{record.eventVenue || '—'}</ReadOnlyField>
-                    <ReadOnlyField label="預計人數">
-                      {record.estimatedPax != null ? `${record.estimatedPax} 人` : '—'}
-                    </ReadOnlyField>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <InlineField
+                      label="查詢日期"
+                      type="date"
+                      value={draft.inquiryDate}
+                      tone={toneFor('inquiry_date')}
+                      onCommit={(next) => commitField('inquiry_date', { inquiryDate: next })}
+                    />
+                    <InlineField
+                      label="簽約日期"
+                      type="date"
+                      value={draft.signedDate}
+                      tone={toneFor('signed_date')}
+                      onCommit={(next) => commitField('signed_date', { signedDate: next })}
+                    />
+                    <InlineField
+                      label="交付日期/活動日期"
+                      type="date"
+                      value={draft.handoverDate}
+                      tone={toneFor('handover_date')}
+                      onCommit={(next) => commitField('handover_date', { handoverDate: next })}
+                    />
+                    <InlineField
+                      label="合約開始日期"
+                      type="date"
+                      value={draft.contractStartDate}
+                      tone={toneFor('contract_start_date')}
+                      onCommit={(next) => commitField('contract_start_date', { contractStartDate: next })}
+                    />
+                    <InlineField
+                      label="合約結束日期"
+                      type="date"
+                      value={draft.contractEndDate}
+                      tone={toneFor('contract_end_date')}
+                      onCommit={(next) => commitField('contract_end_date', { contractEndDate: next })}
+                    />
                   </div>
-                  <ReadOnlyField label="合約開始日期">{draft.contractStartDate || '—'}</ReadOnlyField>
-                  <ReadOnlyField label="合約結束日期">{draft.contractEndDate || '—'}</ReadOnlyField>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <InlineField
+                      label="活動時間"
+                      value={record.eventTime ?? ''}
+                      tone={toneFor('event_time')}
+                      placeholder="例：18:00 - 22:30"
+                      onCommit={(next) => commitField('event_time', { eventTime: next })}
+                    />
+                    <InlineField
+                      label="活動地點"
+                      value={record.eventVenue ?? ''}
+                      tone={toneFor('event_venue')}
+                      placeholder="例：香港君悅酒店大禮堂"
+                      onCommit={(next) => commitField('event_venue', { eventVenue: next })}
+                    />
+                    <InlineField
+                      label="預計人數"
+                      type="number"
+                      value={record.estimatedPax != null ? String(record.estimatedPax) : ''}
+                      tone={toneFor('estimated_pax')}
+                      placeholder="例：200"
+                      onCommit={(next) => {
+                        const pax = Number(next);
+                        return commitField('estimated_pax', {
+                          estimatedPax:
+                            next.trim() && Number.isFinite(pax) && pax >= 0
+                              ? Math.round(pax)
+                              : undefined,
+                        });
+                      }}
+                    />
+                  </div>
                   {showServicePeriods && SERVICE_PERIOD_FIELDS.map((field) => (
                     <div key={field.key} className="space-y-4">
                       <ReadOnlyField label={`${field.labelZh}開始日期`}>
@@ -1881,10 +2110,14 @@ export function PitchingDetail({
             />
           </div>
           <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-6">
-            <span className="text-[12px] text-muted-foreground block mb-1">提案描述</span>
-            <p className="text-[14px] leading-relaxed text-foreground/80 whitespace-pre-wrap">
-              {draft.description.trim() || '—'}
-            </p>
+            <InlineField
+              label="提案描述"
+              type="textarea"
+              value={draft.description}
+              tone={toneFor('description')}
+              placeholder="提案描述…（Cmd/Ctrl+Enter 儲存）"
+              onCommit={(next) => commitField('description', { description: next })}
+            />
           </div>
         </div>
       )}
@@ -2003,6 +2236,12 @@ export function PitchingDetail({
           display: type.display,
         }))}
         onApply={handleAiApply}
+      />
+
+      <PitchingCommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        commands={commandItems}
       />
     </div>
   );
