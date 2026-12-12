@@ -23,8 +23,10 @@ import { isAbortError } from '@/lib/queryCache';
 
 const IN_CHUNK = 200;
 
-/** 主要報價指標；兩欄一起有值。 */
-export type PrimaryQuoteRef = { kind: QuoteKind; id: string } | null;
+import { pickPrimaryQuote, type PrimaryQuoteRef } from '@/lib/pitchingQuotePrimary';
+
+export type { PrimaryQuoteRef } from '@/lib/pitchingQuotePrimary';
+export { pickPrimaryQuote } from '@/lib/pitchingQuotePrimary';
 
 /** 單張報價的明細，供 Pitching 的報價清單與主要報價切換使用。 */
 export type PitchingQuoteDetail = {
@@ -121,19 +123,6 @@ function toDetail(kind: QuoteKind, row: QuoteRow): PitchingQuoteDetail {
     isPrimary: false,
     signed: countsTowardQuoteRevenue(status),
   };
-}
-
-/** 在報價清單裡選主要報價：指定的存在就用它，否則取最新更新的一筆。 */
-export function pickPrimaryQuote(
-  quotes: readonly PitchingQuoteDetail[],
-  primary?: PrimaryQuoteRef,
-): PitchingQuoteDetail | null {
-  if (!quotes.length) return null;
-  if (primary?.id) {
-    const matched = quotes.find((quote) => quote.kind === primary.kind && quote.id === primary.id);
-    if (matched) return matched;
-  }
-  return quotes[0] ?? null;
 }
 
 export function summarizeQuoteRows(
