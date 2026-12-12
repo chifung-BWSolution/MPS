@@ -1250,6 +1250,13 @@ export function PitchingDetail({
   const { types: quotationProjectTypes } = useQuotationProjectTypes();
   const showServicePeriods = moduleId === 'system-dev';
   const clientCompany = companyNamesForClient(draft.clientId, clientOptions);
+  // 標題下方只顯示公司名與聯絡人；客戶顯示名可能已把電話拼進去，不再帶出。
+  const headerClientName = clientCompany.companyNameZh || draft.clientName;
+  const headerContactName =
+    clientContact?.contactPerson && !headerClientName.includes(clientContact.contactPerson)
+      ? clientContact.contactPerson
+      : '';
+  const headerClientLabel = [headerClientName, headerContactName].filter(Boolean).join(' · ');
   const clientPage = quotationProjectSubModule(record.status);
   const newQuoteKind = quoteToolKindForProjectType(draft.projectTypeId, quotationProjectTypes);
 
@@ -1478,7 +1485,7 @@ export function PitchingDetail({
                 {pitchingStatusConfig[draft.status].label}
               </span>
             </div>
-            <p className="text-[13px] text-muted-foreground mt-0.5">{record.pitchingId} · {draft.clientName}</p>
+            <p className="text-[13px] text-muted-foreground mt-0.5">{record.pitchingId} · {headerClientLabel}</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-3">
@@ -1579,7 +1586,7 @@ export function PitchingDetail({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 min-w-0">
                 <div className="space-y-4 min-w-0">
                   <ReadOnlyField label="客戶 Customer">
-                    {draft.clientName || '—'}
+                    {headerClientLabel || '—'}
                   </ReadOnlyField>
                   <ReadOnlyField label="提案顯示名稱">
                     {draft.displayName.trim() || '—'}
