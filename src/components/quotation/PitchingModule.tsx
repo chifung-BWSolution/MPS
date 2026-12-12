@@ -82,11 +82,13 @@ import { PitchingInfoMetricsRow } from '@/components/quotation/PitchingInfoMetri
 import { PitchingQuoteSummaryCard } from '@/components/quotation/PitchingQuoteSummaryCard';
 import { PitchingQuoteItemsTab } from '@/components/quotation/PitchingQuoteItemsTab';
 import { QuoteDraftDrawer } from '@/components/quotation/QuoteDraftDrawer';
+import { PitchingAiPanel, type PitchingAiApplyPayload } from '@/components/quotation/PitchingAiPanel';
 import { primaryQuotesFrom, quoteSummaryFor, usePitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
 import type { PitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
 import { QUOTE_STATUS_LABEL, normalizeQuoteStatus } from '@/lib/quoteEsign';
 import { quoteToolKindForProjectType } from '@/lib/quotePrefillFromPitching';
 import { setPrimaryQuoteForPitching } from '@/lib/pitchingQuoteSync';
+import { invokeContentFunction } from '@/lib/contentApi';
 import { CompletionPhotosSection } from '@/components/quotation/CompletionPhotosSection';
 import {
   QuotationClientProjectTableHeaders,
@@ -147,6 +149,13 @@ function companyNamesForClient(clientId: string, clientOptions: ClientOption[]) 
 }
 
 const todayIso = () => new Date().toISOString().split('T')[0]!;
+
+/** 提案描述長文字欄位的 `/` 指令（Phase 2）。 */
+const SLASH_COMMANDS = [
+  { mode: 'expand' as const, label: '/擴寫提案' },
+  { mode: 'condense' as const, label: '/精簡重點' },
+  { mode: 'items' as const, label: '/生成報價細項' },
+];
 
 const emptyForm = (defaultMainPmId = ''): PitchingFormValues => ({
   clientId: '',
@@ -596,6 +605,8 @@ export function PitchingFormModal({
   const [submitting, setSubmitting] = useState(false);
   const [showQuickAddClient, setShowQuickAddClient] = useState(false);
   const [savingClient, setSavingClient] = useState(false);
+  const [slashOpen, setSlashOpen] = useState(false);
+  const [slashBusy, setSlashBusy] = useState(false);
   const isEdit = Boolean(initialRecord);
   const isAsanaImport = Boolean(defaultsKey || defaultValues) && !isEdit;
 
@@ -695,6 +706,31 @@ export function PitchingFormModal({
   };
 
   const currentYear = new Date().getFullYear();
+
+  const runSlashCommand = async (mode: 'expand' | 'condense' | 'items') => {
+    const text = form.description.trim();
+    if (!text) {
+      toast.error('請先輸入提案描述');
+      return;
+    }
+    setSlashOpen(false);
+    setSlashBusy(true);
+    try {
+      const res = await invokeContentFunction<{ text?: string }>('quote-studio', {
+        action: 'pitching_rewrite_text',
+        mode,
+        text,
+      });
+      const next = String(res?.text || '').trim();
+      if (!next) throw new Error('AI 未回傳內容');
+      setForm((prev) => ({ ...prev, description: next }));
+      toast.success('已更新提案描述');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'AI 處理失敗，請再試一次');
+    } finally {
+      setSlashBusy(false);
+    }
+  };
 
   return (
     <>
@@ -889,16 +925,45 @@ export function PitchingFormModal({
             />
           </div>
 
-          <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">提案描述 Description</label>
+          <div className="relative">
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">
+              提案描述 Description
+              {slashBusy ? <span className="ml-2 text-[11px] text-teal-700">AI 處理中…</span> : null}
+              <span className="ml-2 text-[11px] text-muted-foreground/70">輸入 / 呼叫 AI 指令</span>
+            </label>
             <textarea
               value={form.description}
-              onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
+              onChange={(e) => {
+                const value = e.target.value;
+                setForm((prev) => ({ ...prev, description: value }));
+                setSlashOpen(/(^|\s)\/$/.test(value.trimEnd()));
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setSlashOpen(false);
+              }}
               placeholder="提案描述..."
               rows={6}
               className="w-full text-[13px] border border-border rounded-md px-3 py-2.5 bg-white focus:outline-none focus:ring-1 focus:ring-teal-500 resize-none overflow-y-auto leading-[1.5]"
               style={{ height: '9.75rem', minHeight: '9.75rem', maxHeight: '9.75rem' }}
             />
+            {slashOpen ? (
+              <div className="absolute left-0 top-full z-20 mt-1 w-52 overflow-hidden rounded-md border border-border bg-white shadow-lg">
+                {SLASH_COMMANDS.map((command) => (
+                  <button
+                    key={command.mode}
+                    type="button"
+                    // onMouseDown：避免 textarea 先失焦導致選單消失。
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                      void runSlashCommand(command.mode);
+                    }}
+                    className="block w-full px-3 py-2 text-left text-[12.5px] text-foreground hover:bg-teal-50"
+                  >
+                    {command.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
 
           <div className="border-t border-border pt-4 space-y-4">
@@ -1253,6 +1318,7 @@ export function PitchingDetail({
   const [docEditor, setDocEditor] = useState(() => readInvoiceReceiptDoc());
   const [quoteDrawerOpen, setQuoteDrawerOpen] = useState(false);
   const [quoteDrawerAutoCreate, setQuoteDrawerAutoCreate] = useState(false);
+  const [aiPanelOpen, setAiPanelOpen] = useState(false);
   const tabListRef = useRef<HTMLDivElement>(null);
   const { moduleId } = useQuotationSection();
   const { types: quotationProjectTypes } = useQuotationProjectTypes();
@@ -1432,6 +1498,54 @@ export function PitchingDetail({
     if (!ok) setDraft((prev) => ({ ...prev, quoteItems: record.quoteItems ?? [] }));
   };
 
+  /** AI Smart Fill 套用：只寫勾選的欄位；客戶聯絡資訊留在客戶檔案，不在此寫入。 */
+  const handleAiApply = async (payload: PitchingAiApplyPayload) => {
+    const patch: QuotationClientProjectUpdate = {};
+    const f = payload.fields;
+
+    if (f.display_name) patch.displayName = f.display_name;
+    if (f.project_type) {
+      const matched = quotationProjectTypes.find(
+        (type) => type.id === f.project_type || type.code === f.project_type,
+      );
+      if (matched) patch.projectTypeId = matched.id;
+    }
+    if (f.inquiry_date) patch.inquiryDate = f.inquiry_date;
+    if (f.signed_date) patch.signedDate = f.signed_date;
+    if (f.handover_date) patch.handoverDate = f.handover_date;
+    if (f.contract_start_date) patch.contractStartDate = f.contract_start_date;
+    if (f.contract_end_date) patch.contractEndDate = f.contract_end_date;
+    if (f.event_time) patch.eventTime = f.event_time;
+    if (f.event_venue) patch.eventVenue = f.event_venue;
+    if (f.estimated_pax) {
+      const pax = Number(f.estimated_pax);
+      if (Number.isFinite(pax) && pax >= 0) patch.estimatedPax = Math.round(pax);
+    }
+    if (f.description) patch.description = f.description;
+
+    if (payload.items.length) {
+      const existing = record.quoteItems ?? [];
+      patch.quoteItems = [
+        ...existing,
+        ...payload.items.map((item) => ({
+          name: item.name,
+          ...(item.description ? { description: item.description } : {}),
+          category: 'AI 建議',
+          quantity: item.quantity,
+          ...(item.unit ? { unit: item.unit } : {}),
+          unit_price: item.unit_price,
+          source: 'ai_assistant' as const,
+        })),
+      ];
+    }
+
+    if (!Object.keys(patch).length) {
+      toast.error('沒有可寫回的欄位');
+      return;
+    }
+    await persist(patch, 'AI 結果已套用');
+  };
+
   const handleSlaPersist = async (sla: QuotationClientProjectUpdate['sla']) =>
     persist({ sla }, 'SLA 已更新');
 
@@ -1544,6 +1658,14 @@ export function PitchingDetail({
           >
             <FileSignature size={14} /> 報價簽署
           </AppLink>
+          <button
+            type="button"
+            onClick={() => setAiPanelOpen(true)}
+            title="貼上客戶對話或需求，AI 解析成 Pitching 欄位與報價項目"
+            className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-indigo-700 hover:bg-indigo-50 transition-colors active:scale-[0.97]"
+          >
+            <Sparkles size={14} /> AI 助手
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -1869,6 +1991,18 @@ export function PitchingDetail({
         onSaved={() => {
           void onRefresh?.();
         }}
+      />
+
+      <PitchingAiPanel
+        open={aiPanelOpen}
+        onClose={() => setAiPanelOpen(false)}
+        pitching={record}
+        projectTypes={quotationProjectTypes.map((type) => ({
+          id: type.id,
+          code: type.code,
+          display: type.display,
+        }))}
+        onApply={handleAiApply}
       />
     </div>
   );
