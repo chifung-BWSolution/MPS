@@ -429,7 +429,7 @@ export function GoogleAdsModule() {
     <div className="space-y-0">
       {isModern && (
         <PageHero
-          kicker="行銷管理 · 付費廣告"
+          kicker="營銷管理 · 付費廣告"
           title="Google Ads"
           badge="MCC · 每日指標彙總"
           description={

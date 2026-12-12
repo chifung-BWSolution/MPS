@@ -291,7 +291,7 @@ export function buildAlertEmailText(input: {
     });
   }
 
-  lines.push('—', '此郵件由 MPS 行銷管理「電郵預警通知」發送。');
+  lines.push('—', '此郵件由 MPS 營銷管理「電郵預警通知」發送。');
   return lines.join('\n');
 }
 
@@ -332,7 +332,7 @@ export function buildAlertEmailHtml(input: {
     });
   }
 
-  blocks.push('<p style="margin:20px 0 0;color:#4b5b70;">—<br />此郵件由 MPS 行銷管理「電郵預警通知」發送。</p>');
+  blocks.push('<p style="margin:20px 0 0;color:#4b5b70;">—<br />此郵件由 MPS 營銷管理「電郵預警通知」發送。</p>');
   return blocks.join('');
 }
 

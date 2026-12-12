@@ -198,7 +198,7 @@ function ProfileSection() {
     { value: 'company_admin', label: '公司行政', color: 'bg-indigo-50 text-indigo-700 border-indigo-200', description: '公司層面行政管理' },
     { value: 'management', label: '管理層', color: 'bg-purple-50 text-purple-700 border-purple-200', description: '全模組存取，審批及報告' },
     { value: 'project_manager', label: '項目經理', color: 'bg-blue-50 text-blue-700 border-blue-200', description: '專案管理、任務分派' },
-    { value: 'designer', label: '設計師', color: 'bg-pink-50 text-pink-700 border-pink-200', description: '影片製作、行銷管理' },
+    { value: 'designer', label: '設計師', color: 'bg-pink-50 text-pink-700 border-pink-200', description: '影片製作、營銷管理' },
     { value: 'accountant', label: '會計', color: 'bg-amber-50 text-amber-700 border-amber-200', description: '財務管理、報告匯出' },
     { value: 'copywriter', label: '文案同事', color: 'bg-emerald-50 text-emerald-700 border-emerald-200', description: '文章管理、社交媒體' },
     { value: 'video_editor', label: '影片剪輯', color: 'bg-orange-50 text-orange-700 border-orange-200', description: '影片製作、頻道管理' },
@@ -761,7 +761,7 @@ function QuotationSettingsSection() {
     { id: 'qt4', name: '品牌設計', nameEn: 'Branding', servicesCount: 5, isActive: true },
     { id: 'qt5', name: '影片製作', nameEn: 'Video Production', servicesCount: 5, isActive: true },
     { id: 'qt6', name: 'SEO升級', nameEn: 'SEO Upgrade', servicesCount: 5, isActive: true },
-    { id: 'qt7', name: '行銷推廣', nameEn: 'Marketing Campaign', servicesCount: 5, isActive: true },
+    { id: 'qt7', name: '營銷推廣', nameEn: 'Marketing Campaign', servicesCount: 5, isActive: true },
     { id: 'qt8', name: '活動策劃', nameEn: 'Event Planning', servicesCount: 5, isActive: true },
   ]);
   const [isModalOpen, setIsModalOpen] = useState(false);

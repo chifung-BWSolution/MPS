@@ -1,6 +1,6 @@
 /**
  * 熱點正文翻譯（免金鑰 Google 翻譯的回應解析）。
- * 不含網路請求，方便測試；實際抓取在 Edge Function。
+ * 不含網絡請求，方便測試；實際抓取在 Edge Function。
  */
 
 const LANGUAGE_NAMES: Record<string, string> = {

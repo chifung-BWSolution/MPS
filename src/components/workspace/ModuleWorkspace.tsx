@@ -91,7 +91,7 @@ const MODULE_WORKSPACE_COPY: Record<string, WorkspaceCopy> = {
     description: '站點清單、流量與 Search Console，加上查詢表單與分析工具連接。',
   },
   marketing: {
-    kicker: '行銷管理 · 工作區',
+    kicker: '營銷管理 · 工作區',
     description: '付費廣告成效、成本與點擊趨勢、反向連結 — 一個工作區看完這個月的投放。',
   },
   video: {

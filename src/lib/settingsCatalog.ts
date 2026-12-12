@@ -102,7 +102,7 @@ export const SETTINGS_CATALOG: readonly SettingsCatalogItem[] = [
   {
     id: 'channels',
     label: '頻道設定',
-    description: '管理 Vchannel 基本信息及相應平台信息。',
+    description: '管理 Vchannel 基本資訊及相應平台資訊。',
     categoryId: 'accounts-auth',
     section: '設定',
     ownsHeader: true,

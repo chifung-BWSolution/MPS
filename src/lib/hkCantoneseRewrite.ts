@@ -11,7 +11,7 @@
  *   5. 按平台上限截短、append hashtag
  *
  * 規則變體：由 SIMPLIFIED_TO_TRADITIONAL 自動為多字詞規則加上簡體變體，
- * 令「质量」也能命中「質量→質素」，替換表顯示使用者原本的寫法。
+ * 令「質量」也能命中「質量→質素」，替換表顯示使用者原本的寫法。
  */
 
 import {
@@ -497,19 +497,19 @@ function lintHkCopy(text: string): string[] {
 
   const flat = text.replace(/\s+/g, '');
   for (const word of CLICHE_WORDS) {
-    if (flat.includes(word)) issues.push(`「${word}」係宣傳腔，換成具體講法`);
+    if (flat.includes(word)) issues.push(`「${word}」是宣傳腔，請換成具體講法`);
   }
   for (const phrase of DEAD_TRANSITIONS) {
-    if (flat.includes(phrase)) issues.push(`「${phrase}」係 AI 慣用過渡，直接刪咗佢`);
+    if (flat.includes(phrase)) issues.push(`「${phrase}」是 AI 慣用過渡，請直接刪掉`);
   }
   for (const phrase of PUFFERY) {
-    if (flat.includes(phrase)) issues.push(`「${phrase}」太浮誇，冇數據就唔好咁寫`);
+    if (flat.includes(phrase)) issues.push(`「${phrase}」太浮誇，沒有數據就不要這樣寫`);
   }
   if (/不是.{1,12}[，,。]而是/.test(flat)) {
-    issues.push('「不是 X，而是 Y」係典型 AI 句式，直接講結論');
+    issues.push('「不是 X，而是 Y」是典型 AI 句式，請直接講結論');
   }
   if (/在.{1,12}的旅程中|開啟.{1,8}之旅|解鎖|探索.{0,6}奧秘|重新定義/.test(flat)) {
-    issues.push('有解鎖／之旅／重新定義呢類 AI 用語，換白話');
+    issues.push('有解鎖／之旅／重新定義這類 AI 用語，請換成白話');
   }
   if (/(首先|第一)[，,].{0,80}(其次|第二)[，,]/.test(flat) && sentences.length <= 6) {
     issues.push('「首先、其次」的排列太工整，換成自然的說法');
@@ -648,7 +648,7 @@ function composeSocialBody(platform: SocialPlatform, writtenText: string): strin
           .join('\n\n');
     const audience = topic
       ? `適合同關注${topic.label}嘅香港讀者睇。`
-      : '啱晒想了解多啲嘅香港讀者。';
+      : '啱曬想了解多啲嘅香港讀者。';
     return [title, body, audience, rule.cta].filter(Boolean).join('\n\n');
   }
 

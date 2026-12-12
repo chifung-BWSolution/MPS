@@ -13,7 +13,7 @@ export const KOL_PRESET_TAGS = [
 export const RATING_DIMENSIONS = [
   { key: 'score_professionalism', label: '專業度' },
   { key: 'score_cooperation', label: '配合度' },
-  { key: 'score_content', label: '內容質量' },
+  { key: 'score_content', label: '內容質素' },
   { key: 'score_engagement', label: '粉絲互動' },
 ] as const;
 

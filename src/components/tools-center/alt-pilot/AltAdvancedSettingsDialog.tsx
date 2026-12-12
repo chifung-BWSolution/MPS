@@ -111,7 +111,7 @@ export function AltAdvancedSettingsDialog({
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <ConnectionRow
                 ok={Boolean(grokbotStatus?.worker_online)}
-                label={`本機 Chrome 連線：${grokbotStatus?.worker_online ? '在線' : '離線'}`}
+                label={`本機 Chrome 連線：${grokbotStatus?.worker_online ? '線上' : '離線'}`}
               />
               <ConnectionRow
                 ok={Boolean(grokbotStatus?.framer_connected)}

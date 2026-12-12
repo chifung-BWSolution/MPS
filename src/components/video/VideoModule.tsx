@@ -91,7 +91,7 @@ function VideoModuleContent({ subModule }: { subModule?: string }) {
       case 'management':
         return { title: '影片統籌', subtitle: '全局影片產出時間軸，查看所有狀態的影片記錄。' };
       case 'channels':
-        return { title: '頻道設定', subtitle: '管理 Vchannel 基本信息及相應平台信息。' };
+        return { title: '頻道設定', subtitle: '管理 Vchannel 基本資訊及相應平台資訊。' };
       case 'accounts':
         return { title: '平台帳號', subtitle: '管理 Vchannel 對應的平台帳號（Login），支援多頻道共用。' };
       case 'login-methods':

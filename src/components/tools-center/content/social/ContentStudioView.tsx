@@ -2069,7 +2069,7 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
                 ['off_topic', '離題'],
                 ['fact_issue', '事實疑慮'],
                 ['duplicate', '重複'],
-                ['low_quality', '質量不佳'],
+                ['low_quality', '質素不佳'],
                 ['other', '其他'],
               ].map(([id, label]) => (
                 <button

@@ -38,7 +38,7 @@ export const ALT_FAILURE_CLASS_LABELS: Record<AltFailureClass, string> = {
   redirect: '轉址',
   size: '大小上限',
   upstream_http: '上游 HTTP',
-  network: '網路（DNS／TLS／逾時）',
+  network: '網絡（DNS／TLS／逾時）',
   render: '需要渲染',
   content: '內容解析',
   image: '圖片',

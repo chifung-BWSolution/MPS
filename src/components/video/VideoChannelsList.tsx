@@ -177,7 +177,7 @@ export function VideoChannelsList() {
         <div>
           <h1 className="text-[32px] font-bold tracking-tight">頻道設定</h1>
           <p className="text-[14px] text-muted-foreground mt-1">
-            管理 Vchannel 基本信息及相應平台信息。
+            管理 Vchannel 基本資訊及相應平台資訊。
           </p>
         </div>
         {(error || accountsError) && (

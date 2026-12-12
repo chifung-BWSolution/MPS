@@ -91,7 +91,7 @@ export const staffMembersV2: (StaffMemberV2 & { __sampleData: true })[] = [
   { __sampleData: true, id: 'u8', name: '李芳', role: 'accountant', department: 'Accounting & Admin', position: '會計師' },
   // Marketing & Video
   { __sampleData: true, id: 'u9', name: '林美玲', role: 'copywriter', department: 'Marketing & Video', position: '資深文案' },
-  { __sampleData: true, id: 'u10', name: '黃大偉', role: 'marketing', department: 'Marketing & Video', position: '行銷主管' },
+  { __sampleData: true, id: 'u10', name: '黃大偉', role: 'marketing', department: 'Marketing & Video', position: '營銷主管' },
   { __sampleData: true, id: 'u11', name: '王志明', role: 'designer', department: 'Marketing & Video', position: '平面設計師' },
 ];
 
@@ -103,7 +103,7 @@ export const categoryConfig: Record<WorkCategory, { label: string; color: string
   video_shooting: { label: '影片拍攝', color: 'text-purple-700', bg: 'bg-purple-100', icon: '🎥', textColor: '#7e22ce' },
   video_editing: { label: '影片剪輯', color: 'text-violet-700', bg: 'bg-violet-100', icon: '🎬', textColor: '#6d28d9' },
   social_media: { label: '社交媒體', color: 'text-pink-700', bg: 'bg-pink-100', icon: '📱', textColor: '#be185d' },
-  edm: { label: 'EDM 行銷', color: 'text-rose-700', bg: 'bg-rose-100', icon: '📧', textColor: '#be123c' },
+  edm: { label: 'EDM 營銷', color: 'text-rose-700', bg: 'bg-rose-100', icon: '📧', textColor: '#be123c' },
   paid_ads: { label: '付費廣告', color: 'text-orange-700', bg: 'bg-orange-100', icon: '📊', textColor: '#c2410c' },
   seo: { label: 'SEO 優化', color: 'text-lime-700', bg: 'bg-lime-100', icon: '🔍', textColor: '#4d7c0f' },
   graphic_design: { label: '平面設計', color: 'text-cyan-700', bg: 'bg-cyan-100', icon: '🖼️', textColor: '#0e7490' },
@@ -262,7 +262,7 @@ export const dailyReportsV2: (DailyReportV2 & { __sampleData: true })[] = [
       { id: 'we18', dailyReportId: 'dr7', category: 'paid_ads', relatedType: 'website', relatedId: 'ws1', relatedName: 'BW Design Centre', title: 'BW Google Ads 優化', description: '調整 Google Ads 出價策略及廣告文案 A/B 測試', hours: 3.0, outcomeType: 'url', outcomeUrl: 'https://ads.google.com/campaigns/bw-jan', isAiAssisted: true, aiTools: ['chatgpt'], createdAt: '2025-01-20T10:00:00' },
       { id: 'we19', dailyReportId: 'dr7', category: 'seo', relatedType: 'website', relatedId: 'ws2', relatedName: 'ACI Global', title: 'ACI SEO 關鍵字研究', description: '使用 Ahrefs 分析 ACI 相關關鍵字排名及競爭對手', hours: 2.5, outcomeType: 'url', outcomeUrl: 'https://docs.google.com/sheets/aci-seo-research', isAiAssisted: false, createdAt: '2025-01-20T14:00:00' },
       { id: 'we20', dailyReportId: 'dr7', category: 'paid_ads', relatedType: 'website', relatedId: 'ws5', relatedName: 'Wine Club HK', title: 'Wine Club FB 廣告投放', description: '設定農曆新年紅酒禮盒推廣廣告系列', hours: 2.0, outcomeType: 'url', outcomeUrl: 'https://business.facebook.com/adsmanager/wineclub', isAiAssisted: false, createdAt: '2025-01-20T17:00:00' },
-      { id: 'we21', dailyReportId: 'dr7', category: 'internal_meeting', title: '行銷策略會議', description: '討論 Q1 各品牌行銷預算分配及 KPI 設定', hours: 1.0, outcomeType: 'growth_experience', growthExperience: '確認 Q1 重點投放在 BW 及 Wine Club，調整 ROAS 目標為 3.5', isAiAssisted: false, createdAt: '2025-01-20T09:00:00' },
+      { id: 'we21', dailyReportId: 'dr7', category: 'internal_meeting', title: '營銷策略會議', description: '討論 Q1 各品牌營銷預算分配及 KPI 設定', hours: 1.0, outcomeType: 'growth_experience', growthExperience: '確認 Q1 重點投放在 BW 及 Wine Club，調整 ROAS 目標為 3.5', isAiAssisted: false, createdAt: '2025-01-20T09:00:00' },
       { id: 'we21b', dailyReportId: 'dr7', category: 'graphic_design', title: '廣告素材設計', description: '製作 Wine Club 廣告 Banner 3 組', hours: 0.5, outcomeType: 'image', outcomeImages: ['https://drive.google.com/wineclub-banners'], isAiAssisted: false, createdAt: '2025-01-20T18:00:00' },
     ],
   },
@@ -402,7 +402,7 @@ export const dailyReportsV2: (DailyReportV2 & { __sampleData: true })[] = [
     submittedAt: '2025-01-17T18:00:00',
     entries: [
       { id: 'we31', dailyReportId: 'dr11', category: 'video_editing', relatedType: 'website', relatedId: 'ws3', relatedName: 'FCC Media', title: 'FCC 影片剪輯 EP2', description: '完成第2集最終版本剪輯', hours: 6.0, outcomeType: 'url', outcomeUrl: 'https://vimeo.com/fcc-ep2-final', isAiAssisted: false, createdAt: '2025-01-17T10:00:00' },
-      { id: 'we32', dailyReportId: 'dr11', category: 'video_shooting', relatedType: 'website', relatedId: 'ws1', relatedName: 'BW Design Centre', title: 'BW 短視頻拍攝', description: '拍攝 BW 服務介紹 30 秒短視頻 x3', hours: 2.0, outcomeType: 'image', outcomeImages: ['https://drive.google.com/bw-shorts-jan17'], isAiAssisted: false, createdAt: '2025-01-17T16:00:00' },
+      { id: 'we32', dailyReportId: 'dr11', category: 'video_shooting', relatedType: 'website', relatedId: 'ws1', relatedName: 'BW Design Centre', title: 'BW 短片拍攝', description: '拍攝 BW 服務介紹 30 秒短片 x3', hours: 2.0, outcomeType: 'image', outcomeImages: ['https://drive.google.com/bw-shorts-jan17'], isAiAssisted: false, createdAt: '2025-01-17T16:00:00' },
     ],
   },
   {

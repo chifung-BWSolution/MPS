@@ -314,7 +314,7 @@ export function ToolsCenterCatalog({
   const description =
     presetCopy?.description ??
     activeCategory?.description ??
-    '集中收錄行銷、建站、活動與影片製作流程中的內部效率工具與 AI 助手，點擊卡片即可開啟使用。';
+    '集中收錄營銷、建站、活動與影片製作流程中的內部效率工具與 AI 助手，點擊卡片即可開啟使用。';
 
   const pills: HubPill[] = [
     { id: 'all', label: '全部工具', count: summary.total, icon: Grid2x2 },

@@ -360,7 +360,7 @@ function KolCard({
           : !isModern && 'border-[rgba(13,26,45,0.08)]',
       )}
     >
-      {/* 左圖 + 右基礎信息；照片固定 120px（約 +30% 相對先前 94px，並用明確寬高避免不生效） */}
+      {/* 左圖 + 右基礎資訊；照片固定 120px（約 +30% 相對先前 94px，並用明確寬高避免不生效） */}
       <div className="flex gap-2.5 p-2.5">
         <div
           className="relative shrink-0 rounded-md overflow-hidden bg-slate-100"
@@ -395,7 +395,7 @@ function KolCard({
           )}
         </div>
         <div className="min-w-0 flex-1 space-y-0.5 py-0.5">
-          <p className="text-[10px] font-medium text-slate-400 leading-none">基礎信息</p>
+          <p className="text-[10px] font-medium text-slate-400 leading-none">基礎資訊</p>
           <p className="text-[13px] font-semibold text-slate-900 truncate leading-tight">
             {row.name || '（未填姓名）'}
           </p>

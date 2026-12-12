@@ -28,7 +28,7 @@ const DOC_TYPE_LABEL: Record<string, string> = {
  * 報價簽署台 · 詳情抽屜
  *
  * 版面：固定頂部（狀態與預覽入口）＋ 可捲動單欄卡片流（發送 → 摘要 → 關聯專案 → 留言 → 單據）
- * ＋ 底部弱化合規宣告。生命週期操作原樣复用 `QuoteLifecyclePanel`（variant="drawer"）；
+ * ＋ 底部弱化合規宣告。生命週期操作原樣複用 `QuoteLifecyclePanel`（variant="drawer"）；
  * 抽屜另外在畫面外渲染同一張 A4 預覽，只為「補章 → 產生最終 PDF」提供 `previewRef`。
  */
 export function QuoteEsignDetailDrawer({

@@ -118,7 +118,7 @@ function ModernDashboardOverview() {
       <PageHero
         kicker="工作首頁 · 儀表板"
         title="儀表板"
-        badge="MPS · 行銷專案系統"
+        badge="MPS · 營銷專案系統"
         description={
           <>
             歡迎回來，<strong>{user.name}</strong>。這裡集中顯示網站、影片與本月工時；項目明細可到「我的項目」查看。

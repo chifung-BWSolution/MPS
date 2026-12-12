@@ -86,7 +86,7 @@ export const websitePlugins: Record<string, Plugin[]> = {
   ],
   ws5: [
     { id: 'pl13', websiteProfileId: 'ws5', pluginName: 'Shopify POS', description: '銷售系統', cost: 89, currency: 'USD', billingCycle: 'monthly', status: 'active', autoRenew: true },
-    { id: 'pl14', websiteProfileId: 'ws5', pluginName: 'Klaviyo', description: '電郵行銷自動化', cost: 45, currency: 'USD', billingCycle: 'monthly', status: 'active', autoRenew: true },
+    { id: 'pl14', websiteProfileId: 'ws5', pluginName: 'Klaviyo', description: '電郵營銷自動化', cost: 45, currency: 'USD', billingCycle: 'monthly', status: 'active', autoRenew: true },
     { id: 'pl15', websiteProfileId: 'ws5', pluginName: 'Judge.me', description: '產品評價', cost: 15, currency: 'USD', billingCycle: 'monthly', status: 'active', autoRenew: true },
     { id: 'pl16', websiteProfileId: 'ws5', pluginName: 'ReConvert', description: '結帳頁優化', cost: 7.99, currency: 'USD', billingCycle: 'monthly', expiryDate: '2024-12-25', status: 'expired', autoRenew: false, notes: '已過期' },
   ],

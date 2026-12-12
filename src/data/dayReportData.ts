@@ -60,13 +60,13 @@ export const staffMembers: (StaffMember & { __sampleData: true })[] = [
   { __sampleData: true, id: 'u5', name: '朴賢俊', role: 'video_editor', department: '影片部' },
   { __sampleData: true, id: 'u6', name: '張偉明', role: 'management', department: '管理層' },
   { __sampleData: true, id: 'u7', name: '林美玲', role: 'copywriter', department: '文案部' },
-  { __sampleData: true, id: 'u8', name: '黃大偉', role: 'marketing', department: '行銷部' },
+  { __sampleData: true, id: 'u8', name: '黃大偉', role: 'marketing', department: '營銷部' },
 ];
 
 // Module display config
 export const moduleConfig: Record<WorkModule, { label: string; color: string; bg: string; icon: string }> = {
   website: { label: '網站管理', color: 'text-blue-700', bg: 'bg-blue-100', icon: '🌐' },
-  marketing: { label: '行銷管理', color: 'text-pink-700', bg: 'bg-pink-100', icon: '📢' },
+  marketing: { label: '營銷管理', color: 'text-pink-700', bg: 'bg-pink-100', icon: '📢' },
   video: { label: '影片製作', color: 'text-purple-700', bg: 'bg-purple-100', icon: '🎬' },
   training: { label: '參加培訓', color: 'text-yellow-700', bg: 'bg-yellow-100', icon: '📚' },
   company_event: { label: '公司活動', color: 'text-teal-700', bg: 'bg-teal-100', icon: '🎉' },
@@ -199,7 +199,7 @@ export const dailyReports: (DailyReport & { __sampleData: true })[] = [
       { id: 'we18', dailyReportId: 'dr7', module: 'marketing', relatedId: 'ws1', relatedName: 'BW Design Centre', title: 'BW Google Ads 優化', description: '調整 Google Ads 出價策略及廣告文案 A/B 測試', hours: 3.0, outcomeType: 'url', outcomeValue: 'https://ads.google.com/campaigns/bw-jan', createdAt: '2025-01-20T10:00:00' },
       { id: 'we19', dailyReportId: 'dr7', module: 'marketing', relatedId: 'ws2', relatedName: 'ACI Global', title: 'ACI SEO 關鍵字研究', description: '使用 Ahrefs 分析 ACI 相關關鍵字排名及競爭對手', hours: 2.5, outcomeType: 'url', outcomeValue: 'https://docs.google.com/sheets/aci-seo-research', createdAt: '2025-01-20T14:00:00' },
       { id: 'we20', dailyReportId: 'dr7', module: 'marketing', relatedId: 'ws5', relatedName: 'Wine Club HK', title: 'Wine Club FB 廣告投放', description: '設定農曆新年紅酒禮盒推廣廣告系列', hours: 2.0, outcomeType: 'url', outcomeValue: 'https://business.facebook.com/adsmanager/wineclub', createdAt: '2025-01-20T17:00:00' },
-      { id: 'we21', dailyReportId: 'dr7', module: 'internal_meeting', title: '行銷策略會議', description: '討論 Q1 各品牌行銷預算分配及 KPI 設定', hours: 1.0, outcomeType: 'growth_experience', outcomeValue: '確認 Q1 重點投放在 BW 及 Wine Club，調整 ROAS 目標為 3.5', createdAt: '2025-01-20T09:00:00' },
+      { id: 'we21', dailyReportId: 'dr7', module: 'internal_meeting', title: '營銷策略會議', description: '討論 Q1 各品牌營銷預算分配及 KPI 設定', hours: 1.0, outcomeType: 'growth_experience', outcomeValue: '確認 Q1 重點投放在 BW 及 Wine Club，調整 ROAS 目標為 3.5', createdAt: '2025-01-20T09:00:00' },
       { id: 'we21b', dailyReportId: 'dr7', module: 'other', title: '辦公室設備維護', description: '協助 IT 部門更換會議室投影設備', hours: 0.5, outcomeType: 'growth_experience', outcomeValue: '完成設備更新，會議室可正常使用', createdAt: '2025-01-20T18:00:00' },
     ],
   },
@@ -268,7 +268,7 @@ export const dailyReports: (DailyReport & { __sampleData: true })[] = [
     submittedAt: '2025-01-17T18:00:00',
     entries: [
       { id: 'we31', dailyReportId: 'dr11', module: 'video', relatedId: 'ws3', relatedName: 'FCC Media', title: 'FCC 影片剪輯 EP2', description: '完成第2集最終版本剪輯', hours: 6.0, outcomeType: 'url', outcomeValue: 'https://vimeo.com/fcc-ep2-final', createdAt: '2025-01-17T10:00:00' },
-      { id: 'we32', dailyReportId: 'dr11', module: 'video', relatedId: 'ws1', relatedName: 'BW Design Centre', title: 'BW 短視頻拍攝', description: '拍攝 BW 服務介紹 30 秒短視頻 x3', hours: 2.0, outcomeType: 'image', outcomeValue: 'https://drive.google.com/bw-shorts-jan17', createdAt: '2025-01-17T16:00:00' },
+      { id: 'we32', dailyReportId: 'dr11', module: 'video', relatedId: 'ws1', relatedName: 'BW Design Centre', title: 'BW 短片拍攝', description: '拍攝 BW 服務介紹 30 秒短片 x3', hours: 2.0, outcomeType: 'image', outcomeValue: 'https://drive.google.com/bw-shorts-jan17', createdAt: '2025-01-17T16:00:00' },
     ],
   },
   {

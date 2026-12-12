@@ -1,6 +1,6 @@
 /**
  * 內容來源抓取的純函式：公開網址檢查、Sitemap／頁面 metadata 解析。
- * 網路請求留在 Edge Function；這裡只做可單測的判斷與解析。
+ * 網絡請求留在 Edge Function；這裡只做可單測的判斷與解析。
  */
 
 const BLOCKED_HOSTS = new Set([

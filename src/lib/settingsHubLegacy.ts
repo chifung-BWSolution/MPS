@@ -38,7 +38,7 @@ export const LEGACY_SETTINGS_CATEGORIES: readonly LegacySettingsCategory[] = [
   },
   {
     id: 'marketing',
-    label: '行銷管理',
+    label: '營銷管理',
     description: '廣告數據同步、標籤與成效預警通知。',
     dotClass: 'bg-rose-500',
   },

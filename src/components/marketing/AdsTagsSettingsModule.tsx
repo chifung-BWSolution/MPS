@@ -202,7 +202,7 @@ export function AdsTagsSettingsModule() {
             <Input
               value={form.name}
               onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-              placeholder="例如：品牌搜尋、再行銷"
+              placeholder="例如：品牌搜尋、再營銷"
               className="h-9 text-[13px]"
             />
           </div>

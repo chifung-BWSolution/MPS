@@ -197,7 +197,7 @@ export function TopNav() {
           <span className="text-white font-bold text-xs">M</span>
         </div>
         <span className="font-bold text-[14px] tracking-tight whitespace-nowrap hidden md:inline">
-          行銷專案系統
+          營銷專案系統
         </span>
       </AppLink>
 

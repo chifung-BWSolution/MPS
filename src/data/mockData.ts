@@ -102,7 +102,7 @@ export const projectTypeLabels: Record<string, string> = {
   event: '活動策劃',
   wine: '紅酒推廣',
   branding: '品牌設計',
-  marketing: '行銷推廣',
+  marketing: '營銷推廣',
   video: '影片製作',
   social_media: '社交媒體',
   edm: 'EDM 營銷',

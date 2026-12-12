@@ -95,11 +95,11 @@ function preservedHashQuery(module: string, sub: string | undefined, query: stri
 
 /** Resolve module + submenu, including hashes that moved to another top-level item. */
 export function resolveRoute(module: string, sub?: string): { module: string; subModule: string } {
-  // 平面設計 removed: 頁面已刪除，舊網址落在行銷管理首頁。
+  // 平面設計 removed: 頁面已刪除，舊網址落在營銷管理首頁。
   if (module === 'graphic-design') {
     return { module: 'marketing', subModule: resolveSubModule('marketing') };
   }
-  // Legacy: 平面設計 was under 行銷管理 (#marketing/graphic-design)
+  // Legacy: 平面設計 was under 營銷管理 (#marketing/graphic-design)
   if (module === 'marketing' && sub === 'graphic-design') {
     return { module: 'marketing', subModule: resolveSubModule('marketing') };
   }
@@ -342,7 +342,7 @@ export const mainMenuItems: MainMenuItem[] = [
   },
   {
     id: 'marketing',
-    label: '行銷管理',
+    label: '營銷管理',
     defaultSub: 'overview',
     subMenus: [
       { id: 'overview', label: '總覽' },

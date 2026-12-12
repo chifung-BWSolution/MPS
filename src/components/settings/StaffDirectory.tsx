@@ -61,12 +61,12 @@ const ROLE_LABELS: Record<string, { label: string; color: string; modules: strin
   system_dev: { label: '系統開發', color: 'bg-violet-50 text-violet-700 border-violet-200', modules: '所有模組 + 開發工具' },
   company_admin: { label: '公司行政', color: 'bg-indigo-50 text-indigo-700 border-indigo-200', modules: '公司管理、財務、報告、設定' },
   management: { label: '管理層', color: 'bg-purple-50 text-purple-700 border-purple-200', modules: '所有模組' },
-  project_manager: { label: '項目經理', color: 'bg-blue-50 text-blue-700 border-blue-200', modules: '工作首頁、工作匯報、網站管理、行銷管理、影片製作、供應管理、客戶報價' },
-  designer: { label: '設計師', color: 'bg-pink-50 text-pink-700 border-pink-200', modules: '工作首頁、工作匯報、影片製作、行銷管理、工具中心' },
+  project_manager: { label: '項目經理', color: 'bg-blue-50 text-blue-700 border-blue-200', modules: '工作首頁、工作匯報、網站管理、營銷管理、影片製作、供應管理、客戶報價' },
+  designer: { label: '設計師', color: 'bg-pink-50 text-pink-700 border-pink-200', modules: '工作首頁、工作匯報、影片製作、營銷管理、工具中心' },
   accountant: { label: '會計', color: 'bg-amber-50 text-amber-700 border-amber-200', modules: '工作首頁、財務管理、報告、供應管理' },
-  copywriter: { label: '文案同事', color: 'bg-emerald-50 text-emerald-700 border-emerald-200', modules: '工作首頁、工作匯報、網站管理(文章)、行銷管理(社交媒體)' },
+  copywriter: { label: '文案同事', color: 'bg-emerald-50 text-emerald-700 border-emerald-200', modules: '工作首頁、工作匯報、網站管理(文章)、營銷管理(社交媒體)' },
   video_editor: { label: '影片剪輯', color: 'bg-orange-50 text-orange-700 border-orange-200', modules: '工作首頁、工作匯報、影片製作、影片頻道' },
-  marketing: { label: '市場推廣', color: 'bg-cyan-50 text-cyan-700 border-cyan-200', modules: '工作首頁、工作匯報、SEO、付費廣告、社交媒體、行銷管理' },
+  marketing: { label: '市場推廣', color: 'bg-cyan-50 text-cyan-700 border-cyan-200', modules: '工作首頁、工作匯報、SEO、付費廣告、社交媒體、營銷管理' },
 };
 
 type StaffClassification = 'system_user' | 'other_staff' | 'disabled';

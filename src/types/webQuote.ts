@@ -58,7 +58,7 @@ export interface WebQuoteForm {
   stamp?: boolean;
   /** 過往案例圖庫圖片 ID（開發報價附錄） */
   appendix_image_ids: string[];
-  /** 這份草稿預設列印的文件類型（報價／發票／收據） */
+  /** 這份草稿預設打印的文件類型（報價／發票／收據） */
   doc_type: QuoteDocType;
 }
 

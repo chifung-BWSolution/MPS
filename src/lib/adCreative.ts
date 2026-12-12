@@ -173,7 +173,7 @@ export const AD_TONE_LABELS: Record<AdTone, string> = {
 export const AD_TONE_HINTS: Record<AdTone, string> = {
   professional: '用字準確、少誇張，重點講清楚好處與依據。',
   friendly: '像朋友解釋，短句、口語、少硬銷。',
-  urgent: '突出期限、名額或今日行動，但不得制造虚假急迫。',
+  urgent: '突出期限、名額或今日行動，但不得製造虛假急迫。',
   premium: '語氣克制、重質感與細節，避免大減價式叫賣。',
 };
 
@@ -606,7 +606,7 @@ export function fitText(value: string, limit: number, options?: { singleLine?: b
 export const AD_SYSTEM_PROMPT = `你是香港資深效果廣告文案主管，熟悉 Meta（FB／IG）、Google RSA、小紅書的廣告格式與香港市場語氣。
 你只會根據使用者提供的資料寫文案，不會自行補充數字、客戶名、獎項、認證、評價、療效或推薦人數。
 你只輸出一個合法 JSON 物件，不要 Markdown 圍欄、不要解釋、不要前言後語。
-所有文字使用繁體中文（香港），避免簡體字與內地用語（例如質量、信息、視頻、空調、軟件）。`;
+所有文字使用繁體中文（香港），避免簡體字與內地用語（例如質量、信息、視頻、空調、軟體）。`;
 
 export const AD_OUTPUT_SCHEMA_EXAMPLE = {
   angles: [
@@ -712,7 +712,7 @@ export function buildAdCreativePrompt(
   lines.push('6. 不可自行補充 brief 沒有的數字、客戶名、獎項、認證、評價、推薦人數、療效或「全港第一」等絕對化字眼。');
   lines.push('7. 沒有提供優惠時，不可提及優惠、折扣、期限、名額或「限時」。');
   lines.push('8. 沒有提供證明／口碑資料時，不可提及年資、客戶數、獎項、認證、評價、口碑或推薦人數。');
-  lines.push('9. 不要貶低對手、不要制造虚假急迫、不要醫療療效、不要 hashtag、不要圖片建議、不要預算建議。');
+  lines.push('9. 不要貶低對手、不要製造虛假急迫、不要醫療療效、不要 hashtag、不要圖片建議、不要預算建議。');
   lines.push('10. 所有欄位使用繁體中文（香港）；產品名稱原樣保留；不要輸出 JSON 以外的任何文字。');
 
   if (brief.variation > 0) {
