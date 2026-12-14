@@ -34,11 +34,19 @@ const sidebarSource = readFileSync(join(root, 'src/components/layout/Sidebar.tsx
 const toolIds = Object.values(TOOLS_CENTER_TOOL_IDS_BY_CATEGORY).flat();
 assert.ok(toolIds.length > 0, 'catalog must expose tools');
 assert.equal(new Set(toolIds).size, toolIds.length, 'tool ids must stay unique');
+// 不要寫死每個場景的工具數：每次加工具都要改一次測試，等於沒有守住東西。
+// 守的是「每個場景都有掛工具」與「對應表沒有多出、漏掉分類」。
 assert.deepEqual(
-  TOOLS_CENTER_CATEGORIES.map((category) => TOOLS_CENTER_TOOL_IDS_BY_CATEGORY[category.id].length),
-  [2, 3, 3, 3],
-  '場景分佈應為 2 / 3 / 3 / 3',
+  Object.keys(TOOLS_CENTER_TOOL_IDS_BY_CATEGORY).sort(),
+  TOOLS_CENTER_CATEGORIES.map((category) => category.id).sort(),
+  '每個場景都要有工具對應，也不可以多出目錄沒有的場景',
 );
+for (const category of TOOLS_CENTER_CATEGORIES) {
+  assert.ok(
+    TOOLS_CENTER_TOOL_IDS_BY_CATEGORY[category.id].length >= 2,
+    `${category.label} 至少要有兩個工具`,
+  );
+}
 
 // 每張卡都要有：生命週期狀態、AI 能力、排序用日期。三者缺一都會讓篩選或排序失真。
 for (const id of toolIds) {
@@ -120,9 +128,9 @@ assert.doesNotMatch(
 );
 assert.match(catalogSource, /useToolsCenterCatalog/, '卡片牆必須與側欄共用同一份目錄');
 assert.match(catalogSource, /useDebouncedValue\(queryInput, 200\)/, '搜尋需 200ms 去抖');
-assert.match(catalogSource, /找不到符合目前篩選條件的工具/, '空狀態文案需存在');
-assert.match(catalogSource, /清除所有篩選/, '空狀態需提供清除所有篩選');
-assert.match(catalogSource, /查看全部工具/, '空狀態需提供回到全部工具');
+assert.match(catalogSource, /找不到符合條件的工具/, '空狀態文案需存在');
+assert.match(catalogSource, /清除搜尋/, '空狀態需提供清除搜尋');
+assert.match(catalogSource, /回到全部工具/, '空狀態需提供回到全部工具');
 assert.match(sidebarSource, /ToolsCenterSidebarNav/, '工具中心側欄需走三段式導航');
 
 console.log('tools-center filter: ok');

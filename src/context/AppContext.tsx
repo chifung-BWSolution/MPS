@@ -94,11 +94,11 @@ function preservedHashQuery(module: string, sub: string | undefined, query: stri
 
 /** Resolve module + submenu, including hashes that moved to another top-level item. */
 export function resolveRoute(module: string, sub?: string): { module: string; subModule: string } {
-  // 平面設計 removed: 頁面已刪除，舊網址落在行銷管理首頁。
+  // 平面設計 removed: 頁面已刪除，舊網址落在營銷管理首頁。
   if (module === 'graphic-design') {
     return { module: 'marketing', subModule: resolveSubModule('marketing') };
   }
-  // Legacy: 平面設計 was under 行銷管理 (#marketing/graphic-design)
+  // Legacy: 平面設計 was under 營銷管理 (#marketing/graphic-design)
   if (module === 'marketing' && sub === 'graphic-design') {
     return { module: 'marketing', subModule: resolveSubModule('marketing') };
   }
@@ -337,7 +337,7 @@ export const mainMenuItems: MainMenuItem[] = [
   },
   {
     id: 'marketing',
-    label: '行銷管理',
+    label: '營銷管理',
     defaultSub: 'overview',
     subMenus: [
       { id: 'overview', label: '總覽' },
@@ -414,6 +414,7 @@ export const mainMenuItems: MainMenuItem[] = [
       ...TOOLS_CENTER_CATEGORIES.map(({ id, label }) => ({ id, label })),
       { id: 'readdy-framer', label: 'Readdy → Framer 轉換', section: '網站營運', hidden: true },
       { id: 'alt-pilot', label: 'ALT 助手', section: '網站營運', hidden: true },
+      // 已下架：目錄牆只留一張不可點的灰卡，側欄與舊網址一律回工具總覽。
       {
         id: 'social-automation',
         label: '社媒自動化營運',
@@ -422,10 +423,12 @@ export const mainMenuItems: MainMenuItem[] = [
         caption: '（非公開）',
         adminOnly: true,
         hidden: true,
+        retired: true,
       },
       { id: 'hotspot-radar', label: '熱點雷達', section: '市場營銷', retired: true, hidden: true },
       { id: 'crosspost', label: 'AI跨平台一稿多發', section: '市場營銷', hidden: true },
       { id: 'tone-rewrite', label: 'AI文案工坊', section: '市場營銷', hidden: true },
+      { id: 'image-studio', label: 'AI 圖片精修台', section: '市場營銷', hidden: true },
       { id: 'templates', label: '模板庫', section: '市場營銷', retired: true, hidden: true },
       { id: 'quote-event', label: '活動項目清單生成', section: '活動策劃', hidden: true },
       { id: 'quote-web', label: '開發項目清單生成', section: '活動策劃', hidden: true },
@@ -442,9 +445,6 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'lip-sync', label: 'AI 口型同步', section: '影片製作', hidden: true },
       { id: 'video-upscaler', label: '影片畫質增強', section: '影片製作', hidden: true },
       { id: 'video-modifier', label: 'AI 影片修改', section: '影片製作', hidden: true },
-      { id: 'clip-editor', label: '單片段快剪', section: '影片製作', hidden: true },
-      { id: 'lights-color', label: '光影與調色', section: '影片製作', hidden: true },
-      { id: 'project-editor', label: '多片段專案剪輯', section: '影片製作', hidden: true },
       { id: 'seo-radar', label: 'SEO 雷達', section: '廣告助手', retired: true, hidden: true },
       { id: 'ai-title', label: 'AI SEO標題生成器', section: '廣告助手', retired: true, hidden: true },
       { id: 'ai-keyword', label: 'AI 關鍵字生成器', section: '廣告助手', retired: true, hidden: true },

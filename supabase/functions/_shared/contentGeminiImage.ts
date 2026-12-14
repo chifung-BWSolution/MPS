@@ -10,6 +10,8 @@
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 
+import { readImageSize } from "./imageBytes.ts";
+
 export interface GeminiImageBytes {
   bytes: Uint8Array;
   mimeType: string;
@@ -22,6 +24,11 @@ export interface GeminiImageBytes {
 export interface GeminiImageOptions {
   aspectRatio?: string;
   timeoutMs?: number;
+  /**
+   * 改圖時保留輸入圖比例：只送圖片、不送 imageConfig，
+   * 否則模型會按指定比例重新構圖，把原圖裁掉一角。
+   */
+  preserveAspect?: boolean;
 }
 
 const DEFAULT_MODELS = [
@@ -29,6 +36,24 @@ const DEFAULT_MODELS = [
   "gemini-3-pro-image",
   "gemini-2.5-flash-image",
 ];
+
+/** 丟給模型的輸入圖（改圖／風格參考／遮罩合成都用這個）。 */
+export interface GeminiImageInput {
+  bytes: Uint8Array;
+  mimeType: string;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunk) {
+    binary += String.fromCharCode.apply(
+      null,
+      Array.from(bytes.subarray(offset, offset + chunk)) as unknown as number[],
+    );
+  }
+  return btoa(binary);
+}
 
 function apiKey(): string {
   return (
@@ -47,28 +72,6 @@ export function geminiImageModels(): string[] {
   return [...new Set([override, ...DEFAULT_MODELS].filter(Boolean))];
 }
 
-function readPngSize(bytes: Uint8Array): { width: number; height: number } | null {
-  if (bytes.length < 24 || bytes[0] !== 0x89) return null;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  return { width: view.getUint32(16), height: view.getUint32(20) };
-}
-
-function readJpegSize(bytes: Uint8Array): { width: number; height: number } | null {
-  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let offset = 2;
-  while (offset + 8 < bytes.length) {
-    if (bytes[offset] !== 0xff) return null;
-    const marker = bytes[offset + 1];
-    const size = view.getUint16(offset + 2);
-    if (marker >= 0xc0 && marker <= 0xc2) {
-      return { height: view.getUint16(offset + 5), width: view.getUint16(offset + 7) };
-    }
-    offset += 2 + size;
-  }
-  return null;
-}
-
 function expectedSize(aspectRatio: string): { width: number; height: number } {
   const [wRaw, hRaw] = (aspectRatio || "1:1").split(":").map(Number);
   const w = Number.isFinite(wRaw) && wRaw > 0 ? wRaw : 1;
@@ -83,7 +86,14 @@ async function requestGeminiImage(
   aspectRatio: string,
   timeoutMs: number,
   signal: AbortSignal,
+  images: GeminiImageInput[] = [],
+  preserveAspect = false,
 ): Promise<GeminiImageBytes> {
+  const requestParts: Array<Record<string, unknown>> = images.map((image) => ({
+    inlineData: { mimeType: image.mimeType, data: toBase64(image.bytes) },
+  }));
+  requestParts.push({ text: prompt });
+
   const response = await fetch(
     `${ENDPOINT}/${encodeURIComponent(model)}:generateContent`,
     {
@@ -93,10 +103,10 @@ async function requestGeminiImage(
         "x-goog-api-key": apiKey(),
       },
       body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        contents: [{ role: "user", parts: requestParts }],
         generationConfig: {
           responseModalities: ["IMAGE"],
-          imageConfig: { aspectRatio },
+          ...(preserveAspect ? {} : { imageConfig: { aspectRatio } }),
         },
       }),
       signal,
@@ -123,7 +133,7 @@ async function requestGeminiImage(
     bytes[index] = binary.charCodeAt(index);
   }
   const mimeType = inline.mimeType || "image/png";
-  const parsed = mimeType.includes("jpeg") ? readJpegSize(bytes) : readPngSize(bytes);
+  const parsed = readImageSize(bytes);
   const fallback = expectedSize(aspectRatio);
   return {
     bytes,
@@ -138,6 +148,27 @@ export async function generateGeminiImage(
   prompt: string,
   options: GeminiImageOptions = {},
 ): Promise<GeminiImageBytes> {
+  return runGeminiImage(prompt, [], options);
+}
+
+/**
+ * 以現有圖片為輸入做改圖（去背、局部重繪、打光、風格、人像、擴圖）。
+ * 模型鏈與金鑰跟生成共用，只是 parts 多了 inlineData 圖片。
+ */
+export async function editGeminiImage(
+  prompt: string,
+  images: GeminiImageInput[],
+  options: GeminiImageOptions = {},
+): Promise<GeminiImageBytes> {
+  if (!images.length) throw new Error("改圖最少要有一張輸入圖片");
+  return runGeminiImage(prompt, images, options);
+}
+
+async function runGeminiImage(
+  prompt: string,
+  images: GeminiImageInput[],
+  options: GeminiImageOptions = {},
+): Promise<GeminiImageBytes> {
   if (!apiKey()) throw new Error("缺少社媒 Gemini API key（GEMINI_SOCIAL_API_KEY）");
   const aspectRatio = options.aspectRatio || "1:1";
   const timeoutMs = options.timeoutMs ?? 35_000;
@@ -149,7 +180,15 @@ export async function generateGeminiImage(
   try {
     for (const model of models) {
       try {
-        return await requestGeminiImage(model, prompt, aspectRatio, timeoutMs, controller.signal);
+        return await requestGeminiImage(
+          model,
+          prompt,
+          aspectRatio,
+          timeoutMs,
+          controller.signal,
+          images,
+          options.preserveAspect === true,
+        );
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error));
         // 模型不存在／不支援時試下一個；其餘錯誤（429／403／安全）直接往外拋，

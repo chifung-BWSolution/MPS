@@ -40,7 +40,7 @@ export type ToolsCenterRoute = ToolsCenterCategoryId | 'home';
  */
 export const TOOLS_CENTER_TOOL_IDS_BY_CATEGORY: Record<ToolsCenterCategoryId, readonly string[]> = {
   'website-ops': ['readdy-framer', 'alt-pilot'],
-  marketing: ['social-automation', 'crosspost', 'tone-rewrite'],
+  marketing: ['social-automation', 'crosspost', 'tone-rewrite', 'image-studio'],
   'event-planning': ['quote-event', 'quote-web', 'quote-esign'],
   'video-production': [
     'script-storyboard',
@@ -53,9 +53,6 @@ export const TOOLS_CENTER_TOOL_IDS_BY_CATEGORY: Record<ToolsCenterCategoryId, re
     'lip-sync',
     'video-upscaler',
     'video-modifier',
-    'clip-editor',
-    'lights-color',
-    'project-editor',
   ],
 };
 

@@ -29,6 +29,10 @@ const CopyStudioTool = lazyNamed(() => import('./copy-studio/CopyStudioTool'), '
 const QuoteEventTool = lazyNamed(() => import('./quote-event/QuoteEventTool'), 'QuoteEventTool');
 const QuoteWebTool = lazyNamed(() => import('./quote-web/QuoteWebTool'), 'QuoteWebTool');
 const QuoteEsignTool = lazyNamed(() => import('./quote-esign/QuoteEsignTool'), 'QuoteEsignTool');
+const ImageStudioTool = lazyNamed(
+  () => import('./image-studio/ImageStudioTool'),
+  'ImageStudioTool',
+);
 const VideoStudioTool = lazyNamed(
   () => import('./video-studio/VideoStudioTool'),
   'VideoStudioTool',
@@ -153,6 +157,7 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
       case 'crosspost': return { title: 'AI跨平台一稿多發', subtitle: '寫下活動重點，按年齡、性別與關注選擇受眾，並選行動號召或自行填寫。同步產出 IG、FB、Threads、小紅書與 eDM 五個版本，並標示字數上限與 Hashtag 建議。' };
       case 'ai-caption': return { title: 'AI 圖片說明生成', subtitle: '上傳圖片，自動生成 Alt Text、標題及 SEO 描述。' };
       case 'tone-rewrite': return { title: 'AI文案工坊', subtitle: '兩個子工具：文案多角度轉寫（廣告切角 A/B 矩陣）與語氣校對改寫（港式）；先把賣點轉成多角度版本，再把文字改對。' };
+      case 'image-studio': return { title: 'AI 圖片精修台', subtitle: '背景編輯、局部精修、超清放大、光影重打、風格轉換、人像精修與智慧擴圖；生圖與改圖全部走 Gemini，每次生成計費一次。' };
       case 'prompt-library': return { title: 'Prompt 資料庫', subtitle: '儲存、分類及重用 AI 提示詞，支持標籤及公開/私人設定。' };
       case 'templates': return { title: '模板庫', subtitle: '管理報價模板、eDM 模板及工作範本。' };
       case 'training-modules': return { title: '培訓模組', subtitle: '推薦資源、分類篩選及角色對應培訓內容。' };
@@ -175,6 +180,8 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
         return <AiCaptionTool />;
       case 'tone-rewrite':
         return <CopyStudioTool />;
+      case 'image-studio':
+        return <ImageStudioTool />;
       case 'video-generator':
       case 'cinematic-video':
       case 'illusion':
