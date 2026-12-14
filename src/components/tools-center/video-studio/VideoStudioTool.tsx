@@ -73,7 +73,7 @@ const HISTORY_LIMIT = 6;
 const SERVICE_BADGE: Record<VideoStudioStatus['status'], { text: string; tone: string }> = {
   ready: { text: '模型已連線', tone: 'border-teal-200 bg-teal-50 text-teal-700' },
   missing: { text: '影片服務未部署', tone: 'border-amber-200 bg-amber-50 text-amber-800' },
-  unconfigured: { text: '未設定模型金鑰', tone: 'border-rose-200 bg-rose-50 text-rose-700' },
+  unconfigured: { text: '服務暫不可用', tone: 'border-rose-200 bg-rose-50 text-rose-700' },
   unknown: { text: '服務狀態未知', tone: 'border-slate-200 bg-slate-50 text-slate-600' },
 };
 
@@ -234,15 +234,14 @@ export function VideoStudioTool({ toolId }: { toolId: string }) {
     if (service.providers.length === 0) return null; // 狀態還沒拿到，先不要誤導
     if (tool.kind === 'local-only') return null;
     if (availableProviders.length > 0) return null;
-    const capableLabels = supportedProviders.map((item) => VIDEO_PROVIDER_LABEL[item]).join('／');
-    return `「${tool.zhName}」只有 ${capableLabels} 支援，但對應金鑰（MAGNIFIC_API_KEY／GEMINI_API_KEY／XAI_API_KEY）一個都沒設定，現在送不出去。`;
-  }, [availableProviders, service.providers.length, supportedProviders, tool.kind, tool.zhName]);
+    return `「${tool.zhName}」目前沒有可用的生成服務，請稍後再試或聯絡管理員。`;
+  }, [availableProviders, service.providers.length, tool.kind, tool.zhName]);
 
   /** 選的家沒設金鑰、但後面有人接手時，先講清楚會換成誰。 */
   const downgradeHint = useMemo(() => {
     if (tool.kind === 'local-only' || availableProviders.length === 0) return null;
     if (configuredMap[provider] === true) return null;
-    return `所選的 ${VIDEO_PROVIDER_LABEL[provider]} 沒設金鑰，送出會自動改用 ${VIDEO_PROVIDER_LABEL[availableProviders[0]]}`;
+    return '所選模型暫時不可用，送出時會改用其他可用模型。';
   }, [availableProviders, configuredMap, provider, tool.kind]);
 
   const mediaSlots = useMemo(() => {
@@ -320,8 +319,9 @@ export function VideoStudioTool({ toolId }: { toolId: string }) {
   const localOnly = tool.kind === 'local-only';
   const disabledReason = useMemo(() => {
     if (localOnly) return null;
-    if (service.status === 'missing') return '影片服務尚未部署，現在送不出去。';
-    if (service.status === 'unconfigured') return 'Supabase 沒有任何模型金鑰，生成會失敗。';
+    if (service.status === 'missing' || service.status === 'unconfigured') {
+      return '生成服務暫時不可用，請稍後再試或聯絡管理員。';
+    }
     if (requirementGap) return requirementGap;
     return null;
   }, [localOnly, requirementGap, service.status]);
@@ -392,10 +392,7 @@ export function VideoStudioTool({ toolId }: { toolId: string }) {
         startedAt: Date.now(),
       });
       if (created.fallbacks.length > 0) {
-        const skipped = created.fallbacks
-          .map((item) => `${VIDEO_PROVIDER_LABEL[item.provider]}（${item.reason}）`)
-          .join('、');
-        toast.info(`已跳過 ${skipped}，改用 ${VIDEO_PROVIDER_LABEL[created.provider]}`);
+        toast.info('所選模型暫時不可用，已改用其他可用模型');
       }
       if (created.inlineVideoUrl) toast.success('影片生成完成');
     } catch (submitError) {
@@ -443,12 +440,6 @@ export function VideoStudioTool({ toolId }: { toolId: string }) {
           <span className={`rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${SERVICE_BADGE[service.status].tone}`}>
             {SERVICE_BADGE[service.status].text}
           </span>
-          {job ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10.5px] font-semibold text-teal-700">
-              <Check size={11} />
-              {VIDEO_PROVIDER_LABEL[job.provider]}
-            </span>
-          ) : null}
         </div>
       </div>
 
@@ -456,23 +447,9 @@ export function VideoStudioTool({ toolId }: { toolId: string }) {
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] leading-relaxed text-amber-950">
           <p className="flex items-start gap-1.5 font-semibold">
             <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-            {service.status === 'missing'
-              ? '影片服務尚未部署，這個工具現在不會產生任何影片。'
-              : 'Supabase 沒有可用的模型金鑰，生成會失敗。'}
+            生成服務目前不可用，這個工具暫時不會產生影片。
           </p>
-          <p className="mt-1 pl-5">
-            {service.status === 'missing'
-              ? '部署指令：supabase functions deploy video-studio（config.toml 需 verify_jwt = false）。'
-              : '需要的 secrets：MAGNIFIC_API_KEY（優先）、GEMINI_API_KEY、XAI_API_KEY；缺哪家就跳過哪家。'}
-          </p>
-        </div>
-      ) : null}
-
-      {job && job.fallbacks.length > 0 ? (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-[11.5px] leading-relaxed text-amber-900">
-          已自動降級：
-          {job.fallbacks.map((item) => `${VIDEO_PROVIDER_LABEL[item.provider]} ${item.reason}`).join('、')} → 實際使用{' '}
-          {VIDEO_PROVIDER_LABEL[job.provider]}
+          <p className="mt-1 pl-5">請稍後再試，或聯絡管理員開通服務。</p>
         </div>
       ) : null}
 
@@ -523,7 +500,7 @@ export function VideoStudioTool({ toolId }: { toolId: string }) {
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#0b1524]/80 backdrop-blur-sm">
                   <Loader2 size={22} className="animate-spin text-teal-300" />
                   <p className="text-[12.5px] font-semibold text-white">
-                    {VIDEO_PROVIDER_LABEL[job?.provider ?? provider]} 正在生成…
+                    正在生成…
                   </p>
                   <p className="text-[11px] text-white/60">
                     已等 {formatClock(elapsed)} · 影片任務通常 1–5 分鐘，關掉頁面任務仍會繼續
@@ -539,8 +516,6 @@ export function VideoStudioTool({ toolId }: { toolId: string }) {
                 {tool.tag}
                 {job?.videoUrl ? (
                   <>
-                    <span className="mx-1.5 text-[#a7b8c6]">|</span>
-                    {VIDEO_PROVIDER_LABEL[job.provider]}
                   </>
                 ) : null}
               </div>
@@ -710,7 +685,7 @@ export function VideoStudioTool({ toolId }: { toolId: string }) {
                     }`}
                   >
                     {VIDEO_PROVIDER_LABEL[item]}
-                    {supported ? (configured ? ' · 可用' : ' · 未設定金鑰') : ' · 不支援'}
+      {supported ? (configured ? ' · 可用' : ' · 暫時不可用') : ' · 不支援'}
                   </span>
                 );
               })}
@@ -737,7 +712,7 @@ export function VideoStudioTool({ toolId }: { toolId: string }) {
                         {VIDEO_STUDIO_TOOL_BY_ID[entry.toolId]?.zhName ?? entry.toolId}
                       </p>
                       <p className="truncate text-[10.5px] text-muted-foreground" title={entry.prompt}>
-                        {VIDEO_PROVIDER_LABEL[entry.provider]} · {entry.prompt || '（無提示詞）'}
+                        {entry.prompt || '（無提示詞）'}
                       </p>
                       <a
                         href={entry.videoUrl}

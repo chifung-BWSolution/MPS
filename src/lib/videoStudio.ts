@@ -63,7 +63,7 @@ export const VIDEO_STUDIO_TOOLS: readonly VideoToolDef[] = [
     kind: 'text-to-video',
     requires: ['prompt'],
     action: '生成影片',
-    note: 'Magnific 走 Kling 3 標準版（固定品質、3–15 秒）；Gemini 走 Omni Flash；Grok 走 Grok Imagine Video。',
+    note: '輸出 3–15 秒；秒數越長等待越久，比例與解析度在生成前選好。',
   },
   {
     id: 'cinematic-video',
@@ -85,14 +85,14 @@ export const VIDEO_STUDIO_TOOLS: readonly VideoToolDef[] = [
     kind: 'image-to-video',
     requires: ['image', 'prompt'],
     action: '生成影片',
-    note: '上傳圖會先存進私有 bucket，再把 6 小時有效的簽名連結交給模型抓取。',
+    note: '上傳圖只用作這次生成的第一幀，不會公開展示。',
   },
   {
     id: 'lip-sync',
     name: 'Lip Sync',
     zhName: 'AI 口型同步',
     tag: 'AI 影片 · 聲畫同步',
-    description: '上傳人像影片與配音音檔，換嘴型對上台詞；目前只有 Magnific 的 Latent Sync 支援。',
+    description: '上傳人像影片與配音音檔，換嘴型對上台詞；正面清晰的人像效果最好。',
     kind: 'lip-sync',
     requires: ['video', 'audio'],
     action: '開始對嘴',
@@ -107,7 +107,7 @@ export const VIDEO_STUDIO_TOOLS: readonly VideoToolDef[] = [
     kind: 'video-upscale',
     requires: ['video'],
     action: '開始放大',
-    note: '目前只有 Magnific Video Upscaler；creativity 越高越會「補細節」，也越容易改到原內容。',
+    note: 'creativity 越高越會「補細節」，也越容易改到原內容。',
   },
   {
     id: 'clip-editor',
@@ -151,7 +151,7 @@ export const VIDEO_STUDIO_TOOLS: readonly VideoToolDef[] = [
     kind: 'video-edit',
     requires: ['video', 'prompt'],
     action: '開始修改',
-    note: '輸出上限 15 秒；上傳後會轉成簽名連結給模型抓取，長片請先自行裁短。',
+    note: '輸出上限 15 秒，長片請先自行裁短。',
   },
 ] as const;
 

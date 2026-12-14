@@ -20,12 +20,9 @@ import {
   DEFAULT_IMAGE_STUDIO_PARAMS,
   IMAGE_STUDIO_MODES,
   IMAGE_STUDIO_MODE_META,
-  IMAGE_PROVIDER_LABEL,
-  buildImageStudioInstruction,
   buildProviderChain,
   describeTargetSize,
   upscaleTargetSize,
-  type ImageProvider,
   type ImageStudioMode,
   type ImageStudioParams,
 } from '@/lib/imageStudio';
@@ -37,6 +34,7 @@ import {
   composeMaskOverlay,
   composeMaskOnly,
   copyBlobToClipboard,
+  describeStudioError,
   encodeSourceImage,
   generateImageStudio,
   loadImageElement,
@@ -58,10 +56,10 @@ const MODE_ICON: Record<ImageStudioMode, typeof Eraser> = {
 };
 
 const SERVICE_LABEL: Record<ImageStudioServiceInfo['status'], { text: string; tone: string }> = {
-  ready: { text: '模型已連線', tone: 'border-teal-200 bg-teal-50 text-teal-700' },
-  missing: { text: '生圖服務未部署', tone: 'border-amber-200 bg-amber-50 text-amber-800' },
-  unconfigured: { text: '沒有任何模型金鑰', tone: 'border-rose-200 bg-rose-50 text-rose-700' },
-  unknown: { text: '服務狀態未知', tone: 'border-slate-200 bg-slate-50 text-slate-600' },
+  ready: { text: '服務正常', tone: 'border-teal-200 bg-teal-50 text-teal-700' },
+  missing: { text: '服務暫不可用', tone: 'border-amber-200 bg-amber-50 text-amber-800' },
+  unconfigured: { text: '服務暫不可用', tone: 'border-rose-200 bg-rose-50 text-rose-700' },
+  unknown: { text: '狀態未知', tone: 'border-slate-200 bg-slate-50 text-slate-600' },
 };
 
 interface SourceImage {
@@ -76,9 +74,6 @@ interface StudioResult {
   blob: Blob;
   width: number;
   height: number;
-  provider: string;
-  providerId: ImageProvider | null;
-  fellBack: boolean;
   elapsedMs: number;
   mode: ImageStudioMode;
   prompt: string;
@@ -93,7 +88,6 @@ interface HistoryEntry {
   blob: Blob;
   width: number;
   height: number;
-  provider: string;
 }
 
 const HISTORY_LIMIT = 8;
@@ -224,10 +218,7 @@ export function ImageStudioTool() {
     if (service.status === 'missing' || service.status === 'unconfigured') {
       setError({
         code: service.status === 'missing' ? 'not_deployed' : 'not_configured',
-        message:
-          service.status === 'missing'
-            ? '生圖服務尚未部署：先 supabase functions deploy image-studio'
-            : 'Supabase 沒有任何生圖金鑰：MAGNIFIC_API_KEY / GEMINI_API_KEY / XAI_API_KEY',
+        message: '生成服務暫時不可用，請稍後再試或聯絡管理員。',
       });
       return;
     }
@@ -290,9 +281,6 @@ export function ImageStudioTool() {
         blob,
         width: size.width,
         height: size.height,
-        provider: response.provider,
-        providerId: response.providerId,
-        fellBack: response.attempts.some((attempt) => !attempt.ok),
         elapsedMs: response.elapsedMs,
         mode,
         prompt,
@@ -309,7 +297,6 @@ export function ImageStudioTool() {
         blob,
        width: size.width,
         height: size.height,
-        provider: response.provider,
       });
 
       if (mode === 'edit') {
@@ -320,12 +307,15 @@ export function ImageStudioTool() {
       else toast.success('生成完成');
     } catch (caught) {
       if (caught instanceof ImageStudioError) {
-        setError({ code: caught.code, message: caught.message });
+        // 原始訊息（供應商、上游原文）留在 console 方便追，畫面只給人話。
+        console.warn('[image-studio]', caught.code, caught.message);
+        setError({ code: caught.code, message: describeStudioError(caught.code, caught.message) });
         if (caught.code === 'not_deployed') setService({ status: 'missing', configured: service.configured });
       } else if (caught instanceof DOMException && caught.name === 'AbortError') {
-        setError({ code: 'aborted', message: '已取消' });
+        setError({ code: 'aborted', message: describeStudioError('aborted') });
       } else {
-        setError({ code: 'upstream_error', message: '生成失敗，請重試' });
+        console.warn('[image-studio] unexpected', caught);
+        setError({ code: 'upstream_error', message: describeStudioError('upstream_error') });
       }
     } finally {
       setBusy(false);
@@ -374,18 +364,6 @@ export function ImageStudioTool() {
     return describeTargetSize(params.ratio, params.resolution);
   }, [mode, params.ratio, params.resolution, params.scale, source]);
 
-  const instructionPreview = useMemo(
-    () =>
-      buildImageStudioInstruction({
-        mode,
-        prompt,
-        params,
-        hasReference: Boolean(reference),
-        hasMaskOverlay: mode === 'edit' && maskDirty,
-      }),
-    [maskDirty, mode, params, prompt, reference],
-  );
-
   const chain = useMemo(
     () =>
       buildProviderChain({
@@ -397,11 +375,6 @@ export function ImageStudioTool() {
       }),
     [mode, params, reference, service.configured],
   );
-  const chainLabel = chain.length
-    ? `${params.provider === 'auto' ? '依序' : '先打指定模型，再用'}：${chain
-      .map((provider) => IMAGE_PROVIDER_LABEL[provider])
-      .join(' → ')}${chain.length > 1 ? '（前一家欠費或不可用才往下換）' : ''}`
-    : '這個模式目前沒有可用的模型，請先補金鑰或更換設定';
 
   const canGenerate =
     Boolean(source) &&
@@ -511,27 +484,15 @@ export function ImageStudioTool() {
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] leading-relaxed text-amber-950">
           <p className="flex items-start gap-1.5 font-semibold">
             <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-            {service.status === 'missing'
-              ? '生圖服務尚未部署，這個工具現在不會產生任何圖片。'
-              : 'Supabase 沒有任何生圖金鑰，生圖會失敗。'}
+            生成服務目前不可用，這個工具暫時不會產生圖片。
           </p>
-          <p className="mt-1 pl-5">
-            {service.status === 'missing'
-              ? '部署指令：supabase functions deploy image-studio；config.toml 已設 verify_jwt = false。'
-              : '需要的 secret（至少一組）：MAGNIFIC_API_KEY、GEMINI_API_KEY、XAI_API_KEY。'}
-          </p>
+          <p className="mt-1 pl-5">請稍後再試，或聯絡管理員開通服務。</p>
         </div>
       ) : null}
 
       {result && result.note ? (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-[11.5px] text-amber-900">
           {result.note}
-        </div>
-      ) : null}
-
-      {result?.fellBack ? (
-        <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-2 text-[11.5px] text-sky-900">
-          前一順位模型欠費或不可用，這次由 <strong>{result.provider}</strong> 產出。
         </div>
       ) : null}
 
@@ -613,7 +574,7 @@ export function ImageStudioTool() {
                   {result ? (
                     <>
                       <span className="mx-1.5 text-[#a7b8c6]">|</span>
-                      輸出 {result.width} × {result.height} · {result.provider} ·{' '}
+                      輸出 {result.width} × {result.height} ·{' '}
                       {(result.elapsedMs / 1000).toFixed(1)}s
                     </>
                   ) : null}
@@ -630,14 +591,6 @@ export function ImageStudioTool() {
             </div>
           </div>
 
-          <details className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-3 py-2 shadow-card">
-            <summary className="cursor-pointer text-[11.5px] font-medium text-muted-foreground">
-              查看實際送給 Gemini 的指令（除錯用）
-            </summary>
-            <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded bg-[#fbfdff] p-2 text-[11px] leading-relaxed text-[#0d1a2d]/80">
-              {instructionPreview}
-            </pre>
-          </details>
         </div>
 
         <StudioControls
@@ -659,7 +612,6 @@ export function ImageStudioTool() {
           onGenerate={() => void generate()}
           error={error}
           configured={service.configured}
-          chainLabel={chainLabel}
           hasReference={Boolean(reference)}
         />
       </div>

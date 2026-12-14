@@ -90,13 +90,13 @@ export function VideoStudioControls(props: VideoStudioControlsProps) {
                 aria-pressed={active}
                 aria-disabled={!supported}
                 title={
-                  !supported
-                    ? `${VIDEO_PROVIDER_LABEL[item]} 沒有支援「${tool.zhName}」`
+                !supported
+                    ? `不支援「${tool.zhName}」`
                     : configured === undefined
-                    ? `${VIDEO_PROVIDER_LABEL[item]} 狀態確認中`
+                    ? '狀態確認中'
                     : configured
-                      ? `${VIDEO_PROVIDER_LABEL[item]} 已設定金鑰`
-                      : `${VIDEO_PROVIDER_LABEL[item]} 未設定金鑰，會被跳過`
+                      ? '可用'
+                      : '暫時不可用'
                 }
                 className={`flex h-7 items-center justify-center gap-1.5 rounded text-[11.5px] font-medium transition-colors ${
                   supported ? '' : 'cursor-not-allowed opacity-40'
@@ -116,7 +116,7 @@ export function VideoStudioControls(props: VideoStudioControlsProps) {
           })}
         </div>
         <span className="mt-1 block text-[11px] font-normal leading-relaxed text-muted-foreground">
-          綠點＝已設定金鑰、琥珀＝未設定；灰掉的家不支援這個工具。預設先試 Magnific，欠費或未設定才往後降級
+          綠點＝可用、琥珀＝暫時不可用；灰掉的選項不支援這個工具。
         </span>
       </div>
 
