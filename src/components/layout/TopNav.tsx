@@ -187,7 +187,7 @@ export function TopNav({ modulesOnly = false }: { modulesOnly?: boolean }) {
   );
 
   return (
-    <header className="fixed top-[calc(var(--app-banner-h)+var(--app-globalnav-h))] left-0 right-0 h-[48px] bg-[#0d1a2d] text-white z-40 flex items-center">
+    <header className="fixed top-[calc(var(--app-banner-h)+var(--app-globalnav-h))] left-0 right-0 h-[44px] bg-[#0d1a2d] text-white z-40 flex items-center">
       {/* Logo：統一回全站大首頁的入口（側欄的「返回」只回當前模組首頁） */}
       {!modulesOnly && (
       <AppLink
@@ -206,7 +206,7 @@ export function TopNav({ modulesOnly = false }: { modulesOnly?: boolean }) {
       )}
 
       {/* Main Navigation */}
-      <div className="relative h-[48px] min-w-0 flex-1 self-stretch">
+      <div className="relative h-[44px] min-w-0 flex-1 self-stretch">
         {edges.left && (
           <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-8 bg-gradient-to-r from-[#0d1a2d] to-transparent" />
         )}
@@ -215,12 +215,12 @@ export function TopNav({ modulesOnly = false }: { modulesOnly?: boolean }) {
           onPointerDown={onNavPointerDown}
           onDragStart={(event) => event.preventDefault()}
           className={cn(
-            'h-[48px] w-full touch-pan-x select-none overflow-x-auto overflow-y-hidden overscroll-x-contain px-1 scrollbar-hide',
+            'h-[44px] w-full touch-pan-x select-none overflow-x-auto overflow-y-hidden overscroll-x-contain px-1 scrollbar-hide',
             canPan && 'cursor-grab [&_a]:cursor-grab',
             dragging && 'cursor-grabbing [&_a]:cursor-grabbing'
           )}
         >
-          <div ref={trackRef} className="flex h-[48px] w-max items-stretch">
+          <div ref={trackRef} className="flex h-[44px] w-max items-stretch">
             {visibleMenuItems.map((menuItem) => {
               const Icon = moduleIcons[menuItem.id] || LayoutDashboard;
               // 設置總覽與 11 項模組設定都收歸「系統設定」，因此 #settings/* 一律高亮它。
@@ -232,7 +232,7 @@ export function TopNav({ modulesOnly = false }: { modulesOnly?: boolean }) {
                   module={menuItem.id}
                   data-nav-active={isActive ? 'true' : undefined}
                   className={cn(
-                    'relative flex h-[48px] shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-[14px] font-medium no-underline transition-colors duration-200',
+                    'relative flex h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-[14px] font-medium no-underline transition-colors duration-200',
                     isActive
                       ? 'text-white'
                       : 'text-white/55 hover:text-white/90'

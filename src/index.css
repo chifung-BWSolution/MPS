@@ -56,7 +56,7 @@
     /* 現代版面在 48px 一級菜單上方多一條 56px 全局導航列。 */
     --app-globalnav-h: 0px;
     /* 固定頂欄的總高度：版本提示條 + 全局導航列 + 一級菜單。 */
-    --app-top-h: calc(48px + var(--app-banner-h) + var(--app-globalnav-h));
+    --app-top-h: calc(44px + var(--app-banner-h) + var(--app-globalnav-h));
   }
 }
 
