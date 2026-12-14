@@ -42,7 +42,21 @@ export const TOOLS_CENTER_TOOL_IDS_BY_CATEGORY: Record<ToolsCenterCategoryId, re
   'website-ops': ['readdy-framer', 'alt-pilot'],
   marketing: ['social-automation', 'crosspost', 'tone-rewrite'],
   'event-planning': ['quote-event', 'quote-web', 'quote-esign'],
-  'video-production': ['script-storyboard', 'ai-video-prompt', 'cantonese-vo-prompt'],
+  'video-production': [
+    'script-storyboard',
+    'ai-video-prompt',
+    'cantonese-vo-prompt',
+    // 2026-12-14 上架的 AI 影片工坊（九個工具，共用一份實作與同一條模型鏈）
+    'video-generator',
+    'cinematic-video',
+    'illusion',
+    'lip-sync',
+    'video-upscaler',
+    'video-modifier',
+    'clip-editor',
+    'lights-color',
+    'project-editor',
+  ],
 };
 
 export const TOOLS_CENTER_CATEGORY_BY_TOOL: Record<string, ToolsCenterCategoryId> = Object.fromEntries(
