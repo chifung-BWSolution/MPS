@@ -13,6 +13,8 @@ import {
   isStaffBvComplete,
   mergeBvDraftStaff,
   parseBvRatio,
+  parseCompanyBvRatio,
+  staffPoolForCompany,
   projectBvTotal,
   remainingStaffBvRatio,
   PREVIOUS_STAFF_BV_POOL,
@@ -43,6 +45,12 @@ assert.equal(parseBvRatio(0), null);
 assert.equal(parseBvRatio(100), null);
 assert.equal(parseBvRatio(60.01), null);
 assert.equal(parseBvRatio(70), null);
+assert.equal(parseCompanyBvRatio(40), 40);
+assert.equal(parseCompanyBvRatio(0), null);
+assert.equal(parseCompanyBvRatio(100), null);
+assert.equal(staffPoolForCompany(25), 75);
+assert.equal(parseBvRatio(75, 75), 75);
+assert.equal(parseBvRatio(75.01, 75), null);
 assert.equal(parseBvRatio(60), 60);
 assert.equal(parseBvRatio(50), 50);
 assert.equal(parseBvRatio('33.333'), 33.33);
@@ -170,8 +178,10 @@ assert.match(card, /批量設定/);
 assert.match(card, /QuotationBvBulkPanel/);
 assert.match(card, /COMPANY_BV_LABEL/);
 assert.match(card, /COMPANY_BV_RATIO/);
-assert.match(card, /STAFF_BV_POOL/);
-assert.match(card, /固定政策/);
+assert.match(card, /staffPoolForCompany/);
+assert.match(card, /可在批量設定修改/);
+assert.doesNotMatch(card, /固定政策/);
+assert.doesNotMatch(card, /鎖定/);
 assert.match(card, /remainingStaffBvRatio/);
 assert.doesNotMatch(card, /remainingBvRatio/);
 assert.doesNotMatch(card, /wouldExceedBvTotal/);
@@ -191,8 +201,10 @@ assert.match(panel, /HourEntries/);
 assert.doesNotMatch(panel, /分拆建議/);
 assert.doesNotMatch(panel, /BV Logic/);
 assert.doesNotMatch(panel, /2026\/27/);
-assert.match(panel, /STAFF_BV_POOL/);
+assert.match(panel, /staffPoolForCompany/);
+assert.match(panel, /parseCompanyBvRatio/);
 assert.match(panel, /COMPANY_BV_RATIO/);
+assert.doesNotMatch(panel, /固定政策/);
 
 const appMenu = read('src/context/AppContext.tsx');
 assert.match(

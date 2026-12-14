@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Lock, SlidersHorizontal, Users } from 'lucide-react';
+import { SlidersHorizontal, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useQuotationBv } from '@/hooks/useQuotationBv';
@@ -7,8 +7,8 @@ import type { ProjectHubRelatedType } from '@/lib/projectsHub';
 import {
   COMPANY_BV_LABEL,
   COMPANY_BV_RATIO,
-  STAFF_BV_POOL,
   formatBvRatio,
+  staffPoolForCompany,
   isStaffBvComplete,
   projectBvTotal,
   remainingStaffBvRatio,
@@ -27,18 +27,28 @@ export function QuotationBvCard({
   projectTitle?: string;
   variant?: 'card' | 'embedded';
 }) {
-  const { rows, loading, error, saveBulk } = useQuotationBv(relatedType, relatedId);
+  const { rows, companyBvRatio, loading, error, saveBulk } = useQuotationBv(relatedType, relatedId);
   const [panelOpen, setPanelOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  const staffPool = staffPoolForCompany(companyBvRatio);
   const staffTotal = useMemo(() => sumBvRatios(rows.map((row) => row.bvRatio)), [rows]);
-  const remaining = useMemo(() => remainingStaffBvRatio(rows.map((row) => row.bvRatio)), [rows]);
-  const total = useMemo(() => projectBvTotal(rows.map((row) => row.bvRatio)), [rows]);
-  const isComplete = useMemo(() => isStaffBvComplete(rows.map((row) => row.bvRatio)), [rows]);
+  const remaining = useMemo(
+    () => remainingStaffBvRatio(rows.map((row) => row.bvRatio), staffPool),
+    [rows, staffPool],
+  );
+  const total = useMemo(
+    () => projectBvTotal(rows.map((row) => row.bvRatio), companyBvRatio),
+    [rows, companyBvRatio],
+  );
+  const isComplete = useMemo(
+    () => isStaffBvComplete(rows.map((row) => row.bvRatio), staffPool),
+    [rows, staffPool],
+  );
 
-  const handleSave = async (payload: Array<{ staffId: string; bvRatio: number }>) => {
+  const handleSave = async (payload: Array<{ staffId: string; bvRatio: number }>, companyRatio: number) => {
     setSaving(true);
-    const { error: saveErr } = await saveBulk(payload);
+    const { error: saveErr } = await saveBulk(payload, companyRatio);
     setSaving(false);
     if (saveErr) {
       toast.error(`儲存失敗：${saveErr.message}`);
@@ -63,7 +73,7 @@ export function QuotationBvCard({
           <div>
             <h3 className="text-[14px] font-semibold">協作者 Collaborators</h3>
             <p className="text-[11px] text-muted-foreground mt-0.5">
-              {COMPANY_BV_LABEL} 固定 {formatBvRatio(COMPANY_BV_RATIO)}%，協作者合計應為 {formatBvRatio(STAFF_BV_POOL)}%
+              {COMPANY_BV_LABEL} {formatBvRatio(companyBvRatio)}%，協作者合計應為 {formatBvRatio(staffPool)}%。預設公司 {formatBvRatio(COMPANY_BV_RATIO)}%，可在批量設定修改。
             </p>
           </div>
         </div>
@@ -83,10 +93,10 @@ export function QuotationBvCard({
         )}
       >
         <span>
-          合計 {formatBvRatio(total)}%（公司 {formatBvRatio(COMPANY_BV_RATIO)}% + 協作者 {formatBvRatio(staffTotal)}%）
+          合計 {formatBvRatio(total)}%（公司 {formatBvRatio(companyBvRatio)}% + 協作者 {formatBvRatio(staffTotal)}%）
         </span>
         <span>
-          {isComplete ? `協作者已分配 ${formatBvRatio(STAFF_BV_POOL)}%` : `協作者尚餘 ${formatBvRatio(remaining)}%`}
+          {isComplete ? `協作者已分配 ${formatBvRatio(staffPool)}%` : `協作者尚餘 ${formatBvRatio(remaining)}%`}
         </span>
       </div>
 
@@ -104,19 +114,15 @@ export function QuotationBvCard({
             <div className="min-w-0">
               <p className="text-[13px] font-medium truncate">{COMPANY_BV_LABEL}</p>
               <p className="text-[11px] text-muted-foreground tabular-nums">
-                {formatBvRatio(COMPANY_BV_RATIO)}% BV · 固定政策
+                {formatBvRatio(companyBvRatio)}% BV
               </p>
             </div>
-            <span className="inline-flex items-center gap-1 shrink-0 text-[11px] text-teal-800">
-              <Lock size={12} />
-              鎖定
-            </span>
           </div>
           {rows.length === 0 ? (
             <div className="py-6 text-center">
               <p className="text-[13px] text-muted-foreground">尚未設定協作者</p>
               <p className="text-[12px] text-muted-foreground/70 mt-1">
-                依工時建議分配其餘 {formatBvRatio(STAFF_BV_POOL)}%
+                依工時建議分配其餘 {formatBvRatio(staffPool)}%
               </p>
             </div>
           ) : (
@@ -141,6 +147,7 @@ export function QuotationBvCard({
         projectTitle={projectTitle}
         relatedType={relatedType}
         relatedId={relatedId}
+        companyBvRatio={companyBvRatio}
         assigned={rows}
         saving={saving}
         onSave={handleSave}

@@ -42,11 +42,26 @@ export function formatBvRatio(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, '');
 }
 
-export function parseBvRatio(raw: string | number): number | null {
+/** Per-project company share. Defaults to COMPANY_BV_RATIO when the field is empty. */
+export function parseCompanyBvRatio(raw: string | number): number | null {
   const value = typeof raw === 'number' ? raw : Number(String(raw).trim());
   if (!Number.isFinite(value)) return null;
   const rounded = roundBvRatio(value);
-  if (rounded <= 0 || rounded > STAFF_BV_POOL) return null;
+  if (rounded <= 0 || rounded >= BV_RATIO_TOTAL) return null;
+  return rounded;
+}
+
+export function staffPoolForCompany(companyRatio: number): number {
+  const company = parseCompanyBvRatio(companyRatio) ?? COMPANY_BV_RATIO;
+  return roundBvRatio(BV_RATIO_TOTAL - company);
+}
+
+export function parseBvRatio(raw: string | number, max = STAFF_BV_POOL): number | null {
+  const value = typeof raw === 'number' ? raw : Number(String(raw).trim());
+  if (!Number.isFinite(value)) return null;
+  const rounded = roundBvRatio(value);
+  const ceiling = Number.isFinite(max) && max > 0 && max < BV_RATIO_TOTAL ? roundBvRatio(max) : STAFF_BV_POOL;
+  if (rounded <= 0 || rounded > ceiling) return null;
   return rounded;
 }
 
@@ -56,20 +71,33 @@ export function sumBvRatios(ratios: Array<number | null | undefined>): number {
   );
 }
 
-export function remainingStaffBvRatio(ratios: Array<number | null | undefined>): number {
-  return roundBvRatio(Math.max(0, STAFF_BV_POOL - sumBvRatios(ratios)));
+export function remainingStaffBvRatio(
+  ratios: Array<number | null | undefined>,
+  pool = STAFF_BV_POOL,
+): number {
+  return roundBvRatio(Math.max(0, pool - sumBvRatios(ratios)));
 }
 
-export function wouldExceedStaffBvPool(otherRatiosSum: number, nextRatio: number): boolean {
-  return roundBvRatio(otherRatiosSum + nextRatio) > STAFF_BV_POOL;
+export function wouldExceedStaffBvPool(
+  otherRatiosSum: number,
+  nextRatio: number,
+  pool = STAFF_BV_POOL,
+): boolean {
+  return roundBvRatio(otherRatiosSum + nextRatio) > pool;
 }
 
-export function projectBvTotal(staffRatios: Array<number | null | undefined>): number {
-  return roundBvRatio(COMPANY_BV_RATIO + sumBvRatios(staffRatios));
+export function projectBvTotal(
+  staffRatios: Array<number | null | undefined>,
+  companyRatio = COMPANY_BV_RATIO,
+): number {
+  return roundBvRatio(companyRatio + sumBvRatios(staffRatios));
 }
 
-export function isStaffBvComplete(staffRatios: Array<number | null | undefined>): boolean {
-  return sumBvRatios(staffRatios) === STAFF_BV_POOL;
+export function isStaffBvComplete(
+  staffRatios: Array<number | null | undefined>,
+  pool = STAFF_BV_POOL,
+): boolean {
+  return sumBvRatios(staffRatios) === pool;
 }
 
 /** Remap a full 100% staff share onto the current staff pool. */
@@ -144,16 +172,20 @@ export type QuotationBvDraftRow = {
 
 /**
  * Split the staff pool by each person's share of related day-report hours.
- * Largest-remainder rounding so the suggestions add up to STAFF_BV_POOL when any hours exist.
+ * Largest-remainder rounding so the suggestions add up to the staff pool when any hours exist.
  */
-export function suggestStaffBvFromHours(hours: Array<number | null | undefined>): number[] {
+export function suggestStaffBvFromHours(
+  hours: Array<number | null | undefined>,
+  pool = STAFF_BV_POOL,
+): number[] {
+  const staffPool = Number.isFinite(pool) && pool > 0 ? roundBvRatio(pool) : STAFF_BV_POOL;
   const safe = hours.map((value) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0));
   const total = safe.reduce((sum, value) => sum + value, 0);
   if (total <= 0) return hours.map(() => 0);
 
-  const raw = safe.map((value) => (value / total) * STAFF_BV_POOL);
+  const raw = safe.map((value) => (value / total) * staffPool);
   const floors = raw.map((value) => Math.floor(value * 100) / 100);
-  let leftoverCents = Math.round((STAFF_BV_POOL - floors.reduce((sum, value) => sum + value, 0)) * 100);
+  let leftoverCents = Math.round((staffPool - floors.reduce((sum, value) => sum + value, 0)) * 100);
 
   const order = raw
     .map((value, index) => ({ index, frac: value - floors[index], hours: safe[index] }))

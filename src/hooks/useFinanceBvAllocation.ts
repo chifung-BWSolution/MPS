@@ -10,7 +10,7 @@ import {
 } from '@/lib/financeProjectType';
 import { QUOTATION_PROJECT_TYPES_TABLE, projectTypeByIdOrCode } from '@/lib/quotationProjectTypes';
 import { computeGp, sumEstimatedExpenses, toMoneyAmount } from '@/lib/quotationListMoney';
-import { BV_SOURCE_RELATED_TYPES, QUOTATION_BV_TABLE } from '@/lib/quotationBv';
+import { BV_SOURCE_RELATED_TYPES, QUOTATION_BV_TABLE, parseCompanyBvRatio } from '@/lib/quotationBv';
 import {
   groupBvAllocations,
   type BvAllocationGroup,
@@ -41,6 +41,7 @@ type ProjectDbRow = {
   name: string | null;
   related_type: string | null;
   related_id: string | null;
+  company_bv_ratio: number | string | null;
 };
 
 type QcpDbRow = {
@@ -173,7 +174,7 @@ export function useFinanceBvAllocation() {
         fetchAllRows<ProjectDbRow>((from, to) =>
           supabase
             .from(PROJECTS_TABLE)
-            .select('id, name, related_type, related_id')
+            .select('id, name, related_type, related_id, company_bv_ratio')
             .in('related_type', [...BV_SOURCE_RELATED_TYPES])
             .order('id', { ascending: true })
             .range(from, to),
@@ -190,7 +191,7 @@ export function useFinanceBvAllocation() {
       const knownIds = new Set(sourceProjects.map((row) => String(row.id)));
       const missingIds = uniqueIds(bvRows.map((row) => row.project_id).filter((id) => !knownIds.has(id)));
       const extraProjects = await fetchInChunks<ProjectDbRow>(missingIds, (chunk) =>
-        supabase.from(PROJECTS_TABLE).select('id, name, related_type, related_id').in('id', chunk),
+        supabase.from(PROJECTS_TABLE).select('id, name, related_type, related_id, company_bv_ratio').in('id', chunk),
       );
       const projects = [...sourceProjects, ...extraProjects];
 
@@ -301,6 +302,7 @@ export function useFinanceBvAllocation() {
             estimatedIncome == null && estimatedExpense === 0
               ? undefined
               : computeGp(estimatedIncome ?? 0, estimatedExpense),
+          companyBvRatio: parseCompanyBvRatio(project.company_bv_ratio ?? '') ?? undefined,
         });
       }
 

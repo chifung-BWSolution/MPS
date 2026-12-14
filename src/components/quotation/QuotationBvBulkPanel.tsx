@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Lock, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Plus, Sparkles, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useActiveStaffOptions } from '@/hooks/useActiveStaffOptions';
@@ -8,11 +8,12 @@ import type { QuotationBvHourEntry, QuotationBvRecord } from '@/lib/quotationBv'
 import {
   COMPANY_BV_LABEL,
   COMPANY_BV_RATIO,
-  STAFF_BV_POOL,
   formatBvRatio,
   isStaffBvComplete,
   mergeBvDraftStaff,
+  parseCompanyBvRatio,
   projectBvTotal,
+  staffPoolForCompany,
   suggestStaffBvFromHours,
   sumBvRatios,
 } from '@/lib/quotationBv';
@@ -96,6 +97,7 @@ export function QuotationBvBulkPanel({
   projectTitle,
   relatedType,
   relatedId,
+  companyBvRatio,
   assigned,
   saving,
   onSave,
@@ -105,9 +107,10 @@ export function QuotationBvBulkPanel({
   projectTitle?: string;
   relatedType: string;
   relatedId: string;
+  companyBvRatio: number;
   assigned: QuotationBvRecord[];
   saving: boolean;
-  onSave: (rows: Array<{ staffId: string; bvRatio: number }>) => Promise<boolean>;
+  onSave: (rows: Array<{ staffId: string; bvRatio: number }>, companyRatio: number) => Promise<boolean>;
 }) {
   const { rows: hourStats, loading: hoursLoading, error: hoursError } = useRelatedProjectStaffHours(
     isOpen ? relatedType : undefined,
@@ -120,25 +123,29 @@ export function QuotationBvBulkPanel({
   const { options: staffOptions } = useActiveStaffOptions(includeIds);
 
   const [draftRows, setDraftRows] = useState<DraftRow[]>([]);
+  const [companyInput, setCompanyInput] = useState(formatBvRatio(COMPANY_BV_RATIO));
 
   useEffect(() => {
     if (!isOpen) return;
+    setCompanyInput(formatBvRatio(companyBvRatio));
     setDraftRows(
       mergeBvDraftStaff(assigned, hourStats).map((row) => ({
         ...row,
         key: row.id || newRowKey(),
       })),
     );
-  }, [isOpen, assigned, hourStats]);
+  }, [isOpen, assigned, hourStats, companyBvRatio]);
 
   const entriesByStaff = useMemo(() => {
     const map = new Map<string, QuotationBvHourEntry[]>();
     for (const row of hourStats) map.set(row.staffId, row.entries ?? []);
     return map;
   }, [hourStats]);
+  const companyRatio = parseCompanyBvRatio(companyInput) ?? companyBvRatio;
+  const staffPool = staffPoolForCompany(companyRatio);
   const suggestions = useMemo(
-    () => suggestStaffBvFromHours(draftRows.map((row) => row.hours)),
-    [draftRows],
+    () => suggestStaffBvFromHours(draftRows.map((row) => row.hours), staffPool),
+    [draftRows, staffPool],
   );
   const totalHours = useMemo(
     () => draftRows.reduce((sum, row) => sum + (row.hours > 0 ? row.hours : 0), 0),
@@ -153,8 +160,8 @@ export function QuotationBvBulkPanel({
     [draftRows],
   );
   const staffTotal = useMemo(() => sumBvRatios(parsedRatios), [parsedRatios]);
-  const total = useMemo(() => projectBvTotal(parsedRatios), [parsedRatios]);
-  const isComplete = useMemo(() => isStaffBvComplete(parsedRatios), [parsedRatios]);
+  const total = useMemo(() => projectBvTotal(parsedRatios, companyRatio), [parsedRatios, companyRatio]);
+  const isComplete = useMemo(() => isStaffBvComplete(parsedRatios, staffPool), [parsedRatios, staffPool]);
 
   const assignedStaffIds = useMemo(
     () => new Set(draftRows.map((row) => row.staffId).filter(Boolean)),
@@ -213,8 +220,8 @@ export function QuotationBvBulkPanel({
       }
       if (!raw) continue;
       const ratio = Number(raw);
-      if (!Number.isFinite(ratio) || ratio <= 0 || ratio > STAFF_BV_POOL) {
-        toast.error(`${row.staffName || '協作者'} 的 BV 比例須為大於 0、不大於 ${formatBvRatio(STAFF_BV_POOL)} 的數字`);
+      if (!Number.isFinite(ratio) || ratio <= 0 || ratio > staffPool) {
+        toast.error(`${row.staffName || '協作者'} 的 BV 比例須為大於 0、不大於 ${formatBvRatio(staffPool)} 的數字`);
         return;
       }
       if (seen.has(staffId)) {
@@ -225,12 +232,17 @@ export function QuotationBvBulkPanel({
       payload.push({ staffId, bvRatio: ratio });
     }
 
-    if (staffTotal > STAFF_BV_POOL) {
-      toast.error(`協作者 BV 合計不可超過 ${formatBvRatio(STAFF_BV_POOL)}%（${COMPANY_BV_LABEL} 固定 ${formatBvRatio(COMPANY_BV_RATIO)}%）`);
+    const nextCompany = parseCompanyBvRatio(companyInput);
+    if (nextCompany == null) {
+      toast.error(`${COMPANY_BV_LABEL} 的 BV 比例須為大於 0、小於 100 的數字`);
+      return;
+    }
+    if (staffTotal > staffPool) {
+      toast.error(`協作者 BV 合計不可超過 ${formatBvRatio(staffPool)}%（${COMPANY_BV_LABEL} ${formatBvRatio(nextCompany)}%）`);
       return;
     }
 
-    const ok = await onSave(payload);
+    const ok = await onSave(payload, nextCompany);
     if (ok) onClose();
   };
 
@@ -305,9 +317,9 @@ export function QuotationBvBulkPanel({
                 為本項目所有 BV 人員設定分配比例。已有工時的同事會自動列出，可再新增人員。
               </p>
               <p className="text-[12px] text-amber-700 mt-1">
-                「分析建議」= 工時 ÷ 總工時 × {formatBvRatio(STAFF_BV_POOL)}
-                %。公司固定 {formatBvRatio(COMPANY_BV_RATIO)}
-                %，其餘按 day report 已申報工時的比例分配。
+                「分析建議」= 工時 ÷ 總工時 × {formatBvRatio(staffPool)}
+                %。{COMPANY_BV_LABEL} 預設 {formatBvRatio(COMPANY_BV_RATIO)}
+                %，可按這個項目修改，其餘按 day report 已申報工時的比例分配。
               </p>
             </div>
           </div>
@@ -335,23 +347,31 @@ export function QuotationBvBulkPanel({
                 <tr className="border-b border-border/50 bg-teal-50/70">
                   <td className="px-3 py-2.5">
                     <p className="text-[13px] font-medium">{COMPANY_BV_LABEL}</p>
-                    <p className="text-[11px] text-muted-foreground">固定政策</p>
+                    <p className="text-[11px] text-muted-foreground">可修改，預設 {formatBvRatio(COMPANY_BV_RATIO)}%</p>
                   </td>
                   <td className="px-3 py-2.5 text-right text-[13px] tabular-nums text-muted-foreground">—</td>
                   <td className="px-3 py-2.5 text-right text-[13px] tabular-nums text-muted-foreground">—</td>
                   <td className="px-3 py-2.5 text-right text-[13px] tabular-nums">
-                    {formatBvRatio(COMPANY_BV_RATIO)}%
+                    {formatBvRatio(companyRatio)}%
                   </td>
                   <td className="px-3 py-2.5 text-right text-[13px] tabular-nums text-amber-700">
-                    {formatBvRatio(COMPANY_BV_RATIO)}%
+                    {formatBvRatio(companyRatio)}%
                   </td>
                   <td className="px-3 py-2.5">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <span className="inline-flex items-center h-9 px-3 rounded-md border border-teal-200 bg-white text-[13px] tabular-nums">
-                        {formatBvRatio(COMPANY_BV_RATIO)}
-                        <span className="ml-1 text-muted-foreground">%</span>
+                    <div className="relative">
+                      <Input
+                        type="number"
+                        min={0.01}
+                        max={99.99}
+                        step="0.01"
+                        value={companyInput}
+                        onChange={(event) => setCompanyInput(event.target.value)}
+                        aria-label={`${COMPANY_BV_LABEL} BV 比例`}
+                        className="h-9 text-[13px] text-right pr-7 tabular-nums"
+                      />
+                      <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-muted-foreground">
+                        %
                       </span>
-                      <Lock size={12} className="text-teal-700 shrink-0" />
                     </div>
                   </td>
                   <td />
@@ -412,7 +432,7 @@ export function QuotationBvBulkPanel({
                           {totalHours > 0 ? `${formatHours(totalHours)}h` : '—'}
                         </td>
                         <td className="px-3 py-2 text-right text-[13px] tabular-nums whitespace-nowrap">
-                          {formatBvRatio(STAFF_BV_POOL)}%
+                          {formatBvRatio(staffPool)}%
                         </td>
                         <td className="px-3 py-2 text-right whitespace-nowrap">
                           {suggested > 0 ? (
@@ -433,7 +453,7 @@ export function QuotationBvBulkPanel({
                             <Input
                               type="number"
                               min={0}
-                              max={STAFF_BV_POOL}
+                              max={staffPool}
                               step="0.01"
                               value={row.bvRatio}
                               onChange={(e) => updateRow(row.key, { bvRatio: e.target.value })}

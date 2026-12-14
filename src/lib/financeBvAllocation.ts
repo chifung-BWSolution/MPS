@@ -72,6 +72,8 @@ export type BvAllocationGroup = {
   totalRatio: number;
   ratioStatus: BvRatioStatus;
   staff: BvAllocationStaffRow[];
+  /** Saved company share. Missing means the 40% default. */
+  companyBvRatio?: number;
 };
 
 export type BvAllocationProjectInfo = Omit<
@@ -184,8 +186,9 @@ function buildGroup(
   const mainPm = { id: info?.mainPmId, name: info?.mainPmName };
   const staffNameItems = listBvStaffNames(activeStaff, mainPm);
   const ratios = activeStaff.map((row) => row.bvRatio);
+  const companyBvRatio = info?.companyBvRatio ?? COMPANY_BV_RATIO;
   const staffTotal = sumBvRatios(ratios);
-  const totalRatio = projectBvTotal(ratios);
+  const totalRatio = projectBvTotal(ratios, companyBvRatio);
   return {
     projectId,
     projectName: info?.projectName?.trim() || '未指定項目',
@@ -212,6 +215,7 @@ function buildGroup(
     staffTotal,
     totalRatio,
     ratioStatus: classifyBvRatioStatus(totalRatio),
+    companyBvRatio,
     staff: activeStaff,
   };
 }
@@ -385,10 +389,12 @@ export function formatBvPercent(value: number): string {
   return `${formatBvRatio(value)}%`;
 }
 
-export function companyBvDetailRow(): Pick<BvAllocationStaffRow, 'staffName' | 'staffPosition' | 'bvRatio'> {
+export function companyBvDetailRow(
+  companyRatio = COMPANY_BV_RATIO,
+): Pick<BvAllocationStaffRow, 'staffName' | 'staffPosition' | 'bvRatio'> {
   return {
     staffName: COMPANY_BV_LABEL,
-    staffPosition: '固定政策',
-    bvRatio: COMPANY_BV_RATIO,
+    staffPosition: '可修改',
+    bvRatio: companyRatio,
   };
 }
