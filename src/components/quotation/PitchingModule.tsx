@@ -1816,15 +1816,6 @@ export function PitchingDetail({
           >
             <Sparkles size={14} /> AI 助手
           </button>
-          <AppLink
-            module="tools-center"
-            subModule="quote-esign"
-            query={`project=${encodeURIComponent(record.id)}`}
-            title="查看此專案已發出報價的簽署狀態"
-            className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-emerald-700 no-underline hover:bg-emerald-50 transition-colors"
-          >
-            <FileSignature size={14} /> 報價簽署
-          </AppLink>
           <button
             type="button"
             onClick={() => {
@@ -1836,6 +1827,15 @@ export function PitchingDetail({
           >
             <FileText size={14} /> 開報價單
           </button>
+          <AppLink
+            module="tools-center"
+            subModule="quote-esign"
+            query={`project=${encodeURIComponent(record.id)}`}
+            title="查看此專案已發出報價的簽署狀態"
+            className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-emerald-700 no-underline hover:bg-emerald-50 transition-colors"
+          >
+            <FileSignature size={14} /> 報價簽署
+          </AppLink>
           {/* Status change stays on the detail page for development; will become admin-only later. */}
           <PitchingStatusSelect
             value={draft.status}
