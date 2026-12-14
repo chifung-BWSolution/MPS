@@ -194,6 +194,12 @@ verify_jwt = false
 # The start action still checks the logged-in manager inside the function.
 [functions.shopify-oauth]
 verify_jwt = false
+
+# AI 圖片精修台：與 video-prompt-writer 同一套身分規則（ES256 使用者 token，
+# 函式內用 requireActor() 驗證並拒絕 anon key）。生圖一律走 Gemini。
+[functions.image-studio]
+verify_jwt = false
+
 # AI 影片工坊：同一套身分規則（函式內 requireActor()，拒絕 anon key）。
 # 模型鏈 Magnific → Gemini → Grok，金鑰全在 Supabase secrets。
 [functions.video-studio]
