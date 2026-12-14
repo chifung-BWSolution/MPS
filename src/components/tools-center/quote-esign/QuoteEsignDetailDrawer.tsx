@@ -224,7 +224,7 @@ export function QuoteEsignDetailDrawer({
               </button>
             </div>
             <div className="flex-1 overflow-auto bg-[#ececea] p-6">
-              <div style={{ width: 794, zoom: 0.9 }}>
+              <div className="quote-preview-clean" style={{ width: 794, zoom: 0.9 }}>
                 {eventQuote && (
                   <EventQuotePreview
                     q={eventQuote}

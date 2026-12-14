@@ -242,7 +242,7 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
           <>
             <p className="mb-3 text-xs text-slate-500 md:hidden">可左右滑動查看完整報價。</p>
             <div className="overflow-x-auto">
-              <div className="mx-auto w-fit">
+              <div className="quote-preview-clean mx-auto w-fit">
                 {dto.kind === 'event' ? (
                   <EventQuotePreview
                     ref={previewRef}
