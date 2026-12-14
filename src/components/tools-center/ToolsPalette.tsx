@@ -313,22 +313,6 @@ export function ToolsPalette({ open, onClose }: { open: boolean; onClose: () => 
             </button>
           </div>
         </div>
-
-        <div className="flex h-9 shrink-0 items-center justify-between border-t border-[rgba(13,26,45,0.08)] bg-[#f7fafc] px-3 text-[10.5px] text-[#8095a8]">
-          <span>
-            {visibleTools.length} / {allTools.length} 個工具
-          </span>
-          <span className="flex items-center gap-3">
-            <span className="flex items-center gap-1">
-              <kbd className="rounded border border-[rgba(13,26,45,0.12)] bg-white px-1 py-0.5 text-[10px]">↵</kbd>
-              開啟
-            </span>
-            <span className="flex items-center gap-1">
-              <kbd className="rounded border border-[rgba(13,26,45,0.12)] bg-white px-1 py-0.5 text-[10px]">esc</kbd>
-              關閉
-            </span>
-          </span>
-        </div>
       </section>
     </>
   );
