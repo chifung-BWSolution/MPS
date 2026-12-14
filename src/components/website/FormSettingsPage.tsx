@@ -1410,7 +1410,7 @@ export function FormSettingsPage() {
   const selectedForm = forms.find((form) => form.id === selectedId) ?? null;
 
   return (
-    <div className="flex h-[calc(100dvh-48px-var(--app-banner-h)-3rem)] flex-col gap-2 overflow-hidden">
+    <div className="flex h-[calc(100dvh-var(--app-top-h)-3rem)] flex-col gap-2 overflow-hidden">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <h1 className="text-[20px] font-bold leading-none tracking-tight text-slate-950">表格設定</h1>
         <button

@@ -318,7 +318,7 @@ export function CrosspostResultPage({
 function ResultRail({ brief, generation }: { brief: CopyBrief; generation: CrosspostGenerationState }) {
   return (
     <aside className="hidden xl:block">
-      <div className="space-y-4 xl:sticky xl:top-[calc(48px+var(--app-banner-h)+16px)]">
+      <div className="space-y-4 xl:sticky xl:top-[calc(var(--app-top-h)+16px)]">
         <nav aria-label="平台索引" className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card">
           <p className="px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">平台</p>
           <div className="mt-2 space-y-0.5">

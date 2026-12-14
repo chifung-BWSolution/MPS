@@ -499,7 +499,7 @@ export function AsanaInquiryPage() {
   const sections = (dept === 'wp' ? SECTIONS.filter((item) => item.id === 'records' || item.id === 'notify') : SECTIONS);
 
   return (
-    <div className="flex h-[calc(100dvh-48px-var(--app-banner-h)-3rem)] flex-col gap-3 overflow-hidden">
+    <div className="flex h-[calc(100dvh-var(--app-top-h)-3rem)] flex-col gap-3 overflow-hidden">
       {isModern ? (
         <PageHero kicker="網站系統" title="Asana 查詢" description="檢視各部門查詢記錄、規則與通知設定。" />
       ) : null}

@@ -190,7 +190,7 @@ export function VideoScheduleModule() {
 
   return (
     // 頂欄 48px + AppLayout p-6（上下各 24px）
-    <div className="flex flex-col h-[calc(100vh-48px-var(--app-banner-h)-3rem)] overflow-hidden gap-3">
+    <div className="flex flex-col h-[calc(100vh-var(--app-top-h)-3rem)] overflow-hidden gap-3">
       {isModern ? (
         <div className="shrink-0">
         <PageHero
