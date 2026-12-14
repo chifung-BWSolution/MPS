@@ -8,7 +8,6 @@ import {
   Grid2x2,
   Megaphone,
   Search,
-  Sparkles,
   Star,
   Video,
 } from 'lucide-react';
@@ -317,10 +316,6 @@ export function ToolsCenterCatalog({
 
   const catalog = useToolsCenterCatalog(canSeeAdmin);
   const summary = useMemo(() => summarizeCatalog(catalog), [catalog]);
-  const liveCount = useMemo(
-    () => catalog.reduce((total, item) => total + item.tools.filter((tool) => tool.meta.status === 'live').length, 0),
-    [catalog],
-  );
 
   const [queryInput, setQueryInput] = useState('');
   const debouncedQuery = useDebouncedValue(queryInput, 200);
@@ -468,7 +463,6 @@ export function ToolsCenterCatalog({
       <PageHero
         kicker={kicker}
         title={title}
-        badge={`${summary.categoryCount} 大場景 · ${summary.total} 個工具`}
         description={description}
         search={{
           value: queryInput,
@@ -476,36 +470,6 @@ export function ToolsCenterCatalog({
           placeholder: '搜尋工具名稱、業務場景或用途…',
           ariaLabel: '搜尋工具',
         }}
-        stats={[
-          {
-            label: '工具總數',
-            icon: <Grid2x2 aria-hidden="true" />,
-            value: summary.total,
-            unit: '個',
-            foot: <span>覆蓋團隊核心流程</span>,
-          },
-          {
-            label: '工作場景',
-            icon: <Megaphone aria-hidden="true" />,
-            value: summary.categoryCount,
-            unit: '類',
-            foot: <span>網站 / 營銷 / 活動 / 影片</span>,
-          },
-          {
-            label: 'AI 賦能',
-            icon: <Sparkles aria-hidden="true" />,
-            value: summary.aiCount,
-            unit: '個',
-            foot: <span>內建生成式 AI 輔助</span>,
-          },
-          {
-            label: '已上線',
-            icon: <Check aria-hidden="true" />,
-            value: liveCount,
-            unit: '個',
-            foot: <span>其餘為新上架或 Demo</span>,
-          },
-        ]}
       />
 
       <HubPillBar
