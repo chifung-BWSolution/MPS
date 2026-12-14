@@ -25,7 +25,8 @@ verify_jwt = false
 [functions.mps-development-cost]
 verify_jwt = false
 
-[inbucket]
+# CLI 3.x 起 inbucket 改名 local_smtp（本地開發的收信匣，只影響 supabase start）
+[local_smtp]
 enabled = true
 port = 54324
 
@@ -192,4 +193,8 @@ verify_jwt = false
 # Shopify OAuth callback is a browser redirect from Shopify and has no user JWT.
 # The start action still checks the logged-in manager inside the function.
 [functions.shopify-oauth]
+verify_jwt = false
+# AI 影片工坊：同一套身分規則（函式內 requireActor()，拒絕 anon key）。
+# 模型鏈 Magnific → Gemini → Grok，金鑰全在 Supabase secrets。
+[functions.video-studio]
 verify_jwt = false

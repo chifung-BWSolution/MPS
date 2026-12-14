@@ -7,6 +7,7 @@ import { ArrowLeft, Loader2 } from 'lucide-react';
 import { filmPromptKindForSubModule } from '@/lib/filmPromptRoute';
 import { CROSSPOST_BASE_HASH, isCrosspostResultView } from '@/lib/crosspostRoute';
 import { isToolsCenterCategoryId, TOOLS_CENTER_CATEGORY_BY_TOOL } from '@/lib/toolsCenterCatalog';
+import { VIDEO_STUDIO_TOOL_BY_ID, isVideoStudioToolId } from '@/lib/videoStudio';
 import { recordRecentTool } from '@/lib/toolsCenterRecent';
 import { lazyNamed } from '@/lib/lazyNamed';
 import { useWindowHash } from '@/hooks/useWindowHash';
@@ -28,6 +29,10 @@ const CopyStudioTool = lazyNamed(() => import('./copy-studio/CopyStudioTool'), '
 const QuoteEventTool = lazyNamed(() => import('./quote-event/QuoteEventTool'), 'QuoteEventTool');
 const QuoteWebTool = lazyNamed(() => import('./quote-web/QuoteWebTool'), 'QuoteWebTool');
 const QuoteEsignTool = lazyNamed(() => import('./quote-esign/QuoteEsignTool'), 'QuoteEsignTool');
+const VideoStudioTool = lazyNamed(
+  () => import('./video-studio/VideoStudioTool'),
+  'VideoStudioTool',
+);
 
 function ToolFallback() {
   return (
@@ -135,6 +140,11 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
   }
 
   const getTitle = () => {
+    // AI 影片工坊：九個工具共用一個頁面骨架，標題與說明由工具定義提供。
+    if (isVideoStudioToolId(subModule)) {
+      const tool = VIDEO_STUDIO_TOOL_BY_ID[subModule];
+      return { title: `${tool.name} · ${tool.zhName}`, subtitle: tool.description };
+    }
     switch (subModule) {
       case 'seo-radar': return { title: 'SEO 雷達', subtitle: '依據近 28 日搜尋數據，區分優先優化與表現下滑的搜尋詞，並建議先檢視現有頁面。' };
       case 'hotspot-radar': return { title: '熱點雷達', subtitle: '按領域整理有原帖、有事實、可直接動筆的選題；今日可開稿優先。' };
@@ -165,6 +175,16 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
         return <AiCaptionTool />;
       case 'tone-rewrite':
         return <CopyStudioTool />;
+      case 'video-generator':
+      case 'cinematic-video':
+      case 'illusion':
+      case 'lip-sync':
+      case 'video-upscaler':
+      case 'video-modifier':
+      case 'clip-editor':
+      case 'lights-color':
+      case 'project-editor':
+        return <VideoStudioTool toolId={subModule} />;
       case 'prompt-library':
         return <PromptLibrary />;
       case 'templates':

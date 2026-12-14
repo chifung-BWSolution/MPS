@@ -56,6 +56,16 @@ const MODERN_TOOL_ACCENT: Record<string, { from: string; to: string; glow: strin
   'script-storyboard': { from: '#818cf8', to: '#4f46e5', glow: 'rgba(99,102,241,.18)', shadow: 'rgba(99,102,241,.32)' },
   'ai-video-prompt': { from: '#a78bfa', to: '#7c3aed', glow: 'rgba(124,58,237,.18)', shadow: 'rgba(124,58,237,.32)' },
   'cantonese-vo-prompt': { from: '#fb7185', to: '#e11d48', glow: 'rgba(225,29,72,.16)', shadow: 'rgba(225,29,72,.3)' },
+  // AI 影片工坊：整組走藍紫→青，跟上方三個提示詞工具分得開
+  'video-generator': { from: '#38bdf8', to: '#0b63c5', glow: 'rgba(11,99,197,.18)', shadow: 'rgba(11,99,197,.32)' },
+  'cinematic-video': { from: '#fbbf24', to: '#d97706', glow: 'rgba(217,119,6,.18)', shadow: 'rgba(217,119,6,.32)' },
+  illusion: { from: '#2dd4bf', to: '#0f766e', glow: 'rgba(15,118,110,.18)', shadow: 'rgba(15,118,110,.32)' },
+  'lip-sync': { from: '#fb7185', to: '#0284c7', glow: 'rgba(2,132,199,.18)', shadow: 'rgba(2,132,199,.32)' },
+  'video-upscaler': { from: '#22d3ee', to: '#0891b2', glow: 'rgba(8,145,178,.18)', shadow: 'rgba(8,145,178,.32)' },
+  'video-modifier': { from: '#a78bfa', to: '#4f46e5', glow: 'rgba(79,70,229,.18)', shadow: 'rgba(79,70,229,.32)' },
+  'clip-editor': { from: '#34d399', to: '#059669', glow: 'rgba(5,150,105,.18)', shadow: 'rgba(5,150,105,.32)' },
+  'lights-color': { from: '#fcd34d', to: '#f59e0b', glow: 'rgba(245,158,11,.18)', shadow: 'rgba(245,158,11,.32)' },
+  'project-editor': { from: '#60a5fa', to: '#2563eb', glow: 'rgba(37,99,235,.18)', shadow: 'rgba(37,99,235,.32)' },
 };
 
 const FALLBACK_ACCENT = { from: '#5eead4', to: '#0d9488', glow: 'rgba(13,148,136,.18)', shadow: 'rgba(13,148,136,.32)' };
