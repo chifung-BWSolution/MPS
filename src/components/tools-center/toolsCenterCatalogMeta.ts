@@ -65,7 +65,7 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
   },
   'image-studio': {
     subtitle: '社群素材 · 圖片精修',
-    description: '去背換景、局部塗抹、超清放大、光影重打、風格轉換、人像精修與智慧擴圖，七個模式共用一套 Gemini 生圖。',
+    description: '去背換景、局部塗抹、超清放大、光影重打、風格轉換、人像精修與智慧擴圖，七個模式在同一個工作台完成。',
     icon: Wand2,
     iconClass: 'bg-teal-50 text-teal-600',
     status: 'new',
@@ -166,7 +166,7 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
   // ── AI 影片工坊（2026-12-14）：九個工具共用 video-studio 一條模型鏈 ──
   'video-generator': {
     subtitle: '影片製作 · 文字生成',
-    description: '用一段場景描述生成 3–10 秒短片；先試 Magnific，欠費才降級到 Gemini、Grok。',
+    description: '用一段場景描述生成 3–10 秒短片，畫面比例與解析度可選。',
     icon: Sparkles,
     iconClass: 'bg-sky-50 text-sky-600',
     status: 'new',
@@ -196,7 +196,7 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
   },
   'lip-sync': {
     subtitle: '影片製作 · 口型同步',
-    description: '人像影片配配音檔，換嘴型對台詞；目前只有 Magnific 的 Latent Sync 接手。',
+    description: '人像影片配配音檔，換嘴型對台詞；正面清晰的人像效果最好。',
     icon: Mic2,
     iconClass: 'bg-rose-50 text-rose-600',
     status: 'new',
@@ -216,7 +216,7 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
   },
   'video-modifier': {
     subtitle: '影片製作 · 影片修改',
-    description: '用文字指令改現有影片的元素或風格；目前只有 Grok 的影片編輯端點支援。',
+    description: '用文字指令改現有影片的元素或風格，不需要重拍。',
     icon: SlidersHorizontal,
     iconClass: 'bg-indigo-50 text-indigo-600',
     status: 'new',

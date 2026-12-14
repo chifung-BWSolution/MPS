@@ -323,7 +323,7 @@ export function StudioStage({
         {busy ? (
           <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-2 bg-[#0d1a2d]/55 text-white">
             <Loader2 size={26} className="animate-spin" />
-            <p className="text-[12px] font-medium">Gemini 正在處理圖片…</p>
+            <p className="text-[12px] font-medium">正在處理圖片…</p>
             <p className="text-[11px] text-white/70">通常 10–30 秒，請不要關閉頁面</p>
           </div>
         ) : null}

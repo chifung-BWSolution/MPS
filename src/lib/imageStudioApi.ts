@@ -73,6 +73,36 @@ export function isNonRetryableStudioError(code: string): boolean {
   return code === 'not_configured' || code === 'model_unavailable' || code === 'invalid_input';
 }
 
+/**
+ * 把內部錯誤碼翻成使用者看得懂的句子。
+ * 供應商名稱、金鑰、額度、上游原文一律留在 console，不放到畫面上。
+ */
+export function describeStudioError(code: string, fallbackMessage?: string): string {
+  switch (code) {
+    case 'not_deployed':
+    case 'not_configured':
+    case 'model_unavailable':
+    case 'all_providers_failed':
+      return '生成服務暫時不可用，請稍後再試或聯絡管理員。';
+    case 'insufficient_credits':
+      return '目前額度不足，請聯絡管理員。';
+    case 'rate_limited':
+      return '請求太頻繁，請稍後再試。';
+    case 'timeout':
+      return '處理逾時，請重試；圖片較大時可以降低倍率。';
+    case 'blocked':
+      return '這張圖被安全檢查攔下，請換一張或調整指令。';
+    case 'aborted':
+      return '已取消。';
+    case 'invalid_input':
+      return fallbackMessage || '輸入不正確，請檢查後再試。';
+    case 'invalid_session':
+      return '登入已失效，請重新整理後再登入。';
+    default:
+      return '生成失敗，請重試。';
+  }
+}
+
 function functionUrl(): string {
   const base = import.meta.env.VITE_SUPABASE_URL || '';
   return `${base}/functions/v1/image-studio`;

@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { AlertTriangle, ImagePlus, Loader2, Sparkles, X } from 'lucide-react';
 
 import {
-  CHROMA_KEY_HEX,
   IMAGE_PROVIDERS,
   IMAGE_PROVIDER_LABEL,
   IMAGE_STUDIO_MODE_META,
@@ -144,8 +143,6 @@ export interface StudioControlsProps {
   error: { code: string; message: string } | null;
   /** 伺服器上哪幾家有金鑰。 */
   configured: Partial<Record<ImageProvider, boolean>>;
-  /** 這次實際會依序嘗試哪幾家（給人看的字串）。 */
-  chainLabel: string;
   /** 有沒有附品牌參考圖：Magnific 的風格轉換需要它。 */
   hasReference: boolean;
 }
@@ -165,7 +162,6 @@ export function StudioControls({
   onGenerate,
   error,
   configured,
-  chainLabel,
   hasReference,
 }: StudioControlsProps) {
   const meta = IMAGE_STUDIO_MODE_META[mode];
@@ -209,11 +205,7 @@ export function StudioControls({
                   aria-pressed={active}
                   disabled={disabled}
                   title={
-                    !supported
-                      ? `${IMAGE_PROVIDER_LABEL[provider]} 沒有這個模式的端點，會自動用下一家`
-                      : !ready
-                        ? `${IMAGE_PROVIDER_LABEL[provider]} 未設定金鑰`
-                        : undefined
+                    !supported ? '這個模式不支援' : !ready ? '暫時不可用' : undefined
                   }
                   onClick={() => onParams({ provider })}
                   className={`h-7 rounded text-[11.5px] font-medium transition-colors ${
@@ -229,9 +221,6 @@ export function StudioControls({
               );
             })}
           </div>
-          <span className="mt-1 block text-[11px] font-normal leading-relaxed text-muted-foreground">
-            {chainLabel}
-          </span>
         </Field>
 
         {mode === 'remove-bg' ? (
@@ -263,8 +252,7 @@ export function StudioControls({
             ) : null}
             {params.bgOption === 'transparent' ? (
               <p className="rounded-md border border-teal-200 bg-teal-50/70 px-2.5 py-2 text-[11px] leading-relaxed text-teal-900">
-                透明底的做法是請 Gemini 把主體放在綠幕（{CHROMA_KEY_HEX}）上，下載前在本機把綠幕 key 成 alpha。
-                主體邊緣有半透明或綠色物件時效果會變差，可以改用「純色底」。
+                透明底在髮絲、半透明邊緣或綠色物件上較難處理乾淨；效果不理想時可改用「純色底」。
               </p>
             ) : null}
             <div className="grid grid-cols-2 gap-2">
@@ -335,7 +323,7 @@ export function StudioControls({
               <RangeField label="微紋理" value={params.fractality} min={-10} max={10} suffix="" onChange={(value) => onParams({ fractality: value })} />
             </div>
             <p className="text-[11px] leading-relaxed text-muted-foreground">
-              Gemini 回圖約 1K，之後會在本機補到 {targetSize}，所以倍率越高檔案越大、等待越久。
+              輸出約 {targetSize}；倍率越高檔案越大、等待越久。
             </p>
           </>
         ) : null}
@@ -541,9 +529,9 @@ export function StudioControls({
           className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-md bg-teal-600 px-4 text-[13px] font-semibold text-white transition-colors hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-          {busy ? 'Gemini 生成中…' : '開始生成精修圖'}
+          {busy ? '生成中…' : '開始生成精修圖'}
         </button>
-        <p className="mt-1.5 text-center text-[10.5px] text-muted-foreground">每次生成都會呼叫 Gemini，計費一次</p>
+        <p className="mt-1.5 text-center text-[10.5px] text-muted-foreground">每次生成會消耗一次額度</p>
       </div>
     </aside>
   );
