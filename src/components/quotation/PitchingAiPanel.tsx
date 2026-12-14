@@ -44,6 +44,32 @@ export type PitchingAiApplyPayload = {
   overwriteUserEdited: boolean;
 };
 
+/** 依項目類型給不同的輸入範例；內容是常見客戶說法，不是既有案例。 */
+const BRIEF_PLACEHOLDERS: Record<string, string> = {
+  event:
+    '客戶在 WhatsApp 提到 3 月中要在會展辦新品發佈會，約 150 人。需要場地佈置、音響、攝影及 4 位工作人員；預算未定，想先看報價再談細節。',
+  gift:
+    '客戶想訂 300 份年終禮盒送員工，要印公司 Logo，12 月 20 日前送到中環辦公室，問可否分兩批送，以及打樣費怎麼算。',
+  web:
+    '客戶要做一個 5 頁公司網站，需要中英文、產品頁及聯絡表單，希望 6 星期內上線。想了解連主機、網域及後續維護的費用。',
+  system:
+    '客戶做批發，需要一套訂單及庫存系統，約 8 位同事使用，要接現有會計軟件。想了解開發期、付款分期及報價範圍。',
+  general:
+    '客戶想了解你們的服務及報價，具體要求未定，希望先約時間洽談，之後再補細節。',
+};
+
+function briefPlaceholder(
+  projectTypeId: string,
+  projectTypes: Array<{ id: string; code: string; display: string }>,
+): string {
+  const code = (projectTypes.find((type) => type.id === projectTypeId)?.code ?? '').toLowerCase();
+  if (code.startsWith('bwl')) return BRIEF_PLACEHOLDERS.event;
+  if (code.startsWith('bwg')) return BRIEF_PLACEHOLDERS.gift;
+  if (code.startsWith('bwt_w')) return BRIEF_PLACEHOLDERS.web;
+  if (code.startsWith('bwt_s')) return BRIEF_PLACEHOLDERS.system;
+  return BRIEF_PLACEHOLDERS.general;
+}
+
 interface Props {
   open: boolean;
   onClose: () => void;
@@ -178,9 +204,9 @@ export function PitchingAiPanel({ open, onClose, pitching, projectTypes, onApply
           <textarea
             value={brief}
             onChange={(event) => setBrief(event.target.value)}
-            rows={12}
-            placeholder="例：Wong 小姐話 12 月 13 日晚宴要 200 份禮品盒，要燙金 Logo，下午 2 點前送到君悅酒店後台…"
-            className="w-full resize-none rounded-md border border-border px-3 py-2 text-[13px] leading-relaxed focus:outline-none focus:ring-1 focus:ring-teal-500"
+            rows={10}
+            placeholder={briefPlaceholder(pitching.projectTypeId ?? '', projectTypes)}
+            className="w-full resize-none rounded-md border border-border px-3 py-2 text-[13px] leading-relaxed placeholder:text-muted-foreground/70 focus:outline-none focus:ring-1 focus:ring-teal-500"
           />
           <div className="flex items-center justify-between gap-2">
             <label className="inline-flex cursor-pointer items-center gap-1 text-[12px] text-teal-700 hover:text-teal-800">
