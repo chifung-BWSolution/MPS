@@ -65,6 +65,7 @@ import { formatBacklinkHkd, formatBacklinkUsd, normalizeBacklinkCosts } from '@/
 import { CrudModal, DeleteConfirmModal } from '@/components/ui/crud-modal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 // ============================================================
 // Shared Configs
@@ -1024,7 +1025,7 @@ export function WebsiteSeoTab({
             </div>
             <div className="px-6 py-4 space-y-4">
               <div>
-                <label className="text-[12px] font-medium text-muted-foreground block mb-1">關鍵字 *</label>
+                <label className="text-[12px] font-medium text-muted-foreground block mb-1">關鍵字<RequiredMark /></label>
                 <input value={newKeyword.keyword} onChange={e => setNewKeyword(p => ({ ...p, keyword: e.target.value }))} className="w-full px-3 py-2 border border-border rounded-md text-[13px] outline-none focus:ring-1 focus:ring-teal-600 bg-white" placeholder="輸入關鍵字" />
               </div>
               <div className="grid grid-cols-2 gap-4">
@@ -1135,11 +1136,11 @@ export function WebsiteLinksTab({ site }: { site: WebsiteProfileFull }) {
             </div>
             <div className="px-6 py-4 space-y-4">
               <div>
-                <label className="text-[12px] font-medium text-muted-foreground block mb-1">連結名稱 *</label>
+                <label className="text-[12px] font-medium text-muted-foreground block mb-1">連結名稱<RequiredMark /></label>
                 <input value={newLink.label} onChange={e => setNewLink(p => ({ ...p, label: e.target.value }))} className="w-full px-3 py-2 border border-border rounded-md text-[13px] outline-none focus:ring-1 focus:ring-teal-600 bg-white" placeholder="例如：Figma 設計稿" />
               </div>
               <div>
-                <label className="text-[12px] font-medium text-muted-foreground block mb-1">URL *</label>
+                <label className="text-[12px] font-medium text-muted-foreground block mb-1">URL<RequiredMark /></label>
                 <input value={newLink.url} onChange={e => setNewLink(p => ({ ...p, url: e.target.value }))} className="w-full px-3 py-2 border border-border rounded-md text-[13px] outline-none focus:ring-1 focus:ring-teal-600 bg-white" placeholder="https://..." />
               </div>
               <div>
@@ -1412,7 +1413,7 @@ export function WebsiteBacklinkTab({ site }: { site: WebsiteProfileFull }) {
     return (
       <div className="space-y-4">
         <div>
-          <label className="text-[12px] font-medium text-muted-foreground block mb-1">網站（供應商網址）*</label>
+          <label className="text-[12px] font-medium text-muted-foreground block mb-1">網站（供應商網址）<RequiredMark /></label>
           <Select value={data.webSupplierId} onValueChange={(val) => onChange({ ...data, webSupplierId: val })}>
             <SelectTrigger className="h-9 text-[13px]"><SelectValue placeholder="從網頁供應商選擇" /></SelectTrigger>
             <SelectContent>
@@ -1453,11 +1454,11 @@ export function WebsiteBacklinkTab({ site }: { site: WebsiteProfileFull }) {
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">購買日期 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">購買日期<RequiredMark /></label>
             <Input type="date" value={data.purchaseDate} onChange={(e) => onChange({ ...data, purchaseDate: e.target.value })} className="h-9 text-[13px]" />
           </div>
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">反向連結數量 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">反向連結數量<RequiredMark /></label>
             <Input type="number" min={1} value={data.quantity} onChange={(e) => onChange({ ...data, quantity: parseInt(e.target.value, 10) || 0 })} className="h-9 text-[13px]" />
           </div>
         </div>
@@ -1651,7 +1652,7 @@ export function WebsiteGoogleBusinessTab({ site }: { site: WebsiteProfileFull })
   ) => (
     <div className="space-y-4">
       <div>
-        <label className="text-[12px] font-medium text-muted-foreground block mb-1">Google Business 網址 *</label>
+        <label className="text-[12px] font-medium text-muted-foreground block mb-1">Google Business 網址<RequiredMark /></label>
         <Input
           value={data.url}
           onChange={(e) => onChange({ ...data, url: e.target.value })}
@@ -1660,7 +1661,7 @@ export function WebsiteGoogleBusinessTab({ site }: { site: WebsiteProfileFull })
         />
       </div>
       <div>
-        <label className="text-[12px] font-medium text-muted-foreground block mb-1">登記日期 *</label>
+        <label className="text-[12px] font-medium text-muted-foreground block mb-1">登記日期<RequiredMark /></label>
         <Input
           type="date"
           value={data.registeredAt}
@@ -1669,7 +1670,7 @@ export function WebsiteGoogleBusinessTab({ site }: { site: WebsiteProfileFull })
         />
       </div>
       <div>
-        <label className="text-[12px] font-medium text-muted-foreground block mb-1">登記內容 *</label>
+        <label className="text-[12px] font-medium text-muted-foreground block mb-1">登記內容<RequiredMark /></label>
         <textarea
           value={data.content}
           onChange={(e) => onChange({ ...data, content: e.target.value })}

@@ -11,6 +11,7 @@ import { canonicalizeDomainUrl, findWebsiteByCanonicalUrl } from '@/lib/canonica
 import { buildWebsiteDetailHref } from '@/lib/websiteNavigation';
 import { useWebsiteProfiles } from '@/hooks/useWebsiteProfiles';
 import type { Brand, Company, ProfileType, ProjectCategory, SystemType, WebsiteLevel, WebsiteProfileFull } from '@/types/app';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 export interface WebsiteFormData {
   websiteName: string;
@@ -237,7 +238,7 @@ export function WebsiteFormModal({
 
         <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 space-y-4">
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">類型 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">類型<RequiredMark /></label>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -267,7 +268,7 @@ export function WebsiteFormModal({
           </div>
 
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">項目類型 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">項目類型<RequiredMark /></label>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -310,7 +311,8 @@ export function WebsiteFormModal({
 
           <div>
             <label className="text-[12px] font-medium text-muted-foreground block mb-1">
-              {form.profileType === 'system' ? '系統名稱' : '網站名稱'} *
+              {form.profileType === 'system' ? '系統名稱' : '網站名稱'}
+            <RequiredMark />
             </label>
             <input
               value={form.websiteName}

@@ -38,6 +38,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { PrimaryTagPicker } from './PrimaryTagPicker';
 import { useAuth } from '@/context/AuthContext';
 import { can } from '@/lib/contentPermissions';
@@ -266,15 +267,20 @@ function Field({
   hint,
   children,
   className,
+  required = false,
 }: {
   label: string;
   hint?: string;
   children: React.ReactNode;
   className?: string;
+  required?: boolean;
 }) {
   return (
     <div className={cn('space-y-1', className)}>
-      <Label className="text-[12px] font-semibold text-slate-600">{label}</Label>
+      <Label className="text-[12px] font-semibold text-slate-600">
+        {label}
+        {required ? <RequiredMark /> : null}
+      </Label>
       {children}
       {hint && <p className="text-[11px] leading-relaxed text-muted-foreground">{hint}</p>}
     </div>
@@ -1046,7 +1052,8 @@ function SettingsTab({
 
         <div className="mt-3">
           <Field
-            label="主站固定標籤（必填）"
+            label="主站固定標籤"
+            required
             hint="每個主站固定配置 1 個主題標籤，所有綁定此站的社媒分組都會自動鎖定繼承，不可在分組內刪除。"
           >
             <PrimaryTagPicker

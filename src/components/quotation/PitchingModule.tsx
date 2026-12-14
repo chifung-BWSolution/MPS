@@ -107,6 +107,7 @@ import {
   withServicePeriodDate,
   type ServicePeriods,
 } from '@/lib/servicePeriods';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 const InvoiceEditor = lazyNamed(() => import('@/components/quotation/InvoiceEditor'), 'InvoiceEditor');
 const ReceiptEditor = lazyNamed(() => import('@/components/quotation/ReceiptEditor'), 'ReceiptEditor');
@@ -690,7 +691,7 @@ export function PitchingFormModal({
           </h3>
           <div>
             <label className="text-[12px] font-medium text-muted-foreground block mb-1">
-              客戶 Customer{isEdit ? '' : ' *'}
+              客戶 Customer{isEdit ? null : <RequiredMark />}
             </label>
             <div className="flex items-center gap-2">
               <div className="flex-1 min-w-0">
@@ -724,7 +725,7 @@ export function PitchingFormModal({
           </h3>
 
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱 Display Name *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱 Display Name<RequiredMark /></label>
             <Input
               value={form.displayName}
               onChange={(e) => setForm((prev) => ({ ...prev, displayName: e.target.value }))}
@@ -738,7 +739,7 @@ export function PitchingFormModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="text-[12px] font-medium text-muted-foreground block mb-1">查詢日期 Enquiry Date *</label>
+              <label className="text-[12px] font-medium text-muted-foreground block mb-1">查詢日期 Enquiry Date<RequiredMark /></label>
               <Input
                 type="date"
                 value={form.inquiryDate}
@@ -831,7 +832,7 @@ export function PitchingFormModal({
           )}
 
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">專案類型 Project Type *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">專案類型 Project Type<RequiredMark /></label>
             <ProjectTypeSelect
               value={form.projectTypeId}
               onChange={(projectTypeId) => setForm((prev) => ({ ...prev, projectTypeId }))}
@@ -852,7 +853,7 @@ export function PitchingFormModal({
           )}
 
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">負責 PM *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">負責 PM<RequiredMark /></label>
             <SearchableSelect
               value={form.mainPmId}
               onValueChange={(mainPmId) => setForm((prev) => ({ ...prev, mainPmId }))}

@@ -9,6 +9,7 @@ import {
 import { toast } from 'sonner';
 import { invokeProvisionStaffAuth } from '@/lib/provisionStaffAuthApi';
 import { useAuth } from '@/context/AuthContext';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 // Role labels matching PRD
 const ROLE_OPTIONS: { value: string; label: string; color: string }[] = [
@@ -661,7 +662,7 @@ function StaffPickerModal({
 
               {/* Role Selection */}
               <div>
-                <label className="text-[12px] font-medium text-muted-foreground block mb-2">系統角色 *</label>
+                <label className="text-[12px] font-medium text-muted-foreground block mb-2">系統角色<RequiredMark /></label>
                 <div className="grid grid-cols-2 gap-2">
                   {ROLE_OPTIONS.map(role => (
                     <button
@@ -684,7 +685,8 @@ function StaffPickerModal({
               {/* Login Email */}
               <div>
                 <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">
-                  登入電郵 *
+                  登入電郵
+                <RequiredMark />
                 </label>
                 <p className="text-[11px] text-muted-foreground mb-2">
                   此電郵將作為 Google OAuth 登入的認證電郵，必須是有效的 Google 帳號（Gmail 或 Google Workspace）
@@ -845,7 +847,7 @@ function EditUserModal({
 
           {/* Role */}
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">系統角色 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">系統角色<RequiredMark /></label>
             <select
               className="w-full px-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
               value={formData.role}
@@ -878,7 +880,7 @@ function EditUserModal({
           </div>
 
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">登入電郵 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">登入電郵<RequiredMark /></label>
             <div className="relative">
               <Chrome size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-blue-500" />
               <input

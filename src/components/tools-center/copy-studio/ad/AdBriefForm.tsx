@@ -38,6 +38,7 @@ import {
 } from '@/lib/adCreative';
 import type { AdServiceStatus } from '@/lib/adCreativeApi';
 import { cn } from '@/lib/utils';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 const ANGLE_ICONS = {
   pain: Target,
@@ -215,7 +216,7 @@ export function AdBriefForm({
           <div>
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="ad-product-name" className="text-[13px] font-medium">
-                產品／服務名稱 <span className="text-rose-600">*</span>
+                產品／服務名稱 <RequiredMark />
               </label>
               <span className={counterClass(countChars(brief.productName), AD_INPUT_LIMITS.productName)}>
                 {countChars(brief.productName)} / {AD_INPUT_LIMITS.productName}
@@ -235,7 +236,7 @@ export function AdBriefForm({
           <div>
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="ad-selling-points" className="text-[13px] font-medium">
-                主要賣點 <span className="text-rose-600">*</span>
+                主要賣點 <RequiredMark />
               </label>
               <span className={counterClass(countChars(brief.sellingPoints), AD_INPUT_LIMITS.sellingPoints)}>
                 {countChars(brief.sellingPoints)} / {AD_INPUT_LIMITS.sellingPoints}

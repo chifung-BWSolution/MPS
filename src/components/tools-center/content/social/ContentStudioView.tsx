@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -1326,6 +1327,10 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(340px,2fr)]">
         {/* 左欄 60%：主文 */}
         <section className="min-w-0 space-y-2">
+          <label className="mb-1 block text-[12px] font-semibold text-slate-600">
+            文章標題
+            <RequiredMark />
+          </label>
           <Input
             value={title}
             onChange={(event) => setTitle(event.target.value)}
@@ -1402,6 +1407,10 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
             </div>
           )}
 
+          <label className="mb-1 block text-[12px] font-semibold text-slate-600">
+            正文
+            <RequiredMark />
+          </label>
           <VisualArticleEditor
             value={bodyMd}
             onChange={(next) => setBodyMd(next)}
@@ -2084,6 +2093,10 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
                 </button>
               ))}
             </div>
+            <label className="block text-[12px] font-semibold text-slate-700">
+              退回原因
+              <RequiredMark />
+            </label>
             <Textarea
               value={rejectReason}
               onChange={(event) => {

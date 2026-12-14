@@ -26,6 +26,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { contentErrorMessage, ContentApiError } from '@/lib/contentApi.ts';
 import { cn } from '@/lib/utils';
 import { GenerateSiteStyleMenu, usePrimaryGenerationSites } from './GenerateSiteStyleMenu';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 export interface QuickPasteHotspotInput {
   title: string;
@@ -222,7 +223,7 @@ export function QuickPasteHotspotDialog({
         <div className="space-y-3">
           <div>
             <label htmlFor="quick-paste-title" className="text-[12px] font-semibold text-slate-600">
-              熱點標題 <span className="text-rose-500">*</span>
+              熱點標題 <RequiredMark />
             </label>
             <Textarea
               id="quick-paste-title"

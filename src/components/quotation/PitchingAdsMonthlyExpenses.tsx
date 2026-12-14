@@ -24,6 +24,7 @@ import {
 } from '@/lib/adsMonthlyExpenses';
 import type { QuotationExpense } from '@/lib/quotationExpenses';
 import type { SupplierType, WebPageSupplier } from '@/types/marketingOps';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 function formatSpendAmount(spend: AdsMonthlySpend): string {
   if (spend.currency) return formatMoney(spend.amount, spend.currency);
@@ -290,7 +291,7 @@ export function PitchingAdsMonthlyExpenses({
               </div>
             </div>
             <div>
-              <span className="text-[12px] text-muted-foreground block mb-1">供應商 *</span>
+              <span className="text-[12px] text-muted-foreground block mb-1">供應商<RequiredMark /></span>
               <SearchableSelect
                 value={supplierId}
                 onValueChange={setSupplierId}
@@ -300,7 +301,7 @@ export function PitchingAdsMonthlyExpenses({
               />
             </div>
             <div>
-              <span className="text-[12px] text-muted-foreground block mb-1">到期日 *</span>
+              <span className="text-[12px] text-muted-foreground block mb-1">到期日<RequiredMark /></span>
               <Input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
             </div>
             <div>

@@ -12,6 +12,7 @@ import {
 } from '@/lib/videoOutputUtils';
 import { CrudModal } from '@/components/ui/crud-modal';
 import { Input } from '@/components/ui/input';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { Button } from '@/components/ui/button';
 import { localDateString } from '@/services/reportLinkService';
 
@@ -145,7 +146,7 @@ export function PlatformPublishModal({ video, onClose, onSave }: Props) {
       size="lg"
       headerActions={
         <div className="flex items-center gap-2 mr-1">
-          <label className="text-[12px] text-muted-foreground whitespace-nowrap">實際發佈日期</label>
+          <label className="text-[12px] text-muted-foreground whitespace-nowrap">實際發佈日期<RequiredMark /></label>
           <Input
             type="date"
             value={publishedDate}

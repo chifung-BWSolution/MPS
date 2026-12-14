@@ -11,6 +11,7 @@ import { Switch } from '@/components/ui/switch';
 import { CrudModal } from '@/components/ui/crud-modal';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 type TypeForm = {
   categories: SupplierTypeCategory;
@@ -238,7 +239,7 @@ export function SupplierTypesSettings({ jump = null }: { jump?: SupplierJumpCont
       >
         <div className="space-y-4">
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">分類 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">分類<RequiredMark /></label>
             <div className="flex flex-wrap gap-2">
               {SUPPLIER_TYPE_CATEGORIES.map((category) => {
                 const selected = form.categories === category;
@@ -261,7 +262,7 @@ export function SupplierTypesSettings({ jump = null }: { jump?: SupplierJumpCont
             </div>
           </div>
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱<RequiredMark /></label>
             <Input
               value={form.displayName}
               onChange={(e) => setForm((prev) => ({ ...prev, displayName: e.target.value }))}

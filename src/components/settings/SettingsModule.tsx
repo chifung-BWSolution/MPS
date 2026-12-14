@@ -25,6 +25,7 @@ import { useSystemOptions } from '@/hooks/useSystemOptions';
 import { toast } from 'sonner';
 import { ModuleSettingPage } from './ModuleSettingPage';
 import { lazyNamed } from '@/lib/lazyNamed';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 const ScheduledTasksPage = lazyNamed(() => import('./ScheduledTasksPage'), 'ScheduledTasksPage');
 const NotificationRulesPage = lazyNamed(() => import('./NotificationRulesPage'), 'NotificationRulesPage');
@@ -544,7 +545,7 @@ function UserModal({ user, onSave, onClose }: { user: UserItem | null; onSave: (
         </div>
         <div className="space-y-4 flex-1 min-h-0 overflow-y-auto px-6 py-4">
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">姓名 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">姓名<RequiredMark /></label>
             <input
               className="w-full px-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
               value={formData.name}
@@ -553,7 +554,7 @@ function UserModal({ user, onSave, onClose }: { user: UserItem | null; onSave: (
             />
           </div>
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">電郵地址 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">電郵地址<RequiredMark /></label>
             <input
               className="w-full px-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
               value={formData.email}
@@ -563,7 +564,7 @@ function UserModal({ user, onSave, onClose }: { user: UserItem | null; onSave: (
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">角色 *</label>
+              <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">角色<RequiredMark /></label>
               <select
                 className="w-full px-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
                 value={formData.role}
@@ -575,7 +576,7 @@ function UserModal({ user, onSave, onClose }: { user: UserItem | null; onSave: (
               </select>
             </div>
             <div>
-              <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">部門 *</label>
+              <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">部門<RequiredMark /></label>
               <select
                 className="w-full px-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
                 value={formData.department}
@@ -881,7 +882,7 @@ function QuotationTypeModal({ editingType, onSave, onClose }: {
         </div>
         <div className="space-y-4 flex-1 min-h-0 overflow-y-auto px-6 py-4">
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">中文名稱 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">中文名稱<RequiredMark /></label>
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -890,7 +891,7 @@ function QuotationTypeModal({ editingType, onSave, onClose }: {
             />
           </div>
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">英文名稱 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">英文名稱<RequiredMark /></label>
             <input
               value={nameEn}
               onChange={(e) => setNameEn(e.target.value)}

@@ -33,6 +33,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { useAuth } from '@/context/AuthContext';
 import { can } from '@/lib/contentPermissions';
 import { Button } from '@/components/ui/button';
@@ -171,15 +172,20 @@ function Field({
   hint,
   children,
   className,
+  required = false,
 }: {
   label: string;
   hint?: string;
   children: React.ReactNode;
   className?: string;
+  required?: boolean;
 }) {
   return (
     <div className={cn('space-y-1', className)}>
-      <Label className="text-[12px] font-semibold text-slate-600">{label}</Label>
+      <Label className="text-[12px] font-semibold text-slate-600">
+        {label}
+        {required ? <RequiredMark /> : null}
+      </Label>
       {children}
       {hint && <p className="text-[11px] leading-relaxed text-muted-foreground">{hint}</p>}
     </div>
@@ -986,7 +992,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
       )}
 
       <div>
-        <p className="mb-1.5 text-[12px] font-semibold text-[#0d1a2d]">② 主站固定標籤（必填）</p>
+        <p className="mb-1.5 text-[12px] font-semibold text-[#0d1a2d]">② 主站固定標籤<RequiredMark /></p>
         <p className="mb-2 text-[11.5px] leading-relaxed text-muted-foreground">
           每個主站固定配置 1 個主題標籤。所有綁定此站的社媒分組都會自動鎖定繼承這個標籤，
           不可在分組內刪除或改成別的標籤。
@@ -1159,7 +1165,7 @@ export function SiteWizard({ navigate }: ContentViewProps) {
               className="rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-2.5"
             >
               <div className="flex items-start gap-2">
-                <Field label={`分類名稱 ${index + 1}`} className="min-w-0 flex-1">
+                <Field label={`分類名稱 ${index + 1}`} required className="min-w-0 flex-1">
                   <Input
                     value={row.name}
                     onChange={(event) => handleSectionNameChange(row, index, event.target.value)}

@@ -76,7 +76,7 @@ export function WebQuoteForm({ form, set }: Props) {
         <EventField label="聯絡人 / 電話">
           <Input value={form.contact} onChange={on('contact')} placeholder="例：陳嘉明 / 9123 ****" />
         </EventField>
-        <EventField label="報價編號">
+        <EventField label="報價編號" required>
           <Input value={form.no} onChange={on('no')} placeholder="例：QUO2612-001" />
         </EventField>
         <EventField label="報價日期">

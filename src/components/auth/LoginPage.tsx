@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { Chrome, Shield, AlertCircle } from 'lucide-react';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { toast } from 'sonner';
 
 const EMAIL_HISTORY_KEY = 'mps_dev_email_history';
@@ -122,28 +123,40 @@ export function LoginPage({ authError }: { authError?: string | null }) {
             className="space-y-3"
             onSubmit={(e) => { e.preventDefault(); void handleEmailPhoneLogin(); }}
           >
-            <input
-              type="email"
-              name="email"
-              autoComplete="email"
-              list="login-email-history"
-              placeholder="登入電郵"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3 py-2.5 border border-border rounded-lg text-[13px] bg-white focus:outline-none focus:ring-2 focus:ring-teal-400 focus:border-teal-400"
-            />
+            <div>
+              <label className="mb-1 block text-[12px] font-medium text-muted-foreground">
+                登入電郵
+                <RequiredMark />
+              </label>
+              <input
+                type="email"
+                name="email"
+                autoComplete="email"
+                list="login-email-history"
+                placeholder="登入電郵"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full px-3 py-2.5 border border-border rounded-lg text-[13px] bg-white focus:outline-none focus:ring-2 focus:ring-teal-400 focus:border-teal-400"
+              />
+            </div>
             <datalist id="login-email-history">
               {emailHistory.map(em => <option key={em} value={em} />)}
             </datalist>
-            <input
-              type="tel"
-              name="phone"
-              autoComplete="tel"
-              placeholder="私人電話（密碼）"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="w-full px-3 py-2.5 border border-border rounded-lg text-[13px] bg-white focus:outline-none focus:ring-2 focus:ring-teal-400 focus:border-teal-400"
-            />
+            <div>
+              <label className="mb-1 block text-[12px] font-medium text-muted-foreground">
+                私人電話
+                <RequiredMark />
+              </label>
+              <input
+                type="tel"
+                name="phone"
+                autoComplete="tel"
+                placeholder="私人電話（密碼）"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className="w-full px-3 py-2.5 border border-border rounded-lg text-[13px] bg-white focus:outline-none focus:ring-2 focus:ring-teal-400 focus:border-teal-400"
+              />
+            </div>
             <button
               type="submit"
               disabled={emailLoading || !email.trim() || !phone.trim()}

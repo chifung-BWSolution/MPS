@@ -25,6 +25,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 import { VchannelLoginMethodPicker } from './VchannelLoginMethodPicker';
 import { VideoLoginMethodFormFields } from './VideoLoginMethodFormFields';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 type EditorMode = 'idle' | 'create' | 'edit' | 'link';
 
@@ -334,7 +335,8 @@ export function VchannelAccountLoginMethodsDialog({
 
                 <div>
                   <label className="text-[12px] font-medium text-muted-foreground block mb-2">
-                    關聯平台帳戶 *
+                    關聯平台帳戶
+                  <RequiredMark />
                   </label>
                   <div className="space-y-1.5">
                     {accounts.map(account => {

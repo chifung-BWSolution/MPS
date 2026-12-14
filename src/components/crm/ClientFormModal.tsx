@@ -13,6 +13,7 @@ import {
   type QuotationClient,
   type QuotationClientInput,
 } from '@/data/quotationClientList';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 type Props = {
   open: boolean;
@@ -106,7 +107,7 @@ export function ClientFormModal({
 
         <div className="space-y-4 flex-1 min-h-0 overflow-y-auto px-6 py-4">
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">所屬品牌 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">所屬品牌<RequiredMark /></label>
             <div className="flex flex-wrap gap-2">
               {brandsLoading && (
                 <span className="text-[12px] text-muted-foreground">載入品牌…</span>
@@ -157,7 +158,7 @@ export function ClientFormModal({
           </div>
 
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">聯絡人 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">聯絡人<RequiredMark /></label>
             <Input
               value={formData.contactPerson}
               onChange={(e) => updateForm('contactPerson', e.target.value)}
@@ -177,7 +178,7 @@ export function ClientFormModal({
           </div>
 
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱<RequiredMark /></label>
             <Input
               value={formData.displayName}
               onChange={(e) => updateForm('displayName', e.target.value)}

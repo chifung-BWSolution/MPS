@@ -3,6 +3,7 @@ import { Plus, Search, ExternalLink, X, Edit, Trash2, Globe, Check } from 'lucid
 import { cn } from '@/lib/utils';
 import { getAllVideos } from '@/data/marketingData';
 import { Button } from '@/components/ui/button';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 const platformLabels: Record<string, string> = {
   youtube: 'YouTube',
@@ -320,7 +321,7 @@ export function DistributionTrackingModule() {
 
             <div className="space-y-4 flex-1 min-h-0 overflow-y-auto px-6 py-4">
               <div>
-                <label className="block text-[12px] font-medium mb-1">影片名稱 <span className="text-rose-500">*</span></label>
+                <label className="block text-[12px] font-medium mb-1">影片名稱 <RequiredMark /></label>
                 <input
                   value={form.videoTitle}
                   onChange={e => setForm(f => ({ ...f, videoTitle: e.target.value }))}
@@ -351,7 +352,7 @@ export function DistributionTrackingModule() {
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-[12px] font-semibold text-muted-foreground uppercase tracking-wide">
-                    發佈平台 <span className="text-rose-500">*</span>
+                    發佈平台 <RequiredMark />
                   </span>
                   <button onClick={addPlatformRow} className="flex items-center gap-1 text-[12px] text-teal-600 hover:text-teal-700 font-medium">
                     <Plus size={12} /> 新增平台

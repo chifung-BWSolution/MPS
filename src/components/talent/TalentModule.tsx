@@ -20,6 +20,7 @@ import { KolListModule, type KolProfile } from '@/components/talent/KolListModul
 import { KolProfilePage } from '@/components/talent/KolProfilePage';
 import { KolCooperatedModule } from '@/components/talent/KolCooperatedModule';
 import { KolApplyModule } from '@/components/talent/KolApplyModule';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 // =====================================================================
 // Types
@@ -677,7 +678,7 @@ function TalentForm({
       {/* Basic info */}
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="text-[12px] font-medium text-muted-foreground block mb-1">姓名 *</label>
+          <label className="text-[12px] font-medium text-muted-foreground block mb-1">姓名<RequiredMark /></label>
           <input
             value={form.name || ''}
             onChange={(e) => set('name', e.target.value)}
@@ -2245,7 +2246,7 @@ function InterviewRatingEditor({ talent, onSave, onCancel }: {
       </div>
 
       <div>
-        <label className="text-[12px] font-medium text-muted-foreground block mb-1">匯報工時 (h) *</label>
+        <label className="text-[12px] font-medium text-muted-foreground block mb-1">匯報工時 (h)<RequiredMark /></label>
         <input
           type="number"
           step={0.5}

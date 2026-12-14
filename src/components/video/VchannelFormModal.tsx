@@ -26,6 +26,7 @@ import {
   emptyAccountForm,
   formToAccountPayload,
 } from '@/components/video/VchannelAccountFormModal';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 export const VCHANNEL_IMPORTANCE_CONFIG = {
   A1: { label: 'A1', color: 'text-rose-700', bg: 'bg-rose-100', description: '最高重要' },
@@ -119,7 +120,7 @@ function ChannelForm({
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="text-[12px] font-medium text-muted-foreground block mb-1">頻道編號 *</label>
+          <label className="text-[12px] font-medium text-muted-foreground block mb-1">頻道編號<RequiredMark /></label>
           <Input
             value={form.channelCode}
             onChange={e => setForm({ ...form, channelCode: e.target.value.toUpperCase() })}
@@ -128,7 +129,7 @@ function ChannelForm({
           />
         </div>
         <div>
-          <label className="text-[12px] font-medium text-muted-foreground block mb-1">品牌分類 *</label>
+          <label className="text-[12px] font-medium text-muted-foreground block mb-1">品牌分類<RequiredMark /></label>
           <Select
             value={form.brandListId || undefined}
             onValueChange={val => setForm({ ...form, brandListId: val })}
@@ -145,11 +146,11 @@ function ChannelForm({
         </div>
       </div>
       <div>
-        <label className="text-[12px] font-medium text-muted-foreground block mb-1">內部名稱 *</label>
+        <label className="text-[12px] font-medium text-muted-foreground block mb-1">內部名稱<RequiredMark /></label>
         <Input value={form.internalName} onChange={e => setForm({ ...form, internalName: e.target.value })} className="h-9 text-[13px]" />
       </div>
       <div>
-        <label className="text-[12px] font-medium text-muted-foreground block mb-1">公開頻道名稱 *</label>
+        <label className="text-[12px] font-medium text-muted-foreground block mb-1">公開頻道名稱<RequiredMark /></label>
         <Input value={form.publicName} onChange={e => setForm({ ...form, publicName: e.target.value })} className="h-9 text-[13px]" />
       </div>
       <div className="grid grid-cols-2 gap-4">

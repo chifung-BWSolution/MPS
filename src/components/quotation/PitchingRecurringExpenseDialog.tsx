@@ -22,6 +22,7 @@ import { CrudModal, CrudModalFooter } from '@/components/ui/crud-modal';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Textarea } from '@/components/ui/textarea';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 export type RecurringExpenseDialogInput = {
   id?: string;
@@ -166,7 +167,7 @@ export function PitchingRecurringExpenseDialog({
         </p>
 
         <div>
-          <span className="text-[12px] text-muted-foreground block mb-1.5">頻率 Frequency *</span>
+          <span className="text-[12px] text-muted-foreground block mb-1.5">頻率 Frequency<RequiredMark /></span>
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="週期頻率">
             {RECURRING_EXPENSE_FREQUENCIES.map((frequency) => {
               const selected = draft.frequency === frequency;
@@ -200,7 +201,7 @@ export function PitchingRecurringExpenseDialog({
         </div>
 
         <div>
-          <span className="text-[12px] text-muted-foreground block mb-1">信用卡 Credit card *</span>
+          <span className="text-[12px] text-muted-foreground block mb-1">信用卡 Credit card<RequiredMark /></span>
           <SearchableSelect
             value={draft.creditCardId}
             onValueChange={(creditCardId) => setDraft((prev) => ({ ...prev, creditCardId }))}
@@ -213,7 +214,7 @@ export function PitchingRecurringExpenseDialog({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <span className="text-[12px] text-muted-foreground block mb-1">每期金額 Amount *</span>
+            <span className="text-[12px] text-muted-foreground block mb-1">每期金額 Amount<RequiredMark /></span>
             <Input
               type="number"
               min="0"
@@ -225,7 +226,7 @@ export function PitchingRecurringExpenseDialog({
             />
           </div>
           <div>
-            <span className="text-[12px] text-muted-foreground block mb-1">下次到期日 Next due *</span>
+            <span className="text-[12px] text-muted-foreground block mb-1">下次到期日 Next due<RequiredMark /></span>
             <Input
               type="date"
               value={draft.nextOccurrenceDate}

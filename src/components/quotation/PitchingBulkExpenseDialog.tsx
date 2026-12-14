@@ -48,6 +48,7 @@ import {
   toHkd,
   type SystemCurrency,
 } from '@/lib/currency';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 type BulkRow = {
   key: string;
@@ -550,7 +551,7 @@ export function PitchingBulkExpenseDialog({
           <h3 className="text-[14px] font-semibold">整項設定</h3>
           <CurrencyPicker value={draft.currency} onChange={setCurrency} />
           <div>
-            <span className="text-[12px] text-muted-foreground block mb-1">類型 Type *</span>
+            <span className="text-[12px] text-muted-foreground block mb-1">類型 Type<RequiredMark /></span>
             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="支出類型">
               {typeOptions.map((type) => {
                 const selected = draft.supplierTypesId === type.id;
@@ -584,7 +585,7 @@ export function PitchingBulkExpenseDialog({
           </div>
 
           <div>
-            <span className="text-[12px] text-muted-foreground block mb-1">供應商 Supplier *</span>
+            <span className="text-[12px] text-muted-foreground block mb-1">供應商 Supplier<RequiredMark /></span>
             <SearchableSelect
               value={draft.supplierId}
               onValueChange={(supplierId) =>
@@ -615,7 +616,7 @@ export function PitchingBulkExpenseDialog({
               <p className="text-[11px] text-muted-foreground mt-1">填寫後平均分配至各期，可再調整各期應付</p>
             </div>
             <div>
-              <span className="text-[12px] text-muted-foreground block mb-1">期數數量 Installments *</span>
+              <span className="text-[12px] text-muted-foreground block mb-1">期數數量 Installments<RequiredMark /></span>
               <Input
                 type="number"
                 min="1"
@@ -699,10 +700,10 @@ export function PitchingBulkExpenseDialog({
                 <thead>
                   <tr className="border-b border-border bg-muted/10">
                     <th className="text-left text-[12px] font-medium text-muted-foreground px-3 py-2 w-12">#</th>
-                    <th className="text-left text-[12px] font-medium text-muted-foreground px-3 py-2">到期日 Due date *</th>
+                    <th className="text-left text-[12px] font-medium text-muted-foreground px-3 py-2">到期日 Due date<RequiredMark /></th>
                     <th className="text-left text-[12px] font-medium text-muted-foreground px-3 py-2">期數 Installment</th>
                     <th className="text-left text-[12px] font-medium text-muted-foreground px-3 py-2 w-28">比例 %</th>
-                    <th className="text-left text-[12px] font-medium text-muted-foreground px-3 py-2">應付金額 Billed *</th>
+                    <th className="text-left text-[12px] font-medium text-muted-foreground px-3 py-2">應付金額 Billed<RequiredMark /></th>
                   </tr>
                 </thead>
                 <tbody>

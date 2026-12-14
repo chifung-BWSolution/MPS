@@ -28,6 +28,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect, type SearchableSelectOption } from '@/components/ui/searchable-select';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 type PurchaseForm = {
   websiteProfileId: string;
@@ -438,7 +439,7 @@ export function BacklinkModule() {
     return (
       <div className="space-y-4">
         <div>
-          <label className="text-[12px] font-medium text-muted-foreground block mb-1">所屬網站 *</label>
+          <label className="text-[12px] font-medium text-muted-foreground block mb-1">所屬網站<RequiredMark /></label>
           <SearchableSelect
             value={data.websiteProfileId || ''}
             onValueChange={(val) => onChange({ ...data, websiteProfileId: val })}
@@ -449,7 +450,7 @@ export function BacklinkModule() {
           />
         </div>
         <div>
-          <label className="text-[12px] font-medium text-muted-foreground block mb-1">供應商 *</label>
+          <label className="text-[12px] font-medium text-muted-foreground block mb-1">供應商<RequiredMark /></label>
           <SearchableSelect
             value={data.webSupplierId}
             onValueChange={(val) => onChange({ ...data, webSupplierId: val })}
@@ -489,7 +490,7 @@ export function BacklinkModule() {
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">購買日期 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">購買日期<RequiredMark /></label>
             <Input
               type="date"
               value={data.purchaseDate}
@@ -498,7 +499,7 @@ export function BacklinkModule() {
             />
           </div>
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">反向連結數量 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">反向連結數量<RequiredMark /></label>
             <Input
               type="number"
               min={1}

@@ -29,6 +29,7 @@ import { toast } from 'sonner';
 import { useApp } from '@/context/AppContext';
 import { useReaddyConversionJob } from '@/context/ReaddyConversionJobContext';
 import { Button } from '@/components/ui/button';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   FEEDBACK_CATEGORY_LABELS,
@@ -591,6 +592,7 @@ function FeedbackDialog({
               <div className="mb-2 flex items-baseline justify-between gap-2">
                 <label htmlFor="mps-feedback-dock-body" className="text-sm font-semibold text-slate-900">
                   {activeCategory.prompt}
+                  {textRequired ? <RequiredMark /> : null}
                 </label>
                 <span className={cn('text-[11px]', textRequired ? 'text-slate-500' : 'text-slate-400')}>
                   {textRequired ? '必填' : '可選'}

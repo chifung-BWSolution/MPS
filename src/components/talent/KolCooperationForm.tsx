@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/lib/supabase';
@@ -354,7 +355,7 @@ function KolPicker({
 
   return (
     <div className="space-y-2">
-      <Label className="text-[12px] text-slate-600">選擇 KOL</Label>
+      <Label className="text-[12px] text-slate-600">選擇 KOL<RequiredMark /></Label>
       <div className="relative">
         <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
         <Input
@@ -508,7 +509,7 @@ export function KolCooperationForm({
       />
 
       <div className="space-y-1">
-        <Label className="text-[12px] text-slate-600">合作項目名稱（S2）</Label>
+        <Label className="text-[12px] text-slate-600">合作項目名稱（S2）<RequiredMark /></Label>
         <Input
           value={form.project_name}
           onChange={(e) => setForm((f) => ({ ...f, project_name: e.target.value }))}
@@ -518,7 +519,7 @@ export function KolCooperationForm({
       </div>
 
       <div className="space-y-1">
-        <Label className="text-[12px] text-slate-600">合作內容（S3）</Label>
+        <Label className="text-[12px] text-slate-600">合作內容（S3）<RequiredMark /></Label>
         <Textarea
           value={form.cooperation_content}
           onChange={(e) => setForm((f) => ({ ...f, cooperation_content: e.target.value }))}

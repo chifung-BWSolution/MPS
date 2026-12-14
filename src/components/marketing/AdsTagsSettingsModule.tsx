@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { CrudModal } from '@/components/ui/crud-modal';
 import { cn } from '@/lib/utils';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 type TagForm = {
   name: string;
@@ -198,6 +199,7 @@ export function AdsTagsSettingsModule() {
           <div>
             <label className="text-[12px] font-medium text-muted-foreground block mb-1">
               標籤名稱
+              <RequiredMark />
             </label>
             <Input
               value={form.name}

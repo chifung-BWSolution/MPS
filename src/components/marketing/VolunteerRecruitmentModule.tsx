@@ -38,6 +38,7 @@ import {
   reviewVolunteerApply,
   updateVolunteerCampaign,
 } from '@/lib/volunteer-apply-api';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 const campaignStatusConfig: Record<
   VolunteerCampaignStatus,
@@ -271,7 +272,7 @@ export function VolunteerRecruitmentModule() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1.5 md:col-span-2">
-              <Label>活動標題 *</Label>
+              <Label>活動標題<RequiredMark /></Label>
               <Input
                 value={form.title}
                 onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
@@ -279,7 +280,7 @@ export function VolunteerRecruitmentModule() {
               />
             </div>
             <div className="space-y-1.5">
-              <Label>公開連結 Slug *</Label>
+              <Label>公開連結 Slug<RequiredMark /></Label>
               <Input
                 value={form.slug}
                 onChange={(e) =>

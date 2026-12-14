@@ -12,6 +12,7 @@ import {
 } from '@/lib/vchannelPlatformStatus';
 import type { AccountFormState } from '@/lib/vchannelAccountForm';
 import { VchannelLoginMethodPicker } from './VchannelLoginMethodPicker';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 export type { AccountFormState } from '@/lib/vchannelAccountForm';
 export { accountToForm, emptyAccountForm, formToAccountPayload } from '@/lib/vchannelAccountForm';
@@ -46,7 +47,7 @@ export function VchannelAccountFormModal({
             <Input value={form.accountLabel} onChange={e => setForm({ ...form, accountLabel: e.target.value })} className="h-9 text-[13px]" />
           </div>
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">平台 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">平台<RequiredMark /></label>
             <Select
               value={normalizeAccountPlatform(form.platform) ?? ''}
               onValueChange={(value: PlatformKey) => setForm({ ...form, platform: value })}

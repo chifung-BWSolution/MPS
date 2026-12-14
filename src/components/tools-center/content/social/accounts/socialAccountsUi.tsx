@@ -10,6 +10,7 @@
 
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
+import { RequiredMark } from '@/components/ui/required-mark';
 import {
   Dialog,
   DialogContent,
@@ -265,16 +266,21 @@ export function FormField({
   hint,
   children,
   className,
+  required = false,
 }: {
   label: ReactNode;
   hint?: ReactNode;
   children: ReactNode;
   className?: string;
+  required?: boolean;
 }) {
   return (
     <div className={cn('flex flex-col gap-1', className)}>
       <span className="flex items-baseline justify-between gap-2">
-        <span className="text-[12px] font-semibold text-slate-600">{label}</span>
+        <span className="text-[12px] font-semibold text-slate-600">
+          {label}
+          {required ? <RequiredMark /> : null}
+        </span>
         {hint && <span className="text-[11px] leading-[15px] text-muted-foreground">{hint}</span>}
       </span>
       {children}

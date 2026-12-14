@@ -6,6 +6,7 @@ import {
   TermsTemplate,
   quotationTypes,
 } from '@/data/quotationData';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 export function TermsConditionsSettings() {
   const [templates, setTemplates] = useState<TermsTemplate[]>(initialTemplates);
@@ -299,7 +300,7 @@ function TermsTemplateModal({ editingTemplate, onSave, onClose }: {
         <div className="space-y-4 flex-1 min-h-0 overflow-y-auto px-6 py-4">
           {/* Name */}
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">範本名稱 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">範本名稱<RequiredMark /></label>
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -310,7 +311,7 @@ function TermsTemplateModal({ editingTemplate, onSave, onClose }: {
 
           {/* Quotation Type */}
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">適用報價類型 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">適用報價類型<RequiredMark /></label>
             <select
               value={quotationTypeId}
               onChange={(e) => setQuotationTypeId(e.target.value)}
@@ -325,7 +326,7 @@ function TermsTemplateModal({ editingTemplate, onSave, onClose }: {
 
           {/* Content */}
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">條款內容 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">條款內容<RequiredMark /></label>
             <textarea
               value={content}
               onChange={(e) => setContent(e.target.value)}

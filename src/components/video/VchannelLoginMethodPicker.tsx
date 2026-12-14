@@ -23,6 +23,7 @@ import {
 import { cn } from '@/lib/utils';
 import { SingleLineValue } from '@/components/ui/single-line-value';
 import { LoginMethodKindMultiSelect } from './VideoLoginMethodFormFields';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 type QuickCreateForm = {
   loginMethods: VideoLoginMethodKind[];
@@ -223,7 +224,7 @@ export function VchannelLoginMethodPicker({
         <div className="rounded-md border border-teal-200 bg-teal-50/40 p-3 space-y-3">
           <div className="text-[12px] font-medium text-teal-800">快速新增登入方式</div>
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">登入方式顯示名稱 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">登入方式顯示名稱<RequiredMark /></label>
             <div className="grid grid-cols-[minmax(9.5rem,0.9fr)_1.1fr] gap-2">
               <LoginMethodKindMultiSelect
                 value={quickCreate.loginMethods}

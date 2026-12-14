@@ -6,6 +6,7 @@ import { CrudModalFooter, useModalFooterHost } from '@/components/ui/modal-layou
 import { SingleLineValue } from '@/components/ui/single-line-value';
 import { submitArtistApplyV2 } from '@/lib/artist-apply-api';
 import { SignaturePad } from './SignaturePad';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 type Choice = { value: string; label: string };
 
@@ -283,7 +284,7 @@ function FieldLabel({ children, required }: { children: string; required?: boole
   return (
     <label className="mb-1.5 block text-[13px] font-semibold text-[#0d1a2d]">
       {children}
-      {required && <span className="ml-1 text-rose-500">*</span>}
+      {required && <RequiredMark />}
     </label>
   );
 }

@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { VchannelLoginMethodPicker } from '@/components/video/VchannelLoginMethodPicker';
 import { useApp } from '@/context/AppContext';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 const emptyForm: Omit<WebPageSupplier, 'id'> = {
   supplierTypesId: null,
@@ -152,7 +153,7 @@ export function WebPageSupplierModule({ jump = null }: { jump?: SupplierJumpCont
   ) => (
     <div className="space-y-4">
       <div>
-        <label className="text-[12px] font-medium text-muted-foreground block mb-1">供應商類型 *</label>
+        <label className="text-[12px] font-medium text-muted-foreground block mb-1">供應商類型<RequiredMark /></label>
         <div className="flex flex-wrap gap-2">
           {typeOptions.map((t) => {
             const selected = data.supplierTypesId === t.id;
@@ -175,7 +176,7 @@ export function WebPageSupplierModule({ jump = null }: { jump?: SupplierJumpCont
         </div>
       </div>
       <div>
-        <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱 *</label>
+        <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱<RequiredMark /></label>
         <Input
           value={data.displayName}
           onChange={(e) => onChange({ ...data, displayName: e.target.value })}

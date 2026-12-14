@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { brands as mockBrands, projects } from '@/data/mockData';
 import { Company } from '@/types/app';
 import { useCompanies } from '@/hooks/useCompanies';
@@ -453,10 +454,10 @@ function CompanyModal({
           <div>
             <p className="text-[12px] font-medium text-muted-foreground mb-3 uppercase tracking-wider">必填資料</p>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <FieldInput label="公司編碼" value={form.companyCode || ''} onChange={(v) => updateField('companyCode', v)} error={errors.companyCode} placeholder="如 BWD, ZF" disabled={!!company} />
-              <FieldInput label="BR No. (商業登記號碼)" value={form.brNo || ''} onChange={(v) => updateField('brNo', v)} error={errors.brNo} placeholder="12345678-000-01-25-0" />
+              <FieldInput label="公司編碼" required value={form.companyCode || ''} onChange={(v) => updateField('companyCode', v)} error={errors.companyCode} placeholder="如 BWD, ZF" disabled={!!company} />
+              <FieldInput label="BR No. (商業登記號碼)" required value={form.brNo || ''} onChange={(v) => updateField('brNo', v)} error={errors.brNo} placeholder="12345678-000-01-25-0" />
               <FieldInput label="中文名稱" value={form.companyNameZh || ''} onChange={(v) => updateField('companyNameZh', v)} error={errors.companyNameZh} placeholder="志豐企業有限公司" />
-              <FieldInput label="英文名稱" value={form.companyNameEn || ''} onChange={(v) => updateField('companyNameEn', v)} error={errors.companyNameEn} placeholder="BWDesign Centre Limited" />
+              <FieldInput label="英文名稱" required value={form.companyNameEn || ''} onChange={(v) => updateField('companyNameEn', v)} error={errors.companyNameEn} placeholder="BWDesign Centre Limited" />
             </div>
           </div>
 
@@ -521,14 +522,17 @@ function CompanyModal({
 
 // === Field Input Helper ===
 function FieldInput({
-  label, value, onChange, error, placeholder, disabled, className,
+  label, value, onChange, error, placeholder, disabled, className, required = false,
 }: {
   label: string; value: string; onChange: (value: string) => void;
-  error?: string; placeholder?: string; disabled?: boolean; className?: string;
+  error?: string; placeholder?: string; disabled?: boolean; className?: string; required?: boolean;
 }) {
   return (
     <div className={className}>
-      <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">{label}</label>
+      <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">
+        {label}
+        {required ? <RequiredMark /> : null}
+      </label>
       <input
         type="text"
         value={value}

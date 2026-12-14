@@ -50,6 +50,7 @@ import {
   emptyQuotationDocFormDraft,
   type QuotationDocFormDraft,
 } from '@/components/quotation/QuotationDocFormDialog';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 function nextExpenseId() {
   return `exp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -351,7 +352,7 @@ export function PitchingStatusConversionModal({
           {showBudget && (
             <div className="space-y-4">
               <div className="space-y-3">
-                <Label className="text-[12px]">預計收入 *</Label>
+                <Label className="text-[12px]">預計收入<RequiredMark /></Label>
                 <CurrencyPicker
                   value={incomeDraft.currency}
                   onChange={(currency) =>
@@ -376,7 +377,7 @@ export function PitchingStatusConversionModal({
                 <StoredHkdHint amount={parsedAmount ?? null} currency={incomeDraft.currency} />
               </div>
               <div className="space-y-2">
-                <Label className="text-[12px]">預計支出 *</Label>
+                <Label className="text-[12px]">預計支出<RequiredMark /></Label>
                 {expenses.length === 0 ? (
                   <p className="text-[12px] text-muted-foreground">尚無費用項目，請新增至少一筆。</p>
                 ) : (
@@ -461,7 +462,7 @@ export function PitchingStatusConversionModal({
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <Label className="text-[12px]">簽約日期 *</Label>
+                  <Label className="text-[12px]">簽約日期<RequiredMark /></Label>
                   <Input
                     type="date"
                     value={signedDate}
@@ -471,7 +472,7 @@ export function PitchingStatusConversionModal({
                   />
                 </div>
                 <div>
-                  <Label className="text-[12px]">交付日期 *</Label>
+                  <Label className="text-[12px]">交付日期<RequiredMark /></Label>
                   <Input
                     type="date"
                     value={handoverDate}
@@ -484,7 +485,7 @@ export function PitchingStatusConversionModal({
               {requireContractDates && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <Label className="text-[12px]">合約開始日期 *</Label>
+                    <Label className="text-[12px]">合約開始日期<RequiredMark /></Label>
                     <Input
                       type="date"
                       value={contractStartDate}
@@ -494,7 +495,7 @@ export function PitchingStatusConversionModal({
                     />
                   </div>
                   <div>
-                    <Label className="text-[12px]">合約結束日期 *</Label>
+                    <Label className="text-[12px]">合約結束日期<RequiredMark /></Label>
                     <Input
                       type="date"
                       value={contractEndDate}
@@ -506,7 +507,7 @@ export function PitchingStatusConversionModal({
                 </div>
               )}
               <div className="space-y-2">
-                <Label className="text-[12px]">報價單 / 已簽署報價單／合約 *</Label>
+                <Label className="text-[12px]">報價單 / 已簽署報價單／合約<RequiredMark /></Label>
                 {docsLoading ? (
                   <p className="text-[12px] text-muted-foreground">載入文件中…</p>
                 ) : qualifyingDocs.length > 0 ? (

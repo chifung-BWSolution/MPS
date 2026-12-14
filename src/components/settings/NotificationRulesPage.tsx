@@ -28,6 +28,7 @@ import { useNotificationSends } from '@/hooks/useNotificationSends';
 import { sendEmail } from '@/lib/resendApi';
 import { pagePermissionRoleLabel } from '@/lib/pagePermissionRoles';
 import { cn } from '@/lib/utils';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 const EMPTY_FORM: NotificationRuleInput = {
   name: '',
@@ -450,7 +451,7 @@ export function NotificationRulesPage() {
       >
         <div className="space-y-4">
           <div>
-            <label className="mb-1 block text-[11px] font-bold text-muted-foreground">規則名稱 *</label>
+            <label className="mb-1 block text-[11px] font-bold text-muted-foreground">規則名稱<RequiredMark /></label>
             <input
               value={form.name}
               onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
@@ -460,7 +461,7 @@ export function NotificationRulesPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] font-bold text-muted-foreground">事件 *</label>
+            <label className="mb-1 block text-[11px] font-bold text-muted-foreground">事件<RequiredMark /></label>
             <select
               value={form.event_key}
               onChange={(event) => setForm((prev) => ({ ...prev, event_key: event.target.value }))}
@@ -515,7 +516,7 @@ export function NotificationRulesPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] font-bold text-muted-foreground">收件角色 *</label>
+            <label className="mb-1 block text-[11px] font-bold text-muted-foreground">收件角色<RequiredMark /></label>
             <div className="flex flex-wrap gap-1.5">
               {NOTIFICATION_ROLE_OPTIONS.map((role) => {
                 const checked = form.recipient_roles.includes(role.value);

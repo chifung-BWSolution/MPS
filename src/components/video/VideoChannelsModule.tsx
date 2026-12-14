@@ -3,6 +3,7 @@ import { Plus, ArrowLeft, Eye, Link2, X, Play } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { MutedFieldBadge } from '@/components/ui/nullable-badge';
 import { websiteProfiles } from '@/data/websiteData';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 const importanceConfig: Record<string, { label: string; color: string; bg: string }> = {
   A1: { label: 'A1 最重要', color: 'text-red-700', bg: 'bg-red-100' },
@@ -67,7 +68,7 @@ function ChannelDetail({ channel, onBack }: { channel: any; onBack: () => void }
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="text-[12px] font-medium text-muted-foreground block mb-1">影片標題 *</label>
+                <label className="text-[12px] font-medium text-muted-foreground block mb-1">影片標題<RequiredMark /></label>
                 <input className="w-full px-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white" placeholder="輸入影片標題" />
               </div>
               <div>

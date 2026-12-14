@@ -25,6 +25,7 @@ import {
 import { CrudModal, CrudModalFooter } from '@/components/ui/crud-modal';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect, type SearchableSelectOption } from '@/components/ui/searchable-select';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 export type BulkSettleKind = 'income' | 'expense';
 
@@ -39,9 +40,9 @@ const COPY = {
   income: {
     title: '批量完成收款',
     confirm: '確認完成收款',
-    methodLabel: '收款方式 Payment method *',
+    methodLabel: '收款方式 Payment method',
     methodAria: '收款方式',
-    statusLabel: '收款狀態 Payment status *',
+    statusLabel: '收款狀態 Payment status',
     statusAria: '收款狀態',
     recordLabel: '收款紀錄 Payment record',
     recordAria: '收款紀錄檔案',
@@ -58,9 +59,9 @@ const COPY = {
   expense: {
     title: '批量完成付款',
     confirm: '確認完成付款',
-    methodLabel: '付款方式 Payment method *',
+    methodLabel: '付款方式 Payment method',
     methodAria: '付款方式',
-    statusLabel: '付款狀態 Payment status *',
+    statusLabel: '付款狀態 Payment status',
     statusAria: '付款狀態',
     recordLabel: '付款紀錄 Payment record',
     recordAria: '付款紀錄檔案',
@@ -232,7 +233,7 @@ export function BulkSettlePaymentDialog({
         </div>
 
         <div>
-          <span className="text-[12px] text-muted-foreground block mb-1.5">{copy.methodLabel}</span>
+          <span className="text-[12px] text-muted-foreground block mb-1.5">{copy.methodLabel}<RequiredMark /></span>
           {kind === 'income' ? (
             <PillOptions
               value={paymentMethod}
@@ -257,7 +258,7 @@ export function BulkSettlePaymentDialog({
 
         {kind === 'expense' && isCreditCardPaymentMethod(paymentMethod) && (
           <div>
-            <span className="text-[12px] text-muted-foreground block mb-1">信用卡 Credit card *</span>
+            <span className="text-[12px] text-muted-foreground block mb-1">信用卡 Credit card<RequiredMark /></span>
             <SearchableSelect
               value={creditCardId}
               onValueChange={setCreditCardId}
@@ -270,7 +271,7 @@ export function BulkSettlePaymentDialog({
         )}
 
         <div>
-          <span className="text-[12px] text-muted-foreground block mb-1.5">{copy.statusLabel}</span>
+          <span className="text-[12px] text-muted-foreground block mb-1.5">{copy.statusLabel}<RequiredMark /></span>
           {kind === 'income' ? (
             <PillOptions
               value={paymentStatus}
