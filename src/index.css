@@ -1146,18 +1146,6 @@
 .m-tool-status.new { color: #3f5d1d; background: #dcf5a3; }
 .m-tool-status.ai { color: #1d4ed8; background: #e4edff; }
 .m-tool-status.demo { color: #9d3d5c; background: #fde5ec; }
-/* 已下架：整張卡灰掉，只留藥丸與「保留紀錄」提示，不進任何計數。 */
-.m-tool-status.retired { color: #6b7c8b; background: #e3e9ee; }
-.m-tool--retired {
-  background: #f6f8fa;
-  box-shadow: none;
-  filter: grayscale(1);
-  opacity: 0.72;
-  cursor: default;
-}
-.m-tool--retired::after { display: none; }
-.m-tool--retired h3 { color: #5d6e7d; }
-.m-tool-note { font-size: 10px; font-weight: 600; color: #93a3b1; letter-spacing: 0.02em; }
 .m-tool-flags { display: flex; align-items: center; gap: 4px; flex: none; }
 /* 設置總覽：狀態徽章描述的是管理範疇（同步、規則、驗證…），不是工具上架狀態。 */
 .m-tool-status.setting { color: var(--m-teal-700); background: var(--m-teal-soft); }

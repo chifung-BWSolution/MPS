@@ -26,7 +26,6 @@ import { TOOLS_CENTER_FAVORITES_EVENT, readFavoriteToolIds, toggleFavoriteTool }
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import type { ToolsCenterLifecycleStatus } from './toolsCenterCatalogMeta';
 import {
-  countActiveTools,
   findCategoryView,
   summarizeCatalog,
   useToolsCenterCatalog,
@@ -93,17 +92,7 @@ const PRESET_COPY: Record<ToolsCenterPreset, { title: string; description: strin
   },
 };
 
-/** 已下架卡片固定顯示這顆藥丸，不再顯示原生命週期。 */
-const RETIRED_STATUS_LABEL = '已下架';
-
-function ModernStatusBadge({
-  status,
-  retired = false,
-}: {
-  status: ToolsCenterLifecycleStatus;
-  retired?: boolean;
-}) {
-  if (retired) return <span className="m-tool-status retired">{RETIRED_STATUS_LABEL}</span>;
+function ModernStatusBadge({ status }: { status: ToolsCenterLifecycleStatus }) {
   return <span className={`m-tool-status ${status}`}>{MODERN_STATUS_LABELS[status]}</span>;
 }
 
@@ -137,56 +126,6 @@ function ModernToolCard({ tool, favorite }: { tool: CatalogTool; favorite: boole
   const meta = tool.meta;
   const Icon = meta.icon;
   const accent = MODERN_TOOL_ACCENT[tool.id] ?? FALLBACK_ACCENT;
-  const retired = Boolean(tool.retired);
-
-  const body = (
-    <>
-      <div className="m-tool-top">
-        <span
-          className="m-tool-icon"
-          style={{ background: `linear-gradient(145deg, ${accent.from}, ${accent.to})` }}
-        >
-          <Icon size={21} strokeWidth={1.9} aria-hidden="true" />
-        </span>
-        <span className="m-tool-flags">
-          {meta.ai && !retired && <span className="m-tool-status ai">AI</span>}
-          <ModernStatusBadge status={meta.status} retired={retired} />
-        </span>
-      </div>
-      <h3>{tool.label}</h3>
-      <div className="m-tool-sub">{meta.subtitle}</div>
-      <p>{meta.description}</p>
-      <div className="m-tool-foot">
-        {retired ? (
-          <span className="m-tool-note">已下架 · 只保留紀錄</span>
-        ) : (
-          <>
-            <span>{meta.updatedLabel}</span>
-            <span className="flex items-center gap-1.5">
-              <FavoriteToggle toolId={tool.id} active={favorite} />
-              <span className="m-tool-go" aria-hidden="true">
-                <ArrowRight size={13} />
-              </span>
-            </span>
-          </>
-        )}
-      </div>
-    </>
-  );
-
-  // 已下架的卡片不再包在連結裡：看得見、點不開。
-  if (retired) {
-    return (
-      <div
-        className="m-card m-tool m-tool--retired"
-        role="group"
-        aria-disabled="true"
-        aria-label={`${tool.label}（已下架）`}
-      >
-        {body}
-      </div>
-    );
-  }
 
   return (
     <AppLink
@@ -201,7 +140,30 @@ function ModernToolCard({ tool, favorite }: { tool: CatalogTool; favorite: boole
         } as CSSProperties
       }
     >
-      {body}
+      <div className="m-tool-top">
+        <span
+          className="m-tool-icon"
+          style={{ background: `linear-gradient(145deg, ${accent.from}, ${accent.to})` }}
+        >
+          <Icon size={21} strokeWidth={1.9} aria-hidden="true" />
+        </span>
+        <span className="m-tool-flags">
+          {meta.ai && <span className="m-tool-status ai">AI</span>}
+          <ModernStatusBadge status={meta.status} />
+        </span>
+      </div>
+      <h3>{tool.label}</h3>
+      <div className="m-tool-sub">{meta.subtitle}</div>
+      <p>{meta.description}</p>
+      <div className="m-tool-foot">
+        <span>{meta.updatedLabel}</span>
+        <span className="flex items-center gap-1.5">
+          <FavoriteToggle toolId={tool.id} active={favorite} />
+          <span className="m-tool-go" aria-hidden="true">
+            <ArrowRight size={13} />
+          </span>
+        </span>
+      </div>
     </AppLink>
   );
 }
@@ -209,14 +171,13 @@ function ModernToolCard({ tool, favorite }: { tool: CatalogTool; favorite: boole
 function ClassicToolCard({ tool }: { tool: CatalogTool }) {
   const meta = tool.meta;
   const Icon = meta.icon;
-  const retired = Boolean(tool.retired);
-
-  const cardClass = retired
-    ? 'group flex min-h-[204px] flex-col rounded-lg border border-[rgba(13,26,45,0.08)] bg-[#f6f8fa] px-[18px] pb-0 pt-[18px] text-inherit no-underline opacity-70 grayscale'
-    : 'group flex min-h-[204px] flex-col rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-[18px] pb-0 pt-[18px] text-inherit no-underline shadow-card transition-[box-shadow,border-color] duration-200 hover:border-teal-200 hover:shadow-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/40 focus-visible:ring-offset-2';
-
-  const body = (
-    <>
+  return (
+    <AppLink
+      module="tools-center"
+      subModule={tool.id}
+      aria-label={`開啟 ${tool.label}`}
+      className="group flex min-h-[204px] flex-col rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-[18px] pb-0 pt-[18px] text-inherit no-underline shadow-card transition-[box-shadow,border-color] duration-200 hover:border-teal-200 hover:shadow-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/40 focus-visible:ring-offset-2"
+    >
       <div className="flex min-w-0 items-start gap-3">
         <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-md ${meta.iconClass}`}>
           <Icon size={19} strokeWidth={1.8} />
@@ -228,13 +189,13 @@ function ClassicToolCard({ tool }: { tool: CatalogTool }) {
           <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{meta.subtitle}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {meta.ai && !retired && (
+          {meta.ai && (
             <span className="inline-flex h-[19px] shrink-0 items-center gap-1 rounded border border-blue-200 bg-blue-50 px-1.5 text-[9.5px] font-medium leading-none text-blue-700">
               AI
             </span>
           )}
           <span className="inline-flex h-[19px] shrink-0 items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1.5 text-[9.5px] font-medium leading-none text-slate-500">
-            {retired ? RETIRED_STATUS_LABEL : MODERN_STATUS_LABELS[meta.status]}
+            {MODERN_STATUS_LABELS[meta.status]}
           </span>
         </div>
       </div>
@@ -249,24 +210,10 @@ function ClassicToolCard({ tool }: { tool: CatalogTool }) {
           {meta.updatedLabel}
         </span>
         <span className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-700">
-          {retired ? '已下架' : '開啟工具'}
-          {!retired && <ArrowRight size={11} />}
+          開啟工具
+          <ArrowRight size={11} />
         </span>
       </div>
-    </>
-  );
-
-  if (retired) {
-    return (
-      <div className={cardClass} role="group" aria-disabled="true" aria-label={`${tool.label}（已下架）`}>
-        {body}
-      </div>
-    );
-  }
-
-  return (
-    <AppLink module="tools-center" subModule={tool.id} aria-label={`開啟 ${tool.label}`} className={cardClass}>
-      {body}
     </AppLink>
   );
 }
@@ -334,15 +281,11 @@ export function ToolsCenterCatalog({
     : undefined;
 
   // 範圍：側欄 preset 優先，其次分類頁，最後全部。
-  // 已下架的卡片只在「全部工具」與它所屬的分類牆留底；三個探索視角一律不收。
   const scopedCategories = useMemo<CatalogCategory[]>(() => {
     const keep = (tool: CatalogTool) => {
-      if (preset) {
-        if (tool.retired) return false;
-        if (preset === 'ai') return tool.meta.ai;
-        if (preset === 'new') return tool.meta.status === 'new';
-        return favoriteIds.includes(tool.id);
-      }
+      if (preset === 'ai') return tool.meta.ai;
+      if (preset === 'new') return tool.meta.status === 'new';
+      if (preset === 'favorites') return favoriteIds.includes(tool.id);
       return true;
     };
     const scoped = catalog.map((item) => ({
@@ -378,7 +321,7 @@ export function ToolsCenterCatalog({
     ...TOOLS_CENTER_CATEGORIES.map((category) => ({
       id: category.id,
       label: category.label,
-      count: countActiveTools(findCategoryView(catalog, category.id)),
+      count: findCategoryView(catalog, category.id)?.tools.length ?? 0,
       icon: CATEGORY_PILL_ICON[category.id],
       tone: CATEGORY_PILL_TONE[category.id],
     })),
@@ -436,7 +379,7 @@ export function ToolsCenterCatalog({
           {filteredCategories.length > 0 ? (
             filteredCategories.map(({ category, tools }) => (
               <section key={category.id}>
-                <ClassicSectionHeader category={category} count={countActiveTools({ category, tools })} />
+                <ClassicSectionHeader category={category} count={tools.length} />
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {tools.map((tool) => (
                     <ClassicToolCard key={tool.id} tool={tool} />
@@ -517,7 +460,7 @@ export function ToolsCenterCatalog({
             key={category.id}
             index={String(TOOLS_CENTER_CATEGORIES.findIndex((item) => item.id === category.id) + 1).padStart(2, '0')}
             title={category.label}
-            count={`${countActiveTools({ category, tools })} 個工具`}
+            count={`${tools.length} 個工具`}
             description={category.description}
             dotClassName={category.dotClass}
             action={

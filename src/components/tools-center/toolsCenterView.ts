@@ -18,11 +18,6 @@ export interface CatalogTool {
   id: string;
   label: string;
   meta: ToolsCenterToolMeta;
-  /**
-   * 已下架：卡片仍留在目錄牆上（灰化、不可點開）作為紀錄，
-   * 但不計入任何數量徽章，也不進「最近使用」。
-   */
-  retired?: boolean;
 }
 
 export interface CatalogCategory {
@@ -52,13 +47,12 @@ export function buildToolsCenterCatalog(
     const tools = TOOLS_CENTER_TOOL_IDS_BY_CATEGORY[category.id]
       .map((toolId): CatalogTool | null => {
         const subMenu = subMenuById.get(toolId);
-        if (!subMenu) return null;
+        if (!subMenu || subMenu.retired) return null;
         if (subMenu.adminOnly && !canSeeAdmin) return null;
         return {
           id: toolId,
           label: subMenu.label,
           meta: getToolMeta(toolId),
-          retired: subMenu.retired ? true : undefined,
         };
       })
       .filter((tool): tool is CatalogTool => Boolean(tool));
@@ -72,8 +66,6 @@ export function summarizeCatalog(catalog: readonly CatalogCategory[]): CatalogSu
   let aiCount = 0;
   for (const { tools } of catalog) {
     for (const tool of tools) {
-      // 已下架卡片只留在目錄牆，不進任何計數與快捷入口。
-      if (tool.retired) continue;
       byId.set(tool.id, tool);
       if (tool.meta.status === 'new') newCount += 1;
       if (tool.meta.ai) aiCount += 1;
@@ -83,15 +75,9 @@ export function summarizeCatalog(catalog: readonly CatalogCategory[]): CatalogSu
     total: byId.size,
     newCount,
     aiCount,
-    categoryCount: catalog.filter((item) => item.tools.some((tool) => !tool.retired)).length,
+    categoryCount: catalog.filter((item) => item.tools.length > 0).length,
     byId,
   };
-}
-
-/** 可計數的工具（排除已下架）；分類標題與藥丸的數字都走這裡。 */
-export function countActiveTools(category: CatalogCategory | undefined): number {
-  if (!category) return 0;
-  return category.tools.filter((tool) => !tool.retired).length;
 }
 
 export function findCategoryView(
