@@ -1808,6 +1808,14 @@ export function PitchingDetail({
           >
             <Pencil size={14} /> 編輯
           </button>
+          <button
+            type="button"
+            onClick={() => setAiPanelOpen(true)}
+            title="輸入客戶需求，AI 解析後直接填入下面的表單欄位"
+            className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-indigo-700 hover:bg-indigo-50 transition-colors active:scale-[0.97]"
+          >
+            <Sparkles size={14} /> AI 助手
+          </button>
           <AppLink
             module="tools-center"
             subModule="quote-esign"
@@ -1817,14 +1825,6 @@ export function PitchingDetail({
           >
             <FileSignature size={14} /> 報價簽署
           </AppLink>
-          <button
-            type="button"
-            onClick={() => setAiPanelOpen(true)}
-            title="貼上客戶對話或需求，AI 解析成 Pitching 欄位與報價項目"
-            className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-indigo-700 hover:bg-indigo-50 transition-colors active:scale-[0.97]"
-          >
-            <Sparkles size={14} /> AI 助手
-          </button>
           <button
             type="button"
             onClick={() => {
@@ -1884,43 +1884,12 @@ export function PitchingDetail({
               ))}
             </div>
           ) : null}
-          {quoteSummary.count > 0 ? (
-            <PitchingInfoMetricsRow
-              projectId={record.id}
-              status={draft.status}
-              estimatedIncome={record.estimatedIncome}
-              estimatedExpenses={record.estimatedExpenses}
-            />
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed border-teal-200 bg-teal-50/60 px-5 py-4">
-              <div className="min-w-0">
-                <p className="text-[13.5px] font-medium text-[#0d1a2d]">尚未建立報價</p>
-                <p className="mt-0.5 text-[12px] text-muted-foreground">
-                  財務卡片會在建立報價後自動展開；先用提案項目開一張草稿，或直接手動開報價單。
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuoteDrawerAutoCreate(true);
-                    setQuoteDrawerOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-teal-600 px-3 py-2 text-[12.5px] font-medium text-white transition-colors hover:bg-teal-700"
-                >
-                  <Sparkles size={13} /> 用 AI 生成報價草稿
-                </button>
-                <AppLink
-                  module="tools-center"
-                  subModule={newQuoteKind === 'event' ? 'quote-event' : 'quote-web'}
-                  query={`pitching=${encodeURIComponent(record.id)}`}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-3 py-2 text-[12.5px] font-medium text-[#0d1a2d] no-underline transition-colors hover:border-teal-300 hover:text-teal-700"
-                >
-                  <FileText size={13} /> 手動開報價單
-                </AppLink>
-              </div>
-            </div>
-          )}
+          <PitchingInfoMetricsRow
+            projectId={record.id}
+            status={draft.status}
+            estimatedIncome={record.estimatedIncome}
+            estimatedExpenses={record.estimatedExpenses}
+          />
           <PitchingQuoteSummaryCard
             data={quoteSummary}
             loading={quoteSummaryState.loading}

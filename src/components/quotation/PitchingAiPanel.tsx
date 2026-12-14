@@ -1,15 +1,16 @@
-import { useMemo, useState } from 'react';
-import { AlertTriangle, Check, FileText, Loader2, Sparkles, Upload, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Loader2, Sparkles, Upload } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { invokeContentFunction } from '@/lib/contentApi';
+import { fetchPriceHintsForProjectType } from '@/lib/pitchingPriceHintsApi';
 import {
   PITCHING_AI_FIELD_KEYS,
   normalizePitchingAiFill,
   pitchingAiFieldLabel,
-  type AiConfidence,
   type PitchingAiFillResult,
 } from '@/lib/pitchingAiFill';
-import { fetchPriceHintsForProjectType } from '@/lib/pitchingPriceHintsApi';
+import { QuoteSlideOver } from './QuoteSlideOver';
 import type { PitchingRecord } from '@/data/pitchingData';
 
 /** 能寫回 quotation_client_project 的欄位；客戶聯絡資訊在客戶檔案，不在此列。 */
@@ -26,18 +27,6 @@ const WRITABLE_FIELDS = new Set([
   'estimated_pax',
   'description',
 ]);
-
-const CONFIDENCE_STYLE: Record<AiConfidence, string> = {
-  high: 'border-teal-200 bg-teal-50 text-teal-700',
-  medium: 'border-amber-200 bg-amber-50 text-amber-700',
-  low: 'border-slate-200 bg-slate-50 text-slate-600',
-};
-
-const CONFIDENCE_LABEL: Record<AiConfidence, string> = {
-  high: '高信心',
-  medium: '中信心',
-  low: '低信心',
-};
 
 export type PitchingAiApplyPayload = {
   result: PitchingAiFillResult;
@@ -64,19 +53,15 @@ interface Props {
 }
 
 /**
- * Pitching Smart Fill 側邊欄。
+ * AI 填表抽屜。
  *
- * 貼上客戶對話 / Email / Brief → 解析成 Pitching 欄位與報價項目 →
- * 逐項勾選後寫回 Pitching。客戶聯絡資訊只顯示不寫入（那屬於客戶檔案）。
+ * 輸入客戶需求 → AI 解析 → 直接寫回當前頁面的表單欄位（不逐項勾選）。
+ * 填進去的欄位在頁面上以淡藍底標示為 AI 建議，PM 可直接行內修改。
  */
 export function PitchingAiPanel({ open, onClose, pitching, projectTypes, onApply }: Props) {
   const [brief, setBrief] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [applying, setApplying] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<PitchingAiFillResult | null>(null);
-  const [selectedFields, setSelectedFields] = useState<Record<string, boolean>>({});
-  const [selectedItems, setSelectedItems] = useState<Record<number, boolean>>({});
   const [overwriteUserEdited, setOverwriteUserEdited] = useState(false);
 
   const lockedFields = useMemo(
@@ -84,48 +69,19 @@ export function PitchingAiPanel({ open, onClose, pitching, projectTypes, onApply
     [pitching.userEditedFields],
   );
 
-  const fieldEntries = useMemo(() => {
-    if (!result) return [];
-    return PITCHING_AI_FIELD_KEYS.filter((key) => result.pitching_fields[key]).map((key) => ({
-      key,
-      ...result.pitching_fields[key],
-      writable: WRITABLE_FIELDS.has(key),
-      locked: lockedFields.has(key),
-    }));
-  }, [result, lockedFields]);
+  useEffect(() => {
+    if (!open) return;
+    setError('');
+    setBusy(false);
+  }, [open]);
 
-  const toggleField = (key: string) =>
-    setSelectedFields((prev) => ({ ...prev, [key]: !prev[key] }));
-  const toggleItem = (index: number) =>
-    setSelectedItems((prev) => ({ ...prev, [index]: !prev[index] }));
-
-  const selectAll = () => {
-    if (!result) return;
-    const fields: Record<string, boolean> = {};
-    for (const key of PITCHING_AI_FIELD_KEYS) {
-      if (
-        result.pitching_fields[key] &&
-        WRITABLE_FIELDS.has(key) &&
-        (!lockedFields.has(key) || overwriteUserEdited)
-      ) {
-        fields[key] = true;
-      }
-    }
-    const items: Record<number, boolean> = {};
-    result.quotation_draft.line_items.forEach((_, index) => {
-      items[index] = true;
-    });
-    setSelectedFields(fields);
-    setSelectedItems(items);
-  };
-
-  const analyze = async () => {
+  const fill = async () => {
     const text = brief.trim();
     if (!text) {
-      setError('請先貼上客戶對話或需求內容');
+      setError('請先貼上客戶需求或對話內容');
       return;
     }
-    setLoading(true);
+    setBusy(true);
     setError('');
     try {
       const hints = await fetchPriceHintsForProjectType(pitching.projectTypeId ?? '');
@@ -149,46 +105,19 @@ export function PitchingAiPanel({ open, onClose, pitching, projectTypes, onApply
         },
         priceHints: hints,
       });
+
       const normalized = normalizePitchingAiFill(response);
-      setResult(normalized);
 
-      // 預設勾選：可寫回、有值、且不是人工已改過的欄位；項目全部勾選。
-      const fields: Record<string, boolean> = {};
+      const fields: Record<string, string> = {};
       for (const key of PITCHING_AI_FIELD_KEYS) {
-        if (normalized.pitching_fields[key] && WRITABLE_FIELDS.has(key) && !lockedFields.has(key)) {
-          fields[key] = true;
-        }
+        const field = normalized.pitching_fields[key];
+        if (!field) continue;
+        if (!WRITABLE_FIELDS.has(key)) continue;
+        if (lockedFields.has(key) && !overwriteUserEdited) continue;
+        fields[key] = field.value;
       }
-      const items: Record<number, boolean> = {};
-      normalized.quotation_draft.line_items.forEach((_, index) => {
-        items[index] = true;
-      });
-      setSelectedFields(fields);
-      setSelectedItems(items);
 
-      const empty =
-        Object.keys(normalized.pitching_fields).length === 0 &&
-        normalized.quotation_draft.line_items.length === 0;
-      if (empty) setError('AI 未能從這段內容擷取欄位，換一段描述或補上客戶名稱與日期再試');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '解析失敗，請再試一次');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const apply = async () => {
-    if (!result) return;
-    const fields: Record<string, string> = {};
-    for (const entry of fieldEntries) {
-      if (entry.writable && selectedFields[entry.key]) {
-        fields[entry.key] = result.pitching_fields[entry.key].value;
-      }
-    }
-    const items = result.quotation_draft.line_items
-      .map((item, index) => ({ item, index }))
-      .filter(({ index }) => selectedItems[index])
-      .map(({ item }) => ({
+      const items = normalized.quotation_draft.line_items.map((item) => ({
         name: item.name,
         description: item.description,
         quantity: item.quantity,
@@ -197,23 +126,23 @@ export function PitchingAiPanel({ open, onClose, pitching, projectTypes, onApply
         source: 'ai_assistant' as const,
       }));
 
-    if (!Object.keys(fields).length && !items.length) {
-      setError('沒有勾選任何欄位或項目');
-      return;
-    }
+      if (!Object.keys(fields).length && !items.length) {
+        setError('AI 未能從這段內容擷取欄位或項目，換一段描述再試');
+        return;
+      }
 
-    setApplying(true);
-    setError('');
-    try {
-      await onApply({ result, fields, items, overwriteUserEdited });
-      setResult(null);
-      setSelectedFields({});
-      setSelectedItems({});
+      await onApply({ result: normalized, fields, items, overwriteUserEdited });
+
+      if (normalized.validation_warnings.length) {
+        toast.warning(normalized.validation_warnings[0].message);
+      }
+
+      setBrief('');
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '套用失敗，請再試一次');
+      setError(err instanceof Error ? err.message : 'AI 填入失敗，請再試一次');
     } finally {
-      setApplying(false);
+      setBusy(false);
     }
   };
 
@@ -233,38 +162,23 @@ export function PitchingAiPanel({ open, onClose, pitching, projectTypes, onApply
     setError('');
   };
 
-  if (!open) return null;
-
   return (
-    <aside
-      role="dialog"
-      aria-modal="false"
-      aria-label="AI 提案助手"
-      className="fixed right-0 top-0 bottom-0 z-[62] flex w-[min(460px,92vw)] flex-col border-l border-[rgba(13,26,45,0.1)] bg-white shadow-2xl"
+    <QuoteSlideOver
+      open={open}
+      size="narrow"
+      title="AI 填入表單"
+      subtitle="貼上客戶需求，解析後直接寫入這一頁的欄位"
+      onClose={onClose}
     >
-      <div className="flex shrink-0 items-center justify-between border-b px-4 py-3">
-        <span className="flex items-center gap-2 text-[14px] font-semibold">
-          <Sparkles size={15} className="text-teal-600" /> AI 提案助手
-        </span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-          aria-label="關閉"
-        >
-          <X size={16} />
-        </button>
-      </div>
-
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+      <div className="space-y-4">
         <div className="space-y-2">
           <label className="text-[12px] font-medium text-muted-foreground">
-            貼上客戶對話、Email 或需求
+            客戶需求 / 對話 / Email
           </label>
           <textarea
             value={brief}
             onChange={(event) => setBrief(event.target.value)}
-            rows={8}
+            rows={12}
             placeholder="例：Wong 小姐話 12 月 13 日晚宴要 200 份禮品盒，要燙金 Logo，下午 2 點前送到君悅酒店後台…"
             className="w-full resize-none rounded-md border border-border px-3 py-2 text-[13px] leading-relaxed focus:outline-none focus:ring-1 focus:ring-teal-500"
           />
@@ -282,164 +196,44 @@ export function PitchingAiPanel({ open, onClose, pitching, projectTypes, onApply
           </div>
         </div>
 
+        {lockedFields.size > 0 ? (
+          <label className="flex items-start gap-1.5 text-[11.5px] text-muted-foreground">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={overwriteUserEdited}
+              onChange={(event) => setOverwriteUserEdited(event.target.checked)}
+            />
+            <span>
+              覆寫人工已改的欄位（共 {lockedFields.size} 個）
+              <br />
+              預設保留你手動改過的欄位：{[...lockedFields].map(pitchingAiFieldLabel).join('、')}
+            </span>
+          </label>
+        ) : null}
+
         <Button
           className="w-full bg-teal-600 text-white hover:bg-teal-700"
-          disabled={loading || !brief.trim()}
-          onClick={() => void analyze()}
+          disabled={busy || !brief.trim()}
+          onClick={() => void fill()}
         >
-          {loading ? (
+          {busy ? (
             <>
-              <Loader2 size={14} className="mr-2 animate-spin" /> 解析中…
+              <Loader2 size={14} className="mr-2 animate-spin" /> 解析並填入…
             </>
           ) : (
             <>
-              <FileText size={14} className="mr-2" /> 解析並填表
+              <Sparkles size={14} className="mr-2" /> AI 填入表單
             </>
           )}
         </Button>
 
         {error ? <p className="text-[12px] text-rose-600">{error}</p> : null}
 
-        {result ? (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[12px] font-medium text-foreground">
-                解析結果（{fieldEntries.filter((f) => f.writable).length} 個可寫回欄位 ·{' '}
-                {result.quotation_draft.line_items.length} 個項目）
-              </span>
-              <button
-                type="button"
-                onClick={selectAll}
-                className="text-[11.5px] font-medium text-teal-700 hover:text-teal-800"
-              >
-                全選
-              </button>
-            </div>
-
-            {lockedFields.size > 0 ? (
-              <label className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={overwriteUserEdited}
-                  onChange={(event) => setOverwriteUserEdited(event.target.checked)}
-                />
-                覆寫人工已改的欄位（共 {lockedFields.size} 個，預設跳過）
-              </label>
-            ) : null}
-
-            {fieldEntries.length ? (
-              <div className="space-y-2">
-                {fieldEntries.map((entry) => (
-                  <label
-                    key={entry.key}
-                    className={`flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-2 text-[12.5px] ${
-                      entry.writable ? 'border-[rgba(13,26,45,0.1)] bg-blue-50/40' : 'border-dashed border-slate-200 bg-slate-50/60'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      className="mt-0.5"
-                      checked={entry.writable ? Boolean(selectedFields[entry.key]) : false}
-                      disabled={!entry.writable || (entry.locked && !overwriteUserEdited)}
-                      onChange={() => toggleField(entry.key)}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-medium text-foreground">
-                          {pitchingAiFieldLabel(entry.key)}
-                        </span>
-                        <span
-                          className={`rounded border px-1 text-[10px] ${CONFIDENCE_STYLE[entry.confidence]}`}
-                        >
-                          {CONFIDENCE_LABEL[entry.confidence]}
-                        </span>
-                        {entry.locked ? (
-                          <span className="rounded border border-slate-300 bg-white px-1 text-[10px] text-slate-600">
-                            人工已改
-                          </span>
-                        ) : null}
-                        {!entry.writable ? (
-                          <span className="text-[10.5px] text-slate-500">需在客戶檔案更新</span>
-                        ) : null}
-                      </span>
-                      <span className="mt-0.5 block whitespace-pre-line break-words text-muted-foreground">
-                        {entry.value}
-                      </span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-            ) : null}
-
-            {result.quotation_draft.line_items.length ? (
-              <div className="space-y-2">
-                <p className="text-[12px] font-medium text-foreground">報價項目</p>
-                {result.quotation_draft.line_items.map((item, index) => (
-                  <label
-                    key={`${item.name}-${index}`}
-                    className={`flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-2 text-[12.5px] ${
-                      item.status === 'needs_confirmation'
-                        ? 'border-dashed border-amber-300 bg-amber-50/40'
-                        : 'border-[rgba(13,26,45,0.1)] bg-blue-50/40'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      className="mt-0.5"
-                      checked={Boolean(selectedItems[index])}
-                      onChange={() => toggleItem(index)}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-medium text-foreground">{item.name}</span>
-                        {item.status === 'needs_confirmation' ? (
-                          <span className="rounded border border-amber-200 bg-amber-50 px-1 text-[10px] text-amber-700">
-                            待確認
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="mt-0.5 block text-muted-foreground">
-                        {item.quantity}
-                        {item.unit ? ` ${item.unit}` : ''} × HK$ {item.unit_price}
-                        {item.est_unit_cost > 0 ? ` · 成本 HK$ ${item.est_unit_cost}` : ''}
-                      </span>
-                    </span>
-                  </label>
-                ))}
-                <p className="text-[11.5px] text-muted-foreground">
-                  預計收入 HK$ {result.quotation_draft.estimated_summary.est_income.toLocaleString()} · 預計
-                  GP HK$ {result.quotation_draft.estimated_summary.est_gp.toLocaleString()}
-                </p>
-              </div>
-            ) : null}
-
-            {result.validation_warnings.length ? (
-              <div className="space-y-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2">
-                {result.validation_warnings.map((warning, index) => (
-                  <p key={index} className="flex items-start gap-1.5 text-[11.5px] text-amber-800">
-                    <AlertTriangle size={12} className="mt-0.5 shrink-0" />
-                    {warning.message}
-                  </p>
-                ))}
-              </div>
-            ) : null}
-
-            <div className="flex gap-2">
-              <Button
-                className="flex-1 bg-teal-600 text-white hover:bg-teal-700"
-                disabled={applying}
-                onClick={() => void apply()}
-              >
-                {applying ? <Loader2 size={14} className="mr-2 animate-spin" /> : <Check size={14} className="mr-2" />}
-                套用已勾選
-              </Button>
-              <Button variant="outline" onClick={() => setResult(null)} disabled={applying}>
-                取消
-              </Button>
-            </div>
-          </div>
-        ) : null}
+        <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+          填入後欄位會以淡藍底標示為 AI 建議，可直接在頁面上點擊修改；頂部 Toast 可一鍵復原。
+        </p>
       </div>
-    </aside>
+    </QuoteSlideOver>
   );
 }

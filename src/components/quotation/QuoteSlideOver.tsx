@@ -12,6 +12,7 @@ export function QuoteSlideOver({
   title,
   subtitle,
   expandHref,
+  size = 'wide',
   onClose,
   children,
 }: {
@@ -20,9 +21,12 @@ export function QuoteSlideOver({
   subtitle?: string;
   /** 全螢幕展開目標（完整報價頁 hash）。 */
   expandHref?: string;
+  /** wide：報價編輯器；narrow：AI 填表等窄面板。 */
+  size?: 'wide' | 'narrow';
   onClose: () => void;
   children: ReactNode;
 }) {
+  const widthClass = size === 'narrow' ? 'w-[min(480px,94vw)]' : 'w-[min(1100px,max(520px,55vw))]';
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -46,7 +50,7 @@ export function QuoteSlideOver({
         aria-modal="true"
         aria-label={title}
         aria-hidden={!open}
-        className={`fixed right-0 top-0 bottom-0 z-[61] flex w-[min(1100px,max(520px,55vw))] flex-col border-l border-[rgba(13,26,45,0.1)] bg-[#f7f7f5] shadow-2xl transition-transform duration-300 ${
+        className={`fixed right-0 top-0 bottom-0 z-[61] flex ${widthClass} flex-col border-l border-[rgba(13,26,45,0.1)] bg-[#f7f7f5] shadow-2xl transition-transform duration-300 ${
           open ? 'translate-x-0' : 'translate-x-full'
         }`}
       >
