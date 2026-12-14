@@ -1,11 +1,11 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
-  applyInquiryEmailTokens,
   buildInquiryAutoresponderEmail,
   buildInquirySubmissionEmail,
   type InquiryEmailAnswer,
 } from "../../../src/lib/inquiryFormEmail.ts";
+import { formatInquiryAsanaTaskName } from "../_shared/inquiry-asana-task-name.ts";
 import { defaultFromEmail, sendResendEmail } from "../_shared/resend.ts";
 import { inquiryPublicUrl } from "../../../src/lib/siteUrl.ts";
 
@@ -594,16 +594,24 @@ Deno.serve(async (req: Request) => {
         try {
           const { data: rule } = await db
             .from("asana_mail_rules")
-            .select("workspace_gid")
+            .select("workspace_gid, lunch_title_prefix, catering_title_prefix, fcp_title_prefix, consulting_title_prefix")
             .eq("code", "fcc")
             .maybeSingle();
           const workspace = cleanText(rule?.workspace_gid, 32);
           if (!/^\d+$/.test(workspace)) throw new Error("找不到 Asana workspace");
           const tokenAnswers = answers.map((answer) => ({ label: answer.label, value: answer.value }));
-          taskName = applyInquiryEmailTokens(
-            form.asana_task_name_template || "{{form_name}}",
-            { formName: form.name, websiteName, answers: tokenAnswers },
-          ).replace(/[\r\n]+/g, " ").trim() || form.name;
+          taskName = formatInquiryAsanaTaskName({
+            department: form.department,
+            formName: form.name,
+            websiteName,
+            answers: tokenAnswers,
+            fcc: {
+              lunch: rule?.lunch_title_prefix,
+              catering: rule?.catering_title_prefix,
+              fcp: rule?.fcp_title_prefix,
+              consulting: rule?.consulting_title_prefix,
+            },
+          }).replace(/[\r\n]+/g, " ").trim() || form.name;
           const answerNotes = tokenAnswers
             .map((answer) => `${answer.label}: ${(Array.isArray(answer.value) ? answer.value.join("、") : answer.value) || "—"}`)
             .join("\n");
