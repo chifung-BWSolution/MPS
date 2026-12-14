@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { isAbortError } from '@/lib/queryCache';
 import { resolveRelatedProjectHubIds } from '@/lib/resolveProjectHub';
+import { PROJECTS_TABLE } from '@/lib/projectsHub';
 import {
+  COMPANY_BV_RATIO,
   QUOTATION_BV_TABLE,
   parseBvRatio,
+  parseCompanyBvRatio,
+  staffPoolForCompany,
   sumBvRatios,
   wouldExceedStaffBvPool,
   type QuotationBvInput,
@@ -38,6 +43,7 @@ function mapRow(row: DbRow): QuotationBvRecord {
 
 export function useQuotationBv(relatedType: string | undefined, relatedId: string | undefined) {
   const [rows, setRows] = useState<QuotationBvRecord[]>([]);
+  const [companyBvRatio, setCompanyBvRatio] = useState(COMPANY_BV_RATIO);
   const [hubProjectId, setHubProjectId] = useState<string | null>(null);
   const [loading, setLoading] = useState(Boolean(relatedType && relatedId));
   const [error, setError] = useState<string | null>(null);
@@ -45,6 +51,7 @@ export function useQuotationBv(relatedType: string | undefined, relatedId: strin
   const refresh = useCallback(async () => {
     if (!relatedType || !relatedId?.trim()) {
       setRows([]);
+      setCompanyBvRatio(COMPANY_BV_RATIO);
       setHubProjectId(null);
       setLoading(false);
       return;
@@ -52,14 +59,31 @@ export function useQuotationBv(relatedType: string | undefined, relatedId: strin
     setLoading(true);
     const resolved = await resolveRelatedProjectHubIds(relatedType, relatedId);
     if (resolved.error || !resolved.data) {
+      if (isAbortError(resolved.error)) {
+        setLoading(false);
+        return;
+      }
       setError(resolved.error?.message ?? '找不到對應的 projects 紀錄');
       setRows([]);
+      setCompanyBvRatio(COMPANY_BV_RATIO);
       setHubProjectId(null);
       setLoading(false);
       return;
     }
 
     setHubProjectId(resolved.data.writeProjectId);
+    const { data: projectRow, error: projectError } = await supabase
+      .from(PROJECTS_TABLE)
+      .select('company_bv_ratio')
+      .eq('id', resolved.data.writeProjectId)
+      .maybeSingle();
+    if (projectError && !isAbortError(projectError)) {
+      setError(projectError.message);
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+    setCompanyBvRatio(parseCompanyBvRatio(projectRow?.company_bv_ratio ?? COMPANY_BV_RATIO) ?? COMPANY_BV_RATIO);
     const { data, error: err } = await supabase
       .from(QUOTATION_BV_TABLE)
       .select('*, staff:staffs!staff_id ( display_name )')
@@ -67,6 +91,10 @@ export function useQuotationBv(relatedType: string | undefined, relatedId: strin
       .order('created_at', { ascending: true });
 
     if (err) {
+      if (isAbortError(err)) {
+        setLoading(false);
+        return;
+      }
       setError(err.message);
       setRows([]);
     } else {
@@ -145,8 +173,11 @@ export function useQuotationBv(relatedType: string | undefined, relatedId: strin
   }, []);
 
   const saveBulk = useCallback(
-    async (inputs: QuotationBvInput[]) => {
+    async (inputs: QuotationBvInput[], companyRatio: number = companyBvRatio) => {
       if (!hubProjectId) return { error: { message: '缺少項目' } };
+      const nextCompany = parseCompanyBvRatio(companyRatio);
+      if (nextCompany == null) return { error: { message: '公司 BV 比例須為大於 0、小於 100 的數字' } };
+      const staffPool = staffPoolForCompany(nextCompany);
 
       const next: QuotationBvInput[] = [];
       const seen = new Set<string>();
@@ -154,15 +185,21 @@ export function useQuotationBv(relatedType: string | undefined, relatedId: strin
         const staffId = input.staffId.trim();
         if (!staffId) return { error: { message: '請選擇協作者' } };
         if (seen.has(staffId)) return { error: { message: '同一同事不可重複分配' } };
-        const bvRatio = parseBvRatio(input.bvRatio);
-        if (bvRatio == null) return { error: { message: 'BV 比例須為大於 0、不大於協作者上限的數字' } };
+        const bvRatio = parseBvRatio(input.bvRatio, staffPool);
+        if (bvRatio == null) return { error: { message: `BV 比例須為大於 0、不大於 ${staffPool} 的數字` } };
         seen.add(staffId);
         next.push({ staffId, bvRatio });
       }
 
-      if (wouldExceedStaffBvPool(0, sumBvRatios(next.map((row) => row.bvRatio)))) {
-        return { error: { message: '協作者 BV 合計不可超過上限' } };
+      if (wouldExceedStaffBvPool(0, sumBvRatios(next.map((row) => row.bvRatio)), staffPool)) {
+        return { error: { message: `協作者 BV 合計不可超過 ${staffPool}%` } };
       }
+
+      const { error: companyError } = await supabase
+        .from(PROJECTS_TABLE)
+        .update({ company_bv_ratio: nextCompany, updated_at: new Date().toISOString() })
+        .eq('id', hubProjectId);
+      if (companyError) return { error: companyError };
 
       const existingByStaff = new Map(rows.map((row) => [row.staffId, row]));
       const nextStaff = new Set(next.map((row) => row.staffId));
@@ -198,8 +235,8 @@ export function useQuotationBv(relatedType: string | undefined, relatedId: strin
       await refresh();
       return { error: null };
     },
-    [hubProjectId, rows, refresh],
+    [companyBvRatio, hubProjectId, rows, refresh],
   );
 
-  return { rows, hubProjectId, loading, error, refresh, addRow, updateRow, deleteRow, saveBulk };
+  return { rows, companyBvRatio, hubProjectId, loading, error, refresh, addRow, updateRow, deleteRow, saveBulk };
 }
