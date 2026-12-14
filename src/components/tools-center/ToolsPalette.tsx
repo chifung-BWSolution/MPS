@@ -306,10 +306,10 @@ export function ToolsPalette({ open, onClose }: { open: boolean; onClose: () => 
             <button
               type="button"
               onClick={openToolsCenter}
-              className="mt-auto flex h-8 items-center justify-center gap-1.5 rounded-lg border border-[rgba(13,26,45,0.12)] bg-white text-[12px] font-semibold text-[#1e3a53] transition-colors hover:border-[#c9e9e4] hover:bg-[#e7f6f4] hover:text-teal-700"
+              className="mt-auto flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[rgba(13,26,45,0.12)] bg-white px-2 text-[11.5px] font-semibold text-[#1e3a53] transition-colors hover:border-[#c9e9e4] hover:bg-[#e7f6f4] hover:text-teal-700"
             >
-              打開工具中心
-              <ArrowRight size={13} />
+              在完整頁面打開工具中心
+              <ArrowRight size={12} className="shrink-0" />
             </button>
           </div>
         </div>
