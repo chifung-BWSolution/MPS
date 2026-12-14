@@ -1,5 +1,5 @@
 import { Suspense, useState, useMemo, useEffect, useRef, type ReactNode } from 'react';
-import { Search, Plus, FileText, MessageSquare, ArrowLeft, Link2, Save, X, DollarSign, User, Pencil, Clock, FolderOpen, Wallet, Banknote, PieChart, CalendarDays, ShieldCheck, Loader2, FileSignature, Sparkles } from 'lucide-react';
+import { Search, Plus, FileText, MessageSquare, ArrowLeft, Link2, Save, X, DollarSign, User, Pencil, Clock, FolderOpen, Wallet, Banknote, PieChart, CalendarDays, ShieldCheck, Loader2, FileSignature, Sparkles, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { AppLink } from '@/components/AppLink';
@@ -2020,6 +2020,17 @@ export function PitchingDetail({
                   <ReadOnlyField label="剩餘天數">
                     {formatPitchingRemainingDays(remaining)}
                   </ReadOnlyField>
+                  <div className="pt-2">
+                    <AppLink
+                      module="tools-center"
+                      subModule={newQuoteKind === 'event' ? 'quote-event' : 'quote-web'}
+                      query={`pitching=${encodeURIComponent(record.id)}`}
+                      title="在完整報價工具開啟，可看 A4 預覽、匯出與列印"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-2 text-[12.5px] font-medium text-teal-700 no-underline transition-colors hover:border-teal-300 hover:bg-teal-50"
+                    >
+                      <ExternalLink size={13} /> 開完整報價單
+                    </AppLink>
+                  </div>
                 </div>
                 <div className="space-y-4 min-w-0">
                   <ReadOnlyField label="項目類型">
