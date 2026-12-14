@@ -53,12 +53,13 @@ export function buildToolsCenterCatalog(
       .map((toolId): CatalogTool | null => {
         const subMenu = subMenuById.get(toolId);
         if (!subMenu) return null;
+        // 已下架：連灰卡都不留，目錄牆不再出現。
+        if (subMenu.retired) return null;
         if (subMenu.adminOnly && !canSeeAdmin) return null;
         return {
           id: toolId,
           label: subMenu.label,
           meta: getToolMeta(toolId),
-          retired: subMenu.retired ? true : undefined,
         };
       })
       .filter((tool): tool is CatalogTool => Boolean(tool));
