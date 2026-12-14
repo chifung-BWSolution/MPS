@@ -4,7 +4,11 @@ import { AppLink } from '@/components/AppLink';
 import { cn } from '@/lib/utils';
 import { TOOLS_CENTER_RECENT_EVENT, readRecentToolIds } from '@/lib/toolsCenterRecent';
 import { TOOLS_CENTER_FAVORITES_EVENT, readFavoriteToolIds } from '@/lib/toolsCenterFavorites';
-import { toolsCenterCategoryIdForSubModule } from '@/lib/toolsCenterCatalog';
+import {
+  TOOLS_CENTER_CATEGORIES,
+  TOOLS_CENTER_CATEGORY_BY_TOOL,
+  toolsCenterCategoryIdForSubModule,
+} from '@/lib/toolsCenterCatalog';
 import type { CatalogSummary } from '@/components/tools-center/toolsCenterView';
 
 /**
@@ -126,6 +130,37 @@ export function ToolsCenterSidebarNav({
                       {showCount ? (
                         <span className={countClass(entry.active)}>{entry.count}</span>
                       ) : null}
+                    </>
+                  )}
+                </AppLink>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      <div className="pt-2">
+        {!sidebarCollapsed && <div className="side-group">工具分類</div>}
+        <ul className="space-y-0.5">
+          {TOOLS_CENTER_CATEGORIES.map((category) => {
+            const active = activeCategory === category.id;
+            const count = Array.from(summary.byId.values()).filter(
+              (tool) => TOOLS_CENTER_CATEGORY_BY_TOOL[tool.id] === category.id,
+            ).length;
+            return (
+              <li key={category.id}>
+                <AppLink
+                  module="tools-center"
+                  subModule={category.id}
+                  aria-current={active ? 'page' : undefined}
+                  title={sidebarCollapsed ? `${category.label} · ${countLabel(count)}` : undefined}
+                  className={itemClass(active)}
+                >
+                  <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', category.dotClass)} aria-hidden="true" />
+                  {!sidebarCollapsed && (
+                    <>
+                      <span className="min-w-0 flex-1 truncate">{category.label}</span>
+                      <span className={countClass(active)}>{count}</span>
                     </>
                   )}
                 </AppLink>

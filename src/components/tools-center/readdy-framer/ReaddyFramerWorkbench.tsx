@@ -1695,7 +1695,7 @@ export function ReaddyFramerWorkbench() {
   }, [recentJobs, framerProjectUrl]);
 
   return (
-    <div className="-m-6 min-h-[calc(100vh-48px-var(--app-banner-h))] xl:h-[calc(100vh-48px-var(--app-banner-h))] xl:overflow-hidden bg-[#F4F6F9] p-4 sm:p-5 flex flex-col gap-4">
+    <div className="-m-6 min-h-[calc(100vh-var(--app-top-h))] xl:h-[calc(100vh-var(--app-top-h))] xl:overflow-hidden bg-[#F4F6F9] p-4 sm:p-5 flex flex-col gap-4">
       {/* Main Split Grid */}
       <div ref={splitRef} className="flex flex-col xl:flex-row gap-4 flex-1 min-h-0">
         {/* Left Column: Integrated Step 01 Project Import + Step 02 Page Inventory */}

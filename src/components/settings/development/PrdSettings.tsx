@@ -26,7 +26,7 @@ export default function PrdSettings() {
 
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
-      <aside className={panelClass + ' flex flex-col self-start p-3 lg:sticky lg:top-[calc(72px+var(--app-banner-h))] lg:max-h-[calc(100dvh-96px-var(--app-banner-h))]'}>
+      <aside className={panelClass + ' flex flex-col self-start p-3 lg:sticky lg:top-[calc(var(--app-top-h)+24px)] lg:max-h-[calc(100dvh-96px-var(--app-banner-h))]'}>
         <label htmlFor="prd-search" className="text-sm font-medium">搜尋文件</label>
         <Input id="prd-search" value={search} onChange={event => setSearch(event.target.value)} className="mt-1.5 shrink-0" />
         <nav aria-label="PRD 文件" className="mt-3 min-h-0 max-h-[40dvh] space-y-3 overflow-y-auto lg:max-h-none">

@@ -429,7 +429,7 @@ export function GoogleAdsModule() {
     <div className="space-y-0">
       {isModern && (
         <PageHero
-          kicker="行銷管理 · 付費廣告"
+          kicker="營銷管理 · 付費廣告"
           title="Google Ads"
           badge="MCC · 每日指標彙總"
           description={
@@ -482,7 +482,7 @@ export function GoogleAdsModule() {
         className={
           isModern
             ? 'mt-5 mb-4 space-y-3 border-b border-[rgba(13,26,45,0.06)] pb-3 pt-1'
-            : 'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'
+            : 'sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'
         }
       >
         <div className="flex flex-wrap items-end justify-between gap-3">

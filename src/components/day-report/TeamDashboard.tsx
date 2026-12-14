@@ -771,7 +771,7 @@ export function TeamDashboard() {
   return (
     <div>
       {/* Sticky: title + 工作檢查|工時分析 */}
-      <div className={layoutTheme === 'modern' ? 'mb-5 space-y-3' : 'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
+      <div className={layoutTheme === 'modern' ? 'mb-5 space-y-3' : 'sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
         {layoutTheme === 'modern' ? (
           <PageHero
             kicker="工作匯報"

@@ -325,7 +325,7 @@ export function BvAllocationList({
   return (
     <div className="space-y-6">
       {stickyChrome ? (
-        <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
+        <div className="sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
           {chrome}
         </div>
       ) : (

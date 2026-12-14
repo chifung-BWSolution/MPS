@@ -63,7 +63,7 @@ export function EventAIPanel({
 
   return (
     <aside
-      className={`fixed top-[calc(48px+var(--app-banner-h))] right-0 bottom-0 w-full sm:w-[400px] bg-white border-l border-[rgba(13,26,45,0.08)] z-40 flex flex-col transition-transform duration-300 ${
+      className={`fixed top-[var(--app-top-h)] right-0 bottom-0 w-full sm:w-[400px] bg-white border-l border-[rgba(13,26,45,0.08)] z-40 flex flex-col transition-transform duration-300 ${
         open ? 'translate-x-0 shadow-2xl' : 'translate-x-full'
       }`}
       aria-hidden={!open}

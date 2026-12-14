@@ -343,7 +343,7 @@ export function InquiryAdsStatsPage() {
   };
 
   return (
-    <div className="flex h-[calc(100dvh-48px-var(--app-banner-h)-3rem)] flex-col gap-2 overflow-hidden">
+    <div className="flex h-[calc(100dvh-var(--app-top-h)-3rem)] flex-col gap-2 overflow-hidden">
       <div className="flex shrink-0 flex-wrap items-end justify-between gap-2">
         <div>
           <h1 className="text-[22px] font-bold leading-none tracking-tight">查詢統計</h1>

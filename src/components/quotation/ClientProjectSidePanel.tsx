@@ -193,7 +193,7 @@ export function ClientProjectSidePanel({
   const showDeliverables = deliverablesSectionVisible(publications.length > 0, photos.length) || Boolean(photosError);
 
   return (
-    <aside className="w-full xl:w-[300px] shrink-0 xl:sticky xl:top-[calc(48px+var(--app-banner-h))] xl:self-start xl:max-h-[calc(100vh-48px-var(--app-banner-h)-1.5rem)] xl:overflow-y-auto">
+    <aside className="w-full xl:w-[300px] shrink-0 xl:sticky xl:top-[var(--app-top-h)] xl:self-start xl:max-h-[calc(100vh-var(--app-top-h)-1.5rem)] xl:overflow-y-auto">
       <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card divide-y divide-[rgba(13,26,45,0.08)]">
         <section className="px-4 py-4">
           <SectionHeading
