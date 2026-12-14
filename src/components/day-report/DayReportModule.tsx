@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
-import { AlertTriangle, ChevronLeft, ChevronRight, Link, Sparkles, Users, BarChart3, Calendar, FileText, Bot, Eye, Loader2, Shield } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, Users, BarChart3, Calendar, FileText, Bot, Eye, Loader2, Shield } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
 import { PageHero } from '@/components/layout/modern/PageHero';
@@ -25,6 +25,8 @@ import { SubmitReportPage } from '@/components/day-report/SubmitReportPage';
 import { TeamDashboard } from '@/components/day-report/TeamDashboard';
 import { ProjectAnalysis } from '@/components/day-report/ProjectAnalysis';
 import { PersonalWorkLog } from '@/components/day-report/PersonalWorkLog';
+import { OutputEfficiencyPage } from '@/components/day-report/OutputEfficiencyPage';
+import { ProjectHourBenefitPage } from '@/components/day-report/ProjectHourBenefitPage';
 import { useCategoryLookup } from '@/hooks/useCategoryLookup';
 import {
   isPlaceholderStaff,
@@ -54,6 +56,7 @@ import {
 } from '@/components/day-report/staffOrgFilter';
 import { getDayReportCompletionStatus, sumEntryHours } from '@/lib/dayReportCompletion';
 import { DayReportSubmitLink } from '@/components/day-report/DayReportSubmitLink';
+import { DayReportOutputSummary } from '@/components/day-report/DayReportOutputSummary';
 
 // ============================
 // Today Team Reports (Read-Only)
@@ -88,7 +91,7 @@ function TodayTeamReports() {
 
   const [dbStaff, setDbStaff] = useState<TodayStaff[]>([]);
   const [dbReports, setDbReports] = useState<Array<{ id: string; staff_id: string; report_date: string; total_hours: number; target_hours: number; ot_hours: number; is_leave: boolean; status: string }>>([]);
-  const [dbEntries, setDbEntries] = useState<Array<{ id: string; day_report_id: string; staff_id: string; category: string; title: string; hours: number; outcome_url: string | null; growth_experience: string | null; is_ai_assisted: boolean; ai_tools: any; related_name: string | null }>>([]);
+  const [dbEntries, setDbEntries] = useState<Array<{ id: string; day_report_id: string; staff_id: string; category: string; title: string; hours: number; output: unknown; is_ai_assisted: boolean; ai_tools: any; related_name: string | null }>>([]);
   const [staffLoading, setStaffLoading] = useState(true);
   const [reportsLoading, setReportsLoading] = useState(true);
   const [staffNameById, setStaffNameById] = useState<Record<string, string>>({});
@@ -187,7 +190,7 @@ function TodayTeamReports() {
           const reportIds = reports.map((r) => r.id);
           const { data: entryData, error: entryErr } = await supabase
             .from('day_report_entries')
-            .select('id, day_report_id, staff_id, category, title, hours, outcome_url, growth_experience, is_ai_assisted, ai_tools, related_name')
+            .select('id, day_report_id, staff_id, category, title, hours, output, is_ai_assisted, ai_tools, related_name')
             .in('day_report_id', reportIds);
 
           if (entryErr) {
@@ -495,7 +498,7 @@ function TodayTeamReports() {
                           <span className="text-[12px] text-muted-foreground truncate flex-1">{entry.title}</span>
                           <span className="text-[12px] font-medium shrink-0">{entry.hours}h</span>
                           {entry.is_ai_assisted && <Bot size={10} className="text-purple-500 shrink-0" />}
-                          {entry.outcome_url && <Link size={10} className="text-teal-500 shrink-0" />}
+                          <DayReportOutputSummary value={entry.output} variant="inline" />
                         </div>
                       );
                     })}
@@ -548,7 +551,7 @@ function TodayTeamReports() {
 // ============================
 interface WCStaff { id: string; display_name: string; department: string | null; }
 interface WCReport { id: string; staff_id: string; report_date: string; total_hours: number; target_hours: number; ot_hours: number; is_leave: boolean; status: string; }
-interface WCEntry { id: string; day_report_id: string; category: string; title: string | null; hours: number; outcome_url: string | null; growth_experience: string | null; is_ai_assisted: boolean | null; related_name: string | null; }
+interface WCEntry { id: string; day_report_id: string; category: string; title: string | null; hours: number; output: unknown; is_ai_assisted: boolean | null; related_name: string | null; }
 
 const WC_DEPARTMENT_OPTIONS = [
   { value: '__ALL__', label: '全部部門' },
@@ -724,7 +727,7 @@ function WorkCalendar() {
           const ids = normalizedReports.map(r => r.id);
           const { data: eData, error: eErr } = await supabase
             .from('day_report_entries')
-            .select('id, day_report_id, category, title, hours, outcome_url, growth_experience, is_ai_assisted, related_name')
+            .select('id, day_report_id, category, title, hours, output, is_ai_assisted, related_name')
             .in('day_report_id', ids)
             .limit(20000);
           if (eErr) console.error('[WorkCalendar] day_report_entries error:', eErr);
@@ -901,33 +904,7 @@ function WorkCalendar() {
                           {entry.is_ai_assisted && <Bot size={11} className="text-purple-500" />}
                         </div>
                         {entry.title && <p className="text-[13px] font-medium text-[#0d1a2d] leading-snug whitespace-pre-wrap">{entry.title}</p>}
-                        {entry.outcome_url && (
-                          <a
-                            href={entry.outcome_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title={entry.outcome_url}
-                            className="text-[12px] text-teal-600 hover:text-teal-700 hover:underline mt-1.5 flex items-center gap-1 max-w-full"
-                          >
-                            <Link size={11} className="shrink-0" />
-                            <span className="truncate">
-                              {(() => {
-                                try {
-                                  const u = new URL(entry.outcome_url);
-                                  return u.hostname.replace(/^www\./, '') + (u.pathname !== '/' ? u.pathname : '');
-                                } catch {
-                                  return entry.outcome_url;
-                                }
-                              })()}
-                            </span>
-                          </a>
-                        )}
-                        {entry.growth_experience && (
-                          <p className="text-[12px] text-emerald-700 mt-1.5 flex items-start gap-1 whitespace-pre-wrap leading-snug">
-                            <Sparkles size={11} className="mt-0.5 shrink-0" />
-                            <span>{entry.growth_experience}</span>
-                          </p>
-                        )}
+                        <DayReportOutputSummary value={entry.output} />
                       </div>
                     );
                   })}
@@ -1134,6 +1111,8 @@ export function DayReportModule({ subModule }: { subModule?: string }) {
       case 'analytics': return { title: '項目分析', subtitle: '按項目統計人員投入工時與占比 — 可篩選系統、網站、客戶項目、影片頻道、Asana 項目、自訂或異常，支援按天／週／月。' };
       case 'work-report': return { title: '工作報表', subtitle: '按個人統計參與項目的工時與占比 — 依部門分組，可篩選系統、網站、客戶項目、影片頻道、Asana 項目、自訂或異常。' };
       case 'personal-work-log': return { title: '個人工作記錄', subtitle: '按人員列出每筆匯報的日期、項目、工作內容與工時，並顯示每人合計工時。可篩選系統、網站、客戶項目、影片頻道、Asana 項目、自訂或異常。' };
+      case 'output-efficiency': return { title: '成果輸出效率', subtitle: '按員工統計最終稿且成果數量大於 0 的匯報。' };
+      case 'project-hour-benefit': return { title: '項目工時效益', subtitle: '按匯報項目統計工時、人工成本與項目收益。' };
       case 'work-categories': return { title: '工作類型管理', subtitle: '管理匯報工作類別的關聯規則 — 必填、選填或不關聯，並可多選網站或系統、客戶項目、影片頻道、Asana 項目。' };
       default: return { title: '提交匯報', subtitle: '支援香港/深圳雙辦公室 · 本週與上週匯報總覽 · 常用項目快速填入 · 週六加班匯報 · 多日假期申報 · AI 追蹤 · 8h驗證。' };
     }
@@ -1151,13 +1130,15 @@ export function DayReportModule({ subModule }: { subModule?: string }) {
       case 'analytics': return <ProjectAnalysis mode="team" />;
       case 'work-report': return <ProjectAnalysis mode="personal" />;
       case 'personal-work-log': return <PersonalWorkLog />;
+      case 'output-efficiency': return <OutputEfficiencyPage />;
+      case 'project-hour-benefit': return <ProjectHourBenefitPage />;
       case 'work-categories': return <WorkCategoriesManager />;
       default: return <SubmitReportPage />;
     }
   };
 
   // team-view / analytics / work-report / personal-work-log 自行渲染 sticky 標題列，避免重複
-  if (subModule === 'team-view' || subModule === 'analytics' || subModule === 'work-report' || subModule === 'personal-work-log') {
+  if (subModule === 'team-view' || subModule === 'analytics' || subModule === 'work-report' || subModule === 'personal-work-log' || subModule === 'output-efficiency' || subModule === 'project-hour-benefit') {
     return renderContent();
   }
 

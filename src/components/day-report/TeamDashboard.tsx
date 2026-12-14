@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Users, Loader2, RefreshCw, User,
-  Link as LinkIcon, Bot, Sparkles, FileText, X, ClipboardCheck, BarChart3,
+  Bot, FileText, X, ClipboardCheck, BarChart3,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
@@ -18,6 +18,7 @@ import { SearchableProjectSelect } from '@/components/day-report/SearchableProje
 import { DayReportFilterBar } from '@/components/day-report/DayReportFilterBar';
 import { WorkInspection } from '@/components/day-report/WorkInspection';
 import { DayReportSubmitLink } from '@/components/day-report/DayReportSubmitLink';
+import { DayReportOutputSummary } from '@/components/day-report/DayReportOutputSummary';
 import { getDayReportCompletionStatus, sumEntryHours } from '@/lib/dayReportCompletion';
 import { useStaffDirectoryFilter } from '@/components/day-report/StaffDirectoryFilterSelects';
 
@@ -56,8 +57,7 @@ interface DayReportEntry {
   hours: number;
   title: string | null;
   related_name: string | null;
-  outcome_url: string | null;
-  growth_experience: string | null;
+  output: unknown;
   is_ai_assisted: boolean | null;
 }
 
@@ -444,7 +444,7 @@ export function TeamDashboard() {
           const chunk = reportIds.slice(i, i + chunkSize);
           const { data } = await supabase
             .from('day_report_entries')
-            .select('id, day_report_id, staff_id, category, hours, title, related_name, outcome_url, growth_experience, is_ai_assisted')
+            .select('id, day_report_id, staff_id, category, hours, title, related_name, output, is_ai_assisted')
             .in('day_report_id', chunk);
           if (data) entryData = entryData.concat(data);
         }
@@ -474,8 +474,7 @@ export function TeamDashboard() {
         hours: Number(e.hours) || 0,
         title: e.title ?? null,
         related_name: e.related_name ?? null,
-        outcome_url: e.outcome_url ?? null,
-        growth_experience: e.growth_experience ?? null,
+        output: e.output ?? null,
         is_ai_assisted: !!e.is_ai_assisted,
       })));
     } catch (err) {
@@ -1145,27 +1144,7 @@ export function TeamDashboard() {
                                   <p className="text-[12px] text-muted-foreground break-words">
                                     {entry.title || '—'}
                                   </p>
-                                  {(entry.outcome_url || entry.growth_experience) && (
-                                    <div className="space-y-1">
-                                      {entry.outcome_url && (
-                                        <a
-                                          href={entry.outcome_url}
-                                          target="_blank"
-                                          rel="noreferrer"
-                                          className="flex items-center gap-1 text-[11px] text-teal-700 hover:underline break-all"
-                                        >
-                                          <LinkIcon size={10} className="shrink-0" />
-                                          {entry.outcome_url}
-                                        </a>
-                                      )}
-                                      {entry.growth_experience && (
-                                        <p className="flex items-start gap-1 text-[11px] text-emerald-700">
-                                          <Sparkles size={10} className="shrink-0 mt-0.5" />
-                                          <span>{entry.growth_experience}</span>
-                                        </p>
-                                      )}
-                                    </div>
-                                  )}
+                                  <DayReportOutputSummary value={entry.output} />
                                 </div>
                               );
                             })}

@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { WorkCategory } from '@/data/dayReportDataV2';
 import { useDayReportTypes } from '@/hooks/useDayReportTypes';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 export type LinkMode = 'required' | 'optional' | 'none';
 export type LinkProjectType = 'webandsystem' | 'quotation_client' | 'vchannel' | 'asana_task';
@@ -27,6 +28,7 @@ export interface WorkCategoryConfig {
   bg: string;
   linkMode: LinkMode;
   linkTypes: LinkProjectType[];
+  outputRequired: boolean;
   description: string;
   isActive: boolean;
   sortOrder: number;
@@ -127,6 +129,7 @@ type LinkForm = {
   bg: string;
   linkMode: LinkMode;
   linkTypes: LinkProjectType[];
+  outputRequired: boolean;
 };
 
 function toggleLinkType(types: LinkProjectType[], type: LinkProjectType): LinkProjectType[] {
@@ -209,6 +212,29 @@ function LinkRuleFields({
   );
 }
 
+function OutputRequiredField({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="flex items-start gap-2 cursor-pointer max-w-xl">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="mt-0.5 rounded accent-teal-600"
+      />
+      <span>
+        <span className="text-[12px] font-semibold text-foreground block">成果必填</span>
+        <span className="text-[11px] text-muted-foreground">勾選後，匯報此類型時必須同時填寫成果類型、成果數量及成果狀態。成果證明仍可選填。</span>
+      </span>
+    </label>
+  );
+}
+
 function LinkTypeChips({ types }: { types: LinkProjectType[] }) {
   if (types.length === 0) return <span className="text-[12px] text-muted-foreground">—</span>;
   return (
@@ -238,6 +264,7 @@ export function WorkCategoriesManager() {
     bg: 'bg-blue-100',
     linkMode: 'none',
     linkTypes: [],
+    outputRequired: false,
   });
   const [showAddNew, setShowAddNew] = useState(false);
   const [newForm, setNewForm] = useState<LinkForm>({
@@ -248,6 +275,7 @@ export function WorkCategoriesManager() {
     bg: 'bg-blue-100',
     linkMode: 'required',
     linkTypes: ['webandsystem'],
+    outputRequired: false,
   });
 
   const startEditing = (cat: WorkCategoryConfig) => {
@@ -260,6 +288,7 @@ export function WorkCategoriesManager() {
       bg: cat.bg,
       linkMode: cat.linkMode in linkModeConfig ? cat.linkMode : 'none',
       linkTypes: cat.linkMode === 'none' ? [] : cat.linkTypes,
+      outputRequired: cat.outputRequired,
     });
   };
 
@@ -278,6 +307,7 @@ export function WorkCategoriesManager() {
       bg: editForm.bg,
       linkMode: editForm.linkMode,
       linkTypes,
+      outputRequired: editForm.outputRequired,
     });
     if (error) {
       toast.error('儲存失敗', { description: error.message });
@@ -317,6 +347,7 @@ export function WorkCategoriesManager() {
       bg: newForm.bg,
       linkMode: newForm.linkMode,
       linkTypes: newForm.linkMode === 'none' ? [] : newForm.linkTypes,
+      outputRequired: newForm.outputRequired,
       description: newForm.description,
       isActive: true,
       sortOrder: categories.length,
@@ -334,6 +365,7 @@ export function WorkCategoriesManager() {
       bg: 'bg-blue-100',
       linkMode: 'required',
       linkTypes: ['webandsystem'],
+      outputRequired: false,
     });
     setShowAddNew(false);
     toast.success(`已新增「${newLabel}」工作類型`, { description: '新類型已加入列表並預設啟用' });
@@ -436,7 +468,7 @@ export function WorkCategoriesManager() {
                   </div>
                 </div>
                 <div className="flex-1">
-                  <label className="text-[11px] font-semibold text-muted-foreground block mb-1.5">名稱 *</label>
+                  <label className="text-[11px] font-semibold text-muted-foreground block mb-1.5">名稱<RequiredMark /></label>
                   <input
                     value={newForm.label}
                     onChange={(e) => setNewForm({ ...newForm, label: e.target.value })}
@@ -474,6 +506,10 @@ export function WorkCategoriesManager() {
                 types={newForm.linkTypes}
                 onChange={(linkMode, linkTypes) => setNewForm({ ...newForm, linkMode, linkTypes })}
               />
+              <OutputRequiredField
+                checked={newForm.outputRequired}
+                onChange={(outputRequired) => setNewForm({ ...newForm, outputRequired })}
+              />
               <div className="flex items-center gap-2 pt-1">
                 <button onClick={addNewCategory} disabled={!canSaveNew} className="flex items-center gap-1.5 px-5 py-2 bg-teal-600 text-white rounded-md text-[13px] font-bold hover:bg-teal-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm">
                   <Save size={13} />新增儲存
@@ -487,13 +523,14 @@ export function WorkCategoriesManager() {
         )}
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[920px] text-[13px]">
+          <table className="w-full min-w-[1040px] text-[13px]">
             <thead>
               <tr className="border-b border-border bg-muted/30">
                 <th className="text-left text-[12px] font-semibold text-muted-foreground px-4 py-2.5 w-[220px]">工作類型</th>
                 <th className="text-left text-[12px] font-semibold text-muted-foreground px-4 py-2.5">描述</th>
                 <th className="text-left text-[12px] font-semibold text-muted-foreground px-4 py-2.5 w-[120px]">關聯方式</th>
                 <th className="text-left text-[12px] font-semibold text-muted-foreground px-4 py-2.5 w-[180px]">關聯項目</th>
+                <th className="text-left text-[12px] font-semibold text-muted-foreground px-4 py-2.5 w-[100px]">成果必填</th>
                 <th className="text-right text-[12px] font-semibold text-muted-foreground px-4 py-2.5 w-[140px]">操作</th>
               </tr>
             </thead>
@@ -505,7 +542,7 @@ export function WorkCategoriesManager() {
                 return (
                   <tr key={cat.id} className={cn('border-b border-border/30 transition-colors align-middle', isEditing ? 'bg-amber-50/50' : 'hover:bg-muted/10', !cat.isActive && 'opacity-50')}>
                     {isEditing ? (
-                      <td colSpan={5} className="px-5 py-3">
+                      <td colSpan={6} className="px-5 py-3">
                         <div className="space-y-3">
                           <div className="flex items-center gap-3">
                             <span className={cn('w-8 h-8 rounded-lg flex items-center justify-center text-[16px]', editForm.bg)}>{editForm.icon}</span>
@@ -567,6 +604,10 @@ export function WorkCategoriesManager() {
                               types={editForm.linkTypes}
                               onChange={(linkMode, linkTypes) => setEditForm({ ...editForm, linkMode, linkTypes })}
                             />
+                            <OutputRequiredField
+                              checked={editForm.outputRequired}
+                              onChange={(outputRequired) => setEditForm({ ...editForm, outputRequired })}
+                            />
                             <div>
                               <label className="text-[12px] font-semibold text-muted-foreground block mb-1">描述</label>
                               <input
@@ -599,6 +640,14 @@ export function WorkCategoriesManager() {
                         </td>
                         <td className="px-4 py-3">
                           <LinkTypeChips types={cat.linkTypes} />
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={cn(
+                            'inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium',
+                            cat.outputRequired ? 'bg-amber-50 text-amber-700' : 'bg-gray-50 text-gray-500',
+                          )}>
+                            {cat.outputRequired ? '必填' : '選填'}
+                          </span>
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center justify-end gap-2">

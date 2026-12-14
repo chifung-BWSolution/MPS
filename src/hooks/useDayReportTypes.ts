@@ -34,6 +34,7 @@ const staticTypes: WorkCategoryConfig[] = Object.entries(categoryConfig).map(
       bg: cfg.bg,
       linkMode: rule.mode,
       linkTypes: rule.types,
+      outputRequired: false,
       description: cfg.label,
       isActive: true,
       sortOrder: index,
@@ -49,6 +50,7 @@ type DbRow = {
   bg: string;
   link_mode: string;
   link_types: string[] | null;
+  output_required: boolean | null;
   description: string;
   is_active: boolean;
   sort_order: number;
@@ -74,6 +76,7 @@ function mapRow(row: DbRow): WorkCategoryConfig {
     bg: row.bg,
     linkMode,
     linkTypes,
+    outputRequired: row.output_required === true,
     description: row.description,
     isActive: row.is_active,
     sortOrder: row.sort_order,
@@ -123,6 +126,7 @@ export function useDayReportTypes() {
       bg: item.bg,
       link_mode: item.linkMode,
       link_types: item.linkMode === 'none' ? [] : item.linkTypes,
+      output_required: item.outputRequired,
       description: item.description,
       is_active: item.isActive,
       sort_order: item.sortOrder,
@@ -145,6 +149,7 @@ export function useDayReportTypes() {
     if (updates.linkTypes !== undefined || updates.linkMode === 'none') {
       row.link_types = updates.linkMode === 'none' ? [] : (updates.linkTypes ?? []);
     }
+    if (updates.outputRequired !== undefined) row.output_required = updates.outputRequired;
     if (updates.description !== undefined) row.description = updates.description;
     if (updates.isActive !== undefined) row.is_active = updates.isActive;
     if (updates.sortOrder !== undefined) row.sort_order = updates.sortOrder;

@@ -17,6 +17,9 @@ type Props<T extends string> = {
   onToday: () => void;
   search: string;
   onSearchChange: (value: string) => void;
+  searchPlaceholder?: string;
+  searchLabel?: string;
+  searchClassName?: string;
   staffFilter: StaffDirectoryFilterController;
 };
 
@@ -30,6 +33,9 @@ export function DayReportFilterBar<const T extends string>({
   onToday,
   search,
   onSearchChange,
+  searchPlaceholder = '搜尋人名...',
+  searchLabel = '搜尋人名',
+  searchClassName = 'w-[160px]',
   staffFilter,
 }: Props<T>) {
   return (
@@ -91,9 +97,9 @@ export function DayReportFilterBar<const T extends string>({
             type="text"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="搜尋人名..."
-            aria-label="搜尋人名"
-            className="h-8 pl-8 pr-3 border border-[rgba(13,26,45,0.12)] rounded-md text-[13px] bg-white w-[160px] focus:border-teal-300 focus:ring-1 focus:ring-teal-200 outline-none"
+            placeholder={searchPlaceholder}
+            aria-label={searchLabel}
+            className={cn('h-8 pl-8 pr-3 border border-[rgba(13,26,45,0.12)] rounded-md text-[13px] bg-white focus:border-teal-300 focus:ring-1 focus:ring-teal-200 outline-none', searchClassName)}
           />
         </div>
       </div>

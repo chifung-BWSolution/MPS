@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
-import type { OutcomeType, AITool } from '@/data/dayReportDataV2';
+import type { AITool } from '@/data/dayReportDataV2';
+import type { DayReportOutput } from '@/lib/dayReportOutput';
 import {
   chooseStaffUuid,
   isStaffUuid,
@@ -20,11 +21,8 @@ export type ReportFormEntry = {
   relatedName: string;
   title: string;
   hours: number;
-  outcomeType: OutcomeType | '';
-  outcomeUrl: string;
-  outcomeImages: string[];
-  outcomeImageFiles: File[];
-  growthExperience: string;
+  output: DayReportOutput;
+  outputFiles: File[];
   isAiAssisted: boolean;
   aiTools: AITool[];
   aiToolsV2: {

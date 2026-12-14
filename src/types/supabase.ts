@@ -21,13 +21,10 @@ export type Database = {
           category: string
           created_at: string | null
           day_report_id: string
-          growth_experience: string | null
           hours: number
           id: string
           is_ai_assisted: boolean
-          outcome_images: Json | null
-          outcome_type: string | null
-          outcome_url: string | null
+          output: Json | null
           related_id: string | null
           related_name: string | null
           sort_order: number
@@ -40,13 +37,10 @@ export type Database = {
           category: string
           created_at?: string | null
           day_report_id: string
-          growth_experience?: string | null
           hours?: number
           id?: string
           is_ai_assisted?: boolean
-          outcome_images?: Json | null
-          outcome_type?: string | null
-          outcome_url?: string | null
+          output?: Json | null
           related_id?: string | null
           related_name?: string | null
           sort_order?: number
@@ -59,13 +53,10 @@ export type Database = {
           category?: string
           created_at?: string | null
           day_report_id?: string
-          growth_experience?: string | null
           hours?: number
           id?: string
           is_ai_assisted?: boolean
-          outcome_images?: Json | null
-          outcome_type?: string | null
-          outcome_url?: string | null
+          output?: Json | null
           related_id?: string | null
           related_name?: string | null
           sort_order?: number
