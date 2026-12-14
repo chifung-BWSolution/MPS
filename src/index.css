@@ -53,6 +53,10 @@
     --scrollbar-thumb-hover: rgba(13, 26, 45, 0.36);
 
     --app-banner-h: 0px;
+    /* 現代版面在 48px 一級菜單上方多一條 56px 全局導航列。 */
+    --app-globalnav-h: 0px;
+    /* 固定頂欄的總高度：版本提示條 + 全局導航列 + 一級菜單。 */
+    --app-top-h: calc(48px + var(--app-banner-h) + var(--app-globalnav-h));
   }
 }
 
@@ -186,6 +190,24 @@
 
 .quote-pdf-mode [data-missing-row="true"] {
   display: none !important;
+}
+
+/* 成品預覽（屏幕上的 A4 預覽）：未填欄位只留空白，不畫紅色警示帶。
+   警示帶只在編輯輸入區提示用；預覽與列印一律當成品看。 */
+.quote-preview-clean .quote-missing-tape {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  padding: 0 !important;
+}
+
+.quote-preview-clean .quote-missing-pattern {
+  display: none !important;
+}
+
+.quote-preview-clean .quote-missing-label {
+  background: transparent !important;
+  border-color: transparent !important;
+  padding: 0 !important;
 }
 
 /* =========================================================================
@@ -412,9 +434,11 @@
   padding: 1px 5px;
 }
 
+/* 頁頭主動作一律貼齊右上角：右對齊，不留在 372px 容器左側懸空。 */
 .m-hero-cta-row {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
 }
 .m-hero-note {

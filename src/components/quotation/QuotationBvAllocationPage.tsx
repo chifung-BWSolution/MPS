@@ -5,7 +5,7 @@ import { PageHero } from '@/components/layout/modern/PageHero';
 import { useQuotationSection } from '@/context/QuotationSectionContext';
 import { useFinanceBvAllocation } from '@/hooks/useFinanceBvAllocation';
 import { filterBvAllocationsBySection } from '@/lib/financeBvAllocation';
-import { COMPANY_BV_LABEL, COMPANY_BV_RATIO, STAFF_BV_POOL, formatBvRatio } from '@/lib/quotationBv';
+import { COMPANY_BV_LABEL, COMPANY_BV_RATIO, formatBvRatio } from '@/lib/quotationBv';
 
 export function QuotationBvAllocationPage() {
   const { layoutTheme } = useApp();
@@ -27,7 +27,7 @@ export function QuotationBvAllocationPage() {
     [typeOptions],
   );
   const scopeNames = projectTypeOptions.map((option) => option.label).join('、');
-  const description = `列出本區項目${scopeNames ? `（${scopeNames}）` : ''}，範圍與 Pitching、Project 相同。分析建議按 day report 已申報工時，把協作者 ${formatBvRatio(STAFF_BV_POOL)}% 按工時比例拆開。${COMPANY_BV_LABEL} 固定 ${formatBvRatio(COMPANY_BV_RATIO)}%。`;
+  const description = `列出本區項目${scopeNames ? `（${scopeNames}）` : ''}，範圍與 Pitching、Project 相同。分析建議按 day report 已申報工時，把公司份額以外的比例按工時拆給協作者。${COMPANY_BV_LABEL} 預設 ${formatBvRatio(COMPANY_BV_RATIO)}%，可按項目修改。`;
   const syncedLabel = lastSyncedAt
     ? `最後更新 ${new Date(lastSyncedAt).toLocaleString('zh-HK', { hour12: false })}`
     : undefined;

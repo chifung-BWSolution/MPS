@@ -34,7 +34,7 @@ const moduleIcons: Record<string, React.ElementType> = {
   'settings': Settings,
 };
 
-export function TopNav() {
+export function TopNav({ modulesOnly = false }: { modulesOnly?: boolean }) {
   const { currentModule, currentSubModule, layoutTheme, setLayoutTheme, themeIntroVisible, dismissThemeIntro, canAccessPage } = useApp();
   const { systemUser, userInfo, signOut } = useAuth();
   const [searchFocused, setSearchFocused] = useState(false);
@@ -180,13 +180,16 @@ export function TopNav() {
   const visibleMenuItems = mainMenuItems.filter(
     (m) =>
       !m.retired &&
+      // 現代版面把工具中心升到全局導航列，一級菜單不再重複一個入口。
+      !(modulesOnly && m.id === 'tools-center') &&
       (m.id !== 'settings' || canAccessSettings(systemUser?.role)) &&
       canAccessPage(m.id),
   );
 
   return (
-    <header className="fixed top-[var(--app-banner-h)] left-0 right-0 h-[48px] bg-[#0d1a2d] text-white z-40 flex items-center">
+    <header className="fixed top-[calc(var(--app-banner-h)+var(--app-globalnav-h))] left-0 right-0 h-[48px] bg-[#0d1a2d] text-white z-40 flex items-center">
       {/* Logo：統一回全站大首頁的入口（側欄的「返回」只回當前模組首頁） */}
+      {!modulesOnly && (
       <AppLink
         module="dashboard"
         aria-label="返回工作首頁"
@@ -200,6 +203,7 @@ export function TopNav() {
           營銷專案系統
         </span>
       </AppLink>
+      )}
 
       {/* Main Navigation */}
       <div className="relative h-[48px] min-w-0 flex-1 self-stretch">
@@ -249,7 +253,8 @@ export function TopNav() {
         )}
       </div>
 
-      {/* Right Actions */}
+      {/* Right Actions：現代版面已移到全局導航列，這裡只留一級菜單。 */}
+      {!modulesOnly && (
       <div className="flex items-center gap-2 px-4 h-full border-l border-white/10 shrink-0">
         <div
           className={cn(
@@ -505,6 +510,7 @@ export function TopNav() {
           </div>
         )}
       </div>
+      )}
     </header>
   );
 }

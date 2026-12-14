@@ -250,7 +250,7 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, o
         </div>
 
         <div className="flex-1 min-w-0 w-full rounded-xl bg-[#ececea] p-6 overflow-auto">
-          <div className="mx-auto w-fit">
+          <div className="quote-preview-clean mx-auto w-fit">
             <EventQuotePreview
               ref={previewRef}
               q={q}

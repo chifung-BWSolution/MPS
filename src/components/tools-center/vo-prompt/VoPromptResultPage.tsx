@@ -300,7 +300,7 @@ export function VoPromptResultPage({
 function ResultRail({ result }: { result: VoPromptResultData }) {
   return (
     <aside className="hidden xl:block">
-      <div className="space-y-4 xl:sticky xl:top-[calc(48px+var(--app-banner-h)+16px)]">
+      <div className="space-y-4 xl:sticky xl:top-[calc(var(--app-top-h)+16px)]">
         <section className="rounded-lg border border-teal-200 bg-teal-50/70 p-4 shadow-card">
           <p className="flex items-center gap-2 text-[13px] font-bold text-teal-900">
             <CheckCircle2 size={15} className="shrink-0 text-teal-600" />

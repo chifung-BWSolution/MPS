@@ -18,7 +18,7 @@ interface Props {
   filename: string;
 }
 
-/** 全屏 A4 分頁預覽：預覽保留未填提示；下載的 PDF 會自動隱藏提示 */
+/** 全屏 A4 分頁預覽：預覽與下載的 PDF 都不顯示未填提示，所見即成品 */
 export function EventQuotePreviewDialog({
   open,
   onOpenChange,
@@ -44,7 +44,7 @@ export function EventQuotePreviewDialog({
         const root = previewRef.current;
         if (!root) throw new Error('找不到報價預覽，請稍後再試');
         await waitForPreviewImages(root);
-        const pdf = await buildQuotePdf(root, { hideMissingMarks: false });
+        const pdf = await buildQuotePdf(root);
         if (cancelled) return;
         objectUrl = String(pdf.output('bloburl'));
         setUrl(objectUrl);

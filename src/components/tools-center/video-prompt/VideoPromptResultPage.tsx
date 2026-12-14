@@ -287,7 +287,7 @@ function ResultRail({ result }: { result: VideoPromptResultData }) {
   const warningCount = result.checks.filter((check) => check.level === 'warn').length;
   return (
     <aside className="hidden xl:block">
-      <div className="space-y-4 xl:sticky xl:top-[calc(48px+var(--app-banner-h)+16px)]">
+      <div className="space-y-4 xl:sticky xl:top-[calc(var(--app-top-h)+16px)]">
         <nav aria-label="結果頁目錄" className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-3 shadow-card">
           <p className="px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">目錄</p>
           <div className="mt-2 space-y-0.5">

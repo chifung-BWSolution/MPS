@@ -421,6 +421,7 @@ export const mainMenuItems: MainMenuItem[] = [
       ...TOOLS_CENTER_CATEGORIES.map(({ id, label }) => ({ id, label })),
       { id: 'readdy-framer', label: 'Readdy → Framer 轉換', section: '網站營運', hidden: true },
       { id: 'alt-pilot', label: 'ALT 助手', section: '網站營運', hidden: true },
+      // 已下架：目錄牆只留一張不可點的灰卡，側欄與舊網址一律回工具總覽。
       {
         id: 'social-automation',
         label: '社媒自動化營運',
@@ -429,6 +430,7 @@ export const mainMenuItems: MainMenuItem[] = [
         caption: '（非公開）',
         adminOnly: true,
         hidden: true,
+        retired: true,
       },
       { id: 'hotspot-radar', label: '熱點雷達', section: '市場營銷', retired: true, hidden: true },
       { id: 'crosspost', label: 'AI跨平台一稿多發', section: '市場營銷', hidden: true },

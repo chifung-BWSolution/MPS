@@ -1,10 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Lock, SlidersHorizontal, Star } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, SlidersHorizontal, Star } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useFinanceBvAllocation } from '@/hooks/useFinanceBvAllocation';
 import { useQuotationBv } from '@/hooks/useQuotationBv';
-import { COMPANY_BV_RATIO, STAFF_BV_POOL, isBvSourceRelatedType } from '@/lib/quotationBv';
+import { COMPANY_BV_RATIO, isBvSourceRelatedType } from '@/lib/quotationBv';
 import { formatFinanceMoney } from '@/lib/financeLedgers';
 import { formatIncomeDate } from '@/lib/quotationIncomes';
 import { QuotationBvBulkPanel } from '@/components/quotation/QuotationBvBulkPanel';
@@ -115,7 +115,7 @@ function BvStatCard({
 }
 
 function BvDetailRows({ group }: { group: BvAllocationGroup }) {
-  const company = companyBvDetailRow();
+  const company = companyBvDetailRow(group.companyBvRatio);
   return (
     <tr className="bg-muted/15">
       <td colSpan={COLUMN_COUNT} className="px-4 py-3">
@@ -131,10 +131,7 @@ function BvDetailRows({ group }: { group: BvAllocationGroup }) {
             <tbody>
               <tr className="border-b border-border/40">
                 <td className="px-4 py-2.5 text-[13px] font-medium">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Lock size={12} className="text-teal-700" />
-                    {company.staffName}
-                  </span>
+                  <span>{company.staffName}</span>
                 </td>
                 <td className="px-4 py-2.5 text-[13px] text-muted-foreground">{company.staffPosition}</td>
                 <td className="px-4 py-2.5 text-[13px] tabular-nums text-right">{formatBvPercent(company.bvRatio)}</td>
@@ -176,7 +173,7 @@ function BvAllocationBulkDialog({
 }) {
   const relatedType = isBvSourceRelatedType(group.relatedType) ? group.relatedType : undefined;
   const relatedId = group.relatedId?.trim() || undefined;
-  const { rows, saveBulk } = useQuotationBv(relatedType, relatedId);
+  const { rows, companyBvRatio, saveBulk } = useQuotationBv(relatedType, relatedId);
   const [saving, setSaving] = useState(false);
 
   if (!relatedType || !relatedId) return null;
@@ -188,11 +185,12 @@ function BvAllocationBulkDialog({
       projectTitle={group.projectName}
       relatedType={relatedType}
       relatedId={relatedId}
+      companyBvRatio={companyBvRatio}
       assigned={rows}
       saving={saving}
-      onSave={async (payload) => {
+      onSave={async (payload, companyRatio) => {
         setSaving(true);
-        const { error } = await saveBulk(payload);
+        const { error } = await saveBulk(payload, companyRatio);
         setSaving(false);
         if (error) {
           toast.error(`儲存失敗：${error.message}`);
@@ -327,7 +325,7 @@ export function BvAllocationList({
   return (
     <div className="space-y-6">
       {stickyChrome ? (
-        <div className="sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
+        <div className="sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
           {chrome}
         </div>
       ) : (
@@ -485,7 +483,7 @@ export function BvAllocationPage() {
   return (
     <FinancePageFrame
       title="BV 分配"
-      description={`列出 pitching / 網站項目的 BV 分配，包含尚未寫入 quotation_bv 的項目。公司固定 ${formatBvPercent(COMPANY_BV_RATIO)}，協作者合計應為 ${formatBvPercent(STAFF_BV_POOL)}，項目合計應為 100%。`}
+      description={`列出 pitching / 網站項目的 BV 分配，包含尚未寫入 quotation_bv 的項目。公司份額預設 ${formatBvPercent(COMPANY_BV_RATIO)}，可在批量設定按項目修改；協作者分配其餘比例，項目合計應為 100%。`}
       lastSyncedAt={lastSyncedAt}
       error={error}
       loading={loading}

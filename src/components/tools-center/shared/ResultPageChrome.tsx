@@ -72,4 +72,4 @@ export function scrollToResultSection(id: string): void {
 }
 
 /** 所有結果頁 section 共用的捲動預留高度（只留固定頁首，沒有第二條工具列）。 */
-export const RESULT_SECTION_OFFSET = 'scroll-mt-[calc(48px+var(--app-banner-h)+16px)]';
+export const RESULT_SECTION_OFFSET = 'scroll-mt-[calc(var(--app-top-h)+16px)]';

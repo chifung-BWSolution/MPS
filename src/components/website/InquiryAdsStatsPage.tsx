@@ -349,7 +349,7 @@ export function InquiryAdsStatsPage() {
   };
 
   return (
-    <div className="flex h-[calc(100dvh-48px-var(--app-banner-h)-3rem)] flex-col gap-3 overflow-hidden">
+    <div className="flex h-[calc(100dvh-var(--app-top-h)-3rem)] flex-col gap-3 overflow-hidden">
       {isModern ? (
         <>
         <PageHero

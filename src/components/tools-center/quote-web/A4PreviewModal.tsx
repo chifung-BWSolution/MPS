@@ -22,7 +22,7 @@ const Win = ({
   appendixImages: QuoteGalleryImage[];
   categories: QuoteImageCategory[];
 }) => (
-  <div className="absolute left-0 overflow-hidden" style={{ top, height, width: PAGE.W }}>
+  <div className="quote-preview-clean absolute left-0 overflow-hidden" style={{ top, height, width: PAGE.W }}>
     <div style={{ transform: `translateY(-${offset}px)` }}>
       <WebQuotePreview
         form={form}
@@ -77,7 +77,7 @@ export function A4PreviewModal({
           <X className="w-4 h-4" /> 關閉
         </button>
       </div>
-      <div className="absolute -left-[9999px] top-0" ref={probe}>
+      <div className="quote-preview-clean absolute -left-[9999px] top-0" ref={probe}>
         <WebQuotePreview
           form={form}
           items={items}

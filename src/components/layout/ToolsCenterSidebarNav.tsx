@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Flame, Grid2x2, Sparkles, Star } from 'lucide-react';
+import { ChevronDown, Flame, Grid2x2, Sparkles, Star } from 'lucide-react';
 import { AppLink } from '@/components/AppLink';
 import { cn } from '@/lib/utils';
 import { TOOLS_CENTER_RECENT_EVENT, readRecentToolIds } from '@/lib/toolsCenterRecent';
 import { TOOLS_CENTER_FAVORITES_EVENT, readFavoriteToolIds } from '@/lib/toolsCenterFavorites';
-import { toolsCenterCategoryIdForSubModule } from '@/lib/toolsCenterCatalog';
+import {
+  TOOLS_CENTER_CATEGORIES,
+  TOOLS_CENTER_CATEGORY_BY_TOOL,
+  toolsCenterCategoryIdForSubModule,
+} from '@/lib/toolsCenterCatalog';
 import type { CatalogSummary } from '@/components/tools-center/toolsCenterView';
 
 /**
@@ -16,6 +20,31 @@ import type { CatalogSummary } from '@/components/tools-center/toolsCenterView';
 
 function countLabel(count: number) {
   return `${count} 個工具`;
+}
+
+/** 哪幾個分類是展開的；只存在這台裝置，和收藏／最近使用同一套做法。 */
+const EXPANDED_STORAGE_KEY = 'mps.tools-center.expanded-categories';
+
+function readExpandedCategories(fallback: string[]): Set<string> {
+  if (typeof window === 'undefined') return new Set(fallback);
+  try {
+    const raw = window.localStorage.getItem(EXPANDED_STORAGE_KEY);
+    if (!raw) return new Set(fallback);
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set(fallback);
+    return new Set(parsed.filter((id): id is string => typeof id === 'string'));
+  } catch {
+    return new Set(fallback);
+  }
+}
+
+function writeExpandedCategories(ids: Set<string>) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(EXPANDED_STORAGE_KEY, JSON.stringify([...ids]));
+  } catch {
+    /* 私密模式或配額不足：展開狀態記不住不影響使用 */
+  }
 }
 
 export function ToolsCenterSidebarNav({
@@ -54,6 +83,28 @@ export function ToolsCenterSidebarNav({
     .map((id) => summary.byId.get(id))
     .filter((tool): tool is NonNullable<typeof tool> => Boolean(tool))
     .slice(0, 3);
+
+  // 分類預設收起來，只展開目前所在的那一類；展開狀態存在本機。
+  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(() =>
+    readExpandedCategories(activeCategory === 'home' ? [] : [activeCategory]),
+  );
+
+  useEffect(() => {
+    if (activeCategory === 'home') return;
+    setExpandedCategories((prev) =>
+      prev.has(activeCategory) ? prev : new Set([...prev, activeCategory]),
+    );
+  }, [activeCategory]);
+
+  const toggleCategory = (categoryId: string) => {
+    setExpandedCategories((prev) => {
+      const next = new Set(prev);
+      if (next.has(categoryId)) next.delete(categoryId);
+      else next.add(categoryId);
+      writeExpandedCategories(next);
+      return next;
+    });
+  };
 
   const itemClass = (active: boolean) => {
     const base =
@@ -129,6 +180,95 @@ export function ToolsCenterSidebarNav({
                     </>
                   )}
                 </AppLink>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      <div className="pt-2">
+        {!sidebarCollapsed && <div className="side-group">工具分類</div>}
+        <ul className="space-y-0.5">
+          {TOOLS_CENTER_CATEGORIES.map((category) => {
+            const tools = Array.from(summary.byId.values()).filter(
+              (tool) => TOOLS_CENTER_CATEGORY_BY_TOOL[tool.id] === category.id,
+            );
+            const active = activeCategory === category.id;
+            const open = !sidebarCollapsed && expandedCategories.has(category.id);
+
+            // 側欄收成 60px 圖示列時沒有展開空間，分類退回直達分類頁。
+            if (sidebarCollapsed) {
+              return (
+                <li key={category.id}>
+                  <AppLink
+                    module="tools-center"
+                    subModule={category.id}
+                    aria-current={active ? 'page' : undefined}
+                    title={`${category.label} · ${countLabel(tools.length)}`}
+                    className={itemClass(active)}
+                  >
+                    <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', category.dotClass)} aria-hidden="true" />
+                  </AppLink>
+                </li>
+              );
+            }
+
+            return (
+              <li key={category.id}>
+                <button
+                  type="button"
+                  onClick={() => toggleCategory(category.id)}
+                  aria-expanded={open}
+                  className={cn(
+                    'flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] font-medium transition-all duration-200',
+                    active
+                      ? 'bg-[#e6f6f4] text-teal-700'
+                      : 'text-[#0d1a2d]/72 hover:bg-[#f4f8fb] hover:text-[#0d1a2d]',
+                  )}
+                >
+                  <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', category.dotClass)} aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate text-left">{category.label}</span>
+                  <span className={countClass(active)}>{tools.length}</span>
+                  <ChevronDown
+                    size={13}
+                    aria-hidden="true"
+                    className={cn('shrink-0 opacity-60 transition-transform duration-200', open && 'rotate-180')}
+                  />
+                </button>
+
+                {open && (
+                  <ul className="mb-1 ml-4 mt-0.5 space-y-0.5 border-l border-[rgba(13,26,45,0.08)] pl-2">
+                    {tools.map((tool) => {
+                      const Icon = tool.meta.icon;
+                      const isCurrent = currentSubModule === tool.id;
+                      return (
+                        <li key={tool.id}>
+                          <AppLink
+                            module="tools-center"
+                            subModule={tool.id}
+                            aria-current={isCurrent ? 'page' : undefined}
+                            className={cn(
+                              'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[12.3px] no-underline transition-all duration-200',
+                              isCurrent
+                                ? 'bg-[#e6f6f4] font-semibold text-teal-700'
+                                : 'text-[#0d1a2d]/66 hover:bg-[#f4f8fb] hover:text-[#0d1a2d]',
+                            )}
+                          >
+                            <span className={cn('tool-mini shrink-0', tool.meta.iconClass)}>
+                              <Icon size={10} aria-hidden="true" />
+                            </span>
+                            <span className="min-w-0 flex-1 truncate">{tool.label}</span>
+                            {tool.meta.status === 'new' && (
+                              <span className="shrink-0 rounded-full bg-[#dcf5a3] px-1.5 text-[9px] font-bold leading-4 text-[#3f5d1d]">
+                                NEW
+                              </span>
+                            )}
+                          </AppLink>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </li>
             );
           })}

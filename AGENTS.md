@@ -21,3 +21,9 @@ Do **not** spend tokens on GUI or browser verification.
 - Do not record demos or create walkthrough screenshot/video artifacts
 - Unit / CLI / automated tests that do not open a browser are fine
 - Only run browser/GUI tests when the user **explicitly** asks in this chat
+
+## 截圖請求直接給圖
+
+用戶說「截圖」就是要一張圖：直接抓現成畫面回傳，不要開 design board、不寫 HTML 設計稿、不為了截圖先鋪一套設計方案。設計畫布只在他明確要看設計方案或比較方向時才開。
+
+貼圖路徑一律用 Windows 絕對路徑加角括號：`![說明](<D:\Project\...\x.png>)`。不要寫 `/D:/...` 這種既不是 POSIX 絕對路徑、也不是 Windows 絕對路徑的拼法，前端解析不到就不顯示。除了內嵌，再用 `present` 交付一次，讓使用端拿到可預覽的檔案卡。

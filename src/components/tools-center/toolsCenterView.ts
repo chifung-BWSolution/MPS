@@ -45,7 +45,7 @@ export function buildToolsCenterCatalog(
 
   return TOOLS_CENTER_CATEGORIES.map((category) => {
     const tools = TOOLS_CENTER_TOOL_IDS_BY_CATEGORY[category.id]
-      .map((toolId) => {
+      .map((toolId): CatalogTool | null => {
         const subMenu = subMenuById.get(toolId);
         if (!subMenu || subMenu.retired) return null;
         if (subMenu.adminOnly && !canSeeAdmin) return null;
@@ -53,7 +53,7 @@ export function buildToolsCenterCatalog(
           id: toolId,
           label: subMenu.label,
           meta: getToolMeta(toolId),
-        } satisfies CatalogTool;
+        };
       })
       .filter((tool): tool is CatalogTool => Boolean(tool));
     return { category, tools } satisfies CatalogCategory;

@@ -107,7 +107,7 @@ export function AdsCampaignDetailShell({
     <div className={cn('space-y-0', advisorOpen && 'pr-[400px]')}>
       <div
         className={cn(
-          'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 border-b',
+          'sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 border-b',
           isModern
             ? 'bg-white/97 border-[rgba(11,27,43,0.08)]'
             : 'bg-[#f5f8fc]/95 backdrop-blur-sm border-[rgba(13,26,45,0.06)]',

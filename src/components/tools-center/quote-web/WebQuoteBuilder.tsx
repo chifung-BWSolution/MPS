@@ -351,7 +351,7 @@ export function WebQuoteBuilder({
         </aside>
 
         <main className="min-w-0 w-full rounded-xl bg-[#ececea] p-6 overflow-auto">
-          <div className="shadow-xl h-fit w-fit mx-auto">
+          <div className="quote-preview-clean shadow-xl h-fit w-fit mx-auto">
             <WebQuotePreview
               ref={previewRef}
               form={{ ...form, doc_type: overlay.docType || form.doc_type, stamp: form.stamp || overlay.companyStamped === true }}
