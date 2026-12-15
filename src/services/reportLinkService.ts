@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import type { AITool } from '@/data/dayReportDataV2';
 import type { DayReportOutput } from '@/lib/dayReportOutput';
+import type { DayReportProgressLevel, DayReportWorkUrgency } from '@/lib/dayReportWorkload';
 import {
   chooseStaffUuid,
   isStaffUuid,
@@ -22,6 +23,8 @@ export type ReportFormEntry = {
   title: string;
   hours: number;
   output: DayReportOutput;
+  progressLevel: DayReportProgressLevel | null;
+  workUrgency: DayReportWorkUrgency | null;
   outputFiles: File[];
   isAiAssisted: boolean;
   aiTools: AITool[];

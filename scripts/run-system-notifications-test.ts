@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ANNUAL_FEES_REMINDER_SUBJECT } from '../src/lib/annualFeeReminder.ts';
 import { DEFAULT_RECEIVABLES_ALERT_RECIPIENTS } from '../src/lib/receivablesAlert.ts';
+import { PROJECT_PROGRESS_DIGEST_BCC, PROJECT_PROGRESS_DIGEST_TO } from '../src/lib/projectProgressDigest.ts';
 
 await register('./node-src-alias.mjs', import.meta.url);
 const { buildSystemNotificationCatalog } = await import('../src/lib/systemNotifications.ts');
@@ -18,6 +19,7 @@ const byId = new Map(docs.map((doc) => [doc.id, doc]));
 assert.deepEqual(docs.map((doc) => doc.id), [
   'annual-fees-reminder',
   'receivables-alert',
+  'project-progress-digest',
   'fcc-asana-digest',
   'asana-inquiry-unmatched',
   'inquiry-form-submission',
@@ -31,7 +33,7 @@ assert.deepEqual(docs.map((doc) => doc.id), [
   'quote-completed',
   'quote-voided',
 ]);
-assert.equal(docs.filter((doc) => doc.kind === 'scheduled').length, 4);
+assert.equal(docs.filter((doc) => doc.kind === 'scheduled').length, 5);
 assert.equal(docs.filter((doc) => doc.kind === 'manual').length, 10);
 
 const annual = byId.get('annual-fees-reminder');
@@ -60,6 +62,30 @@ assert.match(receivables.frequency, /0 1 \* \* 1/);
 assert.match(receivables.previewSubject, /應收未收日報 2026\/11\/09/);
 assert.match(receivables.previewHtml, /應收未收日報/);
 assert.match(receivables.previewHtml, /範例客戶項目/);
+
+const progress = byId.get('project-progress-digest');
+assert.ok(progress);
+assert.equal(progress.kind, 'scheduled');
+assert.equal(progress.subject, 'MPS 項目進度（{涵蓋工時日期}）阻滯 {n} · 有問題 {n} · 一般 {n}');
+assert.match(progress.frequency, /每個工作天（星期一至五）08:00/);
+assert.match(progress.frequency, /0 0 \* \* 1-5/);
+assert.deepEqual([...progress.to.addresses], [...PROJECT_PROGRESS_DIGEST_TO]);
+assert.deepEqual(progress.cc, []);
+assert.deepEqual([...progress.bcc], [...PROJECT_PROGRESS_DIGEST_BCC]);
+assert.equal(progress.previewSubject, 'MPS 項目進度（2026-11-22）阻滯 1 · 有問題 0 · 一般 1');
+assert.match(progress.previewHtml, /lang="zh-Hant"/);
+assert.match(progress.previewHtml, /報告日期：2026-11-23/);
+assert.match(progress.previewHtml, /涵蓋工時日期：2026-11-22/);
+assert.match(progress.previewHtml, /範例店鋪/);
+assert.match(progress.previewHtml, /範例傢俬/);
+assert.doesNotMatch(progress.previewHtml, /PMS/);
+assert.doesNotMatch(progress.previewHtml, /BWA|BWF/);
+assert.match(progress.previewHtml, /1 分 — 有明顯阻滯（1 個項目）/);
+assert.match(progress.previewHtml, /3 分 — 一般，按計劃進行（1 個項目）/);
+assert.doesNotMatch(progress.previewHtml, /2 分 —/);
+assert.match(progress.previewHtml, /Franco傾下/);
+assert.match(progress.previewHtml, /#quotation\/projects\?id=sample-shop/);
+assert.match(progress.to.note, /需要協助/);
 
 const fccDigest = byId.get('fcc-asana-digest');
 assert.ok(fccDigest);

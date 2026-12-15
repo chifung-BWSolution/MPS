@@ -21,6 +21,13 @@ import {
 } from './receivablesAlert.ts';
 import { buildFccAsanaDigestEmail, buildUnmatchedInquiryEmail, describeFccDigestSchedule, fccAsanaTaskUrl } from './fccAsanaDigest.ts';
 import {
+  PROJECT_PROGRESS_DIGEST_BCC,
+  PROJECT_PROGRESS_DIGEST_TO,
+  buildProjectProgressDigestEmail,
+  toProjectProgressDigestRows,
+  type ProjectProgressDigestSource,
+} from './projectProgressDigest.ts';
+import {
   READDY_CONVERSION_RESULT_TO,
   buildReaddyConversionResultEmail,
 } from './readdyConversionMail.ts';
@@ -65,6 +72,7 @@ export type SystemNotificationDoc = {
 export function buildSystemNotificationCatalog(): SystemNotificationDoc[] {
   const annualPreview = buildAnnualFeePreview();
   const receivablesPreview = buildReceivablesPreview();
+  const progressPreview = buildProjectProgressPreview();
   const fccDigestPreview = buildFccDigestPreview();
   const unmatchedPreview = buildUnmatchedPreview();
   const inquirySubmissionPreview = buildInquirySubmissionPreview();
@@ -108,6 +116,24 @@ export function buildSystemNotificationCatalog(): SystemNotificationDoc[] {
       bcc: [],
       previewHtml: receivablesPreview.html,
       previewSubject: receivablesPreview.subject,
+    },
+    {
+      id: 'project-progress-digest',
+      name: 'MPS 項目進度',
+      kind: 'scheduled',
+      subject: 'MPS 項目進度（{涵蓋工時日期}）阻滯 {n} · 有問題 {n} · 一般 {n}',
+      purpose: '把前一個香港日工時報告裡，進度被評為明顯阻滯、有問題或一般的項目整理成一封信，方便早上跟進。',
+      trigger: '排程 project-progress-digest 於每個工作天 08:00（香港時間）呼叫 project-progress-digest。只列入評為 1、2 或 3 的項目。4 分、5 分、未連結工時，以及提案（初步或跟進中）不列。同一項目當日多過一次 1–3，只出現在最差分數那一節，表內列出每一次。前一個香港日沒有符合的項目時不會寄出。',
+      frequency: '每個工作天（星期一至五）08:00（香港時間）。Cron：0 0 * * 1-5（UTC 00:00）。',
+      to: {
+        addresses: PROJECT_PROGRESS_DIGEST_TO,
+        summary: '固定收件人',
+        note: '同一封信的 To 是以上地址，不廣播給在職員工。Cc 不用。Bcc 是 brandingworks.online@gmail.com。環境變數 PROJECT_PROGRESS_DIGEST_TO、PROJECT_PROGRESS_DIGEST_BCC 可以取代這兩份名單。工時報告沒有「需要協助」欄，正式郵件這一格顯示「—」。',
+      },
+      cc: [],
+      bcc: PROJECT_PROGRESS_DIGEST_BCC,
+      previewHtml: progressPreview.html,
+      previewSubject: progressPreview.subject,
     },
     {
       id: 'fcc-asana-digest',
@@ -461,6 +487,62 @@ function metricCell(
 ): AdsEmailAlertMetricCell {
   const percent = percentChange(current, previous);
   return { metric, current, previous, percent, tone: alertMetricTone(metric, percent) };
+}
+
+function buildProjectProgressPreview(): { html: string; subject: string } {
+  const sources: ProjectProgressDigestSource[] = [
+    {
+      progressLevel: 1,
+      hours: 3.5,
+      workLabel: '現場跟進',
+      description: '物料未到，不能開工',
+      reporterName: '李小明',
+      helpNeeded: 'Franco傾下',
+      hubId: 'sample-shop',
+      hubName: '範例店鋪',
+      relatedType: 'quotation_client',
+      relatedRecordId: 'sample-shop',
+      clientStatus: 'confirmed',
+      clientName: '範例店鋪',
+      mainPmName: '陳大文',
+    },
+    {
+      progressLevel: 3,
+      hours: 2,
+      workLabel: '平面圖',
+      description: '平面已出',
+      reporterName: '王設計師',
+      helpNeeded: '',
+      hubId: 'sample-shop',
+      hubName: '範例店鋪',
+      relatedType: 'quotation_client',
+      relatedRecordId: 'sample-shop',
+      clientStatus: 'confirmed',
+      clientName: '範例店鋪',
+      mainPmName: '陳大文',
+    },
+    {
+      progressLevel: 3,
+      hours: 4,
+      workLabel: '報價',
+      description: '按計劃出報價',
+      reporterName: '張同事',
+      helpNeeded: '不需要',
+      hubId: 'sample-furniture',
+      hubName: '範例傢俬',
+      relatedType: 'quotation_client',
+      relatedRecordId: 'sample-furniture',
+      clientStatus: 'confirmed',
+      clientName: '範例傢俬',
+      mainPmName: '林 PM',
+    },
+  ];
+  const email = buildProjectProgressDigestEmail({
+    reportDate: '2026-11-23',
+    coveredDate: '2026-11-22',
+    rows: toProjectProgressDigestRows(sources, CANONICAL_SITE_URL),
+  });
+  return { html: email.html, subject: email.subject };
 }
 
 function buildFccDigestPreview(): { html: string; subject: string } {

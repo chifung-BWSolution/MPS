@@ -28,6 +28,7 @@ import { ProjectAnalysis } from '@/components/day-report/ProjectAnalysis';
 import { PersonalWorkLog } from '@/components/day-report/PersonalWorkLog';
 import { OutputEfficiencyPage } from '@/components/day-report/OutputEfficiencyPage';
 import { ProjectHourBenefitPage } from '@/components/day-report/ProjectHourBenefitPage';
+import { PmWorkloadPage } from '@/components/day-report/PmWorkloadPage';
 import { useCategoryLookup } from '@/hooks/useCategoryLookup';
 import {
   isPlaceholderStaff,
@@ -1114,6 +1115,7 @@ export function DayReportModule({ subModule }: { subModule?: string }) {
       case 'personal-work-log': return { title: '個人工作記錄', subtitle: '按人員列出每筆匯報的日期、項目、工作內容與工時，並顯示每人合計工時。可篩選系統、網站、客戶項目、影片頻道、Asana 項目、自訂或異常。' };
       case 'output-efficiency': return { title: '成果輸出效率', subtitle: '按員工統計最終稿且成果數量大於 0 的匯報。' };
       case 'project-hour-benefit': return { title: '項目工時效益', subtitle: '按匯報項目統計工時、人工成本與項目收益。' };
+      case 'pm-workload': return { title: '項目經理負載', subtitle: '近 30 日每位同事在日報報過的項目與提案，負載按自己的工時乘工作迫切性計算。' };
       case 'work-categories': return { title: '工作類型管理', subtitle: '管理匯報工作類別的關聯規則 — 必填、選填或不關聯，並可多選網站或系統、客戶項目、影片頻道、Asana 項目。' };
       case 'output-types': return { title: '成果類型', subtitle: '管理日報成果類型選項，以及它們在匯報表單中的順序。' };
       default: return { title: '提交匯報', subtitle: '支援香港/深圳雙辦公室 · 本週與上週匯報總覽 · 常用項目快速填入 · 週六加班匯報 · 多日假期申報 · AI 追蹤 · 8h驗證。' };
@@ -1134,6 +1136,7 @@ export function DayReportModule({ subModule }: { subModule?: string }) {
       case 'personal-work-log': return <PersonalWorkLog />;
       case 'output-efficiency': return <OutputEfficiencyPage />;
       case 'project-hour-benefit': return <ProjectHourBenefitPage />;
+      case 'pm-workload': return <PmWorkloadPage />;
       case 'work-categories': return <WorkCategoriesManager />;
       case 'output-types': return <OutputTypesSettings />;
       default: return <SubmitReportPage />;
@@ -1141,7 +1144,7 @@ export function DayReportModule({ subModule }: { subModule?: string }) {
   };
 
   // team-view / analytics / work-report / personal-work-log 自行渲染 sticky 標題列，避免重複
-  if (subModule === 'team-view' || subModule === 'analytics' || subModule === 'work-report' || subModule === 'personal-work-log' || subModule === 'output-efficiency' || subModule === 'project-hour-benefit') {
+  if (subModule === 'team-view' || subModule === 'analytics' || subModule === 'work-report' || subModule === 'personal-work-log' || subModule === 'output-efficiency' || subModule === 'project-hour-benefit' || subModule === 'pm-workload') {
     return renderContent();
   }
 

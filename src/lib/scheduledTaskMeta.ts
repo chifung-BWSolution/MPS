@@ -70,6 +70,11 @@ const KNOWN_TASKS: Record<string, ScheduledTaskMeta> = {
     description: '每週寄出應收逾期摘要給財務與 PM。',
     category: 'finance',
   },
+  'project-progress-digest': {
+    label: '項目進度電郵',
+    description: '每個工作天早上寄出前一日評為 1–3 分的項目。',
+    category: 'people',
+  },
   'annual-fees-reminder-weekly': {
     label: '年費提醒',
     description: '每週寄出年費即將到期提醒。',

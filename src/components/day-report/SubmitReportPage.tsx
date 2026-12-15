@@ -43,6 +43,17 @@ import {
   serializeDayReportOutput,
 } from '@/lib/dayReportOutput';
 import {
+  DAY_REPORT_PROGRESS_LEVELS,
+  DAY_REPORT_WORK_URGENCIES,
+  type DayReportProgressLevel,
+  type DayReportWorkUrgency,
+  dayReportWorkloadSummary,
+  parseDayReportProgressLevel,
+  parseDayReportWorkUrgency,
+  progressLevelButtonLabel,
+  workUrgencyButtonLabel,
+} from '@/lib/dayReportWorkload';
+import {
   defaultCategoryLinkRules,
   isRelationRequired,
   linkTypeNames,
@@ -112,6 +123,8 @@ type SavedEntry = {
   title: string;
   hours: number;
   output: DayReportOutput;
+  progressLevel: DayReportProgressLevel | null;
+  workUrgency: DayReportWorkUrgency | null;
   isAiAssisted: boolean;
   aiTools: AITool[];
   aiToolsV2: AiToolsSelection;
@@ -177,6 +190,8 @@ function createBlankForm(): ReportFormEntry {
     title: '',
     hours: 0,
     output: emptyDayReportOutput(),
+    progressLevel: null,
+    workUrgency: null,
     outputFiles: [],
     isAiAssisted: false,
     aiTools: [],
@@ -194,6 +209,8 @@ function mapDbEntry(row: Record<string, unknown>, linkMode: LinkMode): SavedEntr
     title: String(row.title || ''),
     hours: Number(row.hours) || 0,
     output: parseDayReportOutput(row.output),
+    progressLevel: parseDayReportProgressLevel(row.progress_level),
+    workUrgency: parseDayReportWorkUrgency(row.work_urgency),
     isAiAssisted: Boolean(row.is_ai_assisted),
     aiTools: (row.ai_tools || []) as AITool[],
     aiToolsV2: (row.ai_tools_v2 || { ...EMPTY_AI_TOOLS }) as AiToolsSelection,
@@ -212,6 +229,8 @@ function savedToForm(entry: SavedEntry): ReportFormEntry {
       ...entry.output,
       files: entry.output.files.map((file) => ({ ...file })),
     },
+    progressLevel: entry.progressLevel,
+    workUrgency: entry.workUrgency,
     outputFiles: [],
     isAiAssisted: entry.isAiAssisted,
     aiTools: [...entry.aiTools],
@@ -979,7 +998,8 @@ export function SubmitReportPage() {
   const outputCorePartial = !outputRequired && dayReportOutputCoreIsPartial(form.output);
   const outputCoreMissing = outputRequired && !dayReportOutputCoreIsComplete(form.output);
   const outputCoreBlocked = outputCorePartial || outputCoreMissing;
-  const canSaveTask = !!form.category && form.hours > 0 && !formMissingRelated && !outputCoreBlocked && !!existingReportId && !isSavingTask && !isLoadingExisting && (!isReportComplete || !!editingEntryId) && (!hoursExceedTarget || !!editingEntryId);
+  const workloadMissing = form.progressLevel == null || form.workUrgency == null;
+  const canSaveTask = !!form.category && form.hours > 0 && !formMissingRelated && !outputCoreBlocked && !workloadMissing && !!existingReportId && !isSavingTask && !isLoadingExisting && (!isReportComplete || !!editingEntryId) && (!hoursExceedTarget || !!editingEntryId);
 
   const updateForm = <K extends keyof ReportFormEntry>(field: K, value: ReportFormEntry[K]) => {
     setForm(prev => ({ ...prev, [field]: value }));
@@ -1007,6 +1027,8 @@ export function SubmitReportPage() {
       title: entry.title || '',
       hours: entry.hours,
       output: serializeDayReportOutput({ ...entry.output, files }),
+      progress_level: entry.progressLevel,
+      work_urgency: entry.workUrgency,
       is_ai_assisted: aiUsed,
       ai_tools: entry.aiTools.length > 0 ? entry.aiTools : null,
       ai_tools_v2: aiUsed ? entry.aiToolsV2 : null,
@@ -1069,6 +1091,10 @@ export function SubmitReportPage() {
     }
     if (dayReportOutputCoreIsPartial(form.output)) {
       setFormError('成果類型、成果數量、成果狀態須全部填寫。');
+      return;
+    }
+    if (form.progressLevel == null || form.workUrgency == null) {
+      setFormError('請選擇項目進度程度及工作迫切性。');
       return;
     }
 
@@ -1626,6 +1652,7 @@ export function SubmitReportPage() {
                   label: entry.category,
                 };
                 const editing = editingEntryId === entry.id;
+                const workloadSummary = dayReportWorkloadSummary(entry.progressLevel, entry.workUrgency);
                 return (
                   <div
                     key={entry.id}
@@ -1643,6 +1670,9 @@ export function SubmitReportPage() {
                       </p>
                       <p className="text-[12px] text-muted-foreground truncate">{entry.title || '未命名任務'}</p>
                       <DayReportOutputSummary value={entry.output} variant="inline" />
+                      {workloadSummary && (
+                        <p className="text-[12px] text-muted-foreground truncate">{workloadSummary}</p>
+                      )}
                     </div>
                     {!readOnly && (
                     <div className="flex items-center gap-1 shrink-0">
@@ -2100,6 +2130,63 @@ export function SubmitReportPage() {
                   ))}
                 </div>
               )}
+            </div>
+
+            <div className="mb-3 space-y-2.5">
+              <div className="flex flex-col gap-1.5 lg:flex-row lg:items-start lg:gap-3">
+                <label className="text-[13px] font-semibold text-muted-foreground shrink-0 lg:w-[6.75rem] lg:pt-1">
+                  項目進度程度<RequiredMark />
+                </label>
+                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="項目進度程度">
+                  {DAY_REPORT_PROGRESS_LEVELS.map((option) => {
+                    const selected = form.progressLevel === option.level;
+                    return (
+                      <button
+                        key={option.level}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => updateForm('progressLevel', option.level)}
+                        className={cn(
+                          'px-2.5 py-1 rounded-full text-[13px] font-medium border transition-all',
+                          selected
+                            ? 'bg-teal-600 text-white border-teal-600'
+                            : 'bg-white text-foreground border-border hover:border-teal-300 hover:bg-teal-50/60',
+                        )}
+                      >
+                        {progressLevelButtonLabel(option.level)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="flex flex-col gap-1.5 lg:flex-row lg:items-start lg:gap-3">
+                <label className="text-[13px] font-semibold text-muted-foreground shrink-0 lg:w-[6.75rem] lg:pt-1">
+                  工作迫切性<RequiredMark />
+                </label>
+                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="工作迫切性">
+                  {DAY_REPORT_WORK_URGENCIES.map((option) => {
+                    const selected = form.workUrgency === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => updateForm('workUrgency', option.id)}
+                        className={cn(
+                          'px-2.5 py-1 rounded-full text-[13px] font-medium border transition-all',
+                          selected
+                            ? 'bg-teal-600 text-white border-teal-600'
+                            : 'bg-white text-foreground border-border hover:border-teal-300 hover:bg-teal-50/60',
+                        )}
+                      >
+                        {workUrgencyButtonLabel(option.id)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             <div className="mb-3 p-3 rounded-md bg-purple-50/50 border border-purple-100">

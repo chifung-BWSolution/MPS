@@ -77,7 +77,7 @@ export function SystemNotificationsSettings() {
   return (
     <div className="space-y-4">
       <p className="text-[13px] text-muted-foreground">
-        目前有 {scheduled} 個排程電郵，以及 {manual} 個由同事手動發送的電郵通知。查詢 Asana 日報的收件人、時間同頻率可以在下面儲存，BW、FC、WP 會放在同一封信。對不上規則的通知用同一份收件人。
+        目前有 {scheduled} 個排程電郵，以及 {manual} 個由同事手動發送的電郵通知。項目進度於每個工作天 08:00（香港時間）寄出。查詢 Asana 日報的收件人、時間同頻率可以在下面儲存，BW、FC、WP 會放在同一封信。對不上規則的通知用同一份收件人。
       </p>
       {docs.map((doc) => (
         <NotificationCard
@@ -86,7 +86,13 @@ export function SystemNotificationsSettings() {
           frequency={doc.id === 'fcc-asana-digest' && digest ? describeFccDigestSchedule(digest) : undefined}
           to={doc.id === 'fcc-asana-digest' && digest ? (digest.recipients.join('\n') || '未設定收件人') : undefined}
           extra={doc.id === 'fcc-asana-digest' ? <FccAsanaDigestSettings onChange={setDigest} /> : undefined}
-          previewNote={doc.id === 'fcc-asana-digest' ? '以下用固定範例 task 套用正式 HTML 範本，正式郵件會代入當日新開的 task、Asana 連結同而家狀態。' : undefined}
+          previewNote={
+            doc.id === 'fcc-asana-digest'
+              ? '以下用固定範例 task 套用正式 HTML 範本，正式郵件會代入當日新開的 task、Asana 連結同而家狀態。'
+              : doc.id === 'project-progress-digest'
+                ? '以下用固定範例套用正式 HTML 範本，正式郵件會代入前一個香港日評為 1–3 分的項目。'
+                : undefined
+          }
         />
       ))}
     </div>

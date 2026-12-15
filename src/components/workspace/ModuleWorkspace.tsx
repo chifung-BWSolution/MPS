@@ -32,6 +32,7 @@ import {
   PenTool,
   PieChart,
   Repeat,
+  Scale,
   Search,
   Send,
   Settings,
@@ -123,6 +124,7 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
   'day-report/personal-work-log': '逐筆列出每人的匯報日期、項目、內容與工時。',
   'day-report/output-efficiency': '最終稿且數量大於 0 的成果，按員工比較工時與修改次數。',
   'day-report/project-hour-benefit': '按匯報項目看工時、人工成本與項目收益。',
+  'day-report/pm-workload': '近 30 日每位同事日報報過的項目與提案，負載按自己的工時乘迫切性。',
 
   'quotation/asana-pending': '把 Asana 上的新任務匯入成 Pitching 或 Project。',
   'quotation/pitching': '未成交前的提案與跟進，記錄客戶、金額與狀態。',
@@ -202,6 +204,7 @@ const ICONS: Record<string, ElementType> = {
   'personal-work-log': NotebookPen,
   'output-efficiency': Gauge,
   'project-hour-benefit': Briefcase,
+  'pm-workload': Scale,
   'work-categories': NotebookPen,
   traffic: LineChart,
   gsc: Search,

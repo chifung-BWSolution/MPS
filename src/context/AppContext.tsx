@@ -308,6 +308,7 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'personal-work-log', label: '個人工作記錄', section: '管理分析' },
       { id: 'output-efficiency', label: '成果輸出效率', section: '管理分析' },
       { id: 'project-hour-benefit', label: '項目工時效益', section: '管理分析' },
+      { id: 'pm-workload', label: '項目經理負載', section: '管理分析' },
       { id: 'work-categories', label: '工作類型', section: '設置', classicOnly: true },
       { id: 'output-types', label: '成果類型', section: '設置', classicOnly: true },
     ],

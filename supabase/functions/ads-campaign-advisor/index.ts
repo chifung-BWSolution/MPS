@@ -1,5 +1,6 @@
 import { fetchWithAiUsage } from "../_shared/ai-usage.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { resolveGeminiModel, resolveGrokModel } from "../../../src/lib/llmProviderOrder.ts";
 import { ADVISOR_TOOL_DEFINITIONS } from "./tools.ts";
 import { executeAdvisorTool, type AdvisorDateContext } from "./warehouse.ts";
 
@@ -9,7 +10,7 @@ const corsHeaders = {
 };
 
 const DEFAULT_GROK_MODEL = "grok-4.7";
-const DEFAULT_GEMINI_MODEL = "gemini-2.0-flash";
+const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
 const MAX_MESSAGES = 12;
 const MAX_TOOL_ROUNDS = 6;
 
@@ -207,9 +208,13 @@ async function callGrok(
   ctx: AdvisorDateContext,
   toolsUsed: ToolUsed[],
 ): Promise<string> {
-  const apiKey = Deno.env.get("XAI_API_KEY") || Deno.env.get("GROK_API_KEY");
+  const apiKey = (Deno.env.get("XAI_API_KEY") || Deno.env.get("GROK_API_KEY") || "").trim();
   if (!apiKey) throw new Error("XAI_API_KEY 未設定");
-  const model = Deno.env.get("GROK_MODEL") || DEFAULT_GROK_MODEL;
+  const requested = (Deno.env.get("GROK_MODEL") || "").trim();
+  // 這個團隊已開通 grok-4.7。空值沿用 4.7。
+  const model = !requested || requested.toLowerCase() === "grok-4.7"
+    ? DEFAULT_GROK_MODEL
+    : resolveGrokModel(requested);
 
   const grokMessages: GrokMessage[] = [
     { role: "system", content: system },
@@ -292,10 +297,13 @@ ${extra}`;
 
 async function callGeminiOnce(prompt: string, model: string, apiKey: string): Promise<string> {
   const url =
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const res = await fetchWithAiUsage(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey,
+    },
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: { temperature: 0.3, responseMimeType: "application/json" },
@@ -317,9 +325,9 @@ async function callGemini(
   ctx: AdvisorDateContext,
   toolsUsed: ToolUsed[],
 ): Promise<string> {
-  const apiKey = Deno.env.get("GEMINI_API_KEY");
+  const apiKey = (Deno.env.get("GEMINI_API_KEY") || "").trim();
   if (!apiKey) throw new Error("GEMINI_API_KEY 未設定");
-  const model = Deno.env.get("GEMINI_MODEL") || DEFAULT_GEMINI_MODEL;
+  const model = resolveGeminiModel((Deno.env.get("GEMINI_MODEL") || "").trim() || DEFAULT_GEMINI_MODEL);
 
   let extra = "";
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {

@@ -25,11 +25,14 @@ export type Database = {
           id: string
           is_ai_assisted: boolean
           output: Json | null
+          progress_level: number | null
           related_id: string | null
           related_name: string | null
           sort_order: number
           staff_id: string
           title: string
+          urgency_multiplier: number | null
+          work_urgency: string | null
         }
         Insert: {
           ai_tools?: Json | null
@@ -41,11 +44,13 @@ export type Database = {
           id?: string
           is_ai_assisted?: boolean
           output?: Json | null
+          progress_level?: number | null
           related_id?: string | null
           related_name?: string | null
           sort_order?: number
           staff_id: string
           title?: string
+          work_urgency?: string | null
         }
         Update: {
           ai_tools?: Json | null
@@ -57,11 +62,13 @@ export type Database = {
           id?: string
           is_ai_assisted?: boolean
           output?: Json | null
+          progress_level?: number | null
           related_id?: string | null
           related_name?: string | null
           sort_order?: number
           staff_id?: string
           title?: string
+          work_urgency?: string | null
         }
         Relationships: [
           {

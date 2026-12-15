@@ -42,5 +42,10 @@ assert.match(analytics, /google_ads_campaign_websites/);
 assert.match(shell, /websiteProfileId: w\.websiteProfileId/);
 assert.match(prompts, /GA4 到站數據同 GSC 自然搜尋/);
 assert.match(fn, /get_ga4_metrics 與 get_gsc_queries/);
+assert.match(fn, /resolveGrokModel/);
+assert.match(fn, /resolveGeminiModel/);
+assert.match(fn, /x-goog-api-key/);
+assert.doesNotMatch(fn, /generateContent\?key=/);
+assert.match(fn, /grok-4\.7/);
 
 console.log('ads advisor GA4/GSC tool contract tests passed');

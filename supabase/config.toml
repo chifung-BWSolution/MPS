@@ -83,6 +83,11 @@ verify_jwt = true
 [functions.annual-fees-reminder]
 verify_jwt = true
 
+# Weekday 08:00 HKT progress mail. Cron sends the service-role JWT.
+# The function rejects anything that is not service_role.
+[functions.project-progress-digest]
+verify_jwt = true
+
 [functions.otc-leave-day-report]
 verify_jwt = true
 
