@@ -96,9 +96,9 @@ function DomainCard({
         ))}
       </div>
       <div className="m-tool-foot">
-        <span>{domain.adminOnly ? '管理員專屬' : '團隊可見'}</span>
+        <span className="mr-auto">{domain.adminOnly ? '管理員專屬' : '團隊可見'}</span>
         <span className="m-btn m-btn-ghost m-btn-sm shrink-0">
-          進入領域
+          進入
           <ArrowRight aria-hidden="true" />
         </span>
       </div>
@@ -144,7 +144,6 @@ export function SettingsHubModern() {
       <PageHero
         kicker="系統設定 · 設置總覽"
         title="系統設定"
-        badge={`${domains.length} 大領域 · ${SETTINGS_TOTAL_WITH_HOME} 個頁面`}
         description="33 個設定頁收斂成五個管理領域。搜尋框可跨全部設定即時過濾名稱、標籤與用途；任何一頁都能用「領域 → 卡片」或直接搜尋兩條路抵達。"
         search={{
           value: query,

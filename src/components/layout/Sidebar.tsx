@@ -7,13 +7,8 @@ import {
   toolsCenterCategoryIdForSubModule,
   type ToolsCenterCategoryId,
 } from '@/lib/toolsCenterCatalog';
-import {
-  SETTINGS_CATALOG,
-  SETTINGS_HOME_ID,
-  isSettingsContextSubModule,
-} from '@/lib/settingsCatalog';
+import { SETTINGS_CATALOG, SETTINGS_HOME_ID } from '@/lib/settingsCatalog';
 import { SETTINGS_TOTAL_WITH_HOME } from '@/lib/settingsDomains';
-import { resolveSidebarHomeTarget } from '@/lib/sidebarHome';
 import {
   LayoutDashboard,
   FileText,
@@ -26,7 +21,6 @@ import {
   Globe,
   ChevronLeft,
   ChevronRight,
-  Home,
   Users,
   Code,
   PenLine,
@@ -222,28 +216,9 @@ export function Sidebar() {
   }, [canAccessPage, isToolsCenterModern, toolsCatalog]);
   const toolsSummary = useMemo(() => summarizeCatalog(toolsCatalogForNav), [toolsCatalogForNav]);
 
-  // 設置情境（設置總覽或集中過來的模組設定頁）：側欄改列「設置」清單。
-  // 只有現代主題才有這個情境；經典主題沿用各模組原本的二級菜單。
+  // 現代主題的系統設定：側欄收斂成「總覽 + 五大管理領域」六個入口。
   const isSettingsModule = currentModule === 'settings';
-  const isSettingsContext =
-    isModernTheme && isSettingsModule && isSettingsContextSubModule(currentSubModule);
-  // 現代主題的系統設定：側欄收斂成「設置總覽 + 五大管理領域」六個入口。
   const isSettingsSidebar = isModernTheme && isSettingsModule;
-
-  // 返回動線：回到「當前所屬一級菜單的首頁」，不再一律跳工作首頁（設計書 §2.2）。
-  // 設置與系統設定同屬 settings 模組，但依目前子頁分辨要回哪個首頁。
-  const isAtModuleHome =
-    currentModule === 'settings'
-      ? isSettingsContext
-        ? currentSubModule === SETTINGS_HOME_ID
-        : currentSubModule === 'profile'
-      : currentSubModuleForNav === resolveSubModule(currentModule);
-  const sidebarHomeTarget = resolveSidebarHomeTarget({
-    moduleId: currentModule,
-    moduleLabel: currentMenuData?.label ?? '',
-    isSettingsContext,
-    isAtModuleHome,
-  });
 
   const navSubItems =
     isModernTheme && isSettingsModule
@@ -333,24 +308,6 @@ export function Sidebar() {
           <SidebarHeaderIcon size={18} className="text-teal-600 mx-auto" />
         )}
       </div>
-
-      {/* 返回當前模組首頁（設置／系統設定會分別回到自己的首頁） */}
-      {sidebarHomeTarget && currentModule !== 'day-report' && !isToolsCenterModern && !isToolsCenterModule && (
-        <div className="px-2 pt-2">
-          <AppLink
-            module={sidebarHomeTarget.module}
-            subModule={sidebarHomeTarget.subModule}
-            className={cn(
-              'w-full flex items-center gap-2 px-3 py-2 rounded-md text-[12px] text-muted-foreground hover:text-teal-600 hover:bg-teal-50 transition-all duration-200 no-underline',
-              sidebarCollapsed && 'justify-center px-0'
-            )}
-            title={sidebarHomeTarget.label}
-          >
-            <Home size={14} className="shrink-0" />
-            {!sidebarCollapsed && <span>{sidebarHomeTarget.label}</span>}
-          </AppLink>
-        </div>
-      )}
 
       {/* Sub-menu Navigation：一般模組直接列頁面；工具中心另有分組 */}
       <nav className="flex-1 overflow-y-auto py-3 px-2">

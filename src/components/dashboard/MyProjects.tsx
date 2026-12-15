@@ -143,7 +143,6 @@ function ModernMyProjects() {
       <PageHero
         kicker="工作首頁 · 我的項目"
         title="我的項目"
-        badge={`${displayProjects.length} 個項目`}
         description="依日報工時顯示您參與的項目，並對比個人與項目總工時。"
         stats={[
           { label: '參與項目', value: stats.projectCount, unit: '個', foot: <span>有日報工時</span> },

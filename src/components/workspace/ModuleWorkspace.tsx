@@ -392,7 +392,6 @@ export function ModuleWorkspace({ moduleId }: { moduleId: string }) {
       <PageHero
         kicker={copy.kicker}
         title={menu.label}
-        badge={`${visibleItems.length} 個頁面`}
         description={copy.description}
         search={{
           value: query,
