@@ -1,23 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { LayoutGrid, Search } from 'lucide-react';
+import { Check, Film, Globe, LayoutGrid, PenLine, Search } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import {
   TOOLS_CENTER_CATEGORIES,
-  TOOLS_CENTER_CATEGORY_BY_TOOL,
   isToolsCenterCategoryId,
+  type ToolsCenterCategoryId,
 } from '@/lib/toolsCenterCatalog';
 import { summarizeCatalog, useToolsCenterCatalog } from '@/components/tools-center/toolsCenterView';
 import { FOCUS_TOOLS_SEARCH_EVENT } from './GlobalNav';
 
 /**
- * 工具中心的一級菜單（深色，44px）。
- *
- * 只列功能場景：工具總覽 + 四個分類。AI、最新上架、收藏這些是屬性篩選，
- * 不放進來，免得以後每多一種篩選就要多一個一級項。
+ * 工具中心的一級菜單（深色，44px）：工具總覽 + 四個功能場景。
+ * 文字、字重與底線全部沿用 MPS 一級菜單那一套。
  */
+const CATEGORY_ICONS: Record<ToolsCenterCategoryId, typeof Globe> = {
+  'website-ops': Globe,
+  'copy-distribution': PenLine,
+  'media-production': Film,
+  'quote-delivery': Check,
+};
+
 export function ToolsWorkspaceBar() {
   const { currentSubModule, navigateTo } = useApp();
   const { systemUser } = useAuth();
@@ -29,11 +34,6 @@ export function ToolsWorkspaceBar() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const atOverview = !isToolsCenterCategoryId(currentSubModule);
-
-  const countOf = (categoryId: string) =>
-    Array.from(summary.byId.values()).filter(
-      (tool) => TOOLS_CENTER_CATEGORY_BY_TOOL[tool.id] === categoryId,
-    ).length;
 
   useEffect(() => {
     const focus = () => inputRef.current?.focus();
@@ -52,48 +52,40 @@ export function ToolsWorkspaceBar() {
     navigateTo('tools-center', hit.id);
   };
 
+  const itemClass = (active: boolean) =>
+    cn(
+      'relative flex h-[44px] items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-[14px] font-medium transition-colors duration-200',
+      active ? 'text-white' : 'text-white/55 hover:bg-white/[0.06] hover:text-white/90',
+    );
+
   return (
     <nav className="fixed left-0 right-0 top-[calc(var(--app-banner-h)+var(--app-globalnav-h))] z-40 flex h-[44px] items-center gap-1 overflow-hidden bg-[#0d1a2d] px-2 text-white">
       <button
         type="button"
         onClick={() => navigateTo('tools-center', 'home')}
         aria-current={atOverview ? 'page' : undefined}
-        className={cn(
-          'relative flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12px] font-semibold transition-colors',
-          atOverview ? 'text-white' : 'text-white/60 hover:bg-white/[0.07] hover:text-white',
-        )}
+        className={itemClass(atOverview)}
       >
-        <LayoutGrid size={14} className={atOverview ? 'text-teal-300' : ''} aria-hidden="true" />
+        <LayoutGrid size={16} className={cn('shrink-0', atOverview && 'text-teal-400')} aria-hidden="true" />
         <span>工具總覽</span>
-        <span className={cn('text-[10px] font-bold tabular-nums', atOverview ? 'text-teal-300' : 'text-white/45')}>
-          {summary.total}
-        </span>
-        {atOverview && <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-t-full bg-teal-400" />}
+        {atOverview && <span className="absolute inset-x-3 bottom-0 h-[2px] rounded-t-full bg-teal-400" />}
       </button>
-
-      <span className="mx-2 h-4 w-px shrink-0 bg-white/15" />
 
       {TOOLS_CENTER_CATEGORIES.map((category) => {
         const active = currentSubModule === category.id;
-        const count = countOf(category.id);
+        const Icon = CATEGORY_ICONS[category.id];
         return (
           <button
             key={category.id}
             type="button"
-            title={category.description}
+            title={category.tagline}
             onClick={() => navigateTo('tools-center', category.id)}
             aria-current={active ? 'page' : undefined}
-            className={cn(
-              'relative flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12px] font-semibold transition-colors',
-              active ? 'text-white' : 'text-white/60 hover:bg-white/[0.07] hover:text-white',
-            )}
+            className={itemClass(active)}
           >
-            <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', category.dotClass)} aria-hidden="true" />
+            <Icon size={16} className={cn('shrink-0', active && 'text-teal-400')} aria-hidden="true" />
             <span>{category.label}</span>
-            <span className={cn('text-[10px] font-bold tabular-nums', active ? 'text-teal-300' : 'text-white/45')}>
-              {count}
-            </span>
-            {active && <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-t-full bg-teal-400" />}
+            {active && <span className="absolute inset-x-3 bottom-0 h-[2px] rounded-t-full bg-teal-400" />}
           </button>
         );
       })}

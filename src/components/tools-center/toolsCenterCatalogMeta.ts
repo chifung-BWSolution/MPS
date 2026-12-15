@@ -64,7 +64,7 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     updatedLabel: '12 月 7 日更新',
   },
   'image-studio': {
-    subtitle: '社群素材 · 圖片精修',
+    subtitle: '圖片生成 · 七模式',
     description: '去背換景、局部塗抹、超清放大、光影重打、風格轉換、人像精修與智慧擴圖，七個模式在同一個工作台完成。',
     icon: Wand2,
     iconClass: 'bg-teal-50 text-teal-600',
@@ -165,7 +165,7 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
   },
   // ── AI 影片工坊（2026-12-14）：九個工具共用 video-studio 一條模型鏈 ──
   'video-generator': {
-    subtitle: '影片製作 · 文字生成',
+    subtitle: '影片生成 · 文字生成',
     description: '用一段場景描述生成 3–10 秒短片，畫面比例與解析度可選。',
     icon: Sparkles,
     iconClass: 'bg-sky-50 text-sky-600',
@@ -175,7 +175,7 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     updatedLabel: '12 月 14 日上架',
   },
   'cinematic-video': {
-    subtitle: '影片製作 · 電影感鏡頭',
+    subtitle: '影片生成 · 電影感鏡頭',
     description: '把鏡頭語言、色調與光影寫成結構化提示詞，生成帶電影感的短鏡頭。',
     icon: Film,
     iconClass: 'bg-amber-50 text-amber-600',
@@ -185,7 +185,7 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     updatedLabel: '12 月 14 日上架',
   },
   illusion: {
-    subtitle: '影片製作 · 圖生影片',
+    subtitle: '影片生成 · 圖生影片',
     description: '上傳主視覺或產品圖，讓模型用它當第一幀動起來，輸出短片。',
     icon: Layers3,
     iconClass: 'bg-teal-50 text-teal-600',
@@ -195,7 +195,7 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     updatedLabel: '12 月 14 日上架',
   },
   'lip-sync': {
-    subtitle: '影片製作 · 口型同步',
+    subtitle: '影片後製 · 口型同步',
     description: '人像影片配配音檔，換嘴型對台詞；正面清晰的人像效果最好。',
     icon: Mic2,
     iconClass: 'bg-rose-50 text-rose-600',
@@ -205,7 +205,7 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     updatedLabel: '12 月 14 日上架',
   },
   'video-upscaler': {
-    subtitle: '影片製作 · 畫質增強',
+    subtitle: '影片後製 · 畫質增強',
     description: '把 480p／720p 素材升到 720p–4K，可補幀、加細節與底片顆粒。',
     icon: ScanLine,
     iconClass: 'bg-cyan-50 text-cyan-600',
@@ -215,7 +215,7 @@ export const TOOLS_CENTER_TOOL_META: Record<string, ToolsCenterToolMeta> = {
     updatedLabel: '12 月 14 日上架',
   },
   'video-modifier': {
-    subtitle: '影片製作 · 影片修改',
+    subtitle: '影片後製 · 影片修改',
     description: '用文字指令改現有影片的元素或風格，不需要重拍。',
     icon: SlidersHorizontal,
     iconClass: 'bg-indigo-50 text-indigo-600',

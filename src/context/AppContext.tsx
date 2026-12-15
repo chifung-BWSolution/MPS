@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useMemo, ReactNode, useCall
 import { User, UserRole } from '@/types/app';
 import { useAuth } from '@/context/AuthContext';
 import { isQuotationSectionModule } from '@/lib/quotationSectionScope';
-import { TOOLS_CENTER_CATEGORIES } from '@/lib/toolsCenterCatalog';
+import { TOOLS_CENTER_CATEGORIES, resolveLegacyToolsCenterCategoryId } from '@/lib/toolsCenterCatalog';
 import {
   CLASSIC_MODULE_SETTINGS_ROUTES,
   LEGACY_MODULE_SETTINGS_ROUTES,
@@ -95,6 +95,11 @@ function preservedHashQuery(module: string, sub: string | undefined, query: stri
 
 /** Resolve module + submenu, including hashes that moved to another top-level item. */
 export function resolveRoute(module: string, sub?: string): { module: string; subModule: string } {
+  // 工具中心分類改 id 前的舊網址：轉到新分類，免得舊書籤掉回總覽。
+  if (module === 'tools-center') {
+    const migrated = resolveLegacyToolsCenterCategoryId(sub);
+    if (migrated) return { module: 'tools-center', subModule: migrated };
+  }
   // 平面設計 removed: 頁面已刪除，舊網址落在營銷管理首頁。
   if (module === 'graphic-design') {
     return { module: 'marketing', subModule: resolveSubModule('marketing') };
@@ -415,44 +420,45 @@ export const mainMenuItems: MainMenuItem[] = [
       // 總覽與四個分類是二級導航。工具本身不再是側欄第三層，
       // 但仍保留原有 id 與 hidden 路由，讓舊書籤及既有 linkTo 照常運作。
       { id: 'home', label: '工具總覽', hidden: true },
-      // 側欄「探索視角」的三個篩選入口：不佔用工具 id，由 ToolsCenterSidebarNav 渲染。
+      // 總覽側欄的四個橫切入口：不佔用工具 id，由 ToolsCenterSidebarNav 渲染。
       { id: 'ai-tools', label: 'AI 專屬工具', section: '探索視角', modernOnly: true, hidden: true },
       { id: 'tools-favorites', label: '我的收藏', section: '探索視角', modernOnly: true, hidden: true },
       { id: 'tools-new', label: '最新上架', section: '探索視角', modernOnly: true, hidden: true },
+      { id: 'tools-recent', label: '最近使用', section: '探索視角', modernOnly: true, hidden: true },
       ...TOOLS_CENTER_CATEGORIES.map(({ id, label }) => ({ id, label })),
       { id: 'readdy-framer', label: 'Readdy → Framer 轉換', section: '網站營運', hidden: true },
       { id: 'alt-pilot', label: 'ALT 助手', section: '網站營運', hidden: true },
-      // 已下架：目錄牆只留一張不可點的灰卡，側欄與舊網址一律回工具總覽。
+      // 已下架：不再進目錄牆，側欄與舊網址一律回工具總覽。
       {
         id: 'social-automation',
         label: '社媒自動化營運',
-        section: '市場營銷',
+        section: '文案與分發',
         badge: 'Demo',
         caption: '（非公開）',
         adminOnly: true,
         hidden: true,
         retired: true,
       },
-      { id: 'hotspot-radar', label: '熱點雷達', section: '市場營銷', retired: true, hidden: true },
-      { id: 'crosspost', label: 'AI跨平台一稿多發', section: '市場營銷', hidden: true },
-      { id: 'tone-rewrite', label: 'AI文案工坊', section: '市場營銷', hidden: true },
-      { id: 'image-studio', label: 'AI 圖片精修台', section: '市場營銷', hidden: true },
-      { id: 'templates', label: '模板庫', section: '市場營銷', retired: true, hidden: true },
-      { id: 'quote-event', label: '活動項目清單生成', section: '活動策劃', hidden: true },
-      { id: 'quote-web', label: '開發項目清單生成', section: '活動策劃', hidden: true },
-      { id: 'quote-esign', label: '報價簽署台', section: '活動策劃', hidden: true },
+      { id: 'hotspot-radar', label: '熱點雷達', section: '文案與分發', retired: true, hidden: true },
+      { id: 'tone-rewrite', label: 'AI文案工坊', section: '文案與分發', hidden: true },
+      { id: 'crosspost', label: 'AI跨平台一稿多發', section: '文案與分發', hidden: true },
+      { id: 'templates', label: '模板庫', section: '文案與分發', retired: true, hidden: true },
+      { id: 'quote-event', label: '活動項目清單生成', section: '報價與簽署', hidden: true },
+      { id: 'quote-web', label: '開發項目清單生成', section: '報價與簽署', hidden: true },
+      { id: 'quote-esign', label: '報價簽署台', section: '報價與簽署', hidden: true },
       { id: 'ai-caption', label: 'AI 圖片說明生成', section: '媒體設計', retired: true, hidden: true },
       { id: 'prompt-library', label: 'Prompt 資料庫', section: '媒體設計', retired: true, hidden: true },
-      { id: 'script-storyboard', label: '腳本分鏡生成', section: '影片製作', hidden: true },
-      { id: 'ai-video-prompt', label: '分鏡提示詞生成', section: '影片製作', hidden: true },
-      { id: 'cantonese-vo-prompt', label: '聲演提示詞生成', section: '影片製作', hidden: true },
+      { id: 'image-studio', label: 'AI 圖片精修台', section: '媒體製作', hidden: true },
+      { id: 'script-storyboard', label: '腳本分鏡生成', section: '媒體製作', hidden: true },
+      { id: 'ai-video-prompt', label: '分鏡提示詞生成', section: '媒體製作', hidden: true },
+      { id: 'cantonese-vo-prompt', label: '聲演提示詞生成', section: '媒體製作', hidden: true },
       // AI 影片工坊：九個工具共用一份實作（video-studio），卡片與舊網址都走各自的 id。
-      { id: 'video-generator', label: 'AI 文生影片', section: '影片製作', hidden: true },
-      { id: 'cinematic-video', label: '電影感鏡頭', section: '影片製作', hidden: true },
-      { id: 'illusion', label: '參考圖生成影片', section: '影片製作', hidden: true },
-      { id: 'lip-sync', label: 'AI 口型同步', section: '影片製作', hidden: true },
-      { id: 'video-upscaler', label: '影片畫質增強', section: '影片製作', hidden: true },
-      { id: 'video-modifier', label: 'AI 影片修改', section: '影片製作', hidden: true },
+      { id: 'video-generator', label: 'AI 文生影片', section: '媒體製作', hidden: true },
+      { id: 'cinematic-video', label: '電影感鏡頭', section: '媒體製作', hidden: true },
+      { id: 'illusion', label: '參考圖生成影片', section: '媒體製作', hidden: true },
+      { id: 'lip-sync', label: 'AI 口型同步', section: '媒體製作', hidden: true },
+      { id: 'video-upscaler', label: '影片畫質增強', section: '媒體製作', hidden: true },
+      { id: 'video-modifier', label: 'AI 影片修改', section: '媒體製作', hidden: true },
       { id: 'seo-radar', label: 'SEO 雷達', section: '廣告助手', retired: true, hidden: true },
       { id: 'ai-title', label: 'AI SEO標題生成器', section: '廣告助手', retired: true, hidden: true },
       { id: 'ai-keyword', label: 'AI 關鍵字生成器', section: '廣告助手', retired: true, hidden: true },
