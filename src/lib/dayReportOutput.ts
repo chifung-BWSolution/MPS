@@ -1,3 +1,4 @@
+/** Fallback labels used before `day_report_output_type` has loaded. */
 export const DAY_REPORT_OUTPUT_TYPES = [
   '設計',
   '圖片',
@@ -10,13 +11,15 @@ export const DAY_REPORT_OUTPUT_TYPES = [
   '其他',
 ] as const;
 
+export const DAY_REPORT_OUTPUT_TYPE_MAX_LENGTH = 40;
+
 export const DAY_REPORT_OUTPUT_STATUSES = [
   '未完成初稿',
   '已完成初稿',
   '最終稿',
 ] as const;
 
-export type DayReportOutputType = (typeof DAY_REPORT_OUTPUT_TYPES)[number];
+export type DayReportOutputType = string;
 export type DayReportOutputStatus = (typeof DAY_REPORT_OUTPUT_STATUSES)[number];
 
 export type DayReportOutputFile = {
@@ -74,8 +77,15 @@ export function emptyDayReportOutput(): DayReportOutput {
   return { type: '', quantity: null, status: '', files: [] };
 }
 
-function isOutputType(value: string): value is DayReportOutputType {
-  return (DAY_REPORT_OUTPUT_TYPES as readonly string[]).includes(value);
+export function normalizeDayReportOutputType(value: string): string {
+  const label = value.trim();
+  if (label.length < 1 || label.length > DAY_REPORT_OUTPUT_TYPE_MAX_LENGTH) return '';
+  if (/[\u0000-\u001F\u007F]/.test(label)) return '';
+  return label;
+}
+
+function storedOutputType(value: string): string | null {
+  return normalizeDayReportOutputType(value) || null;
 }
 
 function isOutputStatus(value: string): value is DayReportOutputStatus {
@@ -115,7 +125,7 @@ export function parseDayReportOutput(value: unknown): DayReportOutput {
   const empty = emptyDayReportOutput();
   if (!value || typeof value !== 'object' || Array.isArray(value)) return empty;
   const row = value as Record<string, unknown>;
-  const typeRaw = typeof row.type === 'string' ? row.type.trim() : '';
+  const typeRaw = typeof row.type === 'string' ? row.type : '';
   const statusRaw = typeof row.status === 'string' ? row.status.trim() : '';
   const quantityRaw = row.quantity;
   const quantity = typeof quantityRaw === 'number' && Number.isInteger(quantityRaw) && quantityRaw >= 0
@@ -125,7 +135,7 @@ export function parseDayReportOutput(value: unknown): DayReportOutput {
     ? row.files.map(parseOutputFile).filter((file): file is DayReportOutputFile => !!file)
     : [];
   return {
-    type: isOutputType(typeRaw) ? typeRaw : '',
+    type: storedOutputType(typeRaw) ?? '',
     quantity,
     status: isOutputStatus(statusRaw) ? statusRaw : '',
     files,
@@ -138,7 +148,7 @@ export function serializeDayReportOutput(output: DayReportOutput): {
   status: DayReportOutputStatus | null;
   files: DayReportOutputFile[];
 } | null {
-  const type = isOutputType(output.type) ? output.type : null;
+  const type = storedOutputType(output.type);
   const status = isOutputStatus(output.status) ? output.status : null;
   const quantity = output.quantity != null && Number.isInteger(output.quantity) && output.quantity >= 0
     ? output.quantity
@@ -163,7 +173,7 @@ export function dayReportOutputHasContent(output: DayReportOutput): boolean {
 }
 
 function dayReportOutputCoreFilledCount(output: Pick<DayReportOutput, 'type' | 'quantity' | 'status'>): number {
-  const hasType = isOutputType(output.type);
+  const hasType = storedOutputType(output.type) != null;
   const hasQuantity = output.quantity != null && Number.isInteger(output.quantity) && output.quantity >= 0;
   const hasStatus = isOutputStatus(output.status);
   return Number(hasType) + Number(hasQuantity) + Number(hasStatus);

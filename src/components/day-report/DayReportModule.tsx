@@ -21,6 +21,7 @@ import {
   getTopProjectsByHoursV2,
 } from '@/data/dayReportDataV2';
 import { WorkCategoriesManager } from '@/components/day-report/WorkCategoriesManager';
+import { OutputTypesSettings } from '@/components/day-report/OutputTypesSettings';
 import { SubmitReportPage } from '@/components/day-report/SubmitReportPage';
 import { TeamDashboard } from '@/components/day-report/TeamDashboard';
 import { ProjectAnalysis } from '@/components/day-report/ProjectAnalysis';
@@ -1114,6 +1115,7 @@ export function DayReportModule({ subModule }: { subModule?: string }) {
       case 'output-efficiency': return { title: '成果輸出效率', subtitle: '按員工統計最終稿且成果數量大於 0 的匯報。' };
       case 'project-hour-benefit': return { title: '項目工時效益', subtitle: '按匯報項目統計工時、人工成本與項目收益。' };
       case 'work-categories': return { title: '工作類型管理', subtitle: '管理匯報工作類別的關聯規則 — 必填、選填或不關聯，並可多選網站或系統、客戶項目、影片頻道、Asana 項目。' };
+      case 'output-types': return { title: '成果類型', subtitle: '管理日報成果類型選項，以及它們在匯報表單中的順序。' };
       default: return { title: '提交匯報', subtitle: '支援香港/深圳雙辦公室 · 本週與上週匯報總覽 · 常用項目快速填入 · 週六加班匯報 · 多日假期申報 · AI 追蹤 · 8h驗證。' };
     }
   };
@@ -1133,6 +1135,7 @@ export function DayReportModule({ subModule }: { subModule?: string }) {
       case 'output-efficiency': return <OutputEfficiencyPage />;
       case 'project-hour-benefit': return <ProjectHourBenefitPage />;
       case 'work-categories': return <WorkCategoriesManager />;
+      case 'output-types': return <OutputTypesSettings />;
       default: return <SubmitReportPage />;
     }
   };

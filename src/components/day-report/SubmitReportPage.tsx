@@ -51,6 +51,7 @@ import {
 } from '@/components/day-report/WorkCategoriesManager';
 import { SearchableProjectSelect } from '@/components/day-report/SearchableProjectSelect';
 import { useDayReportTypes } from '@/hooks/useDayReportTypes';
+import { useDayReportOutputTypes } from '@/hooks/useDayReportOutputTypes';
 import { useCategoryLookup } from '@/hooks/useCategoryLookup';
 import { toProjectSelectItem, useProjects } from '@/hooks/useProjects';
 import { usePendingAsanaProjectSelectItems } from '@/hooks/usePendingAsanaProjectSelectItems';
@@ -280,6 +281,7 @@ export function SubmitReportPage() {
   const { projects: masterProjects } = useProjects({ activeOnly: true });
   const pendingAsanaItems = usePendingAsanaProjectSelectItems();
   const { types: dynamicTypes } = useDayReportTypes();
+  const { types: outputTypeRows } = useDayReportOutputTypes();
   const categoryLookup = useCategoryLookup();
   const { systemUser } = useAuth();
 
@@ -967,6 +969,13 @@ export function SubmitReportPage() {
   const formLinkRule = form.category ? resolveLinkRule(form.category) : { mode: 'none' as const, types: [] as LinkProjectType[] };
   const formMissingRelated = isRelationRequired(formLinkRule.mode) && !form.relatedId;
   const outputRequired = !!form.category && dynamicTypes.some(t => t.id === form.category && t.outputRequired);
+  const outputTypeOptions = useMemo(() => {
+    const active = outputTypeRows.filter((type) => type.isActive).map((type) => type.label);
+    const base = outputTypeRows.length > 0 ? active : [...DAY_REPORT_OUTPUT_TYPES];
+    const current = form.output.type;
+    if (current && !base.includes(current)) return [current, ...base];
+    return base;
+  }, [outputTypeRows, form.output.type]);
   const outputCorePartial = !outputRequired && dayReportOutputCoreIsPartial(form.output);
   const outputCoreMissing = outputRequired && !dayReportOutputCoreIsComplete(form.output);
   const outputCoreBlocked = outputCorePartial || outputCoreMissing;
@@ -1984,7 +1993,7 @@ export function SubmitReportPage() {
                   className="w-full px-2.5 py-2 border border-border rounded-md text-[15px] bg-white"
                 >
                   <option value="">選擇類型</option>
-                  {DAY_REPORT_OUTPUT_TYPES.map((type) => (
+                  {outputTypeOptions.map((type) => (
                     <option key={type} value={type}>{type}</option>
                   ))}
                 </select>

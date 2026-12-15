@@ -84,6 +84,14 @@ export const SETTINGS_CATALOG: readonly SettingsCatalogItem[] = [
     legacyRoutes: ['day-report/work-categories'],
   },
   {
+    id: 'output-types',
+    label: '成果類型',
+    description: '管理日報成果類型選項，以及它們在匯報表單中的順序。',
+    categoryId: 'master-data',
+    section: '設置',
+    legacyRoutes: ['day-report/output-types'],
+  },
+  {
     id: 'doc-types',
     label: '文件類型',
     description: '管理項目文件可選用的類型。',

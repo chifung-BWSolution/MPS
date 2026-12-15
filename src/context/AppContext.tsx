@@ -309,6 +309,7 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'output-efficiency', label: '成果輸出效率', section: '管理分析' },
       { id: 'project-hour-benefit', label: '項目工時效益', section: '管理分析' },
       { id: 'work-categories', label: '工作類型', section: '設置', classicOnly: true },
+      { id: 'output-types', label: '成果類型', section: '設置', classicOnly: true },
     ],
   },
   {
