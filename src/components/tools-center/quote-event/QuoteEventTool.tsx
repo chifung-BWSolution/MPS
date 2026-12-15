@@ -23,7 +23,6 @@ import { EventPriceList } from './EventPriceList';
 import { EventQuoteEditor } from './EventQuoteEditor';
 import { EventImportButton } from './EventImportButton';
 import { EventQuoteList } from './EventQuoteList';
-import { QuotePasswordGate } from '../quote-shared/QuotePasswordGate';
 
 type Tab = 'quotes' | 'prices' | 'gallery';
 
@@ -40,11 +39,7 @@ const TABS = [
  * 編輯器與 PDF 預覽在外觀上貼近原版；外殼用 MPS 的 shadcn 元件。
  */
 export function QuoteEventTool() {
-  return (
-    <QuotePasswordGate variant="event">
-      <QuoteEventToolContent />
-    </QuotePasswordGate>
-  );
+  return <QuoteEventToolContent />;
 }
 
 function QuoteEventToolContent() {
