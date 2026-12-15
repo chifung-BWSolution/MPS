@@ -23,7 +23,6 @@ import { suggestWebQuoteNo } from '@/lib/webQuoteTemplates';
 import { WebImportButton } from './WebImportButton';
 import { WebQuoteBuilder } from './WebQuoteBuilder';
 import { WebQuoteList } from './WebQuoteList';
-import { QuotePasswordGate } from '../quote-shared/QuotePasswordGate';
 
 type Tab = 'quotes' | 'prices' | 'gallery';
 
@@ -40,11 +39,7 @@ const TABS = [
  * 價目表與圖庫使用 scope='web'，與活動報價分開。
  */
 export function QuoteWebTool() {
-  return (
-    <QuotePasswordGate variant="web">
-      <QuoteWebToolContent />
-    </QuotePasswordGate>
-  );
+  return <QuoteWebToolContent />;
 }
 
 function QuoteWebToolContent() {
