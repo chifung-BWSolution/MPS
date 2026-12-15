@@ -1,14 +1,8 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
   ArrowRight,
-  Check,
-  FileCheck2,
-  Globe,
-  Grid2x2,
-  Megaphone,
   Search,
   Star,
-  Video,
 } from 'lucide-react';
 import { AppLink } from '@/components/AppLink';
 import { useApp } from '@/context/AppContext';
@@ -21,20 +15,20 @@ import {
   type ToolsCenterCategoryId,
 } from '@/lib/toolsCenterCatalog';
 import { TOOLS_CENTER_FAVORITES_EVENT, readFavoriteToolIds, toggleFavoriteTool } from '@/lib/toolsCenterFavorites';
+import { TOOLS_CENTER_RECENT_EVENT, readRecentToolIds } from '@/lib/toolsCenterRecent';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import type { ToolsCenterLifecycleStatus } from './toolsCenterCatalogMeta';
 import {
   countActiveTools,
-  findCategoryView,
   summarizeCatalog,
   useToolsCenterCatalog,
   type CatalogCategory,
   type CatalogTool,
 } from './toolsCenterView';
-import { HubCardGrid, HubEmpty, HubPillBar, HubSection, type HubPill } from '@/components/layout/hub/HubLayout';
+import { HubCardGrid, HubEmpty, HubSection } from '@/components/layout/hub/HubLayout';
 
-/** 側欄的三個探索視角，對應 `#tools-center/<preset>`。 */
-export type ToolsCenterPreset = 'ai' | 'favorites' | 'new';
+/** 側欄的四個橫切入口，對應 `#tools-center/<preset>`。 */
+export type ToolsCenterPreset = 'ai' | 'favorites' | 'new' | 'recent';
 
 const MODERN_STATUS_LABELS: Record<ToolsCenterLifecycleStatus, string> = {
   live: '已上線',
@@ -73,20 +67,6 @@ const MODERN_TOOL_ACCENT: Record<string, { from: string; to: string; glow: strin
 
 const FALLBACK_ACCENT = { from: '#5eead4', to: '#0d9488', glow: 'rgba(13,148,136,.18)', shadow: 'rgba(13,148,136,.32)' };
 
-const CATEGORY_PILL_ICON: Record<ToolsCenterCategoryId, typeof Globe> = {
-  'website-ops': Globe,
-  marketing: Megaphone,
-  'event-planning': FileCheck2,
-  'video-production': Video,
-};
-
-const CATEGORY_PILL_TONE: Record<ToolsCenterCategoryId, string> = {
-  'website-ops': '#3b6ff5',
-  marketing: '#e0476f',
-  'event-planning': '#d99119',
-  'video-production': '#7c5cfc',
-};
-
 const PRESET_COPY: Record<ToolsCenterPreset, { title: string; description: string; kicker: string }> = {
   ai: {
     kicker: '工具中心 · AI 專屬工具',
@@ -102,6 +82,11 @@ const PRESET_COPY: Record<ToolsCenterPreset, { title: string; description: strin
     kicker: '工具中心 · 最新上架',
     title: '最新上架',
     description: '近 30 天內上架或改版的工具，先試用再決定要不要釘選。',
+  },
+  recent: {
+    kicker: '工具中心 · 最近使用',
+    title: '最近使用',
+    description: '最近開啟過的工具，只存在這台裝置。',
   },
 };
 
@@ -314,12 +299,20 @@ export function ToolsCenterCatalog({
   const [queryInput, setQueryInput] = useState('');
   const debouncedQuery = useDebouncedValue(queryInput, 200);
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => readFavoriteToolIds());
+  const [recentIds, setRecentIds] = useState<string[]>(() => readRecentToolIds());
 
   useEffect(() => {
     const sync = () => setFavoriteIds(readFavoriteToolIds());
     sync();
     window.addEventListener(TOOLS_CENTER_FAVORITES_EVENT, sync);
     return () => window.removeEventListener(TOOLS_CENTER_FAVORITES_EVENT, sync);
+  }, []);
+
+  useEffect(() => {
+    const sync = () => setRecentIds(readRecentToolIds());
+    sync();
+    window.addEventListener(TOOLS_CENTER_RECENT_EVENT, sync);
+    return () => window.removeEventListener(TOOLS_CENTER_RECENT_EVENT, sync);
   }, []);
 
   // 切換視角時清掉上一個畫面的關鍵字，避免一進去就被舊搜尋卡成空清單。
@@ -339,6 +332,7 @@ export function ToolsCenterCatalog({
         if (tool.retired) return false;
         if (preset === 'ai') return tool.meta.ai;
         if (preset === 'new') return tool.meta.status === 'new';
+        if (preset === 'recent') return recentIds.includes(tool.id);
         return favoriteIds.includes(tool.id);
       }
       return true;
@@ -349,7 +343,7 @@ export function ToolsCenterCatalog({
     }));
     const narrowed = categoryId ? scoped.filter((item) => item.category.id === categoryId) : scoped;
     return narrowed.filter((item) => item.tools.length > 0);
-  }, [catalog, categoryId, favoriteIds, preset]);
+  }, [catalog, categoryId, favoriteIds, recentIds, preset]);
 
   const normalizedQuery = debouncedQuery.trim().toLowerCase();
   const filteredCategories = scopedCategories
@@ -359,8 +353,7 @@ export function ToolsCenterCatalog({
     }))
     .filter((item) => item.tools.length > 0);
 
-  // 搜尋結果行只描述「畫面上真的顯示了幾個」，灰卡也算在內；
-  // 二級菜單的數量徽章（見 pills）則只算可用工具。
+  // 搜尋結果行只描述「畫面上真的顯示了幾個」。
   const scopedCount = scopedCategories.reduce((total, item) => total + item.tools.length, 0);
   const resultCount = filteredCategories.reduce((total, item) => total + item.tools.length, 0);
   const hasQuery = Boolean(normalizedQuery);
@@ -368,23 +361,14 @@ export function ToolsCenterCatalog({
   const presetCopy = preset ? PRESET_COPY[preset] : undefined;
   const title = presetCopy?.title ?? activeCategory?.label ?? '工具中心';
   const kicker = presetCopy?.kicker ?? (activeCategory ? `工具中心 · ${activeCategory.label}` : '工具中心 · 工作台');
+  const activeCategoryCount = activeCategory
+    ? countActiveTools(catalog.find((item) => item.category.id === activeCategory.id))
+    : 0;
   const description =
     presetCopy?.description ??
-    activeCategory?.description ??
-    '集中收錄營銷、建站、活動與影片製作流程中的內部效率工具與 AI 助手，點擊卡片即可開啟使用。';
-
-  const pills: HubPill[] = [
-    { id: 'all', label: '全部工具', count: summary.total, icon: Grid2x2 },
-    ...TOOLS_CENTER_CATEGORIES.map((category) => ({
-      id: category.id,
-      label: category.label,
-      count: countActiveTools(findCategoryView(catalog, category.id)),
-      icon: CATEGORY_PILL_ICON[category.id],
-      tone: CATEGORY_PILL_TONE[category.id],
-    })),
-  ];
-
-  const activePill = preset ? preset : (categoryId ?? 'all');
+    (activeCategory
+      ? `${activeCategory.tagline} · ${activeCategoryCount} 個工具`
+      : `${summary.total} 個工具 · ${summary.categoryCount} 個場景 · ${summary.newCount} 個 NEW`);
 
   const emptyState = (
     <HubEmpty
@@ -394,6 +378,8 @@ export function ToolsCenterCatalog({
           ? '試試其他關鍵字，或切回全部工具。'
           : preset === 'favorites'
             ? '在工具卡片右下角按星標，就能把常用工具釘到這裡。'
+            : preset === 'recent'
+              ? '開啟過的工具會出現在這裡。'
             : '目前這個範圍沒有符合條件的工具。'
       }
       action={
@@ -466,13 +452,6 @@ export function ToolsCenterCatalog({
         }}
       />
 
-      <HubPillBar
-        pills={pills}
-        value={activePill === 'all' ? 'all' : activePill}
-        onChange={(id) => navigateTo('tools-center', id === 'all' ? 'home' : id)}
-        ariaLabel="依工作場景篩選"
-      />
-
       {hasQuery ? (
         <div className="m-result-line" role="status" aria-live="polite">
           顯示 <strong>{resultCount}</strong> 個工具
@@ -481,28 +460,38 @@ export function ToolsCenterCatalog({
       ) : null}
 
       {filteredCategories.length > 0 ? (
-        filteredCategories.map(({ category, tools }) => (
-          <HubSection
-            key={category.id}
-            index={String(TOOLS_CENTER_CATEGORIES.findIndex((item) => item.id === category.id) + 1).padStart(2, '0')}
-            title={category.label}
-            count={`${countActiveTools({ category, tools })} 個工具`}
-            description={category.description}
-            dotClassName={category.dotClass}
-            action={
-              <AppLink module="tools-center" subModule={category.id} className="m-link">
-                只看此類
-                <ArrowRight aria-hidden="true" />
-              </AppLink>
-            }
-          >
-            <HubCardGrid>
-              {tools.map((tool) => (
-                <ModernToolCard key={tool.id} tool={tool} favorite={favoriteIds.includes(tool.id)} />
-              ))}
-            </HubCardGrid>
-          </HubSection>
-        ))
+        filteredCategories.map(({ category, tools }) =>
+          categoryId ? (
+            <section key={category.id} className="m-section">
+              <HubCardGrid>
+                {tools.map((tool) => (
+                  <ModernToolCard key={tool.id} tool={tool} favorite={favoriteIds.includes(tool.id)} />
+                ))}
+              </HubCardGrid>
+            </section>
+          ) : (
+            <HubSection
+              key={category.id}
+              index={String(TOOLS_CENTER_CATEGORIES.findIndex((item) => item.id === category.id) + 1).padStart(2, '0')}
+              title={category.label}
+              count={`${countActiveTools({ category, tools })} 個工具`}
+              description={category.description}
+              dotClassName={category.dotClass}
+              action={
+                <AppLink module="tools-center" subModule={category.id} className="m-link">
+                  只看此類
+                  <ArrowRight aria-hidden="true" />
+                </AppLink>
+              }
+            >
+              <HubCardGrid>
+                {tools.map((tool) => (
+                  <ModernToolCard key={tool.id} tool={tool} favorite={favoriteIds.includes(tool.id)} />
+                ))}
+              </HubCardGrid>
+            </HubSection>
+          ),
+        )
       ) : (
         emptyState
       )}

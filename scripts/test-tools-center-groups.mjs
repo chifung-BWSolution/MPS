@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   TOOLS_CENTER_CATEGORIES,
+  TOOLS_CENTER_STAGES_BY_CATEGORY,
   TOOLS_CENTER_TOOL_IDS_BY_CATEGORY,
 } from '../src/lib/toolsCenterCatalog.ts';
 
@@ -24,11 +25,20 @@ assert.match(block, /\.\.\.TOOLS_CENTER_CATEGORIES\.map/, 'sidebar categories mu
 assert.doesNotMatch(block, /collapsibleSections/, 'four categories are already the first level; no extra grouping');
 assert.deepEqual(
   TOOLS_CENTER_CATEGORIES.map((category) => category.id),
-  ['website-ops', 'marketing', 'event-planning', 'video-production'],
+  ['website-ops', 'copy-distribution', 'media-production', 'quote-delivery'],
   'catalog categories changed unexpectedly',
 );
 
 const toolIds = Object.values(TOOLS_CENTER_TOOL_IDS_BY_CATEGORY).flat();
+// 每個場景的二級菜單分組必須剛好覆蓋該場景全部工具，不能漏也不能重複。
+for (const category of TOOLS_CENTER_CATEGORIES) {
+  const staged = Object.values(TOOLS_CENTER_STAGES_BY_CATEGORY[category.id]).flatMap((stage) => stage.toolIds);
+  assert.deepEqual(
+    [...staged].sort(),
+    [...TOOLS_CENTER_TOOL_IDS_BY_CATEGORY[category.id]].sort(),
+    `${category.label} 的分組必須覆蓋全部工具`,
+  );
+}
 for (const id of toolIds) {
   assert.ok(block.includes(`id: '${id}'`), `tool ${id} missing from tools-center menu`);
 }
@@ -71,7 +81,7 @@ for (const retiredId of [
 assert.doesNotMatch(sidebar, /groupBySection/, 'Sidebar must not group items into collapsible sections');
 assert.doesNotMatch(sidebar, /collapsibleSections/, 'Sidebar must not render section toggles');
 assert.doesNotMatch(sidebar, /aria-expanded=/, 'Sidebar must not render section toggles');
-assert.match(sidebar, /visibleSubItems\.map/, 'Sidebar must render the flat list of visible pages');
+assert.match(sidebar, /sidebarNavItems\.map/, 'Sidebar must render the flat list of visible pages');
 assert.match(sidebar, /subItem\.badge/, 'Sidebar must render the Demo pill');
 assert.match(sidebar, /subItem\.caption/, 'Sidebar must render the 非公開 note');
 assert.match(sidebar, /subItem\.adminOnly/, 'Sidebar must hide admin-only tools');

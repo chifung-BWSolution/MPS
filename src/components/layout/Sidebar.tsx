@@ -2,7 +2,11 @@ import { useMemo } from 'react';
 import { useApp, mainMenuItems, resolveSubModule, type SubMenuItem } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings, isSuperAdmin } from '@/lib/permissions';
-import { toolsCenterCategoryIdForSubModule } from '@/lib/toolsCenterCatalog';
+import {
+  TOOLS_CENTER_CATEGORIES,
+  toolsCenterCategoryIdForSubModule,
+  type ToolsCenterCategoryId,
+} from '@/lib/toolsCenterCatalog';
 import {
   SETTINGS_CATALOG,
   SETTINGS_HOME_ID,
@@ -25,6 +29,9 @@ import {
   Home,
   Users,
   Code,
+  PenLine,
+  Film,
+  Check,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { AppLink } from '@/components/AppLink';
@@ -44,6 +51,13 @@ const moduleIcons: Record<string, React.ElementType> = {
   'tools-center': Wrench,
   'finance': CreditCard,
   'settings': Settings,
+};
+
+const toolsCategoryIcons: Record<ToolsCenterCategoryId, React.ElementType> = {
+  'website-ops': Globe,
+  'copy-distribution': PenLine,
+  'media-production': Film,
+  'quote-delivery': Check,
 };
 
 function SidebarSubItem({
@@ -170,6 +184,13 @@ export function Sidebar() {
   // 工具中心在現代版面改用「總覽入口 + 工作場景分組 + 最近使用」的三段式側欄，
   // 數量徽章與主畫面共用同一份目錄，兩邊數字不會各算各的。
   const isToolsCenterModern = isModernTheme && currentModule === 'tools-center';
+  const toolsActiveCategory = isToolsCenterModern
+    ? TOOLS_CENTER_CATEGORIES.find((category) => category.id === activeSubModule)
+    : undefined;
+  const SidebarHeaderIcon =
+    isToolsCenterModern && toolsActiveCategory
+      ? toolsCategoryIcons[toolsActiveCategory.id]
+      : ModuleIcon;
   const toolsCatalog = useToolsCenterCatalog(canSeeAdmin);
   // 側欄與原本的扁平清單用同一套頁面權限：被矩陣拒絕的分類與工具不出現在導航裡。
   const toolsCatalogForNav = useMemo(() => {
@@ -268,15 +289,21 @@ export function Sidebar() {
       <div className="flex items-center gap-2.5 px-4 h-[50px] border-b border-[rgba(13,26,45,0.06)] shrink-0">
         {!sidebarCollapsed ? (
           <>
-            <ModuleIcon size={18} className="text-teal-600 shrink-0" />
+            <SidebarHeaderIcon size={18} className="text-teal-600 shrink-0" />
             <div className="min-w-0">
               <span className="block font-semibold text-[14px] text-[#0d1a2d] truncate">
-                {isSettingsSidebar ? '系統設定' : currentMenuData?.label || '主頁'}
+                {isSettingsSidebar
+                  ? '系統設定'
+                  : isToolsCenterModern
+                    ? toolsActiveCategory?.label ?? '工具中心'
+                    : currentMenuData?.label || '主頁'}
               </span>
               {isModernTheme && (
                 <span className="block text-[10px] text-muted-foreground">
                   {isToolsCenterModern
-                    ? `${toolsSummary.total} 個工具`
+                    ? toolsActiveCategory
+                      ? toolsActiveCategory.tagline
+                      : `${TOOLS_CENTER_CATEGORIES.length} 個場景 · ${toolsSummary.total} 個工具`
                     : isSettingsSidebar
                       ? `${SETTINGS_TOTAL_WITH_HOME} 個頁面 · 5 個領域`
                       : `${visibleSubItems.length} 個頁面`}
@@ -285,7 +312,7 @@ export function Sidebar() {
             </div>
           </>
         ) : (
-          <ModuleIcon size={18} className="text-teal-600 mx-auto" />
+          <SidebarHeaderIcon size={18} className="text-teal-600 mx-auto" />
         )}
       </div>
 
