@@ -12,6 +12,8 @@ import {
 } from '@/components/ui/select';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import {
   CooperationRecordList,
   KolCooperationForm,
@@ -28,6 +30,8 @@ import {
 
 export function KolCooperatedModule() {
   const { systemUser, user } = useAuth();
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const createdBy =
     systemUser?.display_name || user?.email || '同事';
 
@@ -113,6 +117,19 @@ export function KolCooperatedModule() {
 
   return (
     <div className="space-y-5">
+      {isModern ? (
+        <PageHero
+          kicker="藝人管理"
+          title="已合作 KOL"
+          description={`記錄與 KOL 的合作項目、內容、平台與日期 · 共 ${filtered.length} 筆記錄`}
+          actions={
+            <button type="button" className="m-btn m-btn-primary" onClick={() => setShowForm(true)}>
+              <Plus />
+              新增合作記錄
+            </button>
+          }
+        />
+      ) : (
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-[32px] font-bold tracking-tight">已合作 KOL</h1>
@@ -129,8 +146,9 @@ export function KolCooperatedModule() {
           新增合作記錄
         </Button>
       </div>
+      )}
 
-      <div className="flex flex-wrap gap-2 items-center">
+      <div className="m-toolbar flex flex-wrap gap-2 items-center">
         <div className="relative min-w-[200px] flex-1 max-w-sm">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <Input

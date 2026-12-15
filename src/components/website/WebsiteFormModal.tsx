@@ -11,6 +11,7 @@ import { canonicalizeDomainUrl, findWebsiteByCanonicalUrl } from '@/lib/canonica
 import { buildWebsiteDetailHref } from '@/lib/websiteNavigation';
 import { useWebsiteProfiles } from '@/hooks/useWebsiteProfiles';
 import type { Brand, Company, ProfileType, ProjectCategory, SystemType, WebsiteLevel, WebsiteProfileFull } from '@/types/app';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 export interface WebsiteFormData {
   websiteName: string;
@@ -228,7 +229,7 @@ export function WebsiteFormModal({
       className={cn('fixed inset-0 m-0 z-[100] flex items-center justify-center bg-black/50', overlayClassName)}
     >
       <div className="bg-white rounded-lg shadow-xl w-full max-w-[640px] max-h-[85vh] flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border">
+        <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4">
           <h3 className="text-[16px] font-bold">{mode === 'add' ? '新增網站/系統' : '編輯網站/系統'}</h3>
           <button type="button" onClick={onClose} className="p-1 hover:bg-muted rounded">
             <X size={16} />
@@ -237,7 +238,7 @@ export function WebsiteFormModal({
 
         <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 space-y-4">
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">類型 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">類型<RequiredMark /></label>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -267,7 +268,7 @@ export function WebsiteFormModal({
           </div>
 
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">項目類型 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">項目類型<RequiredMark /></label>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -310,7 +311,8 @@ export function WebsiteFormModal({
 
           <div>
             <label className="text-[12px] font-medium text-muted-foreground block mb-1">
-              {form.profileType === 'system' ? '系統名稱' : '網站名稱'} *
+              {form.profileType === 'system' ? '系統名稱' : '網站名稱'}
+            <RequiredMark />
             </label>
             <input
               value={form.websiteName}
@@ -534,7 +536,7 @@ export function WebsiteFormModal({
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-border">
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-6 py-4">
           <button
             type="button"
             onClick={onClose}

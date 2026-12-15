@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { FieldTitle } from '@/components/ui/required-mark';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import type { StaffAssignment } from '@/types/videoWorkflow';
@@ -45,7 +46,7 @@ export function StaffAssignmentField({ label, value, staffOptions, onChange }: P
 
   return (
     <div className="border border-border/60 rounded-md p-3 bg-slate-50/50 space-y-2">
-      <p className="text-[12px] font-semibold text-slate-700">{label}</p>
+      <FieldTitle as="p" className="text-[12px] font-semibold text-slate-700">{label}</FieldTitle>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div>
           <label className="text-[11px] text-muted-foreground block mb-1">負責人</label>

@@ -654,7 +654,7 @@ export function GroupManagerSheet({
           {tab === 'basic' && (
             <>
               <div className="grid gap-2 sm:grid-cols-2">
-                <FormField label="分組名稱" hint={nameProblem ?? undefined}>
+                <FormField label="分組名稱" required hint={nameProblem ?? undefined}>
                   <Input
                     value={name}
                     maxLength={SOCIAL_GROUP_NAME_MAX}
@@ -665,7 +665,8 @@ export function GroupManagerSheet({
                   />
                 </FormField>
                 <FormField
-                  label="綁定主站（必填）"
+                  label="綁定主站"
+                  required
                   hint={targetSiteId ? undefined : '未綁定主站不會參與自動生成'}
                 >
                   <Select value={targetSiteId || '__none__'} onValueChange={handleTargetSiteChange}>

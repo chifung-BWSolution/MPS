@@ -32,7 +32,9 @@ import { WebCostAnalysis } from './WebCostAnalysis';
 import { fetchWebQuote } from '@/lib/quoteEsignApi';
 import { isPayloadLocked, normalizeQuoteStatus } from '@/lib/quoteEsign';
 import { prefillWebQuoteForm, type PitchingQuotePrefill } from '@/lib/quotePrefillFromPitching';
+import { requireQuoteProjectId } from '@/lib/quoteProjectGuard';
 import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
+import { QuoteProjectChip } from '@/components/quotation/QuoteProjectChip';
 
 interface Props {
   quote: WebQuote | null;
@@ -106,7 +108,7 @@ export function WebQuoteBuilder({
     items: nextItems,
     status: meta.status,
     version: meta.version,
-    project_id: meta.project_id,
+    project_id: meta.project_id?.trim() || null,
     invoice_no: meta.invoice_no,
     receipt_no: meta.receipt_no,
     invoice_trigger: meta.invoice_trigger,
@@ -116,6 +118,8 @@ export function WebQuoteBuilder({
 
   const persist = async () => {
     if (!form.no.trim()) throw new Error('請填寫報價編號');
+    const projectId = requireQuoteProjectId(meta.project_id);
+    if (meta.project_id !== projectId) setMeta((prev) => ({ ...prev, project_id: projectId }));
     const write = async (nextForm: WebQuoteFormState) => {
       const saved = await onSave(buildPayload(nextForm, items));
       setFormState(saved.form);
@@ -249,6 +253,11 @@ export function WebQuoteBuilder({
         <span className="text-sm font-semibold text-[#0d1a2d] truncate max-w-[260px]">
           {form.no} · {form.client || '未填客戶'}
         </span>
+        <QuoteProjectChip
+          kind="web"
+          projectId={meta.project_id}
+          onProjectChange={(project_id) => setMeta((prev) => ({ ...prev, project_id }))}
+        />
         {quote?.id && (
           <AppLink
             module="tools-center"
@@ -361,7 +370,7 @@ export function WebQuoteBuilder({
 
         {!compact && (
           <main className="min-w-0 w-full rounded-xl bg-[#ececea] p-6 overflow-auto">
-            <div className="shadow-xl h-fit w-fit mx-auto">
+            <div className="quote-preview-clean shadow-xl h-fit w-fit mx-auto">
               <WebQuotePreview
                 ref={previewRef}
                 form={{ ...form, doc_type: overlay.docType || form.doc_type, stamp: form.stamp || overlay.companyStamped === true }}

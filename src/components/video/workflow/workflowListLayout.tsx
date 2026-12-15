@@ -152,7 +152,7 @@ export function CopyStoragePathButton({
       )}
     >
       <Copy size={12} />
-      {copied ? '已複製' : '複製視頻地址'}
+      {copied ? '已複製' : '複製影片地址'}
     </button>
   );
 }

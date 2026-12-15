@@ -130,16 +130,16 @@ export async function fetchPitchingQuotePrefill(
   });
 }
 
-/** 開單後把 `?pitching=` 從網址拿掉，避免重新整理又開一張新草稿。 */
-export function clearPitchingPrefillParam(): void {
+/** 把指定的 hash query 參數從網址拿掉（不新增 history）。 */
+export function clearQuoteToolParam(name: string): void {
   if (typeof window === 'undefined') return;
   const hash = window.location.hash.replace(/^#/, '');
   const index = hash.indexOf('?');
   if (index === -1) return;
   const path = hash.slice(0, index);
   const params = new URLSearchParams(hash.slice(index + 1));
-  if (!params.has(PITCHING_PREFILL_PARAM)) return;
-  params.delete(PITCHING_PREFILL_PARAM);
+  if (!params.has(name)) return;
+  params.delete(name);
   const next = params.toString() ? `${path}?${params.toString()}` : path;
   try {
     window.history.replaceState(
@@ -150,4 +150,9 @@ export function clearPitchingPrefillParam(): void {
   } catch {
     window.location.hash = `#${next}`;
   }
+}
+
+/** 開單後把 `?pitching=` 從網址拿掉，避免重新整理又開一張新草稿。 */
+export function clearPitchingPrefillParam(): void {
+  clearQuoteToolParam(PITCHING_PREFILL_PARAM);
 }

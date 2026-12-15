@@ -49,6 +49,7 @@ import {
 } from '@/lib/quotationExpenses';
 import type { SupplierType, WebPageSupplier } from '@/types/marketingOps';
 import { cn } from '@/lib/utils';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 export type ExpenseEditSaveInput = QuotationExpenseWriteInput;
 
@@ -324,7 +325,7 @@ export function ExpenseEditDialog({
             onChange={(currency) => setDraft((prev) => setDraftCurrency(prev, currency))}
           />
           <div>
-            <span className="text-[12px] text-muted-foreground block mb-1">類型 Type *</span>
+            <span className="text-[12px] text-muted-foreground block mb-1">類型 Type<RequiredMark /></span>
             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="支出類型">
               {typeOptions.map((type) => {
                 const selected = draft.supplierTypesId === type.id;
@@ -364,7 +365,7 @@ export function ExpenseEditDialog({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <span className="text-[12px] text-muted-foreground block mb-1">供應商 Supplier *</span>
+              <span className="text-[12px] text-muted-foreground block mb-1">供應商 Supplier<RequiredMark /></span>
               <SearchableSelect
                 value={draft.supplierId}
                 onValueChange={(supplierId) =>
@@ -384,7 +385,7 @@ export function ExpenseEditDialog({
               />
             </div>
             <div>
-              <span className="text-[12px] text-muted-foreground block mb-1">期數 Installment *</span>
+              <span className="text-[12px] text-muted-foreground block mb-1">期數 Installment<RequiredMark /></span>
               <Input
                 type="number"
                 min="1"
@@ -399,7 +400,7 @@ export function ExpenseEditDialog({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <span className="text-[12px] text-muted-foreground block mb-1">應付金額 Billed *</span>
+              <span className="text-[12px] text-muted-foreground block mb-1">應付金額 Billed<RequiredMark /></span>
               <Input
                 type="number"
                 min="0"
@@ -431,7 +432,7 @@ export function ExpenseEditDialog({
               <StoredHkdHint amount={parseMoney(draft.billedAmount)} currency={draft.currency} />
             </div>
             <div>
-              <span className="text-[12px] text-muted-foreground block mb-1">到期日 Due date *</span>
+              <span className="text-[12px] text-muted-foreground block mb-1">到期日 Due date<RequiredMark /></span>
               <Input
                 type="date"
                 value={draft.dueDate}
@@ -496,7 +497,7 @@ export function ExpenseEditDialog({
             </div>
             <div>
               <span className="text-[12px] text-muted-foreground block mb-1">
-                付款日期 Payment date{paymentRequired ? ' *' : ''}
+                付款日期 Payment date{paymentRequired ? <RequiredMark /> : null}
               </span>
               <Input
                 type="date"
@@ -522,7 +523,7 @@ export function ExpenseEditDialog({
 
           <div>
             <span className="text-[12px] text-muted-foreground block mb-1.5">
-              付款方式 Payment method{paymentRequired ? ' *' : ''}
+              付款方式 Payment method{paymentRequired ? <RequiredMark /> : null}
             </span>
             <PillOptions
               value={draft.paymentMethod}
@@ -547,7 +548,8 @@ export function ExpenseEditDialog({
           {isCreditCardPaymentMethod(draft.paymentMethod) && (
             <div>
               <span className="text-[12px] text-muted-foreground block mb-1">
-                信用卡 Credit card *
+                信用卡 Credit card
+              <RequiredMark />
               </span>
               <SearchableSelect
                 value={draft.creditCardId}
@@ -647,7 +649,7 @@ export function ExpenseEditDialog({
 
           <div>
             <span className="text-[12px] text-muted-foreground block mb-1.5">
-              付款狀態 Payment status{paymentRequired ? ' *' : ''}
+              付款狀態 Payment status{paymentRequired ? <RequiredMark /> : null}
             </span>
             <PillOptions
               value={draft.paymentStatus}

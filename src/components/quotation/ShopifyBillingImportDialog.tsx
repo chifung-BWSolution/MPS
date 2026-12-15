@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { FileSpreadsheet, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { CrudModal, CrudModalFooter } from '@/components/ui/crud-modal';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
@@ -333,7 +334,7 @@ export function ShopifyBillingImportDialog({
               </div>
               {needsCard && (
                 <div>
-                  <span className="text-[12px] text-muted-foreground block mb-1">信用卡</span>
+                  <span className="text-[12px] text-muted-foreground block mb-1">信用卡<RequiredMark /></span>
                   <SearchableSelect
                     value={payment.creditCardId}
                     onValueChange={(creditCardId) => setPayment((prev) => ({ ...prev, creditCardId }))}

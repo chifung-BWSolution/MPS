@@ -1,20 +1,15 @@
 import { useEffect, useState } from 'react';
 import {
+  Check,
   ImageOff,
   Loader2,
-  MoreHorizontal,
   PanelRightOpen,
   RefreshCw,
   Sparkles,
+  Undo2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { ALT_LOCATION_LABELS, type AltRow } from '@/lib/altTypes.ts';
@@ -47,8 +42,6 @@ export interface AltSuggestionRowProps {
   onGenerateOne: () => void;
   onSaveAlt: (alt: string) => void;
   onDraftChange: (alt: string) => void;
-  /** true = 標記為純裝飾圖片（留空）；false = 取消這個標記。 */
-  onMarkDecorative: (decorative: boolean) => void;
   busy: boolean;
 }
 
@@ -67,7 +60,6 @@ export function AltSuggestionRow({
   onGenerateOne,
   onSaveAlt,
   onDraftChange,
-  onMarkDecorative,
   busy,
 }: AltSuggestionRowProps) {
   const suggestion = row.suggestion;
@@ -198,98 +190,78 @@ export function AltSuggestionRow({
 
       <TableCell className="w-[260px] pr-3 pt-3">
         {/*
-          狀態與操作：藥丸收成一小行，下面固定 2×2。
-          左邊兩顆圓鈕（詳情、更多），右邊兩顆方形鈕（確認採用、重新生成），
-          非必要動作（標記純裝飾／取消標記）收進「更多」。
+          狀態與操作：左邊一列直排兩顆圓鈕（詳情在上、確認／取消在下）；
+          右邊上方是藥丸＋警告提示一行，下方是「重新生成」整條。
         */}
-        <div className="flex min-w-0 items-center gap-1">
-          <AltDisplayStatusPill status={status} compact />
-          {generated && suggestion && suggestion.issues.length > 0 ? (
-            <AltIssueHint issues={suggestion.issues} />
-          ) : null}
-        </div>
-
-        <div className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-1.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={CIRCLE_BUTTON}
-            onClick={onOpenDetail}
-            title="查看詳情"
-            aria-label="查看詳情"
-          >
-            <PanelRightOpen />
-          </Button>
-
-          {approved ? (
+        <div className="flex items-start gap-2">
+          <div className="flex shrink-0 flex-col items-center gap-1.5">
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className="h-9 w-full justify-center border-[#0d1a2d]/12 bg-white px-2 text-[12px] font-medium text-[#334155] shadow-none hover:bg-[#f8fafc]"
-              onClick={onUnapprove}
-              disabled={busy}
+              className={CIRCLE_BUTTON}
+              onClick={onOpenDetail}
+              title="查看詳情"
+              aria-label="查看詳情"
             >
-              取消確認
+              <PanelRightOpen />
             </Button>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              className="h-9 w-full justify-center gap-1 bg-[#0D9488] px-2 text-[12px] font-medium text-white shadow-none hover:bg-[#0b8076]"
-              onClick={() => onApprove(decorative ? '' : draft.trim(), { openFill: false })}
-              disabled={approveDisabled}
-              title="確認這張圖片的 ALT，稍後一併更新至網站"
-            >
-              {busy ? <Loader2 className="animate-spin" /> : null}
-              確認採用
-            </Button>
-          )}
 
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
+            {approved ? (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 className={CIRCLE_BUTTON}
+                onClick={onUnapprove}
                 disabled={busy}
-                title="更多操作"
-                aria-label="更多操作"
+                title="取消確認"
+                aria-label="取消確認"
               >
-                <MoreHorizontal />
+                <Undo2 />
               </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" side="bottom" className="w-[220px]">
-              <DropdownMenuItem onSelect={onOpenDetail}>查看詳情</DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() => onMarkDecorative(!decorative)}
-                disabled={!suggestion || busy}
-              >
-                {decorative ? '取消純裝飾標記' : '標記為純排版裝飾圖（留空）'}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-9 w-full justify-center gap-1 border-[#0d1a2d]/12 bg-white px-2 text-[12px] font-medium text-[#334155] shadow-none hover:border-[#0D9488]/45 hover:bg-[#f0fdfa] hover:text-[#0f766e]"
-            onClick={suggestion ? onRegenerate : onGenerateOne}
-            disabled={busy}
-            title={generated ? '重新生成 ALT' : '生成 ALT'}
-          >
-            {busy ? (
-              <Loader2 className="animate-spin" />
-            ) : generated ? (
-              <RefreshCw />
             ) : (
-              <Sparkles />
+              <Button
+                type="button"
+                size="sm"
+                className={cn(CIRCLE_BUTTON, 'border-[#0D9488] bg-[#0D9488] text-white hover:bg-[#0b8076] hover:text-white')}
+                onClick={() => onApprove(decorative ? '' : draft.trim(), { openFill: false })}
+                disabled={approveDisabled}
+                title="確認這張圖片的 ALT，稍後一併更新至網站"
+                aria-label="確認採用"
+              >
+                {busy ? <Loader2 className="animate-spin" /> : <Check />}
+              </Button>
             )}
-            {generated ? '重新生成' : '生成說明'}
-          </Button>
+          </div>
+
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <div className="flex min-w-0 items-center justify-end gap-1">
+              <AltDisplayStatusPill status={status} compact />
+              {generated && suggestion && suggestion.issues.length > 0 ? (
+                <AltIssueHint issues={suggestion.issues} />
+              ) : null}
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 w-full justify-center gap-1 border-[#0d1a2d]/12 bg-white px-2 text-[12px] font-medium text-[#334155] shadow-none hover:border-[#0D9488]/45 hover:bg-[#f0fdfa] hover:text-[#0f766e]"
+              onClick={suggestion ? onRegenerate : onGenerateOne}
+              disabled={busy}
+              title={generated ? '重新生成 ALT' : '生成 ALT'}
+            >
+              {busy ? (
+                <Loader2 className="animate-spin" />
+              ) : generated ? (
+                <RefreshCw />
+              ) : (
+                <Sparkles />
+              )}
+              {generated ? '重新生成' : '生成說明'}
+            </Button>
+          </div>
         </div>
       </TableCell>
     </TableRow>

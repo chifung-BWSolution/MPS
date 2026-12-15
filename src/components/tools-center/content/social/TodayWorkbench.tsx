@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 工作台列表（工作台改版 §二、§三、§5.2）
  *
  * 一張卡＝一個「主文內容包」，列表頁只留 4 項核心資訊：
@@ -26,6 +26,7 @@ import {
   ExternalLink,
   ImageIcon,
   Loader2,
+  Play,
   Plus,
   Search,
   Sparkles,
@@ -33,6 +34,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -694,8 +696,22 @@ export function WorkbenchList({ shell, navigate, workbench, onContinuousReview }
 
   return (
     <div className="space-y-3">
-      {/* 篩選列：品牌、搜尋、手動加稿、連續審核（計畫書 §5.2 只留 3 個元件＋連續審核） */}
+      {/* 篩選列：品牌、只看超時、搜尋、手動加稿、連續審核（計畫書 §5.2） */}
       <div className="flex flex-wrap items-center gap-1.5">
+        <label className="inline-flex h-8 cursor-pointer select-none items-center gap-1.5 rounded-md border border-[rgba(13,26,45,0.08)] bg-white px-2 text-[11.5px] font-semibold text-slate-600">
+          <Checkbox
+            checked={workbench.params.overdue_only === true}
+            onCheckedChange={(checked) => setParams({ overdue_only: checked === true })}
+            aria-label="只看超時文章"
+          />
+          只看超時文章
+          {(workbench.counts.overdue48h ?? 0) > 0 && (
+            <span className="rounded bg-slate-100 px-1 py-[1px] text-[10px] font-bold tabular-nums text-slate-500">
+              {workbench.counts.overdue48h}
+            </span>
+          )}
+        </label>
+
         <Select
           value={workbench.params.site_id ?? 'all'}
           onValueChange={(value) => setParams({ site_id: value })}
@@ -733,28 +749,13 @@ export function WorkbenchList({ shell, navigate, workbench, onContinuousReview }
           )}
         </div>
 
-        {workbench.params.overdue_only && (
-          <button
-            type="button"
-            onClick={() => setParams({ overdue_only: false })}
-            className="inline-flex h-8 items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2 text-[11.5px] font-semibold text-rose-700 hover:bg-rose-100"
-          >
-            <Clock size={11} /> 只看超時文章
-            <X size={11} />
-          </button>
-        )}
-
         <Button size="sm" className="h-8 gap-1" onClick={() => setPasteOpen(true)}>
           <Plus size={13} /> 手動加稿
         </Button>
 
         {tab === 'review' && items.length > 0 && (
-          <Button
-            size="sm"
-            className="h-8 gap-1 bg-emerald-600 text-[12px] hover:bg-emerald-700"
-            onClick={startContinuous}
-          >
-            ▶ 連續審核
+          <Button size="sm" className="h-8 gap-1" onClick={startContinuous}>
+            <Play size={13} strokeWidth={2.4} /> 連續審核
           </Button>
         )}
 

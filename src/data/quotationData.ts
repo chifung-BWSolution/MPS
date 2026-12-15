@@ -137,10 +137,10 @@ export const presetQuotationItems: PresetQuotationItem[] = [
   { id: 'pi22', name: '關鍵字策略規劃', category: 'qt6', defaultPrice: 6000, defaultCost: 2500, supplierName: '內部SEO團隊' },
   { id: 'pi23', name: '站內優化 (On-Page)', category: 'qt6', defaultPrice: 10000, defaultCost: 4000, supplierName: '內部SEO團隊' },
   { id: 'pi24', name: '外部連結建設', category: 'qt6', defaultPrice: 12000, defaultCost: 6000, supplierName: '外包SEO供應商' },
-  // 行銷推廣
-  { id: 'pi25', name: '行銷策略規劃', category: 'qt7', defaultPrice: 15000, defaultCost: 6000, supplierName: '內部行銷團隊' },
-  { id: 'pi26', name: '社交媒體管理（月費）', category: 'qt7', defaultPrice: 8000, defaultCost: 3500, supplierName: '內部行銷團隊' },
-  { id: 'pi27', name: 'Google Ads 管理', category: 'qt7', defaultPrice: 6000, defaultCost: 2500, supplierName: '內部行銷團隊' },
+  // 營銷推廣
+  { id: 'pi25', name: '營銷策略規劃', category: 'qt7', defaultPrice: 15000, defaultCost: 6000, supplierName: '內部營銷團隊' },
+  { id: 'pi26', name: '社交媒體管理（月費）', category: 'qt7', defaultPrice: 8000, defaultCost: 3500, supplierName: '內部營銷團隊' },
+  { id: 'pi27', name: 'Google Ads 管理', category: 'qt7', defaultPrice: 6000, defaultCost: 2500, supplierName: '內部營銷團隊' },
   // 活動策劃
   { id: 'pi28', name: '活動策劃及統籌', category: 'qt8', defaultPrice: 20000, defaultCost: 8000, supplierName: '內部活動團隊' },
   { id: 'pi29', name: '舞台及場地佈置', category: 'qt8', defaultPrice: 35000, defaultCost: 20000, supplierName: '佈置供應商A' },
@@ -148,7 +148,7 @@ export const presetQuotationItems: PresetQuotationItem[] = [
   // 綜合方案
   { id: 'pi31', name: '網站 + SEO + 社媒管理方案', category: 'comprehensive', defaultPrice: 55000, defaultCost: 25000, supplierName: '內部綜合團隊', isPackage: true, packageItems: ['pi1', 'pi2', 'pi3', 'pi5', 'pi21', 'pi23', 'pi26'] },
   { id: 'pi32', name: '品牌全套設計方案', category: 'comprehensive', defaultPrice: 80000, defaultCost: 35000, supplierName: '內部設計團隊', isPackage: true, packageItems: ['pi13', 'pi14', 'pi15', 'pi16', 'pi1'] },
-  { id: 'pi33', name: '數碼行銷全方位方案', category: 'comprehensive', defaultPrice: 45000, defaultCost: 20000, supplierName: '內部行銷團隊', isPackage: true, packageItems: ['pi25', 'pi26', 'pi27', 'pi21', 'pi22'] },
+  { id: 'pi33', name: '數碼營銷全方位方案', category: 'comprehensive', defaultPrice: 45000, defaultCost: 20000, supplierName: '內部營銷團隊', isPackage: true, packageItems: ['pi25', 'pi26', 'pi27', 'pi21', 'pi22'] },
 ];
 
 export interface QuotationEntry {
@@ -336,7 +336,7 @@ export const quotationTypes: QuotationType[] = [
   },
   {
     id: 'qt7',
-    name: '行銷推廣',
+    name: '營銷推廣',
     nameEn: 'Marketing Campaign',
     logoUrl: '',
     defaultTerms: '1. 本報價有效期為14天。\n2. 廣告費用由客戶另行支付。\n3. 每月提供成效報告。\n4. 最少合約期為3個月。',
@@ -346,11 +346,11 @@ export const quotationTypes: QuotationType[] = [
       { id: 'ps3', label: '第三期', percentage: 30, description: '第3個月初支付' },
     ],
     defaultServices: [
-      { id: 'ds1', name: '行銷策略規劃', defaultPrice: 15000, defaultCost: 6000, supplierName: '內部行銷團隊' },
-      { id: 'ds2', name: '社交媒體管理（月費）', defaultPrice: 8000, defaultCost: 3500, supplierName: '內部行銷團隊' },
-      { id: 'ds3', name: 'Google Ads 管理', defaultPrice: 6000, defaultCost: 2500, supplierName: '內部行銷團隊' },
-      { id: 'ds4', name: 'Facebook/IG 廣告管理', defaultPrice: 6000, defaultCost: 2500, supplierName: '內部行銷團隊' },
-      { id: 'ds5', name: 'EDM 製作及發送', defaultPrice: 5000, defaultCost: 2000, supplierName: '內部行銷團隊' },
+      { id: 'ds1', name: '營銷策略規劃', defaultPrice: 15000, defaultCost: 6000, supplierName: '內部營銷團隊' },
+      { id: 'ds2', name: '社交媒體管理（月費）', defaultPrice: 8000, defaultCost: 3500, supplierName: '內部營銷團隊' },
+      { id: 'ds3', name: 'Google Ads 管理', defaultPrice: 6000, defaultCost: 2500, supplierName: '內部營銷團隊' },
+      { id: 'ds4', name: 'Facebook/IG 廣告管理', defaultPrice: 6000, defaultCost: 2500, supplierName: '內部營銷團隊' },
+      { id: 'ds5', name: 'EDM 製作及發送', defaultPrice: 5000, defaultCost: 2000, supplierName: '內部營銷團隊' },
     ],
     isActive: true,
   },
@@ -494,10 +494,10 @@ export const termsTemplates: TermsTemplate[] = [
     createdAt: '2024-01-15',
     updatedAt: '2024-01-15',
   },
-  // 行銷推廣
+  // 營銷推廣
   {
     id: 'tt10',
-    name: '標準行銷推廣條款',
+    name: '標準營銷推廣條款',
     content: '1. 本報價有效期為14天。\n2. 廣告費用由客戶另行支付。\n3. 每月提供成效報告。\n4. 最少合約期為3個月。',
     quotationTypeId: 'qt7',
     isDefault: true,

@@ -301,10 +301,12 @@ export function KolCooperationHistory({
   kolId,
   refreshKey = 0,
   kolProfile,
+  className,
 }: {
   kolId: string;
   refreshKey?: number;
   kolProfile?: { instagram_account?: string | null };
+  className?: string;
 }) {
   const [rows, setRows] = useState<KolCooperationRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -332,8 +334,8 @@ export function KolCooperationHistory({
   }, [load, refreshKey]);
 
   return (
-    <section className="border-t border-slate-200 pt-4 mt-2">
-      <SectionTitle>過往合作記錄</SectionTitle>
+    <section className={className ?? 'border-t border-slate-200 pt-4 mt-2'}>
+      <SectionTitle>合作記錄</SectionTitle>
       {loading ? (
         <p className="text-[12px] text-slate-400 flex items-center gap-1 py-2">
           <Loader2 size={12} className="animate-spin" /> 載入中…

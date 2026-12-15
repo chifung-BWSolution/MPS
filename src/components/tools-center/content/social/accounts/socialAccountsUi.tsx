@@ -10,6 +10,7 @@
 
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
+import { RequiredMark } from '@/components/ui/required-mark';
 import {
   Dialog,
   DialogContent,
@@ -265,16 +266,21 @@ export function FormField({
   hint,
   children,
   className,
+  required = false,
 }: {
   label: ReactNode;
   hint?: ReactNode;
   children: ReactNode;
   className?: string;
+  required?: boolean;
 }) {
   return (
     <div className={cn('flex flex-col gap-1', className)}>
       <span className="flex items-baseline justify-between gap-2">
-        <span className="text-[12px] font-semibold text-slate-600">{label}</span>
+        <span className="text-[12px] font-semibold text-slate-600">
+          {label}
+          {required ? <RequiredMark /> : null}
+        </span>
         {hint && <span className="text-[11px] leading-[15px] text-muted-foreground">{hint}</span>}
       </span>
       {children}
@@ -335,12 +341,13 @@ export function FormDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        preserveLayout
         className={cn(
           'gap-0 overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-0 shadow-card-hover',
           size === 'lg' ? 'max-w-2xl' : 'max-w-md',
         )}
       >
-        <div className="border-b border-slate-100 px-5 py-4">
+        <div className="shrink-0 border-b border-slate-100 px-5 py-4 pr-12">
           <DialogTitle className="flex items-center gap-2 text-[16px] font-bold text-[#0d1a2d]">
             {icon}
             {title}
@@ -351,9 +358,9 @@ export function FormDialog({
             </DialogDescription>
           )}
         </div>
-        <div className="max-h-[68vh] overflow-y-auto px-5 py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3">
             {footer}
           </div>
         )}

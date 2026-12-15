@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { CurrencyPicker, StoredHkdHint } from '@/components/ui/currency-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { PITCHING_CURRENCY, type PitchingExpenseItem } from '@/data/pitchingData';
 import { isQuoteSyncMeta, isRecurringQuoteIncomeNote, quoteMarginTone, quoteToolHash } from '@/lib/quoteEsign';
 import {
@@ -470,7 +471,7 @@ export function PitchingBudgetTab({
             disabled={saving}
           />
           <div>
-            <Label className="text-[12px]">費用名稱</Label>
+            <Label className="text-[12px]">費用名稱<RequiredMark /></Label>
             <Input
               value={expenseDraft.name}
               onChange={(e) => setExpenseDraft((p) => ({ ...p, name: e.target.value }))}
@@ -480,7 +481,7 @@ export function PitchingBudgetTab({
             />
           </div>
           <div>
-            <Label className="text-[12px]">金額 Amount</Label>
+            <Label className="text-[12px]">金額 Amount<RequiredMark /></Label>
             <Input
               type="number"
               min="0"

@@ -35,6 +35,7 @@ import {
   type QuoteKind,
   type QuoteMailEvent,
 } from "../../../src/lib/quoteEsign.ts";
+import { isQuoteProjectLinked } from "../../../src/lib/quoteProjectGuard.ts";
 
 const SIGNATURE_BUCKET = "quote-signatures";
 const DOCS_BUCKET = "quotation-docs";
@@ -372,6 +373,57 @@ async function notify(
   }
 }
 
+/** 香港時區的 YYYY-MM-DD；帶入 ISO 時間就以該時間為準，否則用現在。 */
+function hkDate(iso?: string | null): string {
+  const parsed = iso ? new Date(iso) : new Date();
+  const base = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  return new Date(base.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/**
+ * 報價狀態回寫 Pitching 漏斗。
+ * 只前進：initial 才推 following_up；confirmed 只補 signed_date，不改更早的階段；
+ * closed 是人工結束的紀錄，任何自動回寫都不碰。
+ */
+async function syncPitchingStage(
+  admin: SupabaseClient,
+  projectId: string | null | undefined,
+  quoteStatus: string | null | undefined,
+  signedOn?: string | null,
+) {
+  if (!projectId) return null;
+  const status = normalizeQuoteStatus(quoteStatus);
+  const target =
+    status === "sent" || status === "revision"
+      ? "following_up"
+      : countsTowardQuoteRevenue(status)
+        ? "confirmed"
+        : null;
+  if (!target) return null;
+  const { data: project, error } = await admin
+    .from("quotation_client_project")
+    .select("id, status, signed_date")
+    .eq("id", projectId)
+    .maybeSingle();
+  if (error || !project) return null;
+  const current = text((project as { status?: unknown }).status, 20) || "initial";
+  if (current === "closed") return null;
+  if (target === "following_up" && current !== "initial") return null;
+  const patch: Record<string, unknown> = {};
+  if (target === "confirmed" && current !== "confirmed") patch.status = "confirmed";
+  if (target === "following_up") patch.status = "following_up";
+  const existingSigned = text((project as { signed_date?: unknown }).signed_date, 40);
+  if (target === "confirmed" && !existingSigned) patch.signed_date = hkDate(signedOn);
+  if (Object.keys(patch).length === 0) return null;
+  patch.updated_at = new Date().toISOString();
+  const { error: updateError } = await admin
+    .from("quotation_client_project")
+    .update(patch)
+    .eq("id", projectId);
+  if (updateError) fail(500, "db_error", updateError.message);
+  return { project_id: projectId, from: current, to: patch.status ?? current };
+}
+
 async function syncLinkedProject(admin: SupabaseClient, projectId: string | null | undefined, actor: string) {
   if (!projectId) return null;
   const { data: project, error } = await admin
@@ -675,7 +727,10 @@ async function handleSign(admin: SupabaseClient, req: Request, body: Record<stri
   quote.status = "customer_signed";
   await logEvent(admin, kind, quote.id, "sign", signerName, { method, version });
   await notify(admin, "customer_signed", quote, kind, share, safeOrigin(body.origin));
-  if (quote.project_id) await syncLinkedProject(admin, quote.project_id, signerName);
+  if (quote.project_id) {
+    await syncPitchingStage(admin, quote.project_id, "customer_signed", signedAt);
+    await syncLinkedProject(admin, quote.project_id, signerName);
+  }
   return dtoFor(admin, quote, kind, share);
 }
 
@@ -762,6 +817,7 @@ async function handleSend(admin: SupabaseClient, actor: ContentActor, body: Reco
   const kind = requireKind(body);
   const quote = await readQuote(admin, kind, requireId(body));
   if (normalizeQuoteStatus(quote.status) !== "draft") fail(409, "invalid_state", "只有草稿可以發送");
+  if (!isQuoteProjectLinked(quote.project_id)) fail(409, "project_required", "請先關聯客戶項目再發送");
   const email = text(body.customer_email, 160);
   let share = await activeShare(admin, kind, quote.id);
   if (!share) {
@@ -782,6 +838,7 @@ async function handleSend(admin: SupabaseClient, actor: ContentActor, body: Reco
     share.customer_email = email;
   }
   await patchQuote(admin, kind, quote.id, { status: "sent" });
+  await syncPitchingStage(admin, quote.project_id, "sent");
   await logEvent(admin, kind, quote.id, "send", actor.displayName || actor.email || "staff", { token: share.token });
   return { token: share.token, expires_at: share.expires_at };
 }
@@ -813,6 +870,7 @@ async function handleNewVersion(admin: SupabaseClient, actor: ContentActor, body
   const quote = await readQuote(admin, kind, requireId(body));
   const status = normalizeQuoteStatus(quote.status);
   if (status === "draft" || status === "superseded") fail(409, "invalid_state", "這份報價不用另建版本");
+  if (!isQuoteProjectLinked(quote.project_id)) fail(409, "project_required", "請先關聯客戶項目再建立新版本");
   const version = (Number(quote.version) || 1) + 1;
   const inserted = kind === "event"
     ? {
@@ -964,16 +1022,27 @@ async function handleLink(admin: SupabaseClient, actor: ContentActor, body: Reco
   const kind = requireKind(body);
   const quote = await readQuote(admin, kind, requireId(body));
   const projectId = text(body.project_id, 80);
-  await patchQuote(admin, kind, quote.id, { project_id: projectId || null });
-  await logEvent(admin, kind, quote.id, projectId ? "link" : "unlink", actor.displayName || "staff", {
-    project_id: projectId || null,
+  if (!projectId) fail(400, "project_required", "請選擇客戶項目");
+  const { data: linkedProject, error: projectError } = await admin
+    .from("quotation_client_project")
+    .select("id")
+    .eq("id", projectId)
+    .maybeSingle();
+  if (projectError) fail(500, "db_error", projectError.message);
+  if (!linkedProject) fail(404, "not_found", "找不到客戶項目");
+  const previousProjectId = (quote.project_id || "").trim();
+  await patchQuote(admin, kind, quote.id, { project_id: projectId });
+  await logEvent(admin, kind, quote.id, "link", actor.displayName || "staff", {
+    project_id: projectId,
+    previous_project_id: previousProjectId || null,
   });
-  if (projectId && countsTowardQuoteRevenue(normalizeQuoteStatus(quote.status))) {
+  if (countsTowardQuoteRevenue(normalizeQuoteStatus(quote.status))) {
     await syncLinkedProject(admin, projectId, actor.displayName || "staff");
-  } else if (!projectId && quote.project_id && countsTowardQuoteRevenue(normalizeQuoteStatus(quote.status))) {
-    await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
+    if (previousProjectId && previousProjectId !== projectId) {
+      await syncLinkedProject(admin, previousProjectId, actor.displayName || "staff");
+    }
   }
-  return { project_id: projectId || null };
+  return { project_id: projectId };
 }
 
 async function handleStaffUpload(admin: SupabaseClient, body: Record<string, unknown>) {
@@ -1076,7 +1145,10 @@ async function handleCounterSign(admin: SupabaseClient, actor: ContentActor, bod
     .maybeSingle();
   if (existingStamp) {
     await patchQuote(admin, kind, quote.id, { status: "completed" });
-    if (quote.project_id) await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
+    if (quote.project_id) {
+      await syncPitchingStage(admin, quote.project_id, "completed");
+      await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
+    }
     return { status: "completed", pdf_sha256: null };
   }
   const path = text(body.path, 500);
@@ -1118,6 +1190,7 @@ async function handleCounterSign(admin: SupabaseClient, actor: ContentActor, bod
   await logEvent(admin, kind, quote.id, "counter_sign", actor.displayName || "staff", { pdf_sha256: hash });
   await notify(admin, "completed", quote, kind, share, safeOrigin(body.origin), undefined, true);
   if (quote.project_id) {
+    await syncPitchingStage(admin, quote.project_id, "completed");
     await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
     await archivePdf(admin, quote, kind, path, actor.userId || "");
   }

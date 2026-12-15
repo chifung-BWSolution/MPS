@@ -107,7 +107,7 @@ export function useRecentActivity() {
           time: formatRelative(ts),
           occurredAt: ts,
           navModule: 'talent',
-          navSubModule: accepted ? 'list' : 'interviews',
+          navSubModule: accepted ? 'list' : 'invite',
         });
       });
 
@@ -116,7 +116,7 @@ export function useRecentActivity() {
         if (!ts) return;
         merged.push({
           id: `ev-${e.id}`,
-          user: (e.brand as string) || '行銷組',
+          user: (e.brand as string) || '營銷組',
           action: `新增了活動「${e.title}」`,
           time: formatRelative(ts),
           occurredAt: ts,

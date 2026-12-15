@@ -44,7 +44,6 @@ export interface AltImageTableProps {
   onGenerateOne: (image: AltImageCandidate) => void;
   onSaveAlt: (id: string, alt: string) => void;
   onDraftChange: (id: string, alt: string) => void;
-  onMarkDecorative: (id: string, decorative: boolean) => void;
   onGenerateSelected: () => void;
   /** 批次確認：把所有「已生成且非建議人手檢查」的 ALT 一次設為已確認。 */
   onApproveConfirmed?: () => void;
@@ -67,7 +66,6 @@ export function AltImageTable({
   onGenerateOne,
   onSaveAlt,
   onDraftChange,
-  onMarkDecorative,
   onGenerateSelected,
   onApproveConfirmed,
   confirmingAll = false,
@@ -277,9 +275,6 @@ export function AltImageTable({
                     onGenerateOne={() => onGenerateOne(row.image)}
                     onSaveAlt={(alt) => suggestion && onSaveAlt(suggestion.id, alt)}
                     onDraftChange={(alt) => suggestion && onDraftChange(suggestion.id, alt)}
-                    onMarkDecorative={(decorative) =>
-                      suggestion && onMarkDecorative(suggestion.id, decorative)
-                    }
                     busy={generating || bulkBusy || Boolean(busyForRow(row))}
                   />
                 );

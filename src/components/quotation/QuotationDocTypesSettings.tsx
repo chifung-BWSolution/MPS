@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { CrudModal } from '@/components/ui/crud-modal';
 import { cn } from '@/lib/utils';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 type TypeForm = {
   display: string;
@@ -166,7 +167,7 @@ export function QuotationDocTypesSettings() {
       >
         <div className="space-y-4">
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱<RequiredMark /></label>
             <Input
               value={form.display}
               onChange={(e) => setForm((prev) => ({ ...prev, display: e.target.value }))}

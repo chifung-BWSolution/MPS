@@ -585,7 +585,7 @@ try {
   assert.equal(stuffed.issues.some((issue) => issue.id === 'keyword_stuffing'), true);
 
   // -------------------------------------------------------------------------
-  // 填入路由：每種平台都交給雲端 Grok Bot
+  // 填入路由：有 server-side credential 先用 direct API，否則 fallback 雲端 Grok Bot
   // -------------------------------------------------------------------------
   assert.equal(
     resolveGrokbotFillRoute({
@@ -596,7 +596,7 @@ try {
       shopifyCredentialConnected: false,
       workerOnline: false,
     }).route,
-    'grok_bot_cloud',
+    'framer_oauth_mcp',
   );
   assert.equal(
     resolveGrokbotFillRoute({
@@ -607,7 +607,7 @@ try {
       shopifyCredentialConnected: true,
       workerOnline: false,
     }).route,
-    'grok_bot_cloud',
+    'shopify_oauth_api',
   );
   const cloudBody = buildGrokBotCloudFillBody({
     platform: 'framer',
@@ -1165,3 +1165,4 @@ try {
 } finally {
   globalThis.fetch = realFetch;
 }
+

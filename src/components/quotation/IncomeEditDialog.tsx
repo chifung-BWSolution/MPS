@@ -35,6 +35,7 @@ import {
   type QuotationIncome,
 } from '@/lib/quotationIncomes';
 import { cn } from '@/lib/utils';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 export type IncomeEditSaveInput = {
   type: string;
@@ -254,7 +255,7 @@ export function IncomeEditDialog({
           />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <span className="text-[12px] text-muted-foreground block mb-1">類型 Type *</span>
+              <span className="text-[12px] text-muted-foreground block mb-1">類型 Type<RequiredMark /></span>
               <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="收入類型">
                 {INCOME_TYPE_PRESETS.map((type) => {
                   const selected = draft.type === type;
@@ -287,7 +288,7 @@ export function IncomeEditDialog({
               </div>
             </div>
             <div>
-              <span className="text-[12px] text-muted-foreground block mb-1">期數 Installment *</span>
+              <span className="text-[12px] text-muted-foreground block mb-1">期數 Installment<RequiredMark /></span>
               <Input
                 type="number"
                 min="1"
@@ -302,7 +303,7 @@ export function IncomeEditDialog({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <span className="text-[12px] text-muted-foreground block mb-1">應收金額 Billed *</span>
+              <span className="text-[12px] text-muted-foreground block mb-1">應收金額 Billed<RequiredMark /></span>
               <Input
                 type="number"
                 min="0"
@@ -316,7 +317,7 @@ export function IncomeEditDialog({
               <StoredHkdHint amount={parseMoney(draft.billedAmount)} currency={draft.currency} />
             </div>
             <div>
-              <span className="text-[12px] text-muted-foreground block mb-1">到期日 Due date *</span>
+              <span className="text-[12px] text-muted-foreground block mb-1">到期日 Due date<RequiredMark /></span>
               <Input
                 type="date"
                 value={draft.dueDate}
@@ -363,7 +364,7 @@ export function IncomeEditDialog({
             </div>
             <div>
               <span className="text-[12px] text-muted-foreground block mb-1">
-                收款日期 Payment date{paymentRequired ? ' *' : ''}
+                收款日期 Payment date{paymentRequired ? <RequiredMark /> : null}
               </span>
               <Input
                 type="date"
@@ -389,7 +390,7 @@ export function IncomeEditDialog({
 
           <div>
             <span className="text-[12px] text-muted-foreground block mb-1.5">
-              收款方式 Payment method{paymentRequired ? ' *' : ''}
+              收款方式 Payment method{paymentRequired ? <RequiredMark /> : null}
             </span>
             <PillOptions
               value={draft.paymentMethod}
@@ -407,7 +408,7 @@ export function IncomeEditDialog({
 
           <div>
             <span className="text-[12px] text-muted-foreground block mb-1.5">
-              收款狀態 Payment status{paymentRequired ? ' *' : ''}
+              收款狀態 Payment status{paymentRequired ? <RequiredMark /> : null}
             </span>
             <PillOptions
               value={draft.paymentStatus}

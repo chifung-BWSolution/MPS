@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<title>MPS · 系統設定資訊架構</title>
+<link rel="stylesheet" href="mock.css" />
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="brand-mark">M</div><div class="brand-name">行銷專案系統</div></div>
+  <nav class="topnav">
+    <span class="navitem"><svg class="i"><use href="#i-grid"/></svg>工作首頁</span>
+    <span class="navitem"><svg class="i"><use href="#i-clock"/></svg>工作匯報</span>
+    <span class="navitem"><svg class="i"><use href="#i-database"/></svg>市場項目</span>
+    <span class="navitem"><svg class="i"><use href="#i-layers"/></svg>開發項目</span>
+    <span class="navitem"><svg class="i"><use href="#i-globe"/></svg>網站系統</span>
+    <span class="navitem"><svg class="i"><use href="#i-activity"/></svg>行銷管理</span>
+    <span class="navitem"><svg class="i"><use href="#i-play"/></svg>影片製作</span>
+    <span class="navitem dim"><svg class="i"><use href="#i-users"/></svg>藝人管理</span>
+    <span class="navitem dim"><svg class="i"><use href="#i-plug"/></svg>工具中心</span>
+    <span class="navitem dim"><svg class="i"><use href="#i-key"/></svg>會計財務</span>
+    <span class="navitem on"><svg class="i"><use href="#i-settings"/></svg>系統設定</span>
+  </nav>
+  <div class="top-actions">
+    <div class="searchbox"><svg class="i"><use href="#i-search"/></svg>⌘K 搜尋</div>
+    <button class="theme-btn"><svg class="i"><use href="#i-palette"/></svg>現代</button>
+    <button class="icon-btn"><svg class="i"><use href="#i-bell"/></svg></button>
+    <button class="icon-btn on"><svg class="i"><use href="#i-settings"/></svg></button>
+    <div class="avatar">陳</div>
+  </div>
+</header>
+
+<aside class="sidebar">
+  <div class="side-head">
+    <div class="task-icon" style="background:var(--teal-soft);color:var(--teal-700)"><svg class="i"><use href="#i-settings"/></svg></div>
+    <div><div class="t">系統設定</div><div class="s">設置與營運規則</div></div>
+  </div>
+
+  <div class="side-group">概覽</div>
+  <div class="side-item on"><svg class="i"><use href="#i-grid"/></svg>設置總覽</div>
+
+  <div class="side-group">模組設定</div>
+  <div class="side-item"><svg class="i"><use href="#i-globe"/></svg>網站與追蹤<span class="count">2</span></div>
+  <div class="side-item"><svg class="i"><use href="#i-activity"/></svg>廣告與同步<span class="count">3</span></div>
+  <div class="side-item"><svg class="i"><use href="#i-users"/></svg>帳號與頻道<span class="count">3</span></div>
+  <div class="side-item"><svg class="i"><use href="#i-database"/></svg>業務主檔<span class="count">3</span></div>
+
+  <div class="side-group">營運自動化</div>
+  <div class="side-item new"><svg class="i"><use href="#i-clock"/></svg>定時任務中心</div>
+  <div class="side-item new"><svg class="i"><use href="#i-bell"/></svg>通知規則中心</div>
+  <div class="side-item new"><svg class="i"><use href="#i-refresh"/></svg>資料同步健康</div>
+
+  <div class="side-group">連接與存取</div>
+  <div class="side-item new"><svg class="i"><use href="#i-plug"/></svg>整合連接與憑證</div>
+  <div class="side-item new"><svg class="i"><use href="#i-shield"/></svg>權限矩陣</div>
+  <div class="side-item"><svg class="i"><use href="#i-globe"/></svg>地區與工作日</div>
+
+  <div class="side-group">系統治理</div>
+  <div class="side-item"><svg class="i"><use href="#i-key"/></svg>用戶與角色</div>
+  <div class="side-item"><svg class="i"><use href="#i-database"/></svg>公司與品牌</div>
+  <div class="side-item"><svg class="i"><use href="#i-activity"/></svg>AI 用量與成本</div>
+</aside>
+
+<main class="main">
+  <div class="hero">
+    <div class="hero-top">
+      <div>
+        <span class="kicker">系統設定 · 設計提案 v1</span>
+        <h1>系統設定資訊架構<span class="hero-badge"><svg class="i" style="width:11px;height:11px"><use href="#i-check"/></svg>5 個新增頁</span></h1>
+        <p class="desc">把「模組主檔」與「營運規則」分開：11 項模組設定留在原有分類，新增自動化、通知、同步健康、整合憑證與權限矩陣；個人偏好搬到右上角齒輪。</p>
+      </div>
+      <div class="pagehead-actions">
+        <button class="btn btn-ghost"><svg class="i"><use href="#i-external"/></svg>設計說明</button>
+        <button class="btn btn-primary"><svg class="i"><use href="#i-plus"/></svg>新增營運設定</button>
+      </div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="k">現有模組設定</div><div class="v">11<small>項</small></div><div class="f">4 大維運類型</div></div>
+      <div class="kpi"><div class="k">新增系統頁</div><div class="v teal">5<small>頁</small></div><div class="f">自動化 · 通知 · 同步 · 連接 · 權限</div></div>
+      <div class="kpi"><div class="k">右上角全域</div><div class="v">4<small>項</small></div><div class="f">個人 · 安全 · 通知偏好 · 2FA</div></div>
+      <div class="kpi"><div class="k">覆蓋營運事件</div><div class="v">8<small>類</small></div><div class="f">同步 · 到期 · 缺交 · 異常</div></div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span class="k"><span class="sw" style="background:#dfe9f2;border:1px solid rgba(13,26,45,.12)"></span>現有</span>
+    <span class="k"><span class="sw" style="background:#9fe0d7;border:1px solid rgba(13,148,136,.35)"></span>新增系統設定</span>
+    <span class="k"><span class="sw" style="background:#c9baff;border:1px solid rgba(109,71,232,.3)"></span>右上角全域</span>
+  </div>
+
+  <div class="ia-wrap">
+    <div class="ia-col">
+      <div class="ia-card">
+        <h3>模組設定 · 設置總覽</h3>
+        <p>維持現代版 4 大類型；這一區只放「主檔／規則」，不混入營運監控。</p>
+        <div class="ia-list">
+          <span class="ia-pill"><span class="dot"></span>網站分析與追蹤 <b>2</b></span>
+          <span class="ia-pill"><span class="dot"></span>廣告數據與標籤 <b>3</b></span>
+          <span class="ia-pill"><span class="dot"></span>帳號頻道與登入 <b>3</b></span>
+          <span class="ia-pill"><span class="dot"></span>業務主檔與規則 <b>3</b></span>
+        </div>
+      </div>
+
+      <div class="ia-card">
+        <h3>組織與治理</h3>
+        <p>公司、品牌、用戶、角色與財務主檔；權限由新矩陣統一輸出。</p>
+        <div class="ia-list">
+          <span class="ia-pill">公司管理</span>
+          <span class="ia-pill">品牌管理</span>
+          <span class="ia-pill">員工列表</span>
+          <span class="ia-pill">用戶管理</span>
+          <span class="ia-pill">角色權限</span>
+          <span class="ia-pill">報價設定</span>
+          <span class="ia-pill">條款及細則</span>
+          <span class="ia-pill">信用咭</span>
+          <span class="ia-pill">選項設定</span>
+        </div>
+      </div>
+
+      <div class="ia-card">
+        <h3>系統維運</h3>
+        <p>電郵、系統通知、登入紀錄、意見反饋、AI 用量、PRD 與開發成本。</p>
+        <div class="ia-list">
+          <span class="ia-pill">電郵連接</span>
+          <span class="ia-pill">系統通知</span>
+          <span class="ia-pill">登入紀錄</span>
+          <span class="ia-pill">意見反饋</span>
+          <span class="ia-pill">AI 用量</span>
+          <span class="ia-pill">PRD</span>
+          <span class="ia-pill">每日指令</span>
+          <span class="ia-pill">開發成本</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="ia-col">
+      <div class="ia-card" style="border-color:rgba(13,148,136,.22);background:linear-gradient(180deg,#fff,#f8fdfc)">
+        <h3>新增 · 營運自動化</h3>
+        <p>從「有同步掣」升級為「可開關、可觀察、可重跑」。</p>
+        <div class="ia-list">
+          <span class="ia-pill new"><span class="dot"></span>定時任務中心</span>
+          <span class="ia-pill new"><span class="dot"></span>通知規則中心</span>
+          <span class="ia-pill new"><span class="dot"></span>資料同步健康</span>
+        </div>
+        <div class="flow">
+          <span class="node">事件 / 排程</span><span class="arrow">→</span>
+          <span class="node">規則 / 任務</span><span class="arrow">→</span>
+          <span class="node">執行紀錄</span><span class="arrow">→</span>
+          <span class="node">告警 / 重跑</span>
+        </div>
+      </div>
+
+      <div class="ia-card" style="border-color:rgba(13,148,136,.22);background:linear-gradient(180deg,#fff,#f8fdfc)">
+        <h3>新增 · 連接與存取</h3>
+        <p>憑證、權限、地區與工作日；讓「為何看不到／為何同步失敗」有單一答案。</p>
+        <div class="ia-list">
+          <span class="ia-pill new"><span class="dot"></span>整合連接與憑證</span>
+          <span class="ia-pill new"><span class="dot"></span>權限矩陣</span>
+          <span class="ia-pill"><span class="dot"></span>地區與工作日</span>
+        </div>
+      </div>
+
+      <div class="ia-card" style="border-color:rgba(109,71,232,.16);background:linear-gradient(180deg,#fff,#fbf9ff)">
+        <h3>右上角齒輪 · 全域設定</h3>
+        <p>只放跨頁面、屬於登入者自己的偏好；不與系統管理混在一起。</p>
+        <div class="ia-list">
+          <span class="ia-pill global"><span class="dot"></span>個人資料</span>
+          <span class="ia-pill global"><span class="dot"></span>登入與安全</span>
+          <span class="ia-pill global"><span class="dot"></span>通知偏好</span>
+          <span class="ia-pill global"><span class="dot"></span>2FA / 登出裝置</span>
+        </div>
+        <p style="margin-top:8px">版面主題維持右上角獨立按鈕，不放入齒輪。</p>
+      </div>
+    </div>
+  </div>
+  <div class="cards" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:14px">
+    <div class="ia-card">
+      <h3>01 · 單一入口</h3>
+      <p>模組設定留在「設置總覽」；營運監控與規則集中在「營運自動化」；個人偏好只放右上角齒輪。同一件事不出現兩個入口。</p>
+    </div>
+    <div class="ia-card">
+      <h3>02 · 可觀測</h3>
+      <p>每個自動化與連接都要回答三件事：最後一次何時成功、失敗原因是什麼、可否立即重跑。沒有執行紀錄的設定不算完成。</p>
+    </div>
+    <div class="ia-card">
+      <h3>03 · 分層</h3>
+      <p>主檔（類型／公司／品牌）→ 規則（通知／權限／工作日）→ 執行（任務／同步／憑證）三層分開，避免設定頁互相污染。</p>
+    </div>
+  </div>
+  <div class="caption">MPS · 系統設定擴充設計稿 01 / 資訊架構</div>
+</main>
+<script src="icons.js"></script>
+</body>
+</html>

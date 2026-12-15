@@ -11,6 +11,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, Check, ClipboardCopy, RefreshCw, Save, Wand2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -115,15 +116,20 @@ function Field({
   hint,
   children,
   className,
+  required = false,
 }: {
   label: string;
   hint?: string;
   children: React.ReactNode;
   className?: string;
+  required?: boolean;
 }) {
   return (
     <div className={cn('space-y-1', className)}>
-      <Label className="text-[12px] font-semibold text-slate-600">{label}</Label>
+      <Label className="text-[12px] font-semibold text-slate-600">
+        {label}
+        {required ? <RequiredMark /> : null}
+      </Label>
       {children}
       {hint && <p className="text-[11px] leading-relaxed text-muted-foreground">{hint}</p>}
     </div>
@@ -375,7 +381,7 @@ export function SeoDefaultsForm({ site, onSaved, disabled, className }: SeoDefau
               </SelectContent>
             </Select>
           </Field>
-          <Field label="搜尋標題格式" hint="{title} 會換成文章標題、{brand} 換成品牌名；建議 60 字元內" className="sm:col-span-2">
+          <Field label="搜尋標題格式" required hint="{title} 會換成文章標題、{brand} 換成品牌名；建議 60 字元內" className="sm:col-span-2">
             <Input
               value={form.titleTemplate}
               onChange={(event) => update('titleTemplate', event.target.value)}
@@ -384,7 +390,7 @@ export function SeoDefaultsForm({ site, onSaved, disabled, className }: SeoDefau
               className="h-9 bg-white text-[13px]"
             />
           </Field>
-          <Field label="搜尋描述格式" hint="{excerpt} 會換成文章摘要；建議 50–160 字元" className="sm:col-span-2">
+          <Field label="搜尋描述格式" required hint="{excerpt} 會換成文章摘要；建議 50–160 字元" className="sm:col-span-2">
             <Input
               value={form.metaTemplate}
               onChange={(event) => update('metaTemplate', event.target.value)}
@@ -393,7 +399,7 @@ export function SeoDefaultsForm({ site, onSaved, disabled, className }: SeoDefau
               className="h-9 bg-white text-[13px]"
             />
           </Field>
-          <Field label="網址代稱規則" hint="英文小寫、用連字號連接；尾數是「最多幾個詞」（例：english-kebab-8）">
+          <Field label="網址代稱規則" required hint="英文小寫、用連字號連接；尾數是「最多幾個詞」（例：english-kebab-8）">
             <Input
               value={form.slugRule}
               onChange={(event) => update('slugRule', event.target.value)}

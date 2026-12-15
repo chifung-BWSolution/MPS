@@ -98,6 +98,16 @@
   }
 }
 
+/*
+ * Required-field asterisk. Not scoped to .theme-modern, so classic and modern
+ * both show the same red, even when the label itself is muted grey.
+ */
+.req-asterisk {
+  margin-left: 0.2em;
+  color: #dc2626;
+  font-weight: 700;
+}
+
 @layer utilities {
   .shadow-card {
     box-shadow: 0 2px 6px rgba(0, 20, 40, 0.05);
@@ -180,6 +190,24 @@
 
 .quote-pdf-mode [data-missing-row="true"] {
   display: none !important;
+}
+
+/* 成品預覽（屏幕上的 A4 預覽）：未填欄位只留空白，不畫紅色警示帶。
+   警示帶只在編輯輸入區提示用；預覽與列印一律當成品看。 */
+.quote-preview-clean .quote-missing-tape {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  padding: 0 !important;
+}
+
+.quote-preview-clean .quote-missing-pattern {
+  display: none !important;
+}
+
+.quote-preview-clean .quote-missing-label {
+  background: transparent !important;
+  border-color: transparent !important;
+  padding: 0 !important;
 }
 
 /* =========================================================================
@@ -406,9 +434,11 @@
   padding: 1px 5px;
 }
 
+/* 頁頭主動作一律貼齊右上角：右對齊，不留在 372px 容器左側懸空。 */
 .m-hero-cta-row {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
 }
 .m-hero-note {
@@ -1238,10 +1268,34 @@
   text-decoration: none;
 }
 .m-feed-row:last-child { border-bottom: 0; }
+a.m-feed-row:hover b { color: var(--m-teal-700); }
 .m-feed-dot { width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: var(--m-teal); flex: none; }
 .m-feed-row b { font-weight: 600; color: var(--m-ink); }
 .m-feed-row .m-what { color: var(--m-muted); }
 .m-feed-time { margin-left: auto; flex: none; font-size: 9.8px; color: var(--m-muted-2); }
+.m-kol-thumb {
+  width: 36px;
+  height: 36px;
+  margin-top: 1px;
+  flex: none;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--m-teal-soft);
+}
+.m-kol-thumb--fallback {
+  display: grid;
+  place-items: center;
+  color: var(--m-teal-700);
+  font-size: 13px;
+  font-weight: 700;
+}
+.m-kol-meta {
+  display: block;
+  margin-top: 1px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--m-muted);
+}
 
 /* ---------------------------------------------------------------- 表格 */
 

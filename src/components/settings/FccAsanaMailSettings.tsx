@@ -465,7 +465,7 @@ export function FccAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules
         啟用自動開 task
       </label>
       <p className="mt-2 text-[14px] leading-6 text-slate-700">
-        正餐或小食到會開 Catering，只有飯盒或下午茶開 Lunch Box。FCP 活動策劃同開店查詢用下面各自的專案。BWL、禮品同療程唔會開。
+        正餐或小食到會開 Catering，只有飯盒或下午茶開 Lunch Box。FCP 活動策劃同開店查詢用下面各自的專案。BWL、禮品同療程不會開。
         {creator?.email ? ` 開 task 的 Asana 帳號是 ${creator.email}。` : ' 開 task 的 Asana 帳號未設定，暫停期間不會再開。'}
       </p>
       </section>

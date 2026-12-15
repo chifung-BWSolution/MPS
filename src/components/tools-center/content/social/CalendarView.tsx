@@ -10,6 +10,8 @@
  */
 
 import { useMemo, useState } from 'react';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import type { ReactNode } from 'react';
 import {
   CalendarDays,
@@ -234,6 +236,8 @@ function ReschedulePopover({
 }
 
 export function CalendarView({ navigate }: ContentViewProps) {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { data, loading, error, missingSchema, acting, refresh, reschedulePackage } = useSocialWorkspace();
   const [weekOffset, setWeekOffset] = useState(0);
   const [dragging, setDragging] = useState<ScheduleTarget | null>(null);
@@ -661,13 +665,22 @@ export function CalendarView({ navigate }: ContentViewProps) {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {isModern ? (
+        <PageHero
+          kicker="工具中心"
+          title="週日曆"
+          description="每張卡是「主文內容包＋各分組錯峰時間」；拖動或改期會同步平移所屬未發佈分組。"
+        />
+      ) : null}
+      <div className={isModern ? 'm-toolbar flex flex-wrap items-center justify-end gap-2' : 'flex flex-wrap items-center justify-between gap-2'}>
+        {isModern ? null : (
         <div>
           <h1 className="text-[17px] font-bold text-[#0d1a2d]">週日曆</h1>
           <p className="text-[11.5px] text-muted-foreground">
             每張卡是「主文內容包＋各分組錯峰時間」；拖動或改期會同步平移所屬未發佈分組。
           </p>
         </div>
+        )}
         <div className="flex flex-wrap items-center gap-1.5">
           <select
             value={groupFilter}

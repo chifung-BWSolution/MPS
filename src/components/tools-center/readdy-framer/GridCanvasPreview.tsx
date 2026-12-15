@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Grid3X3, LayoutTemplate, Loader2, Maximize2, Minimize2, Music2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { RequiredMark } from '@/components/ui/required-mark';
 import type { FramerIrDesignTokens, FramerIrSection, GridConfig } from '@/types/readdyFramer';
 import { captureFramerPreview } from '@/lib/readdyFramerApi';
 import { SiteScrollProvider } from './site/scrollRoot';
@@ -918,7 +919,7 @@ export function GridCanvasPreview({
             }
           }}>
             <label className="flex flex-1 flex-col gap-1">
-              Framer 公開預覽網址
+              Framer 公開預覽網址<RequiredMark />
               <input type="url" required value={framerOrigin} onChange={(event) => setFramerOrigin(event.target.value)}
                 placeholder="https://your-site.framer.website" className="rounded border border-slate-200 px-2 py-1" />
             </label>

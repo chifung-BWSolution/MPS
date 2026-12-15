@@ -28,7 +28,9 @@ import { QuoteLifecyclePanel } from '../quote-shared/QuoteLifecyclePanel';
 import { fetchEventQuote } from '@/lib/quoteEsignApi';
 import { isPayloadLocked, normalizeQuoteStatus } from '@/lib/quoteEsign';
 import { prefillEventQuote, type PitchingQuotePrefill } from '@/lib/quotePrefillFromPitching';
+import { requireQuoteProjectId } from '@/lib/quoteProjectGuard';
 import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
+import { QuoteProjectChip } from '@/components/quotation/QuoteProjectChip';
 
 interface Props {
   quote: EventQuote | null;
@@ -76,7 +78,8 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, c
 
   const persist = async () => {
     if (paySum !== 100) throw new Error('付款百分比總和必須為 100%');
-    const saved = await onSave(q);
+    const projectId = requireQuoteProjectId(q.project_id);
+    const saved = await onSave({ ...q, project_id: projectId });
     setQ(saved);
   };
 
@@ -141,6 +144,11 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, c
         <span className="text-sm font-semibold text-[#0d1a2d] truncate max-w-[240px]">
           {q.title || '未命名報價'}
         </span>
+        <QuoteProjectChip
+          kind="event"
+          projectId={q.project_id}
+          onProjectChange={(project_id) => set({ project_id })}
+        />
         {q.id && (
           <AppLink
             module="tools-center"
@@ -246,7 +254,7 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, c
 
         {!compact && (
           <div className="flex-1 min-w-0 w-full rounded-xl bg-[#ececea] p-6 overflow-auto">
-            <div className="mx-auto w-fit">
+            <div className="quote-preview-clean mx-auto w-fit">
               <EventQuotePreview
                 ref={previewRef}
                 q={q}

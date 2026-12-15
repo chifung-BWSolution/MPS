@@ -30,6 +30,7 @@ import {
 import { parseAssetMarker } from '@/lib/contentImagePlacement';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { Textarea } from '@/components/ui/textarea';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { ContentEmptyState } from '../shell/ContentEmptyState';
@@ -333,7 +334,7 @@ export function ArticleEditor({
       <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-4 py-3 shadow-card">
         <div className="mb-1 flex items-center justify-between gap-2">
           <Label htmlFor="article-title" className="flex items-center gap-1 text-[11.5px] font-semibold text-slate-500">
-            <Type size={12} /> 文章標題
+            <Type size={12} /> 文章標題<RequiredMark />
           </Label>
           <span className={cn('text-[10.5px] tabular-nums', counterTone(titleLength >= 10 && titleLength <= 70))}>
             {titleLength} / 10–70 字

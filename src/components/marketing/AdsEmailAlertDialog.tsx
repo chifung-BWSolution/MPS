@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { CrudModal, CrudModalFooter } from '@/components/ui/crud-modal';
 import { Button } from '@/components/ui/button';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { sendEmail } from '@/lib/resendApi';
@@ -235,7 +236,7 @@ export function AdsEmailAlertDialog({
 
         <div className="space-y-2">
           <div className="flex items-start justify-between gap-3">
-            <div className="text-[12px] font-medium shrink-0">收件同事</div>
+            <div className="text-[12px] font-medium shrink-0">收件同事<RequiredMark /></div>
             <div className="text-[11px] text-muted-foreground text-right leading-5">
               {selectedStaffNames.length > 0 ? selectedStaffNames.join('、') : '尚未選擇'}
             </div>

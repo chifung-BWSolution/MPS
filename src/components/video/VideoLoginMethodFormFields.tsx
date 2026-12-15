@@ -17,6 +17,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { SingleLineValue } from '@/components/ui/single-line-value';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 export function LoginMethodKindMultiSelect({
   value,
@@ -100,7 +101,8 @@ export function VideoLoginMethodFormFields({
     <div className="space-y-4">
       <div>
         <label className="text-[12px] font-medium text-muted-foreground block mb-1">
-          登入方式顯示名稱 *
+          登入方式顯示名稱
+        <RequiredMark />
         </label>
         <div className="grid grid-cols-[minmax(9.5rem,0.9fr)_1.1fr] gap-2">
           <LoginMethodKindMultiSelect

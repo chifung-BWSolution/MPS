@@ -45,7 +45,7 @@ export interface PageSummaryCardProps {
   loadingMore?: boolean;
   /**
    * null：還在向後端確認。
-   * true：雲端 GrokBot 或本機 Login Chrome 在線。
+   * true：雲端 GrokBot 或本機 Login Chrome 線上。
    * false：兩邊都沒有，視為未登入。
    */
   grokbotLoggedIn?: boolean | null;
@@ -165,7 +165,7 @@ export function PageSummaryCard({
             }`}
             title={
               grokbotLoggedIn === true
-                ? '雲端 GrokBot 或本機 Login Chrome 在線，可以填入 ALT。'
+                ? '雲端 GrokBot 或本機 Login Chrome 線上，可以填入 ALT。'
                 : grokbotLoggedIn === false
                   ? 'GrokBot 未登入。請讓雲端 GrokBot 保持登入，或啟動本機 Chrome Login Bridge。'
                   : '正在確認 GrokBot 是否已登入。'

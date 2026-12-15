@@ -1,6 +1,7 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
@@ -182,13 +183,13 @@ function RateDialog({ dataRevision, currentRate, onClose, onSaved }: {
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader><DialogTitle>設定新時薪</DialogTitle><DialogDescription>儲存後會新增一個時薪版本。</DialogDescription></DialogHeader>
         <form className="space-y-4" onSubmit={submit}>
-          <label className="block space-y-1 text-sm">每小時成本（HKD）
+          <label className="block space-y-1 text-sm">每小時成本（HKD）<RequiredMark />
             <Input required inputMode="decimal" value={rate} disabled={pending} onChange={event => { setRate(event.target.value); setPreview(undefined); }} />
           </label>
-          <label className="block space-y-1 text-sm">生效日期（香港）
+          <label className="block space-y-1 text-sm">生效日期（香港）<RequiredMark />
             <Input required type="date" value={date} disabled={pending} onChange={event => { setDate(event.target.value); setPreview(undefined); }} />
           </label>
-          <label className="block space-y-1 text-sm">變更原因（至少 3 字）
+          <label className="block space-y-1 text-sm">變更原因（至少 3 字）<RequiredMark />
             <Input required maxLength={300} value={reason} disabled={pending} onChange={event => { setReason(event.target.value); setPreview(undefined); }} />
           </label>
           {preview && (

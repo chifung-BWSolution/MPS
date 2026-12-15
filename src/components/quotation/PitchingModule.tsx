@@ -4,6 +4,8 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { AppLink } from '@/components/AppLink';
 import { useAuth } from '@/context/AuthContext';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { useQuotationSection } from '@/context/QuotationSectionContext';
 import { filterBySectionProjectTypes } from '@/lib/quotationSectionScope';
 import { useQuotationClientProjects, type QuotationClientProjectUpdate } from '@/hooks/useQuotationClientProjects';
@@ -115,6 +117,7 @@ import {
   withServicePeriodDate,
   type ServicePeriods,
 } from '@/lib/servicePeriods';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 const InvoiceEditor = lazyNamed(() => import('@/components/quotation/InvoiceEditor'), 'InvoiceEditor');
 const ReceiptEditor = lazyNamed(() => import('@/components/quotation/ReceiptEditor'), 'ReceiptEditor');
@@ -756,7 +759,7 @@ export function PitchingFormModal({
           </h3>
           <div>
             <label className="text-[12px] font-medium text-muted-foreground block mb-1">
-              客戶 Customer{isEdit ? '' : ' *'}
+              客戶 Customer{isEdit ? null : <RequiredMark />}
             </label>
             <div className="flex items-center gap-2">
               <div className="flex-1 min-w-0">
@@ -790,7 +793,7 @@ export function PitchingFormModal({
           </h3>
 
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱 Display Name *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱 Display Name<RequiredMark /></label>
             <Input
               value={form.displayName}
               onChange={(e) => setForm((prev) => ({ ...prev, displayName: e.target.value }))}
@@ -804,7 +807,7 @@ export function PitchingFormModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="text-[12px] font-medium text-muted-foreground block mb-1">查詢日期 Enquiry Date *</label>
+              <label className="text-[12px] font-medium text-muted-foreground block mb-1">查詢日期 Enquiry Date<RequiredMark /></label>
               <Input
                 type="date"
                 value={form.inquiryDate}
@@ -897,7 +900,7 @@ export function PitchingFormModal({
           )}
 
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">專案類型 Project Type *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">專案類型 Project Type<RequiredMark /></label>
             <ProjectTypeSelect
               value={form.projectTypeId}
               onChange={(projectTypeId) => setForm((prev) => ({ ...prev, projectTypeId }))}
@@ -918,7 +921,7 @@ export function PitchingFormModal({
           )}
 
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">負責 PM *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">負責 PM<RequiredMark /></label>
             <SearchableSelect
               value={form.mainPmId}
               onValueChange={(mainPmId) => setForm((prev) => ({ ...prev, mainPmId }))}
@@ -1836,6 +1839,15 @@ export function PitchingDetail({
           >
             <FileSignature size={14} /> 報價簽署
           </AppLink>
+          <AppLink
+            module="tools-center"
+            subModule={newQuoteKind === 'event' ? 'quote-event' : 'quote-web'}
+            query={`pitching=${encodeURIComponent(record.id)}`}
+            title="以此 Pitching 建立報價單草稿，客戶、PM 與提案描述會自動帶入"
+            className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-teal-700 no-underline hover:bg-teal-50 transition-colors"
+          >
+            <FileText size={14} /> 開報價單
+          </AppLink>
           {/* Status change stays on the detail page for development; will become admin-only later. */}
           <PitchingStatusSelect
             value={draft.status}
@@ -2229,7 +2241,10 @@ export function PitchingDetail({
 
 export function PitchingModule() {
   const { systemUser } = useAuth();
-  const { allowedTypes } = useQuotationSection();
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
+  const { allowedTypes, moduleId } = useQuotationSection();
+  const sectionKicker = moduleId === 'system-dev' ? '開發項目' : '市場項目';
   const { records, loading, error, lastSyncedAt, refresh, addRecord, updateRecord } = useQuotationClientProjects();
   const { records: clientListRecords, addClient } = useQuotationClientList();
   const { detailId, openDetail, closeDetail } = useQuotationClientDetailId('pitching');
@@ -2398,6 +2413,18 @@ export function PitchingModule() {
 
   return (
     <div className="space-y-6">
+      {isModern ? (
+        <PageHero
+          kicker={sectionKicker}
+          title="Pitching"
+          description="記錄所有客戶初步查詢及提案，追蹤從查詢到報價的完整歷程。"
+          actions={
+            <button type="button" className="m-btn m-btn-primary" onClick={openCreateModal}>
+              <Plus /> 新增 Pitching
+            </button>
+          }
+        />
+      ) : (
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-[24px] font-bold tracking-tight">Pitching</h1>
@@ -2414,6 +2441,7 @@ export function PitchingModule() {
           </button>
         </div>
       </div>
+      )}
 
       {error && (
         <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-800">

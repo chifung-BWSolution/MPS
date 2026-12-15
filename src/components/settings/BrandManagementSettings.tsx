@@ -20,6 +20,7 @@ import {
   Building2,
   Filter,
 } from 'lucide-react';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 function companyKey(c: Company) {
   return c.uuid || c.id;
@@ -499,7 +500,7 @@ function BrandModal({
 
         <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-5">
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">所屬公司 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">所屬公司<RequiredMark /></label>
             <select
               value={form.companyId || ''}
               onChange={(e) => updateField('companyId', e.target.value)}
@@ -518,7 +519,7 @@ function BrandModal({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">品牌代碼 *</label>
+              <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">品牌代碼<RequiredMark /></label>
               <input
                 type="text"
                 value={form.brandCode || ''}
@@ -532,7 +533,7 @@ function BrandModal({
               {errors.brandCode && <p className="text-[11px] text-rose-500 mt-1">{errors.brandCode}</p>}
             </div>
             <div>
-              <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">顯示名稱 *</label>
+              <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">顯示名稱<RequiredMark /></label>
               <input
                 type="text"
                 value={form.displayName || ''}

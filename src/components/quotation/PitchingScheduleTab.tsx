@@ -11,6 +11,7 @@ import {
   type Schedule,
   type ScheduleInput,
 } from '@/lib/schedules';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 function emptyDraft(): ScheduleInput {
   return { title: '', date: '', description: '' };
@@ -61,7 +62,7 @@ function ScheduleFormDialog({
     >
       <div className="space-y-4">
         <div>
-          <span className="text-[12px] text-muted-foreground block mb-1">標題 *</span>
+          <span className="text-[12px] text-muted-foreground block mb-1">標題<RequiredMark /></span>
           <Input
             value={draft.title}
             onChange={(e) => onDraftChange({ ...draft, title: e.target.value })}
@@ -70,7 +71,7 @@ function ScheduleFormDialog({
           />
         </div>
         <div>
-          <span className="text-[12px] text-muted-foreground block mb-1">日期 *</span>
+          <span className="text-[12px] text-muted-foreground block mb-1">日期<RequiredMark /></span>
           <Input
             type="date"
             value={draft.date}

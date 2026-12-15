@@ -65,7 +65,7 @@ export function titleSimilarity(titleA: string, titleB: string): number {
   return Math.round((overlap * 0.65 + hashScore * 0.35) * 1000) / 1000;
 }
 
-/** 0.75 以上視為幾乎同一標題，直接合併；0.32–0.75 交给模型判斷 */
+/** 0.75 以上視為幾乎同一標題，直接合併；0.32–0.75 交給模型判斷 */
 export const STRONG_MATCH = 0.75;
 export const WEAK_MATCH = 0.32;
 

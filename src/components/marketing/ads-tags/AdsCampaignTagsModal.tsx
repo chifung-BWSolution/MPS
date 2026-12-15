@@ -83,7 +83,7 @@ export function AdsCampaignTagsModal({
 
           {selectableTags.length === 0 ? (
             <p className="text-[13px] text-muted-foreground">
-              尚無可用標籤。請先到「行銷管理 → 廣告標籤」新增並啟用標籤。
+              尚無可用標籤。請先到「營銷管理 → 廣告標籤」新增並啟用標籤。
             </p>
           ) : (
             <div className="space-y-1.5 max-h-[320px] overflow-y-auto pr-1">

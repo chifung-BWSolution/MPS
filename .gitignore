@@ -44,3 +44,4 @@ scripts/_backlink_unmatched.json
 
 # 部署前備份（本機快照，不入版控）
 backups/
+.dsh-worktrees/

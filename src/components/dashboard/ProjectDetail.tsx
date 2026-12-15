@@ -4,6 +4,8 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { supabase } from '@/lib/supabase';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import { useProjects, relatedTypeLabels } from '@/hooks/useProjects';
 import { useProjectOrgLabels } from '@/hooks/useProjectOrgLabels';
 import { fetchStaffNameMap } from '@/components/day-report/staffNameLookup';
@@ -26,6 +28,8 @@ type TeamMemberAgg = {
 };
 
 export function ProjectDetail({ projectId, onBack }: { projectId?: string; onBack?: () => void }) {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { getById, loading: projectsLoading } = useProjects();
   const { orgLine } = useProjectOrgLabels();
   const project = getById(projectId);
@@ -120,8 +124,33 @@ export function ProjectDetail({ projectId, onBack }: { projectId?: string; onBac
     );
   }
 
+  const detailStats = [
+    { label: '總工時', value: `${Math.round(totalHours)}h` },
+    { label: '團隊人數', value: String(team.length) },
+    { label: '匯報筆數', value: String(activities.length) },
+  ];
+  const detailDescription = [
+    relatedTypeLabels[project.relatedType],
+    orgLine(project.companyListId, project.brandListId) || '—',
+    project.clientName ? `客戶：${project.clientName}` : null,
+    project.status || (project.isActive ? 'active' : 'inactive'),
+  ].filter(Boolean).join(' · ');
+
   return (
     <div className="space-y-5">
+      {isModern ? (
+        <div className="space-y-3">
+          <button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-teal-700 hover:text-teal-800">
+            <ArrowLeft size={14} /> 返回列表
+          </button>
+          <PageHero
+            kicker="工作首頁"
+            title={project.name}
+            description={detailDescription}
+            stats={detailStats}
+          />
+        </div>
+      ) : (
       <div className="flex items-start justify-between gap-4">
         <div>
           <Button variant="ghost" size="sm" onClick={onBack} className="gap-1.5 -ml-2 mb-2">
@@ -162,6 +191,7 @@ export function ProjectDetail({ projectId, onBack }: { projectId?: string; onBac
           </div>
         </div>
       </div>
+      )}
 
       <Tabs defaultValue="activity">
         <TabsList>

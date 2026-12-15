@@ -41,7 +41,7 @@ import {
 
 /**
  * 「設置」改版契約（設計書 v1.0）：
- * 1. 11 個設定頁全部住在 #settings/<id>，舊網址有轉址對照。
+ * 1. 12 個設定頁全部住在 #settings/<id>，舊網址有轉址對照。
  * 2. 設置總覽分成 4 大類型，每類 2–3 項，卡片是工具中心式（徽章＋說明＋狀態＋主按鈕）。
  * 3. 左下角不再有重複的「設置」入口；完整清單由頂部「系統設定」側欄提供。
  * 4. 側欄「返回」回到當前模組首頁（設置／系統設定分開文案）。
@@ -52,6 +52,7 @@ const read = (rel) => readFileSync(join(root, rel), 'utf8');
 
 const EXPECTED_SETTINGS_IDS = [
   'work-categories',
+  'output-types',
   'doc-types',
   'project-types',
   'channels',
@@ -66,6 +67,7 @@ const EXPECTED_SETTINGS_IDS = [
 
 const EXPECTED_LEGACY_ROUTES = [
   'day-report/work-categories',
+  'day-report/output-types',
   'quotation/doc-types',
   'system-dev/doc-types',
   'quotation/project-types',
@@ -83,7 +85,7 @@ const EXPECTED_LEGACY_ROUTES = [
 ];
 
 // 1. 目錄本身
-assert.deepEqual([...SETTINGS_CATALOG_IDS], EXPECTED_SETTINGS_IDS, '設置目錄必須剛好 11 項');
+assert.deepEqual([...SETTINGS_CATALOG_IDS], EXPECTED_SETTINGS_IDS, '設置目錄必須剛好 12 項');
 assert.equal(new Set(SETTINGS_CATALOG_IDS).size, SETTINGS_CATALOG_IDS.length, '設置 id 不可重複');
 for (const item of SETTINGS_CATALOG) {
   assert.ok(item.label && item.description, `${item.id} 需要 label 與說明`);
@@ -172,7 +174,7 @@ assert.match(appContext, /themeIntroVisible/, 'AppContext 要提供首次提示�
 assert.match(appContext, /setActiveLayoutTheme/, '主題切換要同步給 resolveRoute');
 assert.match(appContext, /resolveRoute/, 'resolveRoute 仍是唯一路由入口');
 
-// 4. 4 大類型：2 / 3 / 3 / 3 共 11 項
+// 4. 4 大類型：2 / 3 / 3 / 4 共 12 項
 const EXPECTED_CATEGORY_IDS = [
   'website-tracking',
   'ads-alerts',
@@ -188,7 +190,7 @@ const EXPECTED_CATEGORY_COUNTS = {
   'website-tracking': 2,
   'ads-alerts': 3,
   'accounts-auth': 3,
-  'master-data': 3,
+  'master-data': 4,
 };
 for (const category of SETTINGS_CATEGORIES) {
   assert.ok(category.label && category.description && category.dotClass, `${category.id} 需要標題、說明與色點`);
@@ -197,19 +199,19 @@ for (const category of SETTINGS_CATEGORIES) {
 }
 assert.equal(
   Object.values(EXPECTED_CATEGORY_COUNTS).reduce((total, count) => total + count, 0),
-  11,
-  '4 大類型必須覆蓋全部 11 項設定',
+  12,
+  '4 大類型必須覆蓋全部 12 項設定',
 );
 for (const item of SETTINGS_CATALOG) {
   assert.ok(EXPECTED_CATEGORY_IDS.includes(item.categoryId), `${item.id} 分類不在 4 大類型內`);
   assert.ok(SETTINGS_CATEGORY_SHORT_LABELS[item.categoryId], `${item.id} 缺少篩選短標籤`);
 }
 
-// 5. 卡片文案與動作：11 項都要有類型標籤、狀態徽章、說明、摘要與主按鈕
+// 5. 卡片文案與動作：12 項都要有類型標籤、狀態徽章、說明、摘要與主按鈕
 assert.deepEqual(
   [...SETTINGS_HUB_CARD_ORDER].sort(),
   [...EXPECTED_SETTINGS_IDS].sort(),
-  '卡片順序表必須覆蓋全部 11 項設定',
+  '卡片順序表必須覆蓋全部 12 項設定',
 );
 for (const id of EXPECTED_SETTINGS_IDS) {
   const copy = SETTINGS_HUB_CARD_COPY[id];
@@ -234,7 +236,7 @@ assert.match(sidebar, /SETTINGS_MODULE_NAV_SUB_ITEMS/, '系統設定側欄要有
 assert.match(
   sidebar,
   /isModernTheme && isSettingsModule[\s\S]{0,120}SETTINGS_MODULE_NAV_SUB_ITEMS/,
-  '現代主題的系統設定側欄要補回設置總覽與 11 項設定',
+  '現代主題的系統設定側欄要補回設置總覽與設定頁',
 );
 assert.match(sidebar, /resolveSidebarHomeTarget/, '返回動線要由共用邏輯決定');
 assert.match(sidebar, /sidebarHomeTarget\.label/, '返回按鈕文案要跟著當前模組變');
@@ -316,7 +318,7 @@ assert.deepEqual(
 assert.deepEqual(
   Object.keys(LEGACY_SETTINGS_CATEGORY_BY_ITEM).sort(),
   [...EXPECTED_SETTINGS_IDS].sort(),
-  '經典分類要覆蓋全部 11 項設定',
+  '經典分類要覆蓋全部 12 項設定',
 );
 const settingsModule = read('src/components/settings/SettingsModule.tsx');
 const hub = read('src/components/settings/SettingsHub.tsx');
@@ -500,8 +502,8 @@ assert.equal(
   new Set(allDomainPageIds).size,
   '每個設定頁只能屬於一個領域',
 );
-assert.equal(SETTINGS_PAGE_TOTAL, 32, '五大領域合計 32 頁');
-assert.equal(SETTINGS_TOTAL_WITH_HOME, 33, '加上設置總覽共 33 頁');
+assert.equal(SETTINGS_PAGE_TOTAL, 33, '五大領域合計 33 頁');
+assert.equal(SETTINGS_TOTAL_WITH_HOME, 34, '加上設置總覽共 34 頁');
 assert.equal(
   SETTINGS_DOMAINS.filter((domain) => domain.adminOnly).length,
   4,

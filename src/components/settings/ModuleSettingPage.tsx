@@ -5,6 +5,7 @@ import { lazyNamed } from '@/lib/lazyNamed';
 import { type SettingsCatalogItem } from '@/lib/settingsCatalog';
 
 const WorkCategoriesManager = lazyNamed(() => import('@/components/day-report/WorkCategoriesManager'), 'WorkCategoriesManager');
+const OutputTypesSettings = lazyNamed(() => import('@/components/day-report/OutputTypesSettings'), 'OutputTypesSettings');
 const QuotationDocTypesSettings = lazyNamed(() => import('@/components/quotation/QuotationDocTypesSettings'), 'QuotationDocTypesSettings');
 const QuotationProjectTypesSettings = lazyNamed(() => import('@/components/quotation/QuotationProjectTypesSettings'), 'QuotationProjectTypesSettings');
 const VideoChannelsSettingsPage = lazyNamed(() => import('@/components/video/VideoChannelsSettingsPage'), 'VideoChannelsSettingsPage');
@@ -23,6 +24,7 @@ type ModuleSettingPageProps = {
 
 const MODULE_SETTING_PAGE_BY_ID: Record<string, ComponentType<ModuleSettingPageProps>> = {
   'work-categories': WorkCategoriesManager,
+  'output-types': OutputTypesSettings,
   'doc-types': QuotationDocTypesSettings,
   'project-types': QuotationProjectTypesSettings,
   channels: VideoChannelsSettingsPage,

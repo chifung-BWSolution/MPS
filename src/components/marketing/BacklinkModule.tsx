@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useApp } from '@/context/AppContext';
 import { Plus, Search, ArrowLeft, Eye, Edit, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { useBacklinkPurchases } from '@/hooks/useBacklinkPurchases';
@@ -27,6 +28,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect, type SearchableSelectOption } from '@/components/ui/searchable-select';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 type PurchaseForm = {
   websiteProfileId: string;
@@ -168,6 +170,8 @@ function SiteCell({
 }
 
 export function BacklinkModule() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { profiles: websites } = useWebsiteProfiles();
   const { companies } = useCompanies();
   const { brands } = useBrands();
@@ -435,7 +439,7 @@ export function BacklinkModule() {
     return (
       <div className="space-y-4">
         <div>
-          <label className="text-[12px] font-medium text-muted-foreground block mb-1">所屬網站 *</label>
+          <label className="text-[12px] font-medium text-muted-foreground block mb-1">所屬網站<RequiredMark /></label>
           <SearchableSelect
             value={data.websiteProfileId || ''}
             onValueChange={(val) => onChange({ ...data, websiteProfileId: val })}
@@ -446,7 +450,7 @@ export function BacklinkModule() {
           />
         </div>
         <div>
-          <label className="text-[12px] font-medium text-muted-foreground block mb-1">供應商 *</label>
+          <label className="text-[12px] font-medium text-muted-foreground block mb-1">供應商<RequiredMark /></label>
           <SearchableSelect
             value={data.webSupplierId}
             onValueChange={(val) => onChange({ ...data, webSupplierId: val })}
@@ -486,7 +490,7 @@ export function BacklinkModule() {
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">購買日期 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">購買日期<RequiredMark /></label>
             <Input
               type="date"
               value={data.purchaseDate}
@@ -495,7 +499,7 @@ export function BacklinkModule() {
             />
           </div>
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">反向連結數量 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">反向連結數量<RequiredMark /></label>
             <Input
               type="number"
               min={1}
@@ -519,29 +523,29 @@ export function BacklinkModule() {
 
   return (
     <div className="space-y-0">
-      <div className="sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
+      <div className={isModern ? 'mb-5 space-y-3' : 'sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-1 min-w-[280px]">
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <span className="text-[11px] text-muted-foreground">購買筆數</span>
               <p className="text-[18px] font-bold">{stats.count}</p>
             </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <span className="text-[11px] text-muted-foreground">總連結數</span>
               <p className="text-[18px] font-bold">{stats.totalQty}</p>
             </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <span className="text-[11px] text-muted-foreground">費用合計 (USD)</span>
               <p className="text-[18px] font-bold">USD ${stats.usd.toLocaleString()}</p>
             </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
+            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
               <span className="text-[11px] text-muted-foreground">費用合計 (HKD)</span>
               <p className="text-[18px] font-bold">HKD ${stats.hkd.toLocaleString()}</p>
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="m-toolbar flex flex-wrap items-center gap-2">
           <Select value={yearFilter} onValueChange={setYearFilter}>
             <SelectTrigger className="w-[110px] h-9 text-[13px]">
               <SelectValue placeholder="年份" />

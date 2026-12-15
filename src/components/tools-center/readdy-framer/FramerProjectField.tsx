@@ -6,6 +6,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -333,6 +334,7 @@ export function FramerProjectField({
             </DialogDescription>
           </DialogHeader>
           <form
+            id="framer-create-project"
             onSubmit={(event) => {
               event.preventDefault();
               void handleCreate();
@@ -363,24 +365,25 @@ export function FramerProjectField({
             {mcpConnected && !loading && creatable.length === 0 && (
               <p className="text-[12px] text-amber-700">這個 Framer 帳號沒有建立專案的權限。</p>
             )}
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                disabled={creating}
-                onClick={() => setCreateOpen(false)}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-              >
-                取消
-              </button>
-              <button
-                type="submit"
-                disabled={creating || !createTitle.trim() || !targetWorkspace?.canCreate}
-                className="px-3 py-1.5 rounded-lg bg-[#101B2D] hover:bg-[#192842] text-white text-[12px] font-semibold disabled:opacity-50"
-              >
-                {creating ? '建立中…' : '建立並選用'}
-              </button>
-            </div>
           </form>
+          <DialogFooter>
+            <button
+              type="button"
+              disabled={creating}
+              onClick={() => setCreateOpen(false)}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              form="framer-create-project"
+              disabled={creating || !createTitle.trim() || !targetWorkspace?.canCreate}
+              className="px-3 py-1.5 rounded-lg bg-[#101B2D] hover:bg-[#192842] text-white text-[12px] font-semibold disabled:opacity-50"
+            >
+              {creating ? '建立中…' : '建立並選用'}
+            </button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

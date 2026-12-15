@@ -12,6 +12,7 @@ import {
   getVolunteerCampaignPublic,
   submitVolunteerApply,
 } from '@/lib/volunteer-apply-api';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 type FormState = {
   name: string;
@@ -249,7 +250,7 @@ export function VolunteerApplyPublicPage() {
             className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] p-5 space-y-4"
           >
             <div className="space-y-1.5">
-              <Label>姓名 *</Label>
+              <Label>姓名<RequiredMark /></Label>
               <Input
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
@@ -286,7 +287,7 @@ export function VolunteerApplyPublicPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <Label>Instagram 帳號 *</Label>
+                <Label>Instagram 帳號<RequiredMark /></Label>
                 <Input
                   value={form.instagram_account}
                   onChange={(e) => setForm((f) => ({ ...f, instagram_account: e.target.value }))}
@@ -294,7 +295,7 @@ export function VolunteerApplyPublicPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>粉絲數 *</Label>
+                <Label>粉絲數<RequiredMark /></Label>
                 <Input
                   type="number"
                   min={0}
@@ -310,7 +311,7 @@ export function VolunteerApplyPublicPage() {
             </div>
 
             <div className="space-y-2">
-              <Label>申請部位 *</Label>
+              <Label>申請部位<RequiredMark /></Label>
               <div className="grid grid-cols-2 gap-3">
                 {(['face', 'body'] as const).map((type) => {
                   const remaining = type === 'face' ? campaign.face_remaining : campaign.body_remaining;

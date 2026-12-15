@@ -5,6 +5,7 @@ import { formatLocation, VIDEO_WORKFLOW_STAGE_COLORS, VIDEO_WORKFLOW_STAGE_LABEL
 import { ProductionProgressMarks } from '@/components/video/workflow/ProductionProgressMarks';
 import { CrudModal } from '@/components/ui/crud-modal';
 import { Button } from '@/components/ui/button';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 export type ReviewActionMode = 'admin' | 'management';
 
@@ -154,7 +155,7 @@ export function ReviewActionModal({ open, video, mode, onClose, onApprove, onRej
           <>
             <div className="space-y-2">
               <label className="text-[12px] font-medium text-slate-700">
-                拒絕理由 <span className="text-rose-500">*</span>
+                拒絕理由 <RequiredMark />
               </label>
               <textarea
                 value={rejectReason}

@@ -26,6 +26,7 @@ import { CrudModal, CrudModalFooter } from '@/components/ui/crud-modal';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Switch } from '@/components/ui/switch';
 import type { Brand, Company } from '@/types/app';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 type StatusFilter = 'all' | 'active' | 'inactive';
 
@@ -392,7 +393,7 @@ function CreditCardFormModal({
           </div>
         </div>
         <div>
-          <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">卡片名稱 *</label>
+          <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">卡片名稱<RequiredMark /></label>
           <input
             className="w-full px-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
             value={draft.label}
@@ -402,7 +403,7 @@ function CreditCardFormModal({
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">所屬公司 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">所屬公司<RequiredMark /></label>
             <select
               className="w-full px-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
               value={draft.companyListId}
@@ -420,7 +421,7 @@ function CreditCardFormModal({
             </select>
           </div>
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">品牌 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">品牌<RequiredMark /></label>
             <select
               className="w-full px-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
               value={draft.brandListId}
@@ -437,7 +438,7 @@ function CreditCardFormModal({
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">銀行 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">銀行<RequiredMark /></label>
             <select
               className="w-full px-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
               value={draft.bank}
@@ -452,7 +453,7 @@ function CreditCardFormModal({
             </select>
           </div>
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">卡號末四位 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">卡號末四位<RequiredMark /></label>
             <input
               type="text"
               inputMode="numeric"
@@ -466,7 +467,7 @@ function CreditCardFormModal({
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">到期日 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">到期日<RequiredMark /></label>
             <div className="grid grid-cols-2 gap-2">
               <select
                 className="w-full px-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"

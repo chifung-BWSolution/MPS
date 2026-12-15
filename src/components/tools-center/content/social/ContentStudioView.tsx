@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 社媒自動化營運 V2 · 統一內容審核工作室（設計書 §5.3）
  *
  * 合併舊 `StudioView`（社媒審核室）與 `ArticleStudioView`（官網審核室）為同一個雙欄工作流：
@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { RequiredMark } from '@/components/ui/required-mark';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -1326,6 +1327,10 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(340px,2fr)]">
         {/* 左欄 60%：主文 */}
         <section className="min-w-0 space-y-2">
+          <label className="mb-1 block text-[12px] font-semibold text-slate-600">
+            文章標題
+            <RequiredMark />
+          </label>
           <Input
             value={title}
             onChange={(event) => setTitle(event.target.value)}
@@ -1402,6 +1407,10 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
             </div>
           )}
 
+          <label className="mb-1 block text-[12px] font-semibold text-slate-600">
+            正文
+            <RequiredMark />
+          </label>
           <VisualArticleEditor
             value={bodyMd}
             onChange={(next) => setBodyMd(next)}
@@ -1886,7 +1895,7 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
 
           <div className="flex flex-wrap items-center gap-1.5">
             {queueInfo.active && (
-              <span className="mr-1 inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700">
+              <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
                 連續審核 {queueInfo.index}/{queueInfo.total}
                 <button
                   type="button"
@@ -1895,11 +1904,11 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
                     toast.message('已退出連續審核');
                     onBack();
                   }}
-                  className="ml-0.5 rounded px-1 text-emerald-600 hover:bg-emerald-100"
+                  className="ml-0.5 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
                   aria-label="退出連續審核"
                   title="退出連續審核"
                 >
-                  ✕
+                  <X size={12} />
                 </button>
               </span>
             )}
@@ -1910,7 +1919,7 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-8 gap-1.5 border-rose-200 px-2.5 text-[11.5px] text-rose-600 hover:text-rose-700"
+                  className="h-8 gap-1.5 px-2.5 text-[11.5px] text-rose-600 hover:text-rose-700"
                   disabled={busy !== null}
                   onClick={() => {
                     setRejectReason('');
@@ -1923,7 +1932,7 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
                 <Button
                   type="button"
                   size="sm"
-                  className="h-8 gap-1.5 bg-emerald-600 px-3 text-[12px] hover:bg-emerald-700"
+                  className="h-8 gap-1.5 px-3 text-[12px]"
                   disabled={busy !== null}
                   onClick={() => void approveAndNext()}
                   title="通過這篇並自動載入下一篇待審文章"
@@ -2069,7 +2078,7 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
                 ['off_topic', '離題'],
                 ['fact_issue', '事實疑慮'],
                 ['duplicate', '重複'],
-                ['low_quality', '質量不佳'],
+                ['low_quality', '質素不佳'],
                 ['other', '其他'],
               ].map(([id, label]) => (
                 <button
@@ -2084,6 +2093,10 @@ function StudioBody({ detail, route, studio, onBack }: StudioBodyProps) {
                 </button>
               ))}
             </div>
+            <label className="block text-[12px] font-semibold text-slate-700">
+              退回原因
+              <RequiredMark />
+            </label>
             <Textarea
               value={rejectReason}
               onChange={(event) => {

@@ -1,18 +1,18 @@
-/**
+﻿/**
  * 營運提醒條（工作台改版 §二、§5.2）：
  *
  *   - 全站最多一條，不疊加；沒有事時完全不渲染；
- *   - 唯一文案：`⚠️ 有 N 篇文章超過 2 天未審核` + `[只看超時文章]`；
- *   - 只有「不是逾期」的異常時，才用打字化的一句 `N 件營運問題` + `[去處理]`，
- *     其餘明細一律留在對應頁面，不塞進首屏；
- *   - 自動營運暫停只以極細狀態燈顯示（`自動營運已暫停` 灰點），不佔一條提示；
+ *   - **不再顯示「有 N 篇超過 2 天未審核」**：逾期篩選改成工作台的 `只看超時文章` 勾選框，
+ *     不佔用首屏橫幅；
+ *   - 只留真正的營運異常（站點斷線、授權失效、發佈失敗），一句話 ＋ 一顆處理按鈕；
+ *   - 自動營運暫停只以極細狀態燈顯示，不佔一條提示；
  *   - 技術字眼（RSS、cron、主文包、分流包）不得出現在這裡。
  *
  * 資料來源：外層可傳 `alerts`（沿用 `content-sources:health` 既有資料）；
  * 沒傳時自行用 `useContentHealth()` 抓，殼層不必修改。
  */
 
-import { AlertTriangle, Clock3, Info, OctagonAlert } from 'lucide-react';
+import { AlertTriangle, Info, OctagonAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { buildContentShellHash, type ContentShellRoute } from '@/lib/contentShell.ts';
@@ -69,52 +69,31 @@ export interface SocialHealthBannerProps {
   alerts?: SocialHealthBannerItem[];
   loading?: boolean;
   onRefresh?: () => void;
-  /** 逾期未審文章數；不給時由 alerts 的 review_overdue 推算 */
-  overdueCount?: number;
-  /** 自訂「只看超時文章」行為；不給時走預設（工作台 overdue_only） */
-  onShowOverdue?: () => void;
   /** 自訂「去處理」行為；不給時優先用最嚴重告警的 onAction */
   onGoToIssues?: () => void;
   className?: string;
 }
 
-function readOverdueCount(alerts: readonly SocialHealthBannerItem[]): number {
-  const overdue = alerts.find((alert) => alert.kind === 'review_overdue');
-  return overdue?.count ?? 0;
-}
-
 interface BannerContentProps {
   alerts: SocialHealthBannerItem[];
-  overdue: number;
-  onShowOverdue?: () => void;
   onGoToIssues?: () => void;
   className?: string;
 }
 
-function BannerContent({
-  alerts,
-  overdue,
-  onShowOverdue,
-  onGoToIssues,
-  className,
-}: BannerContentProps) {
-  const others = alerts.filter((alert) => alert.kind !== 'review_overdue');
-  const showOverdue = overdue > 0;
-  if (!showOverdue && others.length === 0) return null;
+function BannerContent({ alerts, onGoToIssues, className }: BannerContentProps) {
+  // 逾期改由工作台的勾選框處理，這裡只留真正的營運異常。
+  if (alerts.length === 0) return null;
 
-  const worst = [...others].sort(
+  const worst = [...alerts].sort(
     (left, right) => (SEVERITY_RANK[left.severity] ?? 2) - (SEVERITY_RANK[right.severity] ?? 2),
   )[0];
   const critical = worst?.severity === 'critical';
-  const Icon = showOverdue ? Clock3 : critical ? OctagonAlert : worst ? AlertTriangle : Info;
-  const toneClass = showOverdue || critical
+  const Icon = critical ? OctagonAlert : worst ? AlertTriangle : Info;
+  const toneClass = critical
     ? 'border-rose-200 bg-rose-50/80 text-rose-800'
     : 'border-amber-200 bg-amber-50/70 text-amber-900';
 
-  // 逾期時只講篇數；否則只講件數。兩者都不列明細。
-  const message = showOverdue
-    ? `有 ${overdue} 篇文章超過 2 天未審核`
-    : `${others.length} 件營運問題` + (worst?.title ? `：${worst.title}` : '');
+  const message = `${alerts.length} 件營運問題` + (worst?.title ? `：${worst.title}` : '');
 
   return (
     <section aria-label="營運提醒" className={cn('min-w-0', className)}>
@@ -125,32 +104,17 @@ function BannerContent({
         )}
       >
         <Icon size={13} className="shrink-0 self-center" />
-        <span className="shrink-0 self-center font-bold leading-[1.6]">
-          <span className="mr-1" aria-hidden="true">⚠</span>
-          {message}
-        </span>
+        <span className="shrink-0 self-center font-bold leading-[1.6]">{message}</span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5 self-center">
-          {showOverdue ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-6 border-[rgba(13,26,45,0.15)] bg-white px-2 text-[11px] font-semibold"
-              onClick={onShowOverdue ?? requestWorkbenchOverdueOnly}
-            >
-              只看超時文章
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-6 border-[rgba(13,26,45,0.15)] bg-white px-2 text-[11px] font-semibold"
-              onClick={onGoToIssues ?? (() => worst?.onAction?.())}
-            >
-              去處理
-            </Button>
-          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-6 border-[rgba(13,26,45,0.15)] bg-white px-2 text-[11px] font-semibold"
+            onClick={onGoToIssues ?? (() => worst?.onAction?.())}
+          >
+            去處理
+          </Button>
         </span>
       </div>
     </section>
@@ -163,8 +127,6 @@ function SelfFetchedBanner(props: SocialHealthBannerProps) {
   return (
     <BannerContent
       alerts={health.alerts}
-      overdue={props.overdueCount ?? readOverdueCount(health.alerts)}
-      onShowOverdue={props.onShowOverdue}
       onGoToIssues={props.onGoToIssues}
       className={props.className}
     />
@@ -176,8 +138,6 @@ export function SocialHealthBanner(props: SocialHealthBannerProps) {
   return (
     <BannerContent
       alerts={props.alerts}
-      overdue={props.overdueCount ?? readOverdueCount(props.alerts)}
-      onShowOverdue={props.onShowOverdue}
       onGoToIssues={props.onGoToIssues}
       className={props.className}
     />

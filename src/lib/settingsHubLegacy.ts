@@ -21,7 +21,7 @@ export const LEGACY_SETTINGS_CATEGORIES: readonly LegacySettingsCategory[] = [
   {
     id: 'day-report',
     label: '工作匯報',
-    description: '匯報工作類型的必填與關聯規則。',
+    description: '匯報工作類型的必填與關聯規則，以及成果類型。',
     dotClass: 'bg-teal-500',
   },
   {
@@ -38,7 +38,7 @@ export const LEGACY_SETTINGS_CATEGORIES: readonly LegacySettingsCategory[] = [
   },
   {
     id: 'marketing',
-    label: '行銷管理',
+    label: '營銷管理',
     description: '廣告數據同步、標籤與成效預警通知。',
     dotClass: 'bg-rose-500',
   },
@@ -53,6 +53,7 @@ export const LEGACY_SETTINGS_CATEGORIES: readonly LegacySettingsCategory[] = [
 /** 每個設定頁在經典版面的所屬模組分類。 */
 export const LEGACY_SETTINGS_CATEGORY_BY_ITEM: Readonly<Record<string, LegacySettingsCategoryId>> = {
   'work-categories': 'day-report',
+  'output-types': 'day-report',
   'doc-types': 'project',
   'project-types': 'project',
   channels: 'video',

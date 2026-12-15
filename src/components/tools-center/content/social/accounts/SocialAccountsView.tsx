@@ -10,6 +10,8 @@
  */
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useApp } from '@/context/AppContext';
+import { PageHero } from '@/components/layout/modern/PageHero';
 import {
   AlertTriangle,
   Archive,
@@ -478,6 +480,8 @@ export function SocialAccountsView({
   navigate,
   presentation = 'full',
 }: ContentViewProps & { presentation?: 'full' | 'groups' | 'accounts' }) {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { systemUser } = useAuth();
   // 組／帳號管理屬站點層設定，只有管理層可改；寫手只能看與送審文章
   const canWrite = can({ role: systemUser?.role ?? null }, 'manage_sites');
@@ -821,22 +825,27 @@ export function SocialAccountsView({
 
   // ---- 畫面 --------------------------------------------------
 
+  const accountsTitle = presentation === 'accounts' ? '社媒賬號' : '賬號分組';
+  const accountsDescription = presentation === 'accounts'
+    ? `共 ${credentialSummary.total} 個賬號${
+        credentialSummary.needsAction > 0
+          ? ` · ${credentialSummary.needsAction} 個授權待更新`
+          : ' · 授權都正常'
+      }。要組隊發任務，請到「賬號分組」。`
+    : '主站必填，社媒賬號可選。綁定官網與主題畫像後，就可以每日選題；社媒賬號只在需要分流時才加。';
+
   const header = (
-    <div className="flex flex-wrap items-start justify-between gap-2">
-      <div>
-        <h1 className="text-[17px] font-bold text-[#0d1a2d]">
-          {presentation === 'accounts' ? '社媒賬號' : '賬號分組'}
-        </h1>
-        <p className="text-[11.5px] text-muted-foreground">
-          {presentation === 'accounts'
-            ? `共 ${credentialSummary.total} 個賬號${
-                credentialSummary.needsAction > 0
-                  ? ` · ${credentialSummary.needsAction} 個授權待更新`
-                  : ' · 授權都正常'
-              }。要組隊發任務，請到「賬號分組」。`
-            : '主站必填，社媒賬號可選。綁定官網與主題畫像後，就可以每日選題；社媒賬號只在需要分流時才加。'}
-        </p>
-      </div>
+    <>
+      {isModern ? (
+        <PageHero kicker="工具中心" title={accountsTitle} description={accountsDescription} />
+      ) : null}
+      <div className={isModern ? 'm-toolbar flex flex-wrap items-start justify-end gap-2' : 'flex flex-wrap items-start justify-between gap-2'}>
+        {isModern ? null : (
+        <div>
+          <h1 className="text-[17px] font-bold text-[#0d1a2d]">{accountsTitle}</h1>
+          <p className="text-[11.5px] text-muted-foreground">{accountsDescription}</p>
+        </div>
+        )}
       <div className="flex flex-wrap items-center gap-1.5">
         <Button
           variant="outline"
@@ -879,7 +888,8 @@ export function SocialAccountsView({
           </Button>
         )}
       </div>
-    </div>
+      </div>
+    </>
   );
 
   const renderGroups = () => {

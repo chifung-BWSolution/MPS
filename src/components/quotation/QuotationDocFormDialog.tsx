@@ -8,6 +8,7 @@ import {
   type QuotationDoc,
   type QuotationDocType,
 } from '@/lib/quotationDocs';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 export type QuotationDocFormDraft = {
   projectId: string;
@@ -84,7 +85,7 @@ export function QuotationDocFormDialog({
       <div className="space-y-4">
         {projectSelect && (
           <div>
-            <span className="text-[12px] text-muted-foreground block mb-1">客戶項目 *</span>
+            <span className="text-[12px] text-muted-foreground block mb-1">客戶項目<RequiredMark /></span>
             <SearchableSelect
               value={draft.projectId}
               onValueChange={(projectId) => onDraftChange({ ...draft, projectId })}
@@ -97,7 +98,7 @@ export function QuotationDocFormDialog({
           </div>
         )}
         <div>
-          <span className="text-[12px] text-muted-foreground block mb-1">文件類型 *</span>
+          <span className="text-[12px] text-muted-foreground block mb-1">文件類型<RequiredMark /></span>
           {types.length === 0 ? (
             <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
               尚未設定可用的文件類型。請到市場項目或開發項目 → 設置 → 文件類型新增。
@@ -120,7 +121,7 @@ export function QuotationDocFormDialog({
         </div>
         <div>
           <span className="text-[12px] text-muted-foreground block mb-1">
-            {editing ? '更換檔案（選填）' : '檔案 *'}
+            {editing ? '更換檔案（選填）' : <>檔案<RequiredMark /></>}
           </span>
           <Input
             type="file"

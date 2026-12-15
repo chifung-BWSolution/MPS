@@ -24,6 +24,7 @@ import {
   type CopyBrief,
 } from '@/lib/crosspost';
 import { cn } from '@/lib/utils';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 export interface CrosspostComposerProps {
   value: CopyBrief;
@@ -134,7 +135,7 @@ function AudienceFields({
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-[13px] font-medium">
-          目標受眾 <span className="text-rose-600">*</span>
+          目標受眾 <RequiredMark />
         </p>
         <span className={counterClass(audienceCount > BRIEF_LIMITS.audience, false)}>
           {audienceCount} / {BRIEF_LIMITS.audience}
@@ -353,7 +354,7 @@ function CtaField({ cta, onCta }: { cta: string; onCta: (next: string) => void }
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
         <label htmlFor="crosspost-cta" className="text-[13px] font-medium">
-          CTA（行動號召） <span className="text-rose-600">*</span>
+          CTA（行動號召） <RequiredMark />
         </label>
         <span className={counterClass(ctaCount > BRIEF_LIMITS.cta, false)}>
           {ctaCount} / {BRIEF_LIMITS.cta}
@@ -509,7 +510,7 @@ export function CrosspostComposer({
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <label htmlFor="crosspost-core" className="text-[13px] font-medium">
-            活動／產品核心資訊 <span className="text-rose-600">*</span>
+            活動／產品核心資訊 <RequiredMark />
           </label>
           <span className={counterClass(coreCount > BRIEF_LIMITS.coreInfo, false)}>
             {coreCount.toLocaleString()} / {BRIEF_LIMITS.coreInfo.toLocaleString()}

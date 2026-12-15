@@ -35,6 +35,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { AppLink } from '@/components/AppLink';
+import { useWindowHash } from '@/hooks/useWindowHash';
+import { readKolProfileFrom } from '@/lib/kolProfileNavigation';
 import { summarizeCatalog, useToolsCenterCatalog } from '@/components/tools-center/toolsCenterView';
 import { ToolsCenterSidebarNav } from './ToolsCenterSidebarNav';
 import { SettingsSidebarNav } from './SettingsSidebarNav';
@@ -159,6 +161,7 @@ const SETTINGS_MODULE_NAV_SUB_ITEMS: SubMenuItem[] = [
 
 export function Sidebar() {
   const { user, currentModule, currentSubModule, sidebarCollapsed, setSidebarCollapsed, layoutTheme, canAccessPage } = useApp();
+  const hash = useWindowHash();
   const { systemUser, userInfo } = useAuth();
   const canSeeAdmin = canAccessSettings(systemUser?.role);
   const canSeeSuperAdmin = isSuperAdmin(userInfo?.role_tag, systemUser?.position);
@@ -175,11 +178,26 @@ export function Sidebar() {
       ? resolveSubModule(currentModule, 'overview')
       : currentSubModule;
 
+  // KOL 檔案不是側欄項目；高亮打開它的那個列表。
+  const kolProfileFrom = currentModule === 'talent' && currentSubModuleForNav === 'kol-profile'
+    ? readKolProfileFrom(hash)
+    : null;
+  const kolProfileNav =
+    currentSubModuleForNav === 'kol-profile'
+      ? kolProfileFrom === 'food'
+        ? 'kol-food'
+        : kolProfileFrom === 'beauty'
+          ? 'kol-beauty'
+          : kolProfileFrom === 'new-beauty'
+            ? 'kol-new-beauty'
+            : 'kol-list'
+      : null;
+
   // 工具中心：分類頁或工具頁都要高亮所屬分類，總覽則沒有 active 項目。
   const activeSubModule =
     currentModule === 'tools-center'
       ? toolsCenterCategoryIdForSubModule(currentSubModuleForNav)
-      : currentSubModuleForNav;
+      : kolProfileNav ?? currentSubModuleForNav;
 
   // 工具中心在現代版面改用「總覽入口 + 工作場景分組 + 最近使用」的三段式側欄，
   // 數量徽章與主畫面共用同一份目錄，兩邊數字不會各算各的。

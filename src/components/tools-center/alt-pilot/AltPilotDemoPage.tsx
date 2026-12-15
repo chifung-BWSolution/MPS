@@ -237,23 +237,6 @@ export function AltPilotDemoPage({ onExit }: AltPilotDemoPageProps) {
     toast.success('已重新生成（示範）');
   };
 
-  const handleMarkDecorative = (id: string, decorative: boolean) => {
-    const now = new Date().toISOString();
-    setSuggestions((previous) =>
-      previous.map((suggestion) =>
-        suggestion.id === id
-          ? {
-              ...suggestion,
-              decorative,
-              ...(decorative ? { suggested_alt: '', short_alt: '', final_alt: null } : {}),
-              updated_at: now,
-            }
-          : suggestion,
-      ),
-    );
-    toast.success(decorative ? '已標記為純裝飾圖片（示範）' : '已取消純裝飾標記（示範）');
-  };
-
   const handleToggle = (imageUrl: string) => {
     setSelected((previous) => {
       const next = new Set(previous);
@@ -385,7 +368,6 @@ export function AltPilotDemoPage({ onExit }: AltPilotDemoPageProps) {
           onGenerateOne={(image) => void generateImages([image])}
           onSaveAlt={handleSaveAlt}
           onDraftChange={handleDraftChange}
-          onMarkDecorative={handleMarkDecorative}
           onGenerateSelected={handleGenerateSelected}
           onApproveConfirmed={() => toast.info('示範模式不會寫入資料庫；批次確認只在真實模式生效。')}
           confirmingAll={false}

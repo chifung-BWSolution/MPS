@@ -35,6 +35,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 type TalentOption = { id: string; displayName: string };
 
@@ -493,7 +494,7 @@ export function ScheduleEditModal({
           <p className="text-[12px] font-bold text-teal-800">基本資訊</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="text-[11px] text-muted-foreground block mb-1">Vchannel *</label>
+              <label className="text-[11px] text-muted-foreground block mb-1">Vchannel<RequiredMark /></label>
               <Select
                 value={draft.vchannelId || ''}
                 onValueChange={handleVchannelChange}
@@ -512,7 +513,7 @@ export function ScheduleEditModal({
               </Select>
             </div>
             <div>
-              <label className="text-[11px] text-muted-foreground block mb-1">Video Code *</label>
+              <label className="text-[11px] text-muted-foreground block mb-1">Video Code<RequiredMark /></label>
               <div className="relative">
                 <Input
                   value={codeLoading ? '生成中…' : draft.videoCode}
@@ -532,7 +533,7 @@ export function ScheduleEditModal({
           </div>
 
           <div>
-            <label className="text-[11px] text-muted-foreground block mb-1">主題 *</label>
+            <label className="text-[11px] text-muted-foreground block mb-1">主題<RequiredMark /></label>
             <Input
               value={draft.title}
               onChange={e => setDraft(d => ({ ...d, title: e.target.value }))}
@@ -649,7 +650,7 @@ export function ScheduleEditModal({
           <p className="text-[12px] font-bold text-teal-800">準備工作</p>
           <div>
             <label className="text-[11px] text-muted-foreground block mb-1">
-              拍攝日期{isNew ? ' *' : ''}
+              拍攝日期{isNew ? <RequiredMark /> : null}
             </label>
             <Input type="date" value={draft.shootAt}
               onChange={e => setDraft(d => ({ ...d, shootAt: e.target.value }))}

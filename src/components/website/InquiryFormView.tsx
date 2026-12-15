@@ -1,5 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { INQUIRY_FILE_TYPE_OPTIONS, type InquiryAnswerValue, type InquiryField } from '@/lib/inquiryForm';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 const controlClass = 'w-full min-h-8 rounded-md border border-slate-300 bg-white px-2.5 text-[14px] text-slate-900 outline-none focus:border-sky-600';
 
@@ -103,7 +104,7 @@ export function InquiryFormView({
         const label = (
           <span className="text-[14px] font-medium text-slate-900">
             {field.label}
-            {field.required && <span className="text-rose-700"> *</span>}
+            {field.required && <RequiredMark />}
           </span>
         );
         if (field.fieldType === 'section') {
@@ -235,7 +236,7 @@ export function InquiryFormView({
               />
               <span>
                 {field.label}
-                {(field.required || field.fieldType === 'terms') && <span className="text-rose-700"> *</span>}
+                {(field.required || field.fieldType === 'terms') && <RequiredMark />}
                 {field.placeholder && <span className="mt-0.5 block text-[13px] text-slate-600">{field.placeholder}</span>}
               </span>
             </label>

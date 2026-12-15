@@ -66,7 +66,7 @@ export function MarketingModule({ subModule }: { subModule?: string }) {
     <div className="space-y-6">
       {!hidePageHeader && (
         layoutTheme === 'modern' ? (
-          <PageHero kicker="行銷管理" title={title} description={subtitle} />
+          <PageHero kicker="營銷管理" title={title} description={subtitle} />
         ) : (
           <div>
             <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>

@@ -84,6 +84,7 @@ import { rendererConfigured, renderPage } from "./renderer.ts";
 import { AltProviderError, type ProviderResult } from "./providers.ts";
 import { runGrokbotSeoBatch } from "./grokbotSeo.ts";
 import { executeGrokbotFill, getGrokbotStatus, getGrokbotTask, recordGrokbotTaskResult } from "./grokbotFill.ts";
+import { importShopifyCredentials } from "./shopifyCredentialImport.ts";
 import { buildLocalEvidence, normalizeLocalEvidenceList } from "../../../src/lib/altEvidence.ts";
 import {
   AltSyncRequestError,
@@ -2339,6 +2340,58 @@ Deno.serve(async (req: Request) => {
           400,
         );
       }
+    }
+
+    if (action === "shopify_credential_import") {
+      const expected = (
+        Deno.env.get("SHOPIFY_CREDENTIAL_IMPORT_TOKEN") ||
+        Deno.env.get("GROK_BOT_FILL_WEBHOOK_TOKEN") ||
+        ""
+      ).trim();
+      const provided = asString(body.token).trim();
+      if (!expected || !safeEqual(provided, expected)) {
+        return errorResponse("unauthorized", "無效的 Shopify credential import token", 401);
+      }
+      const rows = Array.isArray(body.rows) ? (body.rows as Array<Record<string, unknown>>) : [];
+      try {
+        const data = await importShopifyCredentials(admin, rows);
+        return jsonResponse({ ok: true, data });
+      } catch (importError) {
+        return errorResponse(
+          "import_error",
+          importError instanceof Error ? importError.message : String(importError),
+          400,
+        );
+      }
+    }
+
+    if (action === "shopify_fill_canary") {
+      const expected = (
+        Deno.env.get("SHOPIFY_CREDENTIAL_IMPORT_TOKEN") ||
+        Deno.env.get("GROK_BOT_FILL_WEBHOOK_TOKEN") ||
+        ""
+      ).trim();
+      const provided = asString(body.token).trim();
+      if (!expected || !safeEqual(provided, expected)) {
+        return errorResponse("unauthorized", "無效的 Shopify canary token", 401);
+      }
+      const preflight = await buildPreflight(admin, {
+        runId: asString(body.run_id).trim(),
+        siteTargetId: asString(body.site_target_id).trim(),
+        suggestionIds: Array.isArray(body.suggestion_ids)
+          ? body.suggestion_ids.map((id) => asString(id)).filter(Boolean)
+          : [],
+        appUserId: null,
+      });
+      if (!preflight.can_sync) {
+        return jsonResponse({ ok: true, data: { preflight } });
+      }
+      const synced = await executeSync(admin, {
+        jobId: preflight.job_id,
+        confirm: true,
+        publish: true,
+      });
+      return jsonResponse({ ok: true, data: { preflight, synced } });
     }
 
     const auth = await authenticate(admin, req);

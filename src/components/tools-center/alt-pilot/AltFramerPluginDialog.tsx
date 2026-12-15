@@ -68,7 +68,7 @@ export function AltFramerPluginDialog({
             Framer 插件
           </DialogTitle>
           <DialogDescription className="text-[12px] leading-relaxed">
-            先在 Framer 開啟 ALT 助手插件；插件在線後，MPS 才可以把 ALT 送到面板讓你確認。
+            先在 Framer 開啟 ALT 助手插件；插件線上後，MPS 才可以把 ALT 送到面板讓你確認。
           </DialogDescription>
         </DialogHeader>
 
@@ -78,7 +78,7 @@ export function AltFramerPluginDialog({
               {presence?.online ? (
                 <>
                   <CheckCircle2 size={13} className="text-teal-600" />
-                  插件在線
+                  插件線上
                 </>
               ) : (
                 <>
@@ -171,7 +171,7 @@ export function AltFramerPluginDialog({
             </p>
           ) : (
             <p className="text-[11px] text-muted-foreground">
-              插件連上後，這個視窗會顯示「插件在線」；按「重新檢測」可手動刷新。
+              插件連上後，這個視窗會顯示「插件線上」；按「重新檢測」可手動刷新。
             </p>
           )}
 

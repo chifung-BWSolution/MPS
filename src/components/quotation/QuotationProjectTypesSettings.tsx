@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { CrudModal } from '@/components/ui/crud-modal';
 import { cn } from '@/lib/utils';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 type TypeForm = {
   code: string;
@@ -225,7 +226,7 @@ export function QuotationProjectTypesSettings({ moduleScope }: { moduleScope?: s
       >
         <div className="space-y-4">
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱<RequiredMark /></label>
             <Input
               value={form.display}
               onChange={(e) => handleDisplayChange(e.target.value)}
@@ -234,7 +235,7 @@ export function QuotationProjectTypesSettings({ moduleScope }: { moduleScope?: s
             />
           </div>
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">識別碼 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">識別碼<RequiredMark /></label>
             <Input
               value={form.code}
               onChange={(e) => setForm((prev) => ({ ...prev, code: e.target.value }))}
@@ -247,7 +248,7 @@ export function QuotationProjectTypesSettings({ moduleScope }: { moduleScope?: s
             </p>
           </div>
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">代碼前綴 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">代碼前綴<RequiredMark /></label>
             <Input
               value={form.codeInitial}
               onChange={(e) => setForm((prev) => ({ ...prev, codeInitial: e.target.value }))}
@@ -259,7 +260,7 @@ export function QuotationProjectTypesSettings({ moduleScope }: { moduleScope?: s
             </p>
           </div>
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">所屬模組 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">所屬模組<RequiredMark /></label>
             <select
               value={form.section}
               onChange={(e) =>

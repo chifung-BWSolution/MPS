@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import { PageHero } from '@/components/layout/modern/PageHero';
 import { useMyLoginSecurity } from '@/hooks/useMyLoginSecurity';
 import { cn } from '@/lib/utils';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 function formatTime(value: string): string {
   if (!value) return '—';
@@ -145,7 +146,12 @@ export function LoginSecurityPage() {
                 {enrollment.secret ? (
                   <p className="font-mono text-[10px] text-muted-foreground">手動金鑰：{enrollment.secret}</p>
                 ) : null}
-                <div className="flex items-center gap-2">
+                <div className="space-y-1.5">
+                  <label className="block text-[12px] font-medium text-slate-700">
+                    驗證碼
+                    <RequiredMark />
+                  </label>
+                  <div className="flex items-center gap-2">
                   <input
                     value={code}
                     onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -169,6 +175,7 @@ export function LoginSecurityPage() {
                   >
                     取消
                   </button>
+                  </div>
                 </div>
               </div>
             ) : (

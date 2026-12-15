@@ -320,7 +320,7 @@ export function ToneIssuesCard({
       {issues.length === 0 ? (
         <div className="mt-4 flex items-start gap-2 rounded-md border border-teal-100 bg-teal-50 px-3 py-2.5 text-[12px] leading-relaxed text-teal-800">
           <CheckCircle2 size={14} className="mt-0.5 shrink-0" />
-          <span>冇發現宣傳腔、AI 過渡詞或浮誇用語。</span>
+          <span>沒有發現宣傳腔、AI 過渡詞或浮誇用語。</span>
         </div>
       ) : (
         <ul className="mt-4 space-y-2">

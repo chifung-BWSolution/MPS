@@ -92,6 +92,14 @@ export const SETTINGS_HUB_CARD_COPY: Readonly<Record<string, SettingsHubCardCopy
     statusSummary: '必填／選填／不關聯規則',
     primaryLabel: '編輯規則',
   },
+  'output-types': {
+    typeLabel: '業務主檔',
+    badge: '成果選項',
+    description:
+      '管理日報成果類型的名稱、啟用狀態與下拉順序。改名會同步已儲存的匯報，停用後不再出現在新的選擇。',
+    statusSummary: '日報成果類型與顯示順序',
+    primaryLabel: '編輯類型',
+  },
   'doc-types': {
     typeLabel: '業務主檔',
     badge: '分類主檔',
@@ -121,6 +129,7 @@ export const SETTINGS_HUB_CARD_ORDER: readonly string[] = [
   'accounts',
   'login-methods',
   'work-categories',
+  'output-types',
   'doc-types',
   'project-types',
 ];

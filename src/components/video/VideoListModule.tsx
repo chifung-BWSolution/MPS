@@ -9,6 +9,7 @@ import { MutedFieldBadge, StatusFieldBadge, displayText } from '@/components/ui/
 import { Button } from '@/components/ui/button';
 import { useApp } from '@/context/AppContext';
 import { Video } from '@/types/app';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 const statusConfig: Record<string, { label: string; color: string; bgColor: string; step: number }> = {
   planning: { label: '企劃中', color: 'text-slate-700', bgColor: 'bg-slate-50', step: 1 },
@@ -351,7 +352,7 @@ function VideoDetail({ video, onBack }: { video: any; onBack: () => void }) {
             </div>
             <div className="space-y-4 flex-1 min-h-0 overflow-y-auto px-6 py-4">
               <div>
-                <label className="block text-[12px] font-medium mb-1">發佈平台 <span className="text-rose-500">*</span></label>
+                <label className="block text-[12px] font-medium mb-1">發佈平台 <RequiredMark /></label>
                 <select value={distForm.platform} onChange={e => setDistForm(f => ({ ...f, platform: e.target.value }))}
                   className="w-full px-3 py-2 border border-border rounded text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white">
                   <option value="youtube">YouTube</option>
@@ -364,7 +365,7 @@ function VideoDetail({ video, onBack }: { video: any; onBack: () => void }) {
                 </select>
               </div>
               <div>
-                <label className="block text-[12px] font-medium mb-1">發佈日期 <span className="text-rose-500">*</span></label>
+                <label className="block text-[12px] font-medium mb-1">發佈日期 <RequiredMark /></label>
                 <input type="date" value={distForm.publishDate} onChange={e => setDistForm(f => ({ ...f, publishDate: e.target.value }))}
                   className="w-full px-3 py-2 border border-border rounded text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600" />
               </div>
@@ -556,7 +557,7 @@ function AddVideoModal({ onClose, onSave }: { onClose: () => void; onSave: (vide
         <div className="px-6 py-5 space-y-4 flex-1 min-h-0 overflow-y-auto">
           {/* Title */}
           <div>
-            <label className="block text-[12px] font-medium mb-1">影片標題 <span className="text-rose-500">*</span></label>
+            <label className="block text-[12px] font-medium mb-1">影片標題 <RequiredMark /></label>
             <input
               value={form.title}
               onChange={e => set('title', e.target.value)}
@@ -572,7 +573,7 @@ function AddVideoModal({ onClose, onSave }: { onClose: () => void; onSave: (vide
           {/* Type + Status row */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[12px] font-medium mb-1">影片類型 <span className="text-rose-500">*</span></label>
+              <label className="block text-[12px] font-medium mb-1">影片類型 <RequiredMark /></label>
               <select
                 value={form.videoType}
                 onChange={e => set('videoType', e.target.value)}

@@ -10,6 +10,8 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { CrudModal } from '@/components/ui/crud-modal';
 import { cn } from '@/lib/utils';
+import { useApp } from '@/context/AppContext';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 type TypeForm = {
   categories: SupplierTypeCategory;
@@ -24,6 +26,8 @@ const emptyForm = (): TypeForm => ({
 });
 
 export function SupplierTypesSettings({ jump = null }: { jump?: SupplierJumpContext | null }) {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { types, loading, error, addType, updateType } = useSupplierTypes();
   const targetTypeName = jump?.type?.trim() ?? '';
   const [search, setSearch] = useState(() => targetTypeName);
@@ -111,7 +115,7 @@ export function SupplierTypesSettings({ jump = null }: { jump?: SupplierJumpCont
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="m-toolbar flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 max-w-[280px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -121,10 +125,17 @@ export function SupplierTypesSettings({ jump = null }: { jump?: SupplierJumpCont
             className="w-full pl-9 pr-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
           />
         </div>
-        <Button size="sm" className="ml-auto bg-teal-600 hover:bg-teal-700 text-white" onClick={() => openCreate(false)}>
-          <Plus size={14} className="mr-1.5" />
-          新增類型
-        </Button>
+        {isModern ? (
+          <button type="button" className="m-btn m-btn-primary ml-auto" onClick={() => openCreate(false)}>
+            <Plus />
+            新增類型
+          </button>
+        ) : (
+          <Button size="sm" className="ml-auto bg-teal-600 hover:bg-teal-700 text-white" onClick={() => openCreate(false)}>
+            <Plus size={14} className="mr-1.5" />
+            新增類型
+          </Button>
+        )}
       </div>
       {error ? <p className="text-[12px] text-red-600">{error}</p> : null}
 
@@ -228,7 +239,7 @@ export function SupplierTypesSettings({ jump = null }: { jump?: SupplierJumpCont
       >
         <div className="space-y-4">
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">分類 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">分類<RequiredMark /></label>
             <div className="flex flex-wrap gap-2">
               {SUPPLIER_TYPE_CATEGORIES.map((category) => {
                 const selected = form.categories === category;
@@ -251,7 +262,7 @@ export function SupplierTypesSettings({ jump = null }: { jump?: SupplierJumpCont
             </div>
           </div>
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱<RequiredMark /></label>
             <Input
               value={form.displayName}
               onChange={(e) => setForm((prev) => ({ ...prev, displayName: e.target.value }))}

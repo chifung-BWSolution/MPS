@@ -3,6 +3,7 @@ import { Plus, Calendar, ChevronLeft, ChevronRight, Edit2, Trash2, MapPin, Tag, 
 import { cn } from '@/lib/utils';
 import { getAllVideos } from '@/data/marketingData';
 import { websiteProfiles } from '@/data/websiteData';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 const videoTypeLabels: Record<string, string> = {
   promo: '宣傳片',
@@ -130,7 +131,7 @@ function TaskModal({ item, onClose, onSave }: TaskModalProps) {
         </div>
         <div className="px-6 py-5 space-y-4 flex-1 min-h-0 overflow-y-auto">
           <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1">影片標題 *</label>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">影片標題<RequiredMark /></label>
             <input
               value={form.title}
               onChange={e => set('title', e.target.value)}
@@ -141,7 +142,7 @@ function TaskModal({ item, onClose, onSave }: TaskModalProps) {
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="text-[12px] font-medium text-muted-foreground block mb-1">拍攝日期 *</label>
+              <label className="text-[12px] font-medium text-muted-foreground block mb-1">拍攝日期<RequiredMark /></label>
               <input
                 type="date"
                 value={form.shootDate}

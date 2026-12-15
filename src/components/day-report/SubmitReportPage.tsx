@@ -1,8 +1,9 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   Plus, Check, X, AlertTriangle, ChevronLeft, ChevronRight, Sparkles, Calendar,
-  FileText, Zap, Bot, Trash2, RefreshCw, MapPin, CalendarDays, Loader2, Upload, Pencil,
+  FileText, Zap, Bot, Trash2, MapPin, CalendarDays, Loader2, Upload, Pencil,
 } from 'lucide-react';
+import { DayReportOutputSummary } from '@/components/day-report/DayReportOutputSummary';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
@@ -20,11 +21,27 @@ import {
 } from '@/lib/sundayWeek';
 import {
   categoryConfig,
-  outcomeTypeConfigV2,
   WorkCategory,
-  OutcomeType,
   AITool,
 } from '@/data/dayReportDataV2';
+import {
+  DAY_REPORT_OUTPUT_FILE_ACCEPT,
+  DAY_REPORT_OUTPUT_STATUSES,
+  DAY_REPORT_OUTPUT_TYPES,
+  type DayReportOutput,
+  type DayReportOutputFile,
+  type DayReportOutputStatus,
+  type DayReportOutputType,
+  MAX_DAY_REPORT_OUTPUT_FILE_MB,
+  MAX_DAY_REPORT_OUTPUT_FILES,
+  dayReportOutputFileMime,
+  dayReportOutputCoreIsComplete,
+  dayReportOutputCoreIsPartial,
+  emptyDayReportOutput,
+  isImageOutputFile,
+  parseDayReportOutput,
+  serializeDayReportOutput,
+} from '@/lib/dayReportOutput';
 import {
   defaultCategoryLinkRules,
   isRelationRequired,
@@ -34,6 +51,7 @@ import {
 } from '@/components/day-report/WorkCategoriesManager';
 import { SearchableProjectSelect } from '@/components/day-report/SearchableProjectSelect';
 import { useDayReportTypes } from '@/hooks/useDayReportTypes';
+import { useDayReportOutputTypes } from '@/hooks/useDayReportOutputTypes';
 import { useCategoryLookup } from '@/hooks/useCategoryLookup';
 import { toProjectSelectItem, useProjects } from '@/hooks/useProjects';
 import { usePendingAsanaProjectSelectItems } from '@/hooks/usePendingAsanaProjectSelectItems';
@@ -44,7 +62,6 @@ import {
   type FrequentReportItem,
 } from '@/lib/frequentReportItems';
 import type { ProjectSelectItem } from '@/lib/searchableProjectSelect';
-import { usePendingReportItems } from '@/hooks/usePendingReportItems';
 import {
   getRequiredDayHours,
   hoursEqual,
@@ -60,12 +77,11 @@ import {
   parseDayReportSubmitQuery,
 } from '@/lib/dayReportNavigation';
 import {
-  consumePendingItems,
-  pullPendingItems,
   resolveStaffUuid,
   staffUuidFromSession,
   type ReportFormEntry,
 } from '@/services/reportLinkService';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 type OfficeLocation = 'hk' | 'sz';
 type HoursPreset = 'full' | 'half' | 'custom' | 'off';
@@ -95,10 +111,7 @@ type SavedEntry = {
   relatedName: string;
   title: string;
   hours: number;
-  outcomeType: OutcomeType | '';
-  outcomeUrl: string;
-  outcomeImages: string[];
-  growthExperience: string;
+  output: DayReportOutput;
   isAiAssisted: boolean;
   aiTools: AITool[];
   aiToolsV2: AiToolsSelection;
@@ -163,11 +176,8 @@ function createBlankForm(): ReportFormEntry {
     relatedName: '',
     title: '',
     hours: 0,
-    outcomeType: '',
-    outcomeUrl: '',
-    outcomeImages: [],
-    outcomeImageFiles: [],
-    growthExperience: '',
+    output: emptyDayReportOutput(),
+    outputFiles: [],
     isAiAssisted: false,
     aiTools: [],
     aiToolsV2: { ...EMPTY_AI_TOOLS },
@@ -176,7 +186,6 @@ function createBlankForm(): ReportFormEntry {
 
 function mapDbEntry(row: Record<string, unknown>, linkMode: LinkMode): SavedEntry {
   const dropRelation = linkMode === 'none';
-  const images = row.outcome_images;
   return {
     id: String(row.id),
     category: String(row.category || ''),
@@ -184,10 +193,7 @@ function mapDbEntry(row: Record<string, unknown>, linkMode: LinkMode): SavedEntr
     relatedName: dropRelation ? '' : String(row.related_name || ''),
     title: String(row.title || ''),
     hours: Number(row.hours) || 0,
-    outcomeType: (row.outcome_type || '') as OutcomeType | '',
-    outcomeUrl: String(row.outcome_url || ''),
-    outcomeImages: Array.isArray(images) ? images.filter((u): u is string => typeof u === 'string') : [],
-    growthExperience: String(row.growth_experience || ''),
+    output: parseDayReportOutput(row.output),
     isAiAssisted: Boolean(row.is_ai_assisted),
     aiTools: (row.ai_tools || []) as AITool[],
     aiToolsV2: (row.ai_tools_v2 || { ...EMPTY_AI_TOOLS }) as AiToolsSelection,
@@ -202,20 +208,16 @@ function savedToForm(entry: SavedEntry): ReportFormEntry {
     relatedName: entry.relatedName,
     title: entry.title,
     hours: entry.hours,
-    outcomeType: entry.outcomeType,
-    outcomeUrl: entry.outcomeUrl,
-    outcomeImages: [...entry.outcomeImages],
-    outcomeImageFiles: [],
-    growthExperience: entry.growthExperience,
+    output: {
+      ...entry.output,
+      files: entry.output.files.map((file) => ({ ...file })),
+    },
+    outputFiles: [],
     isAiAssisted: entry.isAiAssisted,
     aiTools: [...entry.aiTools],
     aiToolsV2: { ...entry.aiToolsV2 },
   };
 }
-
-const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/avif'];
-const MAX_IMAGE_SIZE_MB = 5;
-const MAX_IMAGES_PER_ENTRY = 5;
 
 /** Survives Strict Mode remount so unmount-abandon can be cancelled. */
 let pendingAbandonTimer: ReturnType<typeof setTimeout> | null = null;
@@ -229,10 +231,57 @@ const QUICK_TEMPLATES = [
   { category: 'paid_ads' as WorkCategory, title: '廣告投放', hours: 1.5, relatedName: '' },
 ];
 
+function OutputProofChip({
+  name,
+  mime,
+  href,
+  file,
+  onRemove,
+}: {
+  name: string;
+  mime?: string;
+  href?: string;
+  file?: File;
+  onRemove: () => void;
+}) {
+  const image = isImageOutputFile({ name, mime: mime || file?.type });
+  const [preview, setPreview] = useState<string | null>(null);
+  useEffect(() => {
+    if (!file || !image) return;
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file, image]);
+  const src = image ? (href || preview) : null;
+  return (
+    <div className="relative flex items-center gap-1.5 max-w-[240px] pl-1.5 pr-6 py-1 rounded-md border border-border bg-white">
+      {src ? (
+        <img src={src} alt="" className="w-8 h-8 object-cover rounded shrink-0" />
+      ) : (
+        <FileText size={14} className="text-muted-foreground shrink-0" />
+      )}
+      {href ? (
+        <a href={href} target="_blank" rel="noreferrer" className="text-[12px] text-teal-700 truncate hover:underline">{name}</a>
+      ) : (
+        <span className="text-[12px] text-foreground truncate">{name}</span>
+      )}
+      <button
+        type="button"
+        onClick={onRemove}
+        className="absolute top-1 right-1 w-4 h-4 rounded-full bg-rose-500 text-white flex items-center justify-center"
+        aria-label="移除檔案"
+      >
+        <X size={9} />
+      </button>
+    </div>
+  );
+}
+
 export function SubmitReportPage() {
   const { projects: masterProjects } = useProjects({ activeOnly: true });
   const pendingAsanaItems = usePendingAsanaProjectSelectItems();
   const { types: dynamicTypes } = useDayReportTypes();
+  const { types: outputTypeRows } = useDayReportOutputTypes();
   const categoryLookup = useCategoryLookup();
   const { systemUser } = useAuth();
 
@@ -250,7 +299,7 @@ export function SubmitReportPage() {
 
   const [form, setForm] = useState<ReportFormEntry>(createBlankForm);
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
-  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const outputFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [targetHours, setTargetHours] = useState<number>(8);
   const [hoursPreset, setHoursPreset] = useState<HoursPreset>('full');
@@ -259,7 +308,6 @@ export function SubmitReportPage() {
   const fullDayHours = getFullDayHours(office);
   const halfDayHours = getHalfDayHours(office);
 
-  const [isPulling, setIsPulling] = useState(false);
   const [isSavingTask, setIsSavingTask] = useState(false);
   const [isUpdatingHours, setIsUpdatingHours] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -275,10 +323,6 @@ export function SubmitReportPage() {
   const readOnly = !!viewQuery.staffId && (!selfStaffId || viewQuery.staffId !== selfStaffId);
   const allowCreateRef = useRef(true);
   allowCreateRef.current = !readOnly;
-  const { count: pendingCount, refresh: refreshPendingCount } = usePendingReportItems(
-    readOnly ? null : currentStaffId,
-    selectedDate,
-  );
 
   const [dbReports, setDbReports] = useState<DayReportWeekCard[]>([]);
   const [isLoadingDbReports, setIsLoadingDbReports] = useState(true);
@@ -629,7 +673,6 @@ export function SubmitReportPage() {
         setSavedEntries([]);
         upsertLocalDbReport(report, date, 0);
       }
-      void refreshPendingCount();
       void loadDbReports({ silent: true });
     } catch (err) {
       if (seq !== openSeqRef.current) return;
@@ -645,7 +688,6 @@ export function SubmitReportPage() {
     applyHeader,
     insertReport,
     loadDbReports,
-    refreshPendingCount,
     resetForm,
     selectReportWithEntries,
     upsertLocalDbReport,
@@ -926,8 +968,18 @@ export function SubmitReportPage() {
 
   const formLinkRule = form.category ? resolveLinkRule(form.category) : { mode: 'none' as const, types: [] as LinkProjectType[] };
   const formMissingRelated = isRelationRequired(formLinkRule.mode) && !form.relatedId;
-  const formHasAsana = form.outcomeType === 'url' && /app\.asana\.com/i.test(form.outcomeUrl);
-  const canSaveTask = !!form.category && form.hours > 0 && !formMissingRelated && !formHasAsana && !!existingReportId && !isSavingTask && !isLoadingExisting && (!isReportComplete || !!editingEntryId) && (!hoursExceedTarget || !!editingEntryId);
+  const outputRequired = !!form.category && dynamicTypes.some(t => t.id === form.category && t.outputRequired);
+  const outputTypeOptions = useMemo(() => {
+    const active = outputTypeRows.filter((type) => type.isActive).map((type) => type.label);
+    const base = outputTypeRows.length > 0 ? active : [...DAY_REPORT_OUTPUT_TYPES];
+    const current = form.output.type;
+    if (current && !base.includes(current)) return [current, ...base];
+    return base;
+  }, [outputTypeRows, form.output.type]);
+  const outputCorePartial = !outputRequired && dayReportOutputCoreIsPartial(form.output);
+  const outputCoreMissing = outputRequired && !dayReportOutputCoreIsComplete(form.output);
+  const outputCoreBlocked = outputCorePartial || outputCoreMissing;
+  const canSaveTask = !!form.category && form.hours > 0 && !formMissingRelated && !outputCoreBlocked && !!existingReportId && !isSavingTask && !isLoadingExisting && (!isReportComplete || !!editingEntryId) && (!hoursExceedTarget || !!editingEntryId);
 
   const updateForm = <K extends keyof ReportFormEntry>(field: K, value: ReportFormEntry[K]) => {
     setForm(prev => ({ ...prev, [field]: value }));
@@ -939,7 +991,7 @@ export function SubmitReportPage() {
     setFormError(null);
   };
 
-  const buildEntryPayload = (entry: ReportFormEntry, allImages: string[], sortOrder: number) => {
+  const buildEntryPayload = (entry: ReportFormEntry, files: DayReportOutputFile[], sortOrder: number) => {
     const linkMode = resolveLinkRule(entry.category).mode;
     const hasRelation = linkMode !== 'none';
     const aiUsed = entry.aiToolsV2.copywriting.length > 0
@@ -954,10 +1006,7 @@ export function SubmitReportPage() {
       related_name: hasRelation ? (entry.relatedName || null) : null,
       title: entry.title || '',
       hours: entry.hours,
-      outcome_type: entry.outcomeType || null,
-      outcome_url: entry.outcomeUrl || null,
-      outcome_images: allImages.length > 0 ? allImages : null,
-      growth_experience: entry.growthExperience || null,
+      output: serializeDayReportOutput({ ...entry.output, files }),
       is_ai_assisted: aiUsed,
       ai_tools: entry.aiTools.length > 0 ? entry.aiTools : null,
       ai_tools_v2: aiUsed ? entry.aiToolsV2 : null,
@@ -965,22 +1014,25 @@ export function SubmitReportPage() {
     };
   };
 
-  const uploadFormImages = async (reportId: string): Promise<string[]> => {
-    const files = form.outcomeImageFiles || [];
+  const uploadFormFiles = async (reportId: string): Promise<DayReportOutputFile[]> => {
+    const files = form.outputFiles || [];
     if (files.length === 0) return [];
-    const urls: string[] = [];
+    const uploaded: DayReportOutputFile[] = [];
     for (const file of files) {
-      const ext = file.name.split('.').pop() || 'jpg';
+      const mime = dayReportOutputFileMime(file);
+      if (!mime) throw new Error(`${file.name} 格式不支援`);
+      const ext = file.name.split('.').pop()?.toLowerCase() || 'bin';
       const path = `${reportId}/${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`;
-      const { error } = await supabase.storage.from('day-report-images').upload(path, file, { upsert: false });
-      if (error) {
-        console.error('[ImageUpload] failed:', error.message);
-        continue;
-      }
+      const { error } = await supabase.storage.from('day-report-images').upload(path, file, {
+        upsert: false,
+        contentType: mime,
+      });
+      if (error) throw new Error(`${file.name} 上傳失敗：${error.message}`);
       const { data: urlData } = supabase.storage.from('day-report-images').getPublicUrl(path);
-      if (urlData?.publicUrl) urls.push(urlData.publicUrl);
+      if (!urlData?.publicUrl) throw new Error(`${file.name} 上傳失敗`);
+      uploaded.push({ name: file.name, url: urlData.publicUrl, path, mime });
     }
-    return urls;
+    return uploaded;
   };
 
   const refreshSavedEntries = async (reportId: string) => {
@@ -1011,8 +1063,12 @@ export function SubmitReportPage() {
       setFormError('請選擇關聯項目。');
       return;
     }
-    if (formHasAsana) {
-      setFormError('成果連結不允許使用 Asana 連結，請移除後再提交。');
+    if (outputRequired && !dayReportOutputCoreIsComplete(form.output)) {
+      setFormError('此工作類型必須填寫成果類型、成果數量及成果狀態。');
+      return;
+    }
+    if (dayReportOutputCoreIsPartial(form.output)) {
+      setFormError('成果類型、成果數量、成果狀態須全部填寫。');
       return;
     }
 
@@ -1026,13 +1082,13 @@ export function SubmitReportPage() {
       const entryForSave = resolved.retargeted
         ? { ...form, relatedId: resolved.relatedId, relatedName: resolved.relatedName }
         : form;
-      const uploaded = await uploadFormImages(existingReportId);
-      const allImages = [...form.outcomeImages, ...uploaded];
+      const uploaded = await uploadFormFiles(existingReportId);
+      const files = [...form.output.files, ...uploaded];
       if (editingEntryId) {
         const current = savedEntries.find(e => e.id === editingEntryId);
         const { error } = await supabase
           .from('day_report_entries')
-          .update(buildEntryPayload(entryForSave, allImages, current?.sortOrder ?? 0))
+          .update(buildEntryPayload(entryForSave, files, current?.sortOrder ?? 0))
           .eq('id', editingEntryId)
           .eq('day_report_id', existingReportId);
         if (error) throw new Error(error.message);
@@ -1043,7 +1099,7 @@ export function SubmitReportPage() {
           .insert({
             day_report_id: existingReportId,
             staff_id: currentStaffId,
-            ...buildEntryPayload(entryForSave, allImages, nextOrder),
+            ...buildEntryPayload(entryForSave, files, nextOrder),
           });
         if (error) throw new Error(error.message);
       }
@@ -1174,52 +1230,6 @@ export function SubmitReportPage() {
     }
   };
 
-  const handleRefreshPending = async () => {
-    if (!currentStaffId || !existingReportId) {
-      alert('無法識別當前用戶或當日匯報，請確認員工資料已同步。');
-      return;
-    }
-    setIsPulling(true);
-    setFormError(null);
-    try {
-      const pending = await pullPendingItems(currentStaffId, selectedDate);
-      if (pending.length === 0) {
-        alert('目前沒有新的待匯報工作。');
-        return;
-      }
-      let sortOrder = savedEntries.reduce((max, e) => Math.max(max, e.sortOrder), -1) + 1;
-      for (const item of pending) {
-        const { error } = await supabase.from('day_report_entries').insert({
-          day_report_id: existingReportId,
-          staff_id: currentStaffId,
-          category: item.category,
-          related_id: item.related_id,
-          related_name: item.related_name,
-          title: item.title || '',
-          hours: Number(item.suggested_hours) || 0,
-          outcome_type: item.outcome_type,
-          outcome_url: item.outcome_url,
-          outcome_images: null,
-          growth_experience: null,
-          is_ai_assisted: false,
-          ai_tools: null,
-          ai_tools_v2: null,
-          sort_order: sortOrder,
-        });
-        if (error) throw new Error(error.message);
-        sortOrder += 1;
-      }
-      await consumePendingItems(pending.map(p => p.id));
-      await refreshSavedEntries(existingReportId);
-      await refreshPendingCount();
-    } catch (err) {
-      console.error('[SubmitReport] refresh pending failed:', err);
-      alert(`刷新失敗：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setIsPulling(false);
-    }
-  };
-
   const handleDeleteReport = async () => {
     if (!existingReportId || !currentStaffId || isTodaySelected) return;
     const dateLabel = formatDateFull(selectedDate);
@@ -1251,7 +1261,6 @@ export function SubmitReportPage() {
       setDbReports((prev) => prev.filter((r) => r.id !== existingReportId));
       await loadDbReports({ silent: true });
       void loadRecentFrequentItems();
-      await refreshPendingCount();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : '刪除匯報失敗，請重試。');
     } finally {
@@ -1259,18 +1268,30 @@ export function SubmitReportPage() {
     }
   };
 
-  const handleImageFileSelect = (files: FileList | null) => {
+  const handleOutputFileSelect = (files: FileList | null) => {
     if (!files) return;
-    const existing = form.outcomeImageFiles || [];
+    const existing = form.outputFiles || [];
+    const kept = form.output.files.length;
+    const room = MAX_DAY_REPORT_OUTPUT_FILES - kept - existing.length;
     const errors: string[] = [];
     const valid: File[] = [];
-    for (const f of Array.from(files)) {
-      if (!ACCEPTED_IMAGE_TYPES.includes(f.type)) { errors.push(`${f.name} 格式不支援`); continue; }
-      if (f.size > MAX_IMAGE_SIZE_MB * 1024 * 1024) { errors.push(`${f.name} 超過 ${MAX_IMAGE_SIZE_MB}MB`); continue; }
-      valid.push(f);
+    for (const file of Array.from(files)) {
+      if (!dayReportOutputFileMime(file)) {
+        errors.push(`${file.name} 格式不支援（只接受圖片、PDF、Word）`);
+        continue;
+      }
+      if (file.size > MAX_DAY_REPORT_OUTPUT_FILE_MB * 1024 * 1024) {
+        errors.push(`${file.name} 超過 ${MAX_DAY_REPORT_OUTPUT_FILE_MB}MB`);
+        continue;
+      }
+      if (valid.length >= room) {
+        errors.push(`最多 ${MAX_DAY_REPORT_OUTPUT_FILES} 個檔案`);
+        break;
+      }
+      valid.push(file);
     }
-    updateForm('outcomeImageFiles', [...existing, ...valid].slice(0, MAX_IMAGES_PER_ENTRY));
-    if (errors.length) alert(errors.join('\n'));
+    if (valid.length > 0) updateForm('outputFiles', [...existing, ...valid]);
+    if (errors.length) setFormError(errors.join('；'));
   };
 
   type WeekDateCard = {
@@ -1431,23 +1452,7 @@ export function SubmitReportPage() {
               <span className="text-[14px] font-semibold text-teal-700">📝 工作匯報</span>
             </div>
           </div>
-          {!readOnly && (
-          <button
-            type="button"
-            onClick={() => void handleRefreshPending()}
-            disabled={isPulling || isLoadingExisting || !existingReportId}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-teal-200 bg-white text-teal-700 text-[14px] font-medium hover:bg-teal-50 transition-all disabled:opacity-50"
-          >
-            <RefreshCw size={12} className={isPulling ? 'animate-spin' : ''} />
-            {isPulling ? '刷新中...' : '刷新待匯報'}
-          </button>
-          )}
         </div>
-        {pendingCount > 0 && (
-          <p className="text-[13px] text-teal-700 bg-teal-50 border border-teal-100 rounded-md px-3 py-2 mt-2">
-            此日期有 <strong>{pendingCount}</strong> 項待匯報工作，點「刷新待匯報」寫入當日任務。
-          </p>
-        )}
         <p className="text-[13px] text-teal-600/70 mt-2">
           {office === 'hk' ? '🇭🇰 香港辦公室' : '🇨🇳 深圳辦公室'} ·
           {readOnly
@@ -1637,11 +1642,7 @@ export function SubmitReportPage() {
                         {entry.relatedName || '—'} · {entry.hours}h
                       </p>
                       <p className="text-[12px] text-muted-foreground truncate">{entry.title || '未命名任務'}</p>
-                      {readOnly && (entry.outcomeUrl || entry.growthExperience) && (
-                        <p className="text-[12px] text-teal-700 truncate">
-                          {entry.outcomeUrl || entry.growthExperience}
-                        </p>
-                      )}
+                      <DayReportOutputSummary value={entry.output} variant="inline" />
                     </div>
                     {!readOnly && (
                     <div className="flex items-center gap-1 shrink-0">
@@ -1891,7 +1892,7 @@ export function SubmitReportPage() {
 
             <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-2.5 mb-3">
               <div className="lg:col-span-2">
-                <label className="text-[13px] font-semibold text-muted-foreground block mb-1">工作類別 *</label>
+                <label className="text-[13px] font-semibold text-muted-foreground block mb-1">工作類別<RequiredMark /></label>
                 <select
                   value={form.category}
                   onChange={(e) => {
@@ -1923,17 +1924,16 @@ export function SubmitReportPage() {
                 {(() => {
                   const required = isRelationRequired(formLinkRule.mode);
                   const typeNames = linkTypeNames(formLinkRule.types);
-                  const label = formLinkRule.mode === 'none'
-                    ? '關聯項目'
-                    : formLinkRule.mode === 'optional'
-                      ? '關聯項目（選填）'
-                      : '關聯項目 *';
+                  const label = formLinkRule.mode === 'optional' ? '關聯項目（選填）' : '關聯項目';
                   const placeholder = formLinkRule.mode === 'optional'
                     ? (typeNames ? `可選：搜尋${typeNames}...` : '可選：搜尋項目...')
                     : (typeNames ? `搜尋${typeNames}...` : '搜尋項目...');
                   return (
                     <>
-                      <label className="text-[13px] font-semibold text-muted-foreground block mb-1">{label}</label>
+                      <label className="text-[13px] font-semibold text-muted-foreground block mb-1">
+                        {label}
+                        {required ? <RequiredMark /> : null}
+                      </label>
                       {formLinkRule.mode === 'none' ? (
                         <SearchableProjectSelect items={[]} value="" onChange={() => {}} disabled={true} />
                       ) : (
@@ -1953,7 +1953,7 @@ export function SubmitReportPage() {
                 })()}
               </div>
               <div className="lg:col-span-1">
-                <label className="text-[13px] font-semibold text-muted-foreground block mb-1">工時(h) *</label>
+                <label className="text-[13px] font-semibold text-muted-foreground block mb-1">工時(h)<RequiredMark /></label>
                 <input
                   type="number"
                   step="0.5"
@@ -1970,7 +1970,7 @@ export function SubmitReportPage() {
               </div>
             </div>
             <div className="mb-3">
-              <label className="text-[13px] font-semibold text-muted-foreground block mb-1">工作內容 *</label>
+              <label className="text-[13px] font-semibold text-muted-foreground block mb-1">工作內容<RequiredMark /></label>
               <textarea
                 value={form.title}
                 onChange={(e) => updateForm('title', e.target.value)}
@@ -1978,6 +1978,128 @@ export function SubmitReportPage() {
                 className="w-full px-2.5 py-2 border border-border rounded-md text-[15px] resize-y leading-relaxed"
                 placeholder="簡述工作內容...（可換行）"
               />
+            </div>
+
+            <div className="mb-3">
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="text-[13px] font-semibold text-muted-foreground block mb-1">成果類型{outputRequired ? <RequiredMark /> : null}</label>
+                <select
+                  value={form.output.type}
+                  onChange={(e) => {
+                    const type = e.target.value as DayReportOutputType | '';
+                    setForm((prev) => ({ ...prev, output: { ...prev.output, type } }));
+                  }}
+                  className="w-full px-2.5 py-2 border border-border rounded-md text-[15px] bg-white"
+                >
+                  <option value="">選擇類型</option>
+                  {outputTypeOptions.map((type) => (
+                    <option key={type} value={type}>{type}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[13px] font-semibold text-muted-foreground block mb-1">成果數量{outputRequired ? <RequiredMark /> : null}</label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  step={1}
+                  value={form.output.quantity ?? ''}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setForm((prev) => {
+                      if (raw === '') return { ...prev, output: { ...prev.output, quantity: null } };
+                      const quantity = Number(raw);
+                      if (!Number.isInteger(quantity) || quantity < 0) return prev;
+                      return { ...prev, output: { ...prev.output, quantity } };
+                    });
+                  }}
+                  className="w-full px-2.5 py-2 border border-border rounded-md text-[15px]"
+                  placeholder="0"
+                />
+              </div>
+              <div>
+                <label className="text-[13px] font-semibold text-muted-foreground block mb-1">成果狀態{outputRequired ? <RequiredMark /> : null}</label>
+                <select
+                  value={form.output.status}
+                  onChange={(e) => {
+                    const status = e.target.value as DayReportOutputStatus | '';
+                    setForm((prev) => ({ ...prev, output: { ...prev.output, status } }));
+                  }}
+                  className="w-full px-2.5 py-2 border border-border rounded-md text-[15px] bg-white"
+                >
+                  <option value="">選擇狀態</option>
+                  {DAY_REPORT_OUTPUT_STATUSES.map((status) => (
+                    <option key={status} value={status}>{status}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            {outputCoreMissing && (
+              <p className="mt-1.5 text-[12px] text-amber-700">此工作類型必須填寫成果類型、成果數量及成果狀態。成果證明仍可選填。</p>
+            )}
+            {outputCorePartial && (
+              <p className="mt-1.5 text-[12px] text-amber-700">成果類型、成果數量、成果狀態須全部填寫。</p>
+            )}
+            </div>
+
+            <div className="mb-3">
+              <label className="text-[13px] font-semibold text-muted-foreground block mb-1">成果證明（選填）</label>
+              <input
+                ref={outputFileInputRef}
+                type="file"
+                accept={DAY_REPORT_OUTPUT_FILE_ACCEPT}
+                multiple
+                className="hidden"
+                onChange={(e) => handleOutputFileSelect(e.target.files)}
+                onClick={(e) => { (e.target as HTMLInputElement).value = ''; }}
+              />
+              <div
+                className="flex items-center gap-2 px-2.5 py-2 border border-dashed border-border rounded-md cursor-pointer hover:bg-muted/30 transition-colors select-none bg-white"
+                onClick={() => outputFileInputRef.current?.click()}
+              >
+                <Upload size={14} className="text-muted-foreground shrink-0" />
+                <span className="text-[13px] text-muted-foreground">
+                  上傳截圖、圖片、PDF 或 Word（每個 ≤{MAX_DAY_REPORT_OUTPUT_FILE_MB}MB，最多 {MAX_DAY_REPORT_OUTPUT_FILES} 個）
+                </span>
+                {(form.output.files.length + form.outputFiles.length) > 0 && (
+                  <span className="ml-auto text-[12px] font-medium text-teal-600 shrink-0">
+                    {form.output.files.length + form.outputFiles.length} / {MAX_DAY_REPORT_OUTPUT_FILES}
+                  </span>
+                )}
+              </div>
+              {(form.output.files.length > 0 || form.outputFiles.length > 0) && (
+                <div className="flex flex-wrap gap-2 mt-2">
+                  {form.output.files.map((file, fileIdx) => (
+                    <OutputProofChip
+                      key={`saved-${file.url}-${fileIdx}`}
+                      name={file.name}
+                      mime={file.mime}
+                      href={file.url}
+                      onRemove={() => setForm((prev) => ({
+                        ...prev,
+                        output: {
+                          ...prev.output,
+                          files: prev.output.files.filter((_, i) => i !== fileIdx),
+                        },
+                      }))}
+                    />
+                  ))}
+                  {form.outputFiles.map((file, fileIdx) => (
+                    <OutputProofChip
+                      key={`new-${file.name}-${fileIdx}-${file.size}`}
+                      name={file.name}
+                      mime={file.type}
+                      file={file}
+                      onRemove={() => setForm((prev) => ({
+                        ...prev,
+                        outputFiles: prev.outputFiles.filter((_, i) => i !== fileIdx),
+                      }))}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="mb-3 p-3 rounded-md bg-purple-50/50 border border-purple-100">
@@ -2141,100 +2263,6 @@ export function SubmitReportPage() {
                   )}
                 </div>
               </div>
-            </div>
-
-            <div className="flex items-center gap-2 pt-3 border-t border-border/30">
-              <span className="text-[14px] font-bold text-teal-700 shrink-0">📌 成果：</span>
-              <select
-                value={form.outcomeType}
-                onChange={(e) => updateForm('outcomeType', e.target.value as OutcomeType | '')}
-                className="px-2.5 py-1.5 border border-border rounded-md text-[15px] bg-white w-32"
-              >
-                <option value="">類型...</option>
-                {Object.entries(outcomeTypeConfigV2).map(([k, v]) => (
-                  <option key={k} value={k}>{v.icon} {v.label}</option>
-                ))}
-              </select>
-              {form.outcomeType === 'url' && (
-                <div className="flex-1 flex flex-col gap-1">
-                  <input
-                    value={form.outcomeUrl}
-                    onChange={(e) => updateForm('outcomeUrl', e.target.value)}
-                    className={cn(
-                      'flex-1 w-full px-2.5 py-1.5 border rounded-md text-[15px]',
-                      formHasAsana ? 'border-rose-400 bg-rose-50' : 'border-border',
-                    )}
-                    placeholder="輸入成果URL連結，不要貼上ASANA 連結"
-                  />
-                  {formHasAsana && (
-                    <span className="text-[12px] text-rose-600">不允許貼上 Asana 連結，請改用其他成果連結。</span>
-                  )}
-                </div>
-              )}
-              {form.outcomeType === 'image' && (
-                <div className="flex-1">
-                  <input
-                    ref={imageInputRef}
-                    type="file"
-                    accept=".png,.jpg,.jpeg,.webp,.avif,image/png,image/jpeg,image/webp,image/avif"
-                    multiple
-                    className="hidden"
-                    onChange={e => handleImageFileSelect(e.target.files)}
-                    onClick={e => { (e.target as HTMLInputElement).value = ''; }}
-                  />
-                  <div
-                    className="flex items-center gap-2 px-2.5 py-1.5 border border-dashed border-border rounded-md cursor-pointer hover:bg-muted/30 transition-colors select-none bg-white"
-                    onClick={() => imageInputRef.current?.click()}
-                  >
-                    <Upload size={13} className="text-muted-foreground shrink-0" />
-                    <span className="text-[13px] text-muted-foreground">
-                      點擊上傳圖片（PNG / JPG / WEBP / AVIF，每張≤5MB，最多5張）
-                    </span>
-                    {((form.outcomeImageFiles?.length || 0) + form.outcomeImages.length) > 0 && (
-                      <span className="ml-auto text-[12px] font-medium text-teal-600 shrink-0">
-                        {(form.outcomeImageFiles?.length || 0) + form.outcomeImages.length} / {MAX_IMAGES_PER_ENTRY}
-                      </span>
-                    )}
-                  </div>
-                  {(form.outcomeImages.length > 0 || (form.outcomeImageFiles?.length || 0) > 0) && (
-                    <div className="flex flex-wrap gap-2 mt-2">
-                      {form.outcomeImages.map((url, imgIdx) => (
-                        <div key={`existing-${imgIdx}`} className="relative group w-16 h-16">
-                          <img src={url} alt="" className="w-16 h-16 object-cover rounded border border-border" />
-                          <button
-                            type="button"
-                            onClick={() => updateForm('outcomeImages', form.outcomeImages.filter((_, i) => i !== imgIdx))}
-                            className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                          >
-                            <X size={9} />
-                          </button>
-                        </div>
-                      ))}
-                      {(form.outcomeImageFiles || []).map((file, fileIdx) => (
-                        <div key={`new-${fileIdx}`} className="relative group w-16 h-16">
-                          <img src={URL.createObjectURL(file)} alt="" className="w-16 h-16 object-cover rounded border border-teal-300" />
-                          <div className="absolute bottom-0 left-0 right-0 text-[8px] text-center bg-black/40 text-white rounded-b truncate px-0.5">新</div>
-                          <button
-                            type="button"
-                            onClick={() => updateForm('outcomeImageFiles', (form.outcomeImageFiles || []).filter((_, i) => i !== fileIdx))}
-                            className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                          >
-                            <X size={9} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-              {form.outcomeType === 'growth_experience' && (
-                <input
-                  value={form.growthExperience}
-                  onChange={(e) => updateForm('growthExperience', e.target.value)}
-                  className="flex-1 px-2.5 py-1.5 border border-border rounded-md text-[15px]"
-                  placeholder="描述成長經驗與技能提升..."
-                />
-              )}
             </div>
           </div>
           </>

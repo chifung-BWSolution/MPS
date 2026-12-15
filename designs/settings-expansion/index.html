@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<title>MPS · 系統設定擴充設計稿</title>
+<style>
+  :root {
+    --ink: #0d1a2d;
+    --muted: #647b8f;
+    --line: rgba(13, 26, 45, 0.1);
+    --bg: #eef4f8;
+    --teal: #0d9488;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
+  }
+  header {
+    padding: 38px 44px 26px;
+    background: #fff;
+    border-bottom: 1px solid var(--line);
+  }
+  .kicker { font-size: 11px; font-weight: 800; letter-spacing: 0.16em; color: var(--teal); text-transform: uppercase; }
+  h1 { margin: 8px 0 0; font-size: 34px; letter-spacing: -0.03em; }
+  header p { margin: 9px 0 0; max-width: 860px; font-size: 13px; line-height: 1.7; color: var(--muted); }
+  .meta { margin-top: 16px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .meta span { display: inline-flex; height: 24px; align-items: center; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; background: #f8fbfd; font-size: 10.5px; font-weight: 700; color: #54708a; }
+  main { padding: 28px 44px 60px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+  figure { margin: 0; background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 10px 30px -26px rgba(11, 27, 43, 0.5); }
+  figure.wide { grid-column: 1 / -1; }
+  figure img { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--line); }
+  figcaption { padding: 14px 16px 16px; }
+  figcaption b { display: block; font-size: 13.5px; }
+  figcaption span { display: block; margin-top: 4px; font-size: 11.5px; line-height: 1.6; color: var(--muted); }
+  figcaption a { display: inline-flex; margin-top: 9px; font-size: 11px; font-weight: 700; color: var(--teal); text-decoration: none; }
+  .note { grid-column: 1 / -1; padding: 18px 20px; border: 1px dashed rgba(13, 148, 136, 0.3); border-radius: 12px; background: #f8fdfc; font-size: 12px; line-height: 1.7; color: #33525f; }
+  .note b { color: var(--teal); }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } header, main { padding-left: 20px; padding-right: 20px; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="kicker">MPS · Design proposal</div>
+  <h1>系統設定擴充設計稿</h1>
+  <p>從 OTC 企業管理系統的「定時任務、郵件通知、頁面權限、StaffSync、日曆 API」整理出可放進 MPS 系統設定的五個畫面。重點不是搬畫面，而是把營運規則做成可配置、可觀測、可重跑。</p>
+  <div class="meta">
+    <span>5 個畫面</span>
+    <span>2026-12-11</span>
+    <span>現代版面</span>
+    <span>HTML + PNG</span>
+  </div>
+</header>
+
+<main>
+  <figure class="wide">
+    <img src="01-settings-ia.png" alt="系統設定資訊架構" />
+    <figcaption>
+      <b>01 · 系統設定資訊架構</b>
+      <span>現有 11 項模組設定留在「設置總覽」；新增營運自動化、連接與存取；個人偏好搬到右上角齒輪。</span>
+      <a href="01-settings-ia.html">開啟 HTML 設計稿 →</a>
+    </figcaption>
+  </figure>
+
+  <figure>
+    <img src="02-scheduled-tasks.png" alt="定時任務中心" />
+    <figcaption>
+      <b>02 · 定時任務中心</b>
+      <span>任務清單、排程、上次執行、失敗原因、立即重跑與執行紀錄；讓 Ads／GSC／GA4／OTC2／Asana 同步有單一觀測點。</span>
+      <a href="02-scheduled-tasks.html">開啟 HTML 設計稿 →</a>
+    </figcaption>
+  </figure>
+
+  <figure>
+    <img src="03-notification-rules.png" alt="通知規則中心" />
+    <figcaption>
+      <b>03 · 通知規則中心</b>
+      <span>事件、公司／品牌／團隊範圍、收件人、排除名單、即時或定時、範本與發送紀錄；右側為編輯抽屜。</span>
+      <a href="03-notification-rules.html">開啟 HTML 設計稿 →</a>
+    </figcaption>
+  </figure>
+
+  <figure>
+    <img src="04-integrations.png" alt="整合連接與憑證" />
+    <figcaption>
+      <b>04 · 整合連接與憑證</b>
+      <span>平台卡＋右側詳情：Token 到期、最後錯誤、已連結帳戶、遮罩憑證與重新授權。</span>
+      <a href="04-integrations.html">開啟 HTML 設計稿 →</a>
+    </figcaption>
+  </figure>
+
+  <figure>
+    <img src="05-global-settings.png" alt="右上角全域設定" />
+    <figcaption>
+      <b>05 · 右上角全域設定</b>
+      <span>個人資料、通知偏好、登入與安全、2FA、登出所有裝置；版面主題維持獨立按鈕，不放入齒輪。</span>
+      <a href="05-global-settings.html">開啟 HTML 設計稿 →</a>
+    </figcaption>
+  </figure>
+
+  <div class="note">
+    <b>實作順序建議：</b>先做定時任務中心（可觀測）→ 通知規則（先遷移廣告預警）→ 整合連接（集中 OAuth 狀態）→ 權限矩陣（需要 DB＋全站 guard）。完整資料表、事件目錄與驗收標準見 <b>design-spec.md</b>。
+  </div>
+</main>
+</body>
+</html>

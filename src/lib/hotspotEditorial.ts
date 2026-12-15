@@ -712,7 +712,7 @@ export interface BoardGateResult {
 export interface BoardGateOutcome {
   /** 主榜結果（寫回 hotspot_items） */
   primary: HotspotGateResult;
-  /** 每個榜單各自的结果（寫入 hotspot_item_boards） */
+  /** 每個榜單各自的結果（寫入 hotspot_item_boards） */
   perBoard: BoardGateResult[];
 }
 

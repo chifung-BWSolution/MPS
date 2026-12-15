@@ -15,6 +15,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { VchannelLoginMethodPicker } from '@/components/video/VchannelLoginMethodPicker';
+import { useApp } from '@/context/AppContext';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 const emptyForm: Omit<WebPageSupplier, 'id'> = {
   supplierTypesId: null,
@@ -32,6 +34,8 @@ const emptyForm: Omit<WebPageSupplier, 'id'> = {
 };
 
 export function WebPageSupplierModule({ jump = null }: { jump?: SupplierJumpContext | null }) {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const {
     suppliers: webPageSuppliers,
     loading: suppliersLoading,
@@ -149,7 +153,7 @@ export function WebPageSupplierModule({ jump = null }: { jump?: SupplierJumpCont
   ) => (
     <div className="space-y-4">
       <div>
-        <label className="text-[12px] font-medium text-muted-foreground block mb-1">供應商類型 *</label>
+        <label className="text-[12px] font-medium text-muted-foreground block mb-1">供應商類型<RequiredMark /></label>
         <div className="flex flex-wrap gap-2">
           {typeOptions.map((t) => {
             const selected = data.supplierTypesId === t.id;
@@ -172,7 +176,7 @@ export function WebPageSupplierModule({ jump = null }: { jump?: SupplierJumpCont
         </div>
       </div>
       <div>
-        <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱 *</label>
+        <label className="text-[12px] font-medium text-muted-foreground block mb-1">顯示名稱<RequiredMark /></label>
         <Input
           value={data.displayName}
           onChange={(e) => onChange({ ...data, displayName: e.target.value })}
@@ -272,7 +276,7 @@ export function WebPageSupplierModule({ jump = null }: { jump?: SupplierJumpCont
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="m-toolbar flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 max-w-[280px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -284,7 +288,11 @@ export function WebPageSupplierModule({ jump = null }: { jump?: SupplierJumpCont
         </div>
         <button
           onClick={() => openCreate(false)}
-          className="ml-auto flex items-center gap-1.5 px-3 py-1.5 bg-teal-600 text-white rounded text-[12px] font-medium hover:bg-teal-700 transition-colors duration-200"
+          className={
+            isModern
+              ? 'm-btn m-btn-primary ml-auto'
+              : 'ml-auto flex items-center gap-1.5 px-3 py-1.5 bg-teal-600 text-white rounded text-[12px] font-medium hover:bg-teal-700 transition-colors duration-200'
+          }
         >
           <Plus size={12} /> 新增供應商
         </button>

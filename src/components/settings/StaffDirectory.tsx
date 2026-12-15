@@ -61,12 +61,12 @@ const ROLE_LABELS: Record<string, { label: string; color: string; modules: strin
   system_dev: { label: '系統開發', color: 'bg-violet-50 text-violet-700 border-violet-200', modules: '所有模組 + 開發工具' },
   company_admin: { label: '公司行政', color: 'bg-indigo-50 text-indigo-700 border-indigo-200', modules: '公司管理、財務、報告、設定' },
   management: { label: '管理層', color: 'bg-purple-50 text-purple-700 border-purple-200', modules: '所有模組' },
-  project_manager: { label: '項目經理', color: 'bg-blue-50 text-blue-700 border-blue-200', modules: '工作首頁、工作匯報、網站管理、行銷管理、影片製作、供應管理、客戶報價' },
-  designer: { label: '設計師', color: 'bg-pink-50 text-pink-700 border-pink-200', modules: '工作首頁、工作匯報、影片製作、行銷管理、工具中心' },
+  project_manager: { label: '項目經理', color: 'bg-blue-50 text-blue-700 border-blue-200', modules: '工作首頁、工作匯報、網站管理、營銷管理、影片製作、供應管理、客戶報價' },
+  designer: { label: '設計師', color: 'bg-pink-50 text-pink-700 border-pink-200', modules: '工作首頁、工作匯報、影片製作、營銷管理、工具中心' },
   accountant: { label: '會計', color: 'bg-amber-50 text-amber-700 border-amber-200', modules: '工作首頁、財務管理、報告、供應管理' },
-  copywriter: { label: '文案同事', color: 'bg-emerald-50 text-emerald-700 border-emerald-200', modules: '工作首頁、工作匯報、網站管理(文章)、行銷管理(社交媒體)' },
+  copywriter: { label: '文案同事', color: 'bg-emerald-50 text-emerald-700 border-emerald-200', modules: '工作首頁、工作匯報、網站管理(文章)、營銷管理(社交媒體)' },
   video_editor: { label: '影片剪輯', color: 'bg-orange-50 text-orange-700 border-orange-200', modules: '工作首頁、工作匯報、影片製作、影片頻道' },
-  marketing: { label: '市場推廣', color: 'bg-cyan-50 text-cyan-700 border-cyan-200', modules: '工作首頁、工作匯報、SEO、付費廣告、社交媒體、行銷管理' },
+  marketing: { label: '市場推廣', color: 'bg-cyan-50 text-cyan-700 border-cyan-200', modules: '工作首頁、工作匯報、SEO、付費廣告、社交媒體、營銷管理' },
 };
 
 type StaffClassification = 'system_user' | 'other_staff' | 'disabled';
@@ -298,6 +298,9 @@ export function StaffDirectory() {
       auth_skipped?: number;
       auth_failed?: number;
       auth_provision_error?: string | null;
+      allowlist_enrolled?: number;
+      allowlist_skipped?: number;
+      allowlist_error?: string | null;
     };
     synced_at?: string;
   } | null>(null);
@@ -848,6 +851,14 @@ export function StaffDirectory() {
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-100 text-sky-800 text-[11px] font-medium">
                   登入帳號 新建 {syncResult.stats.auth_created ?? 0} · 更新 {syncResult.stats.auth_updated ?? 0}
                 </span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[11px] font-medium">
+                  白名單新增 {syncResult.stats.allowlist_enrolled ?? 0}
+                </span>
+                {syncResult.stats.allowlist_error && (
+                  <span className="text-[11px] text-rose-700">
+                    白名單未更新：{syncResult.stats.allowlist_error}
+                  </span>
+                )}
                 {(syncResult.stats.auth_failed ?? 0) > 0 && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-100 text-rose-700 text-[11px] font-medium">
                     登入帳號失敗 {syncResult.stats.auth_failed}

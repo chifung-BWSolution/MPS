@@ -192,7 +192,7 @@ export function buildSystemNotificationCatalog(): SystemNotificationDoc[] {
       kind: 'manual',
       subject: `廣告成效預警（{本期} vs {上期}）— {品牌數} 個品牌 CPC/CPA 上升超過 ${ADS_EMAIL_ALERT_THRESHOLD}%`,
       purpose: '把 Google Ads／Facebook Ads 中 CPC 或 CPA 較上一期上升超過門檻的品牌整理成報告，寄給指定同事。',
-      trigger: `同事在行銷管理「電郵預警通知」按「發送電郵預警」才會寄出。預設帶入 CPC 或 CPA 上升超過 ${ADS_EMAIL_ALERT_THRESHOLD}% 的品牌，寄出前可以改品牌、收件人、主旨與內文。`,
+      trigger: `同事在營銷管理「電郵預警通知」按「發送電郵預警」才會寄出。預設帶入 CPC 或 CPA 上升超過 ${ADS_EMAIL_ALERT_THRESHOLD}% 的品牌，寄出前可以改品牌、收件人、主旨與內文。`,
       frequency: '無固定排程。由同事手動發送。',
       to: {
         addresses: [],

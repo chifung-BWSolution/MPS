@@ -4,6 +4,7 @@ import {
   FolderTree,
   KeyRound,
   ListChecks,
+  Shapes,
   MailWarning,
   Plug,
   RefreshCw,
@@ -22,6 +23,7 @@ export interface SettingsCatalogIconMeta {
 /** 設置總覽卡片牆用的圖標；id 對應 `SETTINGS_CATALOG`。 */
 const SETTINGS_ICON_META: Record<string, SettingsCatalogIconMeta> = {
   'work-categories': { icon: ListChecks, iconClass: 'bg-teal-50 text-teal-700' },
+  'output-types': { icon: Shapes, iconClass: 'bg-teal-50 text-teal-700' },
   'doc-types': { icon: FileType2, iconClass: 'bg-amber-50 text-amber-700' },
   'project-types': { icon: FolderTree, iconClass: 'bg-amber-50 text-amber-700' },
   channels: { icon: Tv, iconClass: 'bg-violet-50 text-violet-700' },

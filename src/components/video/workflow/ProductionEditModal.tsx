@@ -12,6 +12,7 @@ import {
 import { CrudModal } from '@/components/ui/crud-modal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { RequiredMark } from '@/components/ui/required-mark';
 
 type Props = {
   open: boolean;
@@ -249,7 +250,7 @@ export function ProductionEditModal({ open, video, onClose, onSave }: Props) {
         </div>
 
         <div>
-          <label className="text-[12px] font-medium block mb-1">計劃發佈日期 *</label>
+          <label className="text-[12px] font-medium block mb-1">計劃發佈日期<RequiredMark /></label>
           <Input
             type="date"
             value={plannedPublishDate}

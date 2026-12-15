@@ -222,6 +222,16 @@ const DATA_OPS: SettingsDomain = {
           primaryLabel: '編輯規則',
         },
         {
+          id: 'output-types',
+          label: '成果類型',
+          typeLabel: '業務主檔',
+          badge: '成果選項',
+          description:
+            '管理日報成果類型的名稱、啟用狀態與下拉順序。改名會同步已儲存的匯報，停用後不再出現在新的選擇。',
+          statusSummary: '日報成果類型與顯示順序',
+          primaryLabel: '編輯類型',
+        },
+        {
           id: 'doc-types',
           label: '文件類型',
           typeLabel: '業務主檔',
@@ -246,9 +256,9 @@ const DATA_OPS: SettingsDomain = {
   ],
   kpis: [
     { label: '設定類型', value: 4, unit: '類', foot: '網站追蹤 · 廣告 · 帳號 · 主檔', icon: Layers },
-    { label: '設定項目', value: 11, unit: '項', foot: '本領域全部設定頁', icon: Settings2 },
+    { label: '設定項目', value: 12, unit: '項', foot: '本領域全部設定頁', icon: Settings2 },
     { label: '平台串接', value: 4, unit: '項', foot: 'GA4 · GSC · Google Ads · Meta', icon: Plug },
-    { label: '主檔規則', value: 3, unit: '項', foot: '工作 · 文件 · 項目類型', icon: Database },
+    { label: '主檔規則', value: 4, unit: '項', foot: '工作 · 成果 · 文件 · 項目類型', icon: Database },
   ],
 };
 

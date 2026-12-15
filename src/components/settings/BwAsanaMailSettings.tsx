@@ -614,14 +614,14 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
 
       <Section
         step="2"
-        title="點樣對上查詢"
+        title="如何對上查詢"
         hint="只看 EmailMeForm 寄出的郵件主旨。主旨包含某一行的關鍵字，就用該行的電郵同專案。"
         tone="amber"
       >
         <div className="grid gap-3 lg:grid-cols-2">
           <div className="rounded-md border border-amber-200 bg-white p-4">
             <p className="text-[14px] font-semibold text-slate-900">對上多於一行</p>
-            <p className="mt-1 text-[14px] leading-6 text-slate-700">用最長嗰句。長度一樣，用主旨入面最先出現嗰句。</p>
+            <p className="mt-1 text-[14px] leading-6 text-slate-700">用最長那句。長度一樣，用主旨中最先出現那句。</p>
           </div>
           <div className="rounded-md border border-amber-200 bg-white p-4">
             <p className="text-[14px] font-semibold text-slate-900">只收 EmailMeForm</p>
@@ -666,7 +666,7 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
                 checked={settings.match_mode === 'phrase'}
                 onChange={() => setSettings({ ...settings, match_mode: 'phrase' })}
               />
-              <span>關鍵字成句要出現喺主旨。</span>
+              <span>關鍵字成句要出現在主旨。</span>
             </label>
             <label className="flex min-h-11 items-start gap-3 text-[14px] text-slate-900">
               <input

@@ -16,6 +16,7 @@ export const QUERY_CACHE_KEYS = {
   staffDirectory: 'lookup:staffs:directory-filter',
   systemOptions: 'lookup:system_options:platform',
   dayReportTypes: 'lookup:day_report_type',
+  dayReportOutputTypes: 'lookup:day_report_output_type',
   supplierTypes: 'lookup:supplier_types',
   quotationDocTypes: 'lookup:quotation_doc_types',
   quotationProjectTypes: 'lookup:quotation_project_types',
