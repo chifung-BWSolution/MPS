@@ -335,7 +335,7 @@ export function Sidebar() {
       </div>
 
       {/* 返回當前模組首頁（設置／系統設定會分別回到自己的首頁） */}
-      {sidebarHomeTarget && !isToolsCenterModern && !isToolsCenterModule && (
+      {sidebarHomeTarget && currentModule !== 'day-report' && !isToolsCenterModern && !isToolsCenterModule && (
         <div className="px-2 pt-2">
           <AppLink
             module={sidebarHomeTarget.module}
