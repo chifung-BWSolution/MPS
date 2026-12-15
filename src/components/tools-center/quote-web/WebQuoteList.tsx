@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FileSignature, Loader2, Search, Trash2 } from 'lucide-react';
+import { Copy, FileSignature, Loader2, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLink } from '@/components/AppLink';
 import { Input } from '@/components/ui/input';
 import { isPayloadLocked, normalizeQuoteStatus } from '@/lib/quoteEsign';
 import { fetchUnreadCounts } from '@/lib/quoteEsignApi';
+import { isQuoteProjectLinked } from '@/lib/quoteProjectGuard';
 import { PROJECT_TYPES, fmt } from '@/lib/webQuoteTemplates';
 import type { WebQuote } from '@/types/webQuote';
+import { useQuotationClientProjects } from '@/hooks/useQuotationClientProjects';
+import { QuoteProjectPickerDialog } from '@/components/quotation/QuoteProjectPickerDialog';
 import { QuoteStatusBadge } from '../quote-shared/QuoteStatusBadge';
 import { QuoteConfirmDialog } from '../quote-shared/QuoteConfirmDialog';
 import { QuoteMissingSchema } from '../quote-shared/QuoteMissingSchema';
@@ -17,6 +20,7 @@ interface Props {
   missingSchema: boolean;
   error: string | null;
   onOpen: (quote: WebQuote) => void;
+  onDuplicate: (quote: WebQuote, targetProjectId: string) => Promise<WebQuote>;
   onDelete: (id: string) => Promise<void>;
 }
 
@@ -26,12 +30,16 @@ export function WebQuoteList({
   missingSchema,
   error,
   onOpen,
+  onDuplicate,
   onDelete,
 }: Props) {
   const [search, setSearch] = useState('');
   const [showHistory, setShowHistory] = useState(false);
   const [unread, setUnread] = useState<Record<string, number>>({});
   const [deleting, setDeleting] = useState<WebQuote | null>(null);
+  const [duplicateSource, setDuplicateSource] = useState<WebQuote | null>(null);
+  const [busyId, setBusyId] = useState('');
+  const { records: projects } = useQuotationClientProjects();
 
   useEffect(() => {
     void fetchUnreadCounts('web').then(setUnread);
@@ -58,6 +66,18 @@ export function WebQuoteList({
       setDeleting(null);
     } catch (deleteError) {
       toast.error(deleteError instanceof Error ? deleteError.message : '刪除失敗');
+    }
+  };
+
+  const handleDuplicate = async (quote: WebQuote, targetProjectId: string) => {
+    setBusyId(quote.id || '');
+    try {
+      const copy = await onDuplicate(quote, targetProjectId);
+      toast.success('已複製報價單');
+      setDuplicateSource(null);
+      onOpen(copy);
+    } finally {
+      setBusyId('');
     }
   };
 
@@ -93,6 +113,12 @@ export function WebQuoteList({
       ) : (
         <div className="rounded-xl border border-[rgba(13,26,45,0.08)] bg-white divide-y divide-slate-100 overflow-hidden">
           {filtered.map((quote) => (
+            (() => {
+              const linked = isQuoteProjectLinked(quote.project_id);
+              const project = linked
+                ? projects.find((item) => item.id === quote.project_id)
+                : undefined;
+              return (
             <div key={quote.id} className="flex items-center gap-4 px-5 py-4 hover:bg-slate-50">
               <button
                 type="button"
@@ -100,8 +126,17 @@ export function WebQuoteList({
                 className="flex-1 min-w-0 grid grid-cols-2 md:grid-cols-[120px_1fr_160px_130px_110px] gap-3 items-center text-sm text-left"
               >
                 <span className="font-mono text-slate-500">{quote.no} · v{quote.version || 1}</span>
-                <span className="font-semibold text-[#0d1a2d] truncate">
-                  {quote.client || '（未填客戶）'}
+                <span className="min-w-0">
+                  <span className="font-semibold text-[#0d1a2d] truncate block">
+                    {quote.client || '（未填客戶）'}
+                  </span>
+                  {linked ? (
+                    <span className="text-[11px] text-teal-700 truncate block">
+                      項目：{project?.displayName || '已關聯項目'}
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-medium text-rose-600">未關聯項目</span>
+                  )}
                 </span>
                 <span className="text-muted-foreground truncate">
                   {PROJECT_TYPES[quote.type]?.label || quote.type}
@@ -114,6 +149,19 @@ export function WebQuoteList({
                   ) : null}
                   {quote.quote_date || quote.form.date}
                 </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDuplicateSource(quote)}
+                disabled={busyId === quote.id}
+                className="p-1 text-slate-400 hover:text-[#0d1a2d] disabled:opacity-50"
+                title="複製"
+              >
+                {busyId === quote.id ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Copy className="w-4 h-4" />
+                )}
               </button>
               {quote.id && (
                 <AppLink
@@ -138,6 +186,8 @@ export function WebQuoteList({
               </button>
               )}
             </div>
+              );
+            })()
           ))}
         </div>
       )}
@@ -148,6 +198,19 @@ export function WebQuoteList({
         description={`刪除 ${deleting?.no || ''}（${deleting?.client || '未填客戶'}）後無法復原。`}
         onConfirm={() => void handleDelete()}
         onClose={() => setDeleting(null)}
+      />
+
+      <QuoteProjectPickerDialog
+        open={!!duplicateSource}
+        kind="web"
+        mode="duplicate"
+        defaultProjectId={duplicateSource?.project_id ?? null}
+        onConfirm={async (projectId) => {
+          const source = duplicateSource;
+          if (!source) return;
+          await handleDuplicate(source, projectId);
+        }}
+        onClose={() => setDuplicateSource(null)}
       />
     </div>
   );

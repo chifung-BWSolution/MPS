@@ -3,10 +3,13 @@ import { Copy, FileSignature, Loader2, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLink } from '@/components/AppLink';
 import { Input } from '@/components/ui/input';
+import { useQuotationClientProjects } from '@/hooks/useQuotationClientProjects';
 import { calcTotals, fmtC } from '@/lib/eventQuote';
 import { isPayloadLocked, normalizeQuoteStatus } from '@/lib/quoteEsign';
 import { fetchUnreadCounts } from '@/lib/quoteEsignApi';
+import { isQuoteProjectLinked } from '@/lib/quoteProjectGuard';
 import type { EventQuote } from '@/types/eventQuote';
+import { QuoteProjectPickerDialog } from '@/components/quotation/QuoteProjectPickerDialog';
 import { QuoteStatusBadge } from '../quote-shared/QuoteStatusBadge';
 import { QuoteConfirmDialog } from '../quote-shared/QuoteConfirmDialog';
 import { QuoteMissingSchema } from '../quote-shared/QuoteMissingSchema';
@@ -17,7 +20,7 @@ interface Props {
   missingSchema: boolean;
   error: string | null;
   onOpen: (quote: EventQuote) => void;
-  onDuplicate: (quote: EventQuote) => Promise<EventQuote>;
+  onDuplicate: (quote: EventQuote, targetProjectId: string) => Promise<EventQuote>;
   onDelete: (id: string) => Promise<void>;
 }
 
@@ -34,7 +37,9 @@ export function EventQuoteList({
   const [showHistory, setShowHistory] = useState(false);
   const [unread, setUnread] = useState<Record<string, number>>({});
   const [deleting, setDeleting] = useState<EventQuote | null>(null);
+  const [duplicateSource, setDuplicateSource] = useState<EventQuote | null>(null);
   const [busyId, setBusyId] = useState('');
+  const { records: projects } = useQuotationClientProjects();
 
   useEffect(() => {
     void fetchUnreadCounts('event').then(setUnread);
@@ -55,16 +60,16 @@ export function EventQuoteList({
     );
   }, [visible, search]);
 
-  const handleDuplicate = async (quote: EventQuote) => {
+  const handleDuplicate = async (quote: EventQuote, targetProjectId: string) => {
     setBusyId(quote.id || '');
     try {
-      const copy = await onDuplicate(quote);
+      const copy = await onDuplicate(quote, targetProjectId);
       toast.success('已複製報價單');
+      setDuplicateSource(null);
       onOpen(copy);
-    } catch (duplicateError) {
-      toast.error(duplicateError instanceof Error ? duplicateError.message : '複製失敗');
+    } finally {
+      setBusyId('');
     }
-    setBusyId('');
   };
 
   const handleDelete = async () => {
@@ -110,6 +115,12 @@ export function EventQuoteList({
       ) : (
         <div className="rounded-xl border border-[rgba(13,26,45,0.08)] bg-white divide-y divide-slate-100 overflow-hidden">
           {filtered.map((quote) => (
+            (() => {
+              const linked = isQuoteProjectLinked(quote.project_id);
+              const project = linked
+                ? projects.find((item) => item.id === quote.project_id)
+                : undefined;
+              return (
             <div
               key={quote.id}
               className="flex items-center gap-4 px-5 py-4 hover:bg-slate-50 transition-colors group"
@@ -127,6 +138,13 @@ export function EventQuoteList({
                   <span>v{quote.version || 1}</span>
                   <span>{quote.quote_no || '—'}</span>
                   <span>{quote.customer_name || '—'} · {quote.quote_date}</span>
+                  {linked ? (
+                    <span className="text-teal-700">項目：{project?.displayName || '已關聯項目'}</span>
+                  ) : (
+                    <span className="rounded-full bg-rose-50 px-1.5 py-0.5 font-medium text-rose-700">
+                      未關聯項目
+                    </span>
+                  )}
                   {quote.id && unread[quote.id] ? (
                     <span className="rounded-full bg-rose-600 px-1.5 text-[10px] text-white">{unread[quote.id]}</span>
                   ) : null}
@@ -137,7 +155,7 @@ export function EventQuoteList({
               </span>
               <button
                 type="button"
-                onClick={() => void handleDuplicate(quote)}
+                onClick={() => setDuplicateSource(quote)}
                 disabled={busyId === quote.id}
                 className="p-2 text-slate-400 hover:text-[#0d1a2d] disabled:opacity-50"
                 title="複製"
@@ -171,6 +189,8 @@ export function EventQuoteList({
               </button>
               )}
             </div>
+              );
+            })()
           ))}
         </div>
       )}
@@ -181,6 +201,19 @@ export function EventQuoteList({
         description={`刪除「${deleting?.title || '未命名報價'}」後無法復原。`}
         onConfirm={() => void handleDelete()}
         onClose={() => setDeleting(null)}
+      />
+
+      <QuoteProjectPickerDialog
+        open={!!duplicateSource}
+        kind="event"
+        mode="duplicate"
+        defaultProjectId={duplicateSource?.project_id ?? null}
+        onConfirm={async (projectId) => {
+          const source = duplicateSource;
+          if (!source) return;
+          await handleDuplicate(source, projectId);
+        }}
+        onClose={() => setDuplicateSource(null)}
       />
     </div>
   );
