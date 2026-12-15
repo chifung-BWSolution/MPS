@@ -1839,15 +1839,6 @@ export function PitchingDetail({
           >
             <FileSignature size={14} /> 報價簽署
           </AppLink>
-          <AppLink
-            module="tools-center"
-            subModule={newQuoteKind === 'event' ? 'quote-event' : 'quote-web'}
-            query={`pitching=${encodeURIComponent(record.id)}`}
-            title="以此 Pitching 建立報價單草稿，客戶、PM 與提案描述會自動帶入"
-            className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-teal-700 no-underline hover:bg-teal-50 transition-colors"
-          >
-            <FileText size={14} /> 開報價單
-          </AppLink>
           {/* Status change stays on the detail page for development; will become admin-only later. */}
           <PitchingStatusSelect
             value={draft.status}
