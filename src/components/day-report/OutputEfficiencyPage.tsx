@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
 import { PageHero } from '@/components/layout/modern/PageHero';
 import { supabase } from '@/lib/supabase';
+import { isAbortError } from '@/lib/queryCache';
 import { DayReportFilterBar } from '@/components/day-report/DayReportFilterBar';
 import { useStaffDirectoryFilter } from '@/components/day-report/StaffDirectoryFilterSelects';
 import { STAFF_FILTER_ALL } from '@/components/day-report/staffDirectoryFilter';
@@ -167,6 +168,7 @@ export function OutputEfficiencyPage() {
   const [staffById, setStaffById] = useState<Record<string, StaffRow>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const requestRef = useRef(0);
 
   const dateRange = useMemo(
     () => getDateRange(periodType, anchorDate),
@@ -174,17 +176,28 @@ export function OutputEfficiencyPage() {
   );
 
   const fetchData = useCallback(async () => {
-    try {
-      const { data: reportData, error: reportError } = await supabase
-        .from('day_reports')
-        .select('id')
-        .gte('report_date', dateRange.start)
-        .lte('report_date', dateRange.end);
-      if (reportError) throw reportError;
+    const requestId = ++requestRef.current;
+    const stillCurrent = () => requestId === requestRef.current;
+    const pageSize = 1000;
+    const chunkSize = 200;
+
+    const load = async () => {
+      const reportIds: string[] = [];
+      for (let from = 0; ; from += pageSize) {
+        const { data, error } = await supabase
+          .from('day_reports')
+          .select('id')
+          .gte('report_date', dateRange.start)
+          .lte('report_date', dateRange.end)
+          .order('id', { ascending: true })
+          .range(from, from + pageSize - 1);
+        if (error) throw error;
+        const rows = data || [];
+        reportIds.push(...rows.map((row) => row.id).filter(Boolean));
+        if (rows.length < pageSize) break;
+      }
 
       let entryData: EntryRow[] = [];
-      const reportIds = (reportData || []).map((row) => row.id).filter(Boolean);
-      const chunkSize = 200;
       for (let i = 0; i < reportIds.length; i += chunkSize) {
         const chunk = reportIds.slice(i, i + chunkSize);
         const { data, error } = await supabase
@@ -209,19 +222,39 @@ export function OutputEfficiencyPage() {
         });
       }
 
-      setEntries(entryData);
-      setStaffById(staffMap);
+      return { entryData, staffMap };
+    };
+
+    try {
+      let result: Awaited<ReturnType<typeof load>>;
+      try {
+        result = await load();
+      } catch (err) {
+        // Opening this page aborts the first GET. Retry once on the generation
+        // that is current after that navigation, instead of showing an empty month.
+        if (!isAbortError(err) || !stillCurrent()) throw err;
+        result = await load();
+      }
+      if (!stillCurrent()) return;
+      setEntries(result.entryData);
+      setStaffById(result.staffMap);
     } catch (err) {
+      if (!stillCurrent() || isAbortError(err)) return;
       console.error('[OutputEfficiency] Failed to fetch data:', err);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (stillCurrent()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [dateRange.end, dateRange.start]);
 
   useEffect(() => {
     setLoading(true);
     void fetchData();
+    return () => {
+      requestRef.current += 1;
+    };
   }, [fetchData]);
 
   const rows = useMemo((): PersonRow[] => {

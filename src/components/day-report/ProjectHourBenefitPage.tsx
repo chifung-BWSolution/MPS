@@ -25,9 +25,15 @@ import {
 import { INCOMES_TABLE } from '@/lib/quotationIncomes';
 import { EXPENSE_RELATED_TYPE_PROJECT, EXPENSES_TABLE } from '@/lib/quotationExpenses';
 import { pitchingStatusConfig, type PitchingStatus } from '@/data/pitchingData';
+import { buildSameOriginHref } from '@/lib/appNavigation';
+import { buildWebsiteDetailHref } from '@/lib/websiteNavigation';
+import { quotationProjectSubModule } from '@/lib/quotationProjectNavigation';
+import { buildDashboardProjectHref } from '@/lib/dashboardProjectNavigation';
+import { fccAsanaTaskUrl } from '@/lib/fccAsanaDigest';
 
 const WEEKDAY_LABELS = ['日', '一', '二', '三', '四', '五', '六'];
 const CHUNK = 200;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type PeriodType = 'day' | 'week' | 'month';
 
@@ -64,6 +70,8 @@ type QuotationRow = {
   status: string | null;
   assigned_pm_name: string | null;
   main_pm_id: string | null;
+  project_types: string | null;
+  type_section: string | null;
   estimated_income: number | string | null;
   estimated_expenses: unknown;
   main_pm: { display_name: string | null } | { display_name: string | null }[] | null;
@@ -89,6 +97,7 @@ type ProjectRow = {
   hours: number;
   labourCost: number;
   projectReturn: number | null;
+  detailHref: string | null;
 };
 
 const KIND_BADGE_CLASS: Record<ReportProjectKind, string> = {
@@ -194,6 +203,22 @@ function estimatedExpenseItems(raw: unknown): Array<{ id?: string; amount: numbe
   });
 }
 
+function projectDetailHref(hub: HubRow | undefined, quotation: QuotationRow | undefined, projectId: string): string | null {
+  const relatedId = hub?.related_id?.trim() || '';
+  if (hub?.related_type === 'quotation_client' && relatedId) {
+    const page = quotationProjectSubModule(quotation?.status || undefined);
+    const section = quotation?.type_section === 'system-dev' ? 'system-dev' : 'quotation';
+    return buildSameOriginHref(`${section}/${page}?id=${encodeURIComponent(relatedId)}`);
+  }
+  if (hub?.related_type === 'webandsystem' && relatedId) {
+    const page = hub.meta?.profile_type === 'system' ? 'system-list' : 'list';
+    return buildWebsiteDetailHref(relatedId, page);
+  }
+  if (!hub && /^\d{6,}$/.test(projectId)) return fccAsanaTaskUrl(projectId);
+  if (hub?.id) return buildDashboardProjectHref(hub.id);
+  return null;
+}
+
 function embedName(value: QuotationRow['main_pm']): string {
   if (!value) return '';
   const row = Array.isArray(value) ? value[0] : value;
@@ -213,10 +238,11 @@ function isProjectManager(staff: StaffRow | undefined): boolean {
 }
 
 function statusLabel(kind: ReportProjectKind, quotationStatus: string, hubStatus: string): string {
-  if (kind === 'quotation_client' && quotationStatus in pitchingStatusConfig) {
-    return pitchingStatusConfig[quotationStatus as PitchingStatus].label;
+  const clientStatus = (quotationStatus || (kind === 'quotation_client' ? hubStatus : '')).trim();
+  if (kind === 'quotation_client' && clientStatus in pitchingStatusConfig) {
+    return pitchingStatusConfig[clientStatus as PitchingStatus].label;
   }
-  const raw = (kind === 'quotation_client' ? quotationStatus : hubStatus).trim();
+  const raw = (kind === 'quotation_client' ? clientStatus : hubStatus).trim();
   if (!raw) return '—';
   return OTHER_STATUS_LABELS[raw] || raw;
 }
@@ -230,6 +256,10 @@ function KindIcon({ kind }: { kind: ReportProjectKind }) {
   if (kind === 'asana_task') return <ListTodo {...props} />;
   if (kind === 'manual') return <Pencil {...props} />;
   return <AlertTriangle {...props} />;
+}
+
+function uuidIds(ids: string[]): string[] {
+  return ids.filter((id) => UUID_RE.test(id.trim()));
 }
 
 async function selectInChunks<T>(ids: string[], load: (chunk: string[]) => Promise<T[]>): Promise<T[]> {
@@ -281,8 +311,8 @@ export function ProjectHourBenefitPage() {
         return (data || []) as EntryRow[];
       });
 
-      const projectIds = entryData.map((row) => row.related_id || '');
-      const staffIds = entryData.map((row) => row.staff_id);
+      const projectIds = uuidIds(entryData.map((row) => row.related_id || ''));
+      const staffIds = uuidIds(entryData.map((row) => row.staff_id));
       const [hubRows, staffRows] = await Promise.all([
         selectInChunks<HubRow>(projectIds, async (chunk) => {
           const { data, error } = await supabase
@@ -307,72 +337,95 @@ export function ProjectHourBenefitPage() {
       const staffMap: Record<string, StaffRow> = {};
       staffRows.forEach((row) => { if (row.id) staffMap[row.id] = row; });
 
-      const quotationIds = hubRows
-        .filter((row) => row.related_type === 'quotation_client')
-        .map((row) => row.related_id || '');
-      const quotationRows = await selectInChunks<QuotationRow>(quotationIds, async (chunk) => {
-        const { data, error } = await supabase
-          .from('quotation_client_project')
-          .select('id, pitching_code, display_name, client_name, signed_date, status, assigned_pm_name, main_pm_id, estimated_income, estimated_expenses, main_pm:staffs!main_pm_id(display_name)')
-          .in('id', chunk);
-        if (error) throw error;
-        return (data || []) as QuotationRow[];
-      });
       const quotationMap: Record<string, QuotationRow> = {};
-      quotationRows.forEach((row) => { if (row.id) quotationMap[row.id] = row; });
-
-      const quotationHubIds = hubRows
-        .filter((row) => row.related_type === 'quotation_client')
-        .map((row) => row.id);
-      const [incomeRows, expenseRows] = await Promise.all([
-        selectInChunks<{ quotation_client_project_id: string | null; billed_amount: number | string | null }>(quotationIds, async (chunk) => {
-          const { data, error } = await supabase
-            .from(INCOMES_TABLE)
-            .select('quotation_client_project_id, billed_amount')
-            .in('quotation_client_project_id', chunk);
-          if (error) throw error;
-          return data || [];
-        }),
-        selectInChunks<{ related_id: string | null; billed_amount: number | string | null }>(quotationHubIds, async (chunk) => {
-          const { data, error } = await supabase
-            .from(EXPENSES_TABLE)
-            .select('related_id, billed_amount')
-            .eq('related_type', EXPENSE_RELATED_TYPE_PROJECT)
-            .in('related_id', chunk);
-          if (error) throw error;
-          return data || [];
-        }),
-      ]);
-
-      const expenseByHub = new Map<string, number>();
-      expenseRows.forEach((row) => {
-        const id = row.related_id?.trim();
-        if (!id) return;
-        expenseByHub.set(id, (expenseByHub.get(id) || 0) + (Number(row.billed_amount) || 0));
-      });
-      const incomeByQuotation = new Map<string, number>();
-      incomeRows.forEach((row) => {
-        const id = row.quotation_client_project_id?.trim();
-        if (!id) return;
-        incomeByQuotation.set(id, (incomeByQuotation.get(id) || 0) + (Number(row.billed_amount) || 0));
-      });
-
       const money: Record<string, MoneyRow> = {};
-      quotationRows.forEach((row) => {
-        const hubId = hubRows.find((hub) => hub.related_type === 'quotation_client' && hub.related_id === row.id)?.id || '';
-        const estimatedIncomeRaw = row.estimated_income == null || row.estimated_income === ''
-          ? null
-          : Number(row.estimated_income);
-        const estimated = estimatedMoneyFor({
-          estimatedIncome: estimatedIncomeRaw != null && Number.isFinite(estimatedIncomeRaw) ? estimatedIncomeRaw : null,
-          estimatedExpenses: estimatedExpenseItems(row.estimated_expenses),
+      try {
+        const quotationIds = hubRows
+          .filter((row) => row.related_type === 'quotation_client')
+          .map((row) => row.related_id || '');
+        const quotationRows = await selectInChunks<QuotationRow>(quotationIds, async (chunk) => {
+          const { data, error } = await supabase
+            .from('quotation_client_project')
+            .select('id, pitching_code, display_name, client_name, signed_date, status, project_types, assigned_pm_name, main_pm_id, estimated_income, estimated_expenses, main_pm:staffs!main_pm_id(display_name)')
+            .in('id', chunk);
+          if (error) throw error;
+          return (data || []) as QuotationRow[];
         });
-        money[row.id] = {
-          income: incomeByQuotation.get(row.id) || 0,
-          expense: hubId ? (expenseByHub.get(hubId) || 0) : 0,
-          estimatedGp: estimated.gp,
-        };
-      });
+        quotationRows.forEach((row) => {
+          if (row.id) quotationMap[row.id] = { ...row, type_section: null };
+        });
+        try {
+          const typeIds = uuidIds(quotationRows.map((row) => row.project_types || ''));
+          const typeRows = await selectInChunks<{ id: string; section: string | null }>(typeIds, async (chunk) => {
+            const { data, error } = await supabase
+              .from('quotation_project_types')
+              .select('id, section')
+              .in('id', chunk);
+            if (error) throw error;
+            return data || [];
+          });
+          const sectionByType = new Map(typeRows.map((row) => [row.id, row.section || '']));
+          Object.values(quotationMap).forEach((row) => {
+            row.type_section = sectionByType.get(row.project_types || '') || null;
+          });
+        } catch (typeError) {
+          console.error('[ProjectHourBenefit] Project type lookup failed:', typeError);
+        }
+
+        const quotationHubIds = uuidIds(hubRows
+          .filter((row) => row.related_type === 'quotation_client')
+          .map((row) => row.id));
+        const [incomeRows, expenseRows] = await Promise.all([
+          selectInChunks<{ quotation_client_project_id: string | null; billed_amount: number | string | null }>(quotationIds, async (chunk) => {
+            const { data, error } = await supabase
+              .from(INCOMES_TABLE)
+              .select('quotation_client_project_id, billed_amount')
+              .in('quotation_client_project_id', chunk);
+            if (error) throw error;
+            return data || [];
+          }),
+          selectInChunks<{ related_id: string | null; billed_amount: number | string | null }>(quotationHubIds, async (chunk) => {
+            const { data, error } = await supabase
+              .from(EXPENSES_TABLE)
+              .select('related_id, billed_amount')
+              .eq('related_type', EXPENSE_RELATED_TYPE_PROJECT)
+              .in('related_id', chunk);
+            if (error) throw error;
+            return data || [];
+          }),
+        ]);
+
+        const expenseByHub = new Map<string, number>();
+        expenseRows.forEach((row) => {
+          const id = row.related_id?.trim();
+          if (!id) return;
+          expenseByHub.set(id, (expenseByHub.get(id) || 0) + (Number(row.billed_amount) || 0));
+        });
+        const incomeByQuotation = new Map<string, number>();
+        incomeRows.forEach((row) => {
+          const id = row.quotation_client_project_id?.trim();
+          if (!id) return;
+          incomeByQuotation.set(id, (incomeByQuotation.get(id) || 0) + (Number(row.billed_amount) || 0));
+        });
+
+        quotationRows.forEach((row) => {
+          const hubId = hubRows.find((hub) => hub.related_type === 'quotation_client' && hub.related_id === row.id)?.id || '';
+          const estimatedIncomeRaw = row.estimated_income == null || row.estimated_income === ''
+            ? null
+            : Number(row.estimated_income);
+          const estimated = estimatedMoneyFor({
+            estimatedIncome: estimatedIncomeRaw != null && Number.isFinite(estimatedIncomeRaw) ? estimatedIncomeRaw : null,
+            estimatedExpenses: estimatedExpenseItems(row.estimated_expenses),
+          });
+          money[row.id] = {
+            income: incomeByQuotation.get(row.id) || 0,
+            expense: hubId ? (expenseByHub.get(hubId) || 0) : 0,
+            estimatedGp: estimated.gp,
+          };
+        });
+      } catch (moneyError) {
+        console.error('[ProjectHourBenefit] Project money lookup failed:', moneyError);
+      }
 
       setEntries(entryData);
       setHubs(hubMap);
@@ -476,6 +529,7 @@ export function ProjectHourBenefitPage() {
         hours,
         labourCost: cost,
         projectReturn,
+        detailHref: projectDetailHref(hub, quotation, projectId),
       });
     });
 
@@ -590,8 +644,22 @@ export function ProjectHourBenefitPage() {
                       </span>
                     </td>
                     <td className="px-3 py-3 min-w-[220px]">
-                      {row.code && <div className="text-[11px] text-muted-foreground">{row.code}</div>}
-                      <div className="font-semibold text-[#0d1a2d]">{row.name}</div>
+                      {row.detailHref ? (
+                        <a
+                          href={row.detailHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block hover:text-teal-700"
+                        >
+                          {row.code && <div className="text-[11px] text-muted-foreground">{row.code}</div>}
+                          <div className="font-semibold text-[#0d1a2d] hover:text-teal-700 hover:underline">{row.name}</div>
+                        </a>
+                      ) : (
+                        <>
+                          {row.code && <div className="text-[11px] text-muted-foreground">{row.code}</div>}
+                          <div className="font-semibold text-[#0d1a2d]">{row.name}</div>
+                        </>
+                      )}
                     </td>
                     <td className="px-3 py-3 whitespace-nowrap">{row.pmName}</td>
                     <td className="px-3 py-3 whitespace-nowrap">{row.designerName}</td>
