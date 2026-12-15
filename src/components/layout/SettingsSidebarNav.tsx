@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 import { SETTINGS_HOME_ID } from '@/lib/settingsCatalog';
 import {
   SETTINGS_TOTAL_WITH_HOME,
+  settingsDomainPageCount,
   visibleSettingsDomains,
 } from '@/lib/settingsDomains';
 
