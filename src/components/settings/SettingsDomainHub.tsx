@@ -82,7 +82,7 @@ function SettingsPageCard({ page, group }: { page: SettingsDomainPage; group: Se
       <h3>{page.label}</h3>
       <p>{page.description}</p>
       <div className="m-tool-foot">
-        <span className="min-w-0 truncate" title={page.statusSummary}>
+        <span className="mr-auto min-w-0 truncate" title={page.statusSummary}>
           {page.statusSummary}
         </span>
         <span className="m-btn m-btn-ghost m-btn-sm shrink-0">
@@ -160,7 +160,6 @@ function SettingsDomainBody({ domainId, canSeeAdmin }: { domainId: SettingsDomai
       <PageHero
         kicker={`系統設定 · ${domain.label}`}
         title={domain.label}
-        badge={`${groups.length} 個類型 · ${totalPages} 項設定`}
         description={domain.description}
         search={{
           value: query,

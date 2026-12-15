@@ -2,8 +2,12 @@
  * Pitching → 報價單的預填（開單入口）。
  *
  * Pitching 與 Project 共用 quotation_client_project 一張表，報價單寫的是
- * project_id。這裡只做三件事：讀 URL 的 `?pitching=<id>`、把該筆 Pitching
- * 的客戶／PM／名稱／描述整理成預填值、判斷該開活動報價還是開發報價。
+ * project_id。這裡負責 IO：讀 URL 的 `?pitching=<id>`、抓該筆 Pitching 與客戶檔案、
+ * 判斷該開活動報價還是開發報價。欄位映射規則在 `pitchingQuoteHandoff`。
+ *
+ * 客戶電話／電郵／公司名一律由 quotation_client_list 按 client_id 取得，
+ * 不讀 quotation_client_project.client_name —— 那個欄位存的是顯示名稱，
+ * 可能已把電話拼進去（電話混入客戶名的來源）。
  */
 import { supabase } from '@/lib/supabase';
 import { QUOTATION_CLIENT_PROJECT_TABLE } from '@/lib/resolveProjectHub';
@@ -12,25 +16,21 @@ import {
   resolveProjectTypeCode,
   type QuotationProjectType,
 } from '@/lib/quotationProjectTypes';
-import type { EventQuote } from '@/types/eventQuote';
-import type { WebQuoteForm } from '@/types/webQuote';
+import {
+  buildPitchingQuotePrefill,
+  type PitchingQuotePrefill,
+} from '@/lib/pitchingQuoteHandoff';
+
+export type { PitchingQuotePrefill } from '@/lib/pitchingQuoteHandoff';
+export {
+  prefillEventQuote,
+  prefillWebQuoteForm,
+  toEventQuoteItems,
+} from '@/lib/pitchingQuoteHandoff';
 
 export const PITCHING_PREFILL_PARAM = 'pitching';
 
 export type QuoteToolKind = 'event' | 'web';
-
-export type PitchingQuotePrefill = {
-  /** quotation_client_project.id，會寫進報價單的 project_id。 */
-  pitchingId: string;
-  /** 提案／追蹤編號，例如 BWL-B26-004。 */
-  pitchingCode: string;
-  customerName: string;
-  pmName: string;
-  title: string;
-  description: string;
-  /** quotation_project_types 的 id（新資料）或歷史 slug（舊資料）。 */
-  projectTypeRef: string;
-};
 
 function hashQuery(hash: string): URLSearchParams {
   const raw = (hash || '').replace(/^#/, '');
@@ -76,6 +76,16 @@ function projectTypeRefOf(raw: unknown): string {
   return typeof raw === 'string' ? raw.trim() : '';
 }
 
+type ClientEmbed = {
+  company_name_zh: string | null;
+  company_name_en: string | null;
+  contact_person: string | null;
+  phone: string | null;
+  email: string | null;
+} | null;
+
+type StaffEmbed = { display_name: string | null } | null;
+
 type PitchingRow = {
   id: string;
   pitching_code: string | null;
@@ -84,6 +94,13 @@ type PitchingRow = {
   description: string | null;
   project_types: unknown;
   assigned_pm_name: string | null;
+  handover_date: string | null;
+  event_time: string | null;
+  event_venue: string | null;
+  estimated_pax: number | null;
+  quote_items: unknown;
+  quotation_client_list?: ClientEmbed;
+  main_pm?: StaffEmbed;
 };
 
 /** 讀一筆 Pitching 的預填值；找不到或已刪除都回 null。 */
@@ -94,60 +111,35 @@ export async function fetchPitchingQuotePrefill(
   if (!id) return null;
   const { data, error } = await supabase
     .from(QUOTATION_CLIENT_PROJECT_TABLE)
-    .select('id,pitching_code,client_name,display_name,description,project_types,assigned_pm_name')
+    .select(
+      'id,pitching_code,client_name,display_name,description,project_types,assigned_pm_name,' +
+        'handover_date,event_time,event_venue,estimated_pax,quote_items,' +
+        'quotation_client_list ( company_name_zh, company_name_en, contact_person, phone, email ),' +
+        'main_pm:staffs!main_pm_id ( display_name )',
+    )
     .eq('id', id)
     .maybeSingle();
   if (error || !data) return null;
   const row = data as unknown as PitchingRow;
-  const customerName = (row.client_name || '').trim();
-  const displayName = (row.display_name || '').trim();
-  return {
-    pitchingId: row.id,
-    pitchingCode: (row.pitching_code || '').trim(),
-    customerName: customerName || displayName,
-    pmName: (row.assigned_pm_name || '').trim(),
-    title: displayName || customerName,
-    description: (row.description || '').trim(),
+
+  return buildPitchingQuotePrefill({
+    ...row,
+    client: row.quotation_client_list ?? null,
+    mainPmName: row.main_pm?.display_name ?? null,
     projectTypeRef: projectTypeRefOf(row.project_types),
-  };
+  });
 }
 
-/** 活動報價草稿套預填：不覆蓋使用者已填的值，project_id 一定寫。 */
-export function prefillEventQuote(base: EventQuote, prefill: PitchingQuotePrefill): EventQuote {
-  return {
-    ...base,
-    customer_name: base.customer_name?.trim() ? base.customer_name : prefill.customerName,
-    pm: base.pm?.trim() ? base.pm : prefill.pmName,
-    title: base.title?.trim() ? base.title : prefill.title,
-    overview: base.overview?.trim() ? base.overview : prefill.description,
-    project_id: prefill.pitchingId,
-  };
-}
-
-/** 開發報價表單套預填，規則同上。 */
-export function prefillWebQuoteForm(
-  base: WebQuoteForm,
-  prefill: PitchingQuotePrefill,
-): WebQuoteForm {
-  return {
-    ...base,
-    client: base.client?.trim() ? base.client : prefill.customerName,
-    pm: base.pm?.trim() ? base.pm : prefill.pmName,
-    title: base.title?.trim() ? base.title : prefill.title,
-    brief: base.brief?.trim() ? base.brief : prefill.description,
-  };
-}
-
-/** 開單後把 `?pitching=` 從網址拿掉，避免重新整理又開一張新草稿。 */
-export function clearPitchingPrefillParam(): void {
+/** 把指定的 hash query 參數從網址拿掉（不新增 history）。 */
+export function clearQuoteToolParam(name: string): void {
   if (typeof window === 'undefined') return;
   const hash = window.location.hash.replace(/^#/, '');
   const index = hash.indexOf('?');
   if (index === -1) return;
   const path = hash.slice(0, index);
   const params = new URLSearchParams(hash.slice(index + 1));
-  if (!params.has(PITCHING_PREFILL_PARAM)) return;
-  params.delete(PITCHING_PREFILL_PARAM);
+  if (!params.has(name)) return;
+  params.delete(name);
   const next = params.toString() ? `${path}?${params.toString()}` : path;
   try {
     window.history.replaceState(
@@ -158,4 +150,9 @@ export function clearPitchingPrefillParam(): void {
   } catch {
     window.location.hash = `#${next}`;
   }
+}
+
+/** 開單後把 `?pitching=` 從網址拿掉，避免重新整理又開一張新草稿。 */
+export function clearPitchingPrefillParam(): void {
+  clearQuoteToolParam(PITCHING_PREFILL_PARAM);
 }

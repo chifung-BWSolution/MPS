@@ -13,6 +13,7 @@ import {
   normalizeEventQuote,
 } from '@/lib/eventQuote';
 import { isMissingQuoteColumn, legacyEventWrite } from '@/lib/quoteEsignApi';
+import { requireQuoteProjectId } from '@/lib/quoteProjectGuard';
 import { quoteToolErrorMessage } from '@/lib/quoteToolErrors';
 import type { EventQuote, EventQuoteRow } from '@/types/eventQuote';
 
@@ -70,7 +71,8 @@ export function useEventQuotes() {
 
   const createQuote = useCallback(
     async (input: EventQuote): Promise<EventQuote> => {
-      const row = eventQuoteToRow(input);
+      const projectId = requireQuoteProjectId(input.project_id);
+      const row = { ...eventQuoteToRow(input), project_id: projectId };
       let inserted = await supabase.from('event_quotes').insert(row).select(FULL_COLUMNS).single();
       if (inserted.error && isMissingQuoteColumn(inserted.error)) {
         inserted = await supabase.from('event_quotes').insert(legacyEventWrite(row)).select(COLUMNS).single() as typeof inserted;
@@ -87,7 +89,8 @@ export function useEventQuotes() {
   const updateQuote = useCallback(
     async (input: EventQuote): Promise<EventQuote> => {
       if (!input.id) throw new Error('缺少報價單 ID，無法更新');
-      const row = eventQuoteToRow(input);
+      const projectId = requireQuoteProjectId(input.project_id);
+      const row = { ...eventQuoteToRow(input), project_id: projectId };
       let updated = await supabase.from('event_quotes').update(row).eq('id', input.id).select(FULL_COLUMNS).single();
       if (updated.error && isMissingQuoteColumn(updated.error)) {
         updated = await supabase
@@ -119,7 +122,8 @@ export function useEventQuotes() {
   );
 
   const duplicateQuote = useCallback(
-    async (source: EventQuote): Promise<EventQuote> => {
+    async (source: EventQuote, targetProjectId: string): Promise<EventQuote> => {
+      const projectId = requireQuoteProjectId(targetProjectId);
       const copy = normalizeEventQuote({
         ...source,
         id: undefined,
@@ -132,7 +136,7 @@ export function useEventQuotes() {
         ...copy,
         version: 1,
         supersedes_id: null,
-        project_id: null,
+        project_id: projectId,
         invoice_no: null,
         receipt_no: null,
         declined_reason: null,

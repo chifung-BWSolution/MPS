@@ -1,9 +1,12 @@
 /**
- * Pitching 名下的關聯報價摘要。
+ * Pitching 名下的關聯報價。
  *
  * 關聯鍵是報價表的 project_id → quotation_client_project.id（Pitching 與 Project
- * 共用同一張表）。報價分 event_quotes / web_quotes 兩表，這裡一次抓齊再按
- * project_id 聚合成列表要用的張數、最新狀態與有效金額。
+ * 共用同一張表）。報價分 event_quotes / web_quotes 兩表，這裡一次抓齊，按
+ * project_id 聚合成列表要用的張數、最新狀態、有效金額，以及每張報價的明細。
+ *
+ * 主要報價（Primary Quote）由 Pitching 的 primary_quote_kind / primary_quote_id
+ * 指定；未指定或指向已刪除的報價時，回落最新更新的一筆。
  */
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -20,6 +23,26 @@ import { isAbortError } from '@/lib/queryCache';
 
 const IN_CHUNK = 200;
 
+import { pickPrimaryQuote, type PrimaryQuoteRef } from '@/lib/pitchingQuotePrimary';
+
+export type { PrimaryQuoteRef } from '@/lib/pitchingQuotePrimary';
+export { pickPrimaryQuote } from '@/lib/pitchingQuotePrimary';
+
+/** 單張報價的明細，供 Pitching 的報價清單與主要報價切換使用。 */
+export type PitchingQuoteDetail = {
+  id: string;
+  kind: QuoteKind;
+  status: QuoteStatus;
+  quoteNo: string;
+  title: string;
+  /** 一次性金額，已換算成 HKD。 */
+  amount: number;
+  updatedAt: string;
+  isPrimary: boolean;
+  /** 已簽署／雙方完成。 */
+  signed: boolean;
+};
+
 export type PitchingQuoteSummary = {
   /** 名下報價總數（含已作廢與已取代）。 */
   count: number;
@@ -32,6 +55,10 @@ export type PitchingQuoteSummary = {
   latestQuoteId: string | null;
   latestQuoteNo: string;
   latestUpdatedAt: string | null;
+  /** 每張報價，按更新時間新到舊。 */
+  quotes: PitchingQuoteDetail[];
+  /** 主要報價；沒有任何報價時為 null。 */
+  primary: PitchingQuoteDetail | null;
 };
 
 export const EMPTY_PITCHING_QUOTE_SUMMARY: PitchingQuoteSummary = {
@@ -43,6 +70,8 @@ export const EMPTY_PITCHING_QUOTE_SUMMARY: PitchingQuoteSummary = {
   latestQuoteId: null,
   latestQuoteNo: '',
   latestUpdatedAt: null,
+  quotes: [],
+  primary: null,
 };
 
 type QuoteRow = {
@@ -53,71 +82,102 @@ type QuoteRow = {
   updated_at?: string | null;
   quote_no?: string | null;
   no?: string | null;
+  title?: string | null;
   total?: number | string | null;
   monthly?: number | string | null;
   currency?: string | null;
   quote_date?: string | null;
+  project_id?: string | null;
 };
+
+function titleOf(kind: QuoteKind, row: QuoteRow): string {
+  if (kind === 'event') return (row.title || '').trim();
+  const payload = (row.payload || {}) as { form?: { title?: unknown } };
+  const formTitle = typeof payload.form?.title === 'string' ? payload.form.title.trim() : '';
+  return formTitle || (row.no || '').trim();
+}
+
+/** 把一張報價折成明細；金額與 `usePitchingQuoteSummary` 的聚合口徑一致。 */
+function toDetail(kind: QuoteKind, row: QuoteRow): PitchingQuoteDetail {
+  const status = normalizeQuoteStatus(row.status);
+  const line = syncLineFromStoredQuote({
+    id: row.id,
+    kind,
+    status,
+    version: row.version,
+    currency: row.currency,
+    quote_no: row.quote_no,
+    no: row.no,
+    total: row.total,
+    monthly: row.monthly,
+    payload: row.payload,
+  });
+  return {
+    id: row.id,
+    kind,
+    status,
+    quoteNo: (row.quote_no || row.no || '').trim(),
+    title: titleOf(kind, row),
+    amount: roundMoney(toHkd(line.oneOff, quoteCurrencyToSystem(line.currency))),
+    updatedAt: row.updated_at || '',
+    isPrimary: false,
+    signed: countsTowardQuoteRevenue(status),
+  };
+}
 
 export function summarizeQuoteRows(
   events: Array<QuoteRow & { project_id?: string | null }>,
   webs: Array<QuoteRow & { project_id?: string | null }>,
+  primaryByProject: Record<string, PrimaryQuoteRef> = {},
 ): Record<string, PitchingQuoteSummary> {
-  const buckets = new Map<string, Array<{ kind: QuoteKind; row: QuoteRow }>>();
+  const buckets = new Map<string, PitchingQuoteDetail[]>();
   const push = (kind: QuoteKind, row: QuoteRow & { project_id?: string | null }) => {
     const projectId = (row.project_id || '').trim();
     if (!projectId) return;
     const list = buckets.get(projectId) ?? [];
-    list.push({ kind, row });
+    list.push(toDetail(kind, row));
     buckets.set(projectId, list);
   };
   events.forEach((row) => push('event', row));
   webs.forEach((row) => push('web', row));
 
   const result: Record<string, PitchingQuoteSummary> = {};
-  for (const [projectId, rows] of buckets) {
+  for (const [projectId, details] of buckets) {
+    const quotes = [...details].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const primary = pickPrimaryQuote(quotes, primaryByProject[projectId]);
+    if (primary) {
+      const index = quotes.findIndex((q) => q.id === primary.id && q.kind === primary.kind);
+      if (index !== -1) quotes[index] = { ...quotes[index], isPrimary: true };
+    }
+
     let activeCount = 0;
     let signedAmount = 0;
-    let latest: { kind: QuoteKind; row: QuoteRow } | null = null;
-    for (const entry of rows) {
-      const status = normalizeQuoteStatus(entry.row.status);
-      if (status !== 'voided' && status !== 'superseded') activeCount += 1;
-      if (countsTowardQuoteRevenue(status)) {
-        const line = syncLineFromStoredQuote({
-          id: entry.row.id,
-          kind: entry.kind,
-          status,
-          version: entry.row.version,
-          currency: entry.row.currency,
-          quote_no: entry.row.quote_no,
-          no: entry.row.no,
-          total: entry.row.total,
-          monthly: entry.row.monthly,
-          payload: entry.row.payload,
-        });
-        signedAmount = roundMoney(
-          signedAmount + toHkd(line.oneOff, quoteCurrencyToSystem(line.currency)),
-        );
-      }
-      const stamp = entry.row.updated_at || '';
-      if (!latest || stamp > (latest.row.updated_at || '')) latest = entry;
+    for (const quote of quotes) {
+      if (quote.status !== 'voided' && quote.status !== 'superseded') activeCount += 1;
+      if (quote.signed) signedAmount = roundMoney(signedAmount + quote.amount);
     }
-    const latestStatus = latest ? normalizeQuoteStatus(latest.row.status) : null;
+
+    const latest = quotes[0] ?? null;
     result[projectId] = {
-      count: rows.length,
+      count: quotes.length,
       activeCount,
       signedAmount,
-      latestStatus,
+      latestStatus: latest?.status ?? null,
       latestKind: latest?.kind ?? null,
-      latestQuoteId: latest?.row.id ?? null,
-      latestQuoteNo: (latest?.row.quote_no || latest?.row.no || '').trim(),
-      latestUpdatedAt: latest?.row.updated_at ?? null,
+      latestQuoteId: latest?.id ?? null,
+      latestQuoteNo: latest?.quoteNo ?? '',
+      latestUpdatedAt: latest?.updatedAt ?? null,
+      quotes,
+      primary: primary ? { ...primary, isPrimary: true } : null,
     };
   }
   return result;
 }
 
-async function fetchSummaries(projectIds: string[]): Promise<Record<string, PitchingQuoteSummary>> {
+async function fetchSummaries(
+  projectIds: string[],
+  primaryByProject: Record<string, PrimaryQuoteRef>,
+): Promise<Record<string, PitchingQuoteSummary>> {
   const ids = [...new Set(projectIds.map((id) => id.trim()).filter(Boolean))];
   if (!ids.length) return {};
   const events: Array<QuoteRow & { project_id?: string | null }> = [];
@@ -127,7 +187,7 @@ async function fetchSummaries(projectIds: string[]): Promise<Record<string, Pitc
     const [eventRes, webRes] = await Promise.all([
       supabase
         .from('event_quotes')
-        .select('id,project_id,status,version,quote_no,currency,payload,updated_at')
+        .select('id,project_id,status,version,quote_no,title,currency,payload,updated_at')
         .in('project_id', chunk),
       supabase
         .from('web_quotes')
@@ -139,12 +199,26 @@ async function fetchSummaries(projectIds: string[]): Promise<Record<string, Pitc
     events.push(...((eventRes.data || []) as Array<QuoteRow & { project_id?: string | null }>));
     webs.push(...((webRes.data || []) as Array<QuoteRow & { project_id?: string | null }>));
   }
-  return summarizeQuoteRows(events, webs);
+  return summarizeQuoteRows(events, webs, primaryByProject);
 }
 
-/** 一次載入多筆 Pitching 的報價摘要；變更列表資料時傳入新的 id 陣列即可重抓。 */
-export function usePitchingQuoteSummary(projectIds: string[] | undefined) {
+/**
+ * 一次載入多筆 Pitching 的報價摘要。
+ * `primaryByProject` 改變時（切換主要報價）會重算 isPrimary 與 primary。
+ */
+export function usePitchingQuoteSummary(
+  projectIds: string[] | undefined,
+  primaryByProject: Record<string, PrimaryQuoteRef> = {},
+) {
   const key = useMemo(() => (projectIds ?? []).join('|'), [projectIds]);
+  const primaryKey = useMemo(
+    () =>
+      Object.keys(primaryByProject)
+        .sort()
+        .map((id) => `${id}:${primaryByProject[id]?.kind ?? ''}:${primaryByProject[id]?.id ?? ''}`)
+        .join(';'),
+    [primaryByProject],
+  );
   const [summary, setSummary] = useState<Record<string, PitchingQuoteSummary>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -159,7 +233,7 @@ export function usePitchingQuoteSummary(projectIds: string[] | undefined) {
     }
     let cancelled = false;
     setLoading(true);
-    void fetchSummaries(ids)
+    void fetchSummaries(ids, primaryByProject)
       .then((next) => {
         if (cancelled) return;
         setSummary(next);
@@ -176,7 +250,9 @@ export function usePitchingQuoteSummary(projectIds: string[] | undefined) {
     return () => {
       cancelled = true;
     };
-  }, [key]);
+    // primaryByProject 由 primaryKey 表達，避免每次 render 的新物件觸發重抓。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, primaryKey]);
 
   return { summary, loading, error };
 }
@@ -188,6 +264,19 @@ export function quoteSummaryFor(
   const id = (projectId || '').trim();
   if (!id || !summary) return EMPTY_PITCHING_QUOTE_SUMMARY;
   return summary[id] ?? EMPTY_PITCHING_QUOTE_SUMMARY;
+}
+
+/** 從 Pitching 記錄組出 `primaryByProject`，給 usePitchingQuoteSummary 用。 */
+export function primaryQuotesFrom(
+  records: ReadonlyArray<{ id: string; primaryQuoteKind?: QuoteKind; primaryQuoteId?: string }>,
+): Record<string, PrimaryQuoteRef> {
+  const map: Record<string, PrimaryQuoteRef> = {};
+  for (const record of records) {
+    if (record.primaryQuoteKind && record.primaryQuoteId) {
+      map[record.id] = { kind: record.primaryQuoteKind, id: record.primaryQuoteId };
+    }
+  }
+  return map;
 }
 
 /** 報價簽署台深連結：#tools-center/quote-esign?open=<kind>:<id>。 */

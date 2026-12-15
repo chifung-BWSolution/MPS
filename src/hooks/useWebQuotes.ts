@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { isMissingQuoteColumn, legacyWebWrite } from '@/lib/quoteEsignApi';
+import { requireQuoteProjectId } from '@/lib/quoteProjectGuard';
 import { quoteToolErrorMessage } from '@/lib/quoteToolErrors';
 import {
   isUniqueViolation,
   normalizeWebQuote,
+  suggestWebQuoteNo,
   webQuoteFromRow,
   webQuoteToRow,
 } from '@/lib/webQuoteTemplates';
@@ -66,7 +68,8 @@ export function useWebQuotes() {
 
   const createQuote = useCallback(
     async (input: WebQuote): Promise<WebQuote> => {
-      const row = webQuoteToRow(input);
+      const projectId = requireQuoteProjectId(input.project_id);
+      const row = { ...webQuoteToRow(input), project_id: projectId };
       let inserted = await supabase.from('web_quotes').insert(row).select(FULL_COLUMNS).single();
       if (inserted.error && isMissingQuoteColumn(inserted.error)) {
         inserted = await supabase.from('web_quotes').insert(legacyWebWrite(row)).select(COLUMNS).single() as typeof inserted;
@@ -88,7 +91,8 @@ export function useWebQuotes() {
   const updateQuote = useCallback(
     async (input: WebQuote): Promise<WebQuote> => {
       if (!input.id) throw new Error('缺少報價單 ID，無法更新');
-      const row = webQuoteToRow(input);
+      const projectId = requireQuoteProjectId(input.project_id);
+      const row = { ...webQuoteToRow(input), project_id: projectId };
       let updated = await supabase.from('web_quotes').update(row).eq('id', input.id).select(FULL_COLUMNS).single();
       if (updated.error && isMissingQuoteColumn(updated.error)) {
         updated = await supabase.from('web_quotes').update(legacyWebWrite(row)).eq('id', input.id).select(COLUMNS).single() as typeof updated;
@@ -114,6 +118,40 @@ export function useWebQuotes() {
     [fail],
   );
 
+  const duplicateQuote = useCallback(
+    async (source: WebQuote, targetProjectId: string): Promise<WebQuote> => {
+      const projectId = requireQuoteProjectId(targetProjectId);
+      const nextNo = suggestWebQuoteNo(
+        quotes.map((quote) => quote.no),
+        source.form.date,
+      );
+      const form = {
+        ...source.form,
+        no: nextNo,
+        title: `${source.form.title || source.client || '未命名報價'}（副本）`,
+      };
+      const copy = normalizeWebQuote({
+        ...source,
+        id: undefined,
+        created_at: undefined,
+        updated_at: undefined,
+        status: 'draft',
+        version: 1,
+        supersedes_id: null,
+        no: nextNo,
+        client: form.client,
+        quote_date: source.quote_date,
+        form,
+        project_id: projectId,
+        invoice_no: null,
+        receipt_no: null,
+        declined_reason: null,
+      });
+      return createQuote(copy);
+    },
+    [createQuote, quotes],
+  );
+
   return {
     quotes,
     loading,
@@ -123,6 +161,7 @@ export function useWebQuotes() {
     createQuote,
     updateQuote,
     deleteQuote,
+    duplicateQuote,
   };
 }
 

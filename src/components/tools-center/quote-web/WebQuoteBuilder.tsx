@@ -32,7 +32,9 @@ import { WebCostAnalysis } from './WebCostAnalysis';
 import { fetchWebQuote } from '@/lib/quoteEsignApi';
 import { isPayloadLocked, normalizeQuoteStatus } from '@/lib/quoteEsign';
 import { prefillWebQuoteForm, type PitchingQuotePrefill } from '@/lib/quotePrefillFromPitching';
+import { requireQuoteProjectId } from '@/lib/quoteProjectGuard';
 import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
+import { QuoteProjectChip } from '@/components/quotation/QuoteProjectChip';
 
 interface Props {
   quote: WebQuote | null;
@@ -42,6 +44,8 @@ interface Props {
   prices: PriceItem[];
   images: QuoteGalleryImage[];
   categories: QuoteImageCategory[];
+  /** 嵌在側滑抽屜時隱藏 A4 預覽與匯出，只留表單。 */
+  compact?: boolean;
   onClose: () => void;
   onSave: (quote: WebQuote) => Promise<WebQuote>;
   onReplaced: (quote: WebQuote) => void;
@@ -54,6 +58,7 @@ export function WebQuoteBuilder({
   prices,
   images,
   categories,
+  compact = false,
   onClose,
   onSave,
   onReplaced,
@@ -103,7 +108,7 @@ export function WebQuoteBuilder({
     items: nextItems,
     status: meta.status,
     version: meta.version,
-    project_id: meta.project_id,
+    project_id: meta.project_id?.trim() || null,
     invoice_no: meta.invoice_no,
     receipt_no: meta.receipt_no,
     invoice_trigger: meta.invoice_trigger,
@@ -113,6 +118,8 @@ export function WebQuoteBuilder({
 
   const persist = async () => {
     if (!form.no.trim()) throw new Error('請填寫報價編號');
+    const projectId = requireQuoteProjectId(meta.project_id);
+    if (meta.project_id !== projectId) setMeta((prev) => ({ ...prev, project_id: projectId }));
     const write = async (nextForm: WebQuoteFormState) => {
       const saved = await onSave(buildPayload(nextForm, items));
       setFormState(saved.form);
@@ -246,6 +253,11 @@ export function WebQuoteBuilder({
         <span className="text-sm font-semibold text-[#0d1a2d] truncate max-w-[260px]">
           {form.no} · {form.client || '未填客戶'}
         </span>
+        <QuoteProjectChip
+          kind="web"
+          projectId={meta.project_id}
+          onProjectChange={(project_id) => setMeta((prev) => ({ ...prev, project_id }))}
+        />
         {quote?.id && (
           <AppLink
             module="tools-center"
@@ -258,21 +270,27 @@ export function WebQuoteBuilder({
           </AppLink>
         )}
         <div className="flex-1" />
-        <Button variant="outline" onClick={() => setShowA4(true)}>
-          <Eye className="w-4 h-4 mr-1" />預覽
-        </Button>
+        {!compact && (
+          <Button variant="outline" onClick={() => setShowA4(true)}>
+            <Eye className="w-4 h-4 mr-1" />預覽
+          </Button>
+        )}
         <Button variant="outline" onClick={() => void save()} disabled={!!busy || locked}>
           {busy === 'save' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4 mr-1" />}
           儲存
         </Button>
-        <QuoteDownloadButton
-          disabled={!!busy}
-          loading={busy === 'pdf'}
-          onDownload={(format) => void download(format)}
-        />
-        <Button onClick={printQuote} disabled={!!busy}>
-          <Printer className="w-4 h-4 mr-1" />打印
-        </Button>
+        {!compact && (
+          <>
+            <QuoteDownloadButton
+              disabled={!!busy}
+              loading={busy === 'pdf'}
+              onDownload={(format) => void download(format)}
+            />
+            <Button onClick={printQuote} disabled={!!busy}>
+              <Printer className="w-4 h-4 mr-1" />打印
+            </Button>
+          </>
+        )}
       </div>
 
       <QuoteLifecyclePanel
@@ -298,7 +316,7 @@ export function WebQuoteBuilder({
         prepare={persist}
       />
 
-      <div className="grid grid-cols-1 xl:grid-cols-[480px_1fr] gap-6 items-start">
+      <div className={compact ? 'grid grid-cols-1 gap-4 items-start' : 'grid grid-cols-1 xl:grid-cols-[480px_1fr] gap-6 items-start'}>
         <aside className={`w-full min-w-0 rounded-xl border border-[rgba(13,26,45,0.08)] bg-white overflow-hidden ${locked ? 'pointer-events-none opacity-80' : ''}`}>
           <QuoteSection title="1 · 客戶與報價資料">
             <WebQuoteForm form={form} set={setForm} />
@@ -350,18 +368,20 @@ export function WebQuoteBuilder({
           </QuoteSection>
         </aside>
 
-        <main className="min-w-0 w-full rounded-xl bg-[#ececea] p-6 overflow-auto">
-          <div className="quote-preview-clean shadow-xl h-fit w-fit mx-auto">
-            <WebQuotePreview
-              ref={previewRef}
-              form={{ ...form, doc_type: overlay.docType || form.doc_type, stamp: form.stamp || overlay.companyStamped === true }}
-              items={items}
-              appendixImages={appendixImages}
-              overlay={overlay}
-              categories={categories}
-            />
-          </div>
-        </main>
+        {!compact && (
+          <main className="min-w-0 w-full rounded-xl bg-[#ececea] p-6 overflow-auto">
+            <div className="quote-preview-clean shadow-xl h-fit w-fit mx-auto">
+              <WebQuotePreview
+                ref={previewRef}
+                form={{ ...form, doc_type: overlay.docType || form.doc_type, stamp: form.stamp || overlay.companyStamped === true }}
+                items={items}
+                appendixImages={appendixImages}
+                overlay={overlay}
+                categories={categories}
+              />
+            </div>
+          </main>
+        )}
       </div>
 
       {showA4 && (

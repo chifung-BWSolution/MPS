@@ -37,6 +37,122 @@ export interface PitchingExpenseItem {
   quote_ref?: string;
 }
 
+/** 提案項目明細的來源：PM 手動輸入，或由 AI 助手生成。 */
+export type PitchingQuoteItemSource = 'manual' | 'ai_assistant';
+
+/** 報價種類：活動報價（event_quotes）與開發報價（web_quotes）。 */
+export type PitchingQuoteKind = 'event' | 'web';
+
+/**
+ * 提案項目明細（quotation_client_project.quote_items）。
+ * 開報價單時折算成報價單 items：price = quantity × unit_price。
+ */
+export interface PitchingQuoteItem {
+  name: string;
+  description?: string;
+  /** 項目分類，開報價單時對應報價單 items[].category。 */
+  category?: string;
+  quantity: number;
+  unit?: string;
+  unit_price: number;
+  source: PitchingQuoteItemSource;
+}
+
+/**
+ * 提案項目明細守衛：接受 jsonb 陣列或 JSON 字串，任何形狀錯誤都回落到安全值。
+ * 缺 name 的項目直接丟棄；數量與單價非有限數字時當 0。
+ */
+export function parseQuoteItems(raw: unknown): PitchingQuoteItem[] {
+  if (raw == null) return [];
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      return [];
+    }
+  } else {
+    return [];
+  }
+
+  const items: PitchingQuoteItem[] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== 'object') continue;
+    const row = entry as Record<string, unknown>;
+    const name = typeof row.name === 'string' ? row.name.trim() : '';
+    if (!name) continue;
+    const quantity = Number(row.quantity);
+    const unitPrice = Number(row.unit_price);
+    const description = typeof row.description === 'string' ? row.description : undefined;
+    const unit = typeof row.unit === 'string' ? row.unit : undefined;
+    const category = typeof row.category === 'string' ? row.category : undefined;
+    items.push({
+      name,
+      ...(description?.trim() ? { description } : {}),
+      ...(category?.trim() ? { category } : {}),
+      quantity: Number.isFinite(quantity) && quantity > 0 ? quantity : 0,
+      ...(unit?.trim() ? { unit } : {}),
+      unit_price: Number.isFinite(unitPrice) && unitPrice > 0 ? unitPrice : 0,
+      source: row.source === 'ai_assistant' ? 'ai_assistant' : 'manual',
+    });
+  }
+  return items;
+}
+
+/** 單項小計，四捨五入到整數（報價單金額一律整數）。 */
+export function quoteItemSubtotal(item: Pick<PitchingQuoteItem, 'quantity' | 'unit_price'>): number {
+  return Math.round(item.quantity * item.unit_price);
+}
+
+/**
+ * 人工鎖定欄位守衛：接受 jsonb 陣列或 JSON 字串，只留非空字串並去重。
+ */
+export function parseUserEditedFields(raw: unknown): string[] {
+  if (raw == null) return [];
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      return [];
+    }
+  } else {
+    return [];
+  }
+  const seen = new Set<string>();
+  for (const entry of list) {
+    if (typeof entry !== 'string') continue;
+    const key = entry.trim();
+    if (key) seen.add(key);
+  }
+  return [...seen];
+}
+
+/** 把新欄位併入既有人工鎖定清單。 */
+export function withUserEditedFields(
+  existing: readonly string[] | null | undefined,
+  added: readonly string[],
+): string[] {
+  const next = new Set((existing ?? []).filter(Boolean));
+  for (const key of added) {
+    const trimmed = key.trim();
+    if (trimmed) next.add(trimmed);
+  }
+  return [...next];
+}
+
+/** 項目明細合計。 */
+export function quoteItemsTotal(items: readonly PitchingQuoteItem[]): number {
+  return items.reduce((sum, item) => sum + quoteItemSubtotal(item), 0);
+}
+
+
 export interface PitchingRecord {
   id: string;
   pitchingId: string;
@@ -64,6 +180,24 @@ export interface PitchingRecord {
   description?: string;
   /** quotation_project_types.id */
   projectTypeId?: string;
+  /** 活動時間，自由文字（例：18:00 - 22:30）；對應報價單 event_time。 */
+  eventTime?: string;
+  /** 活動地點／場地；對應報價單 event_venue。 */
+  eventVenue?: string;
+  /** 預計參與人數；對應報價單 attendees。 */
+  estimatedPax?: number;
+  /** 提案項目明細（含 AI 助手生成）；開報價單時預載入報價單項目表。 */
+  quoteItems?: PitchingQuoteItem[];
+  /**
+   * 主要報價（Primary Quote）：Pitching 頂部財務卡片只同步這一筆。
+   * kind + id 一起有值或一起為 undefined，undefined 代表未指定、前端回落最新一筆。
+   */
+  primaryQuoteKind?: PitchingQuoteKind;
+  primaryQuoteId?: string;
+  /** 人工編輯過的欄位名；AI 自動填表預設跳過這些欄位。 */
+  userEditedFields?: string[];
+  /** AI 自動填入但尚未人工確認的欄位名。 */
+  aiSuggestedFields?: string[];
   asanaLink?: string;
   /**
    * 媒體發佈 links for BWL client projects.

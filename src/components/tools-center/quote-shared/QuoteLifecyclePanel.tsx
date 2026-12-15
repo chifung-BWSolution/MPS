@@ -1,11 +1,15 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { Check, Copy, Info, Loader2, Lock, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/context/AuthContext';
+import { QuotationSectionProvider } from '@/context/QuotationSectionContext';
+import { useActiveStaffOptions } from '@/hooks/useActiveStaffOptions';
+import { useQuotationClientList } from '@/hooks/useQuotationClientList';
 import { useQuotationClientProjects } from '@/hooks/useQuotationClientProjects';
+import { toQuotationClientSelectOption } from '@/data/quotationClientList';
 import { formatProjectTypes } from '@/data/pitchingData';
 import { fmtC } from '@/lib/eventQuote';
 import { eventQuotePdfBlob } from '@/lib/eventQuotePdf';
@@ -17,15 +21,22 @@ import {
   invoiceUnlocked,
   isPayloadLocked,
   normalizeQuoteStatus,
-  projectTypeSlugForQuote,
   type QuoteKind,
 } from '@/lib/quoteEsign';
+import { isQuoteProjectLinked } from '@/lib/quoteProjectGuard';
+import { parseServicePeriods } from '@/lib/servicePeriods';
 import { quotePublic, saveBlob, uploadQuoteFile, type PublicQuoteDto } from '@/lib/quoteEsignApi';
 import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
 import { webQuotePdfBlob } from '@/lib/webQuotePdf';
 import { QuoteConfirmDialog } from './QuoteConfirmDialog';
 import { QuoteStatusBadge } from './QuoteStatusBadge';
 import { waitForPaint, waitForPreviewImages } from './waitForPreview';
+import type { PitchingFormValues } from '@/components/quotation/PitchingModule';
+
+const PitchingFormModal = lazy(async () => {
+  const mod = await import('@/components/quotation/PitchingModule');
+  return { default: mod.PitchingFormModal };
+});
 
 export type StaffContext = {
   quote: {
@@ -94,6 +105,10 @@ function normalizeKey(value: string | null | undefined): string {
   return (value || '').toLowerCase().replace(/[\s\-_()（）.,/&·]+/g, '');
 }
 
+function displayProjectSeedName(customerName: string, title: string): string {
+  return (title || customerName || '').trim();
+}
+
 function shortDate(value: string | null | undefined): string {
   if (!value) return '—';
   const [year, month, day] = String(value).slice(0, 10).split('-');
@@ -127,7 +142,6 @@ function summaryTotal(dto: PublicQuoteDto): number {
 export function QuoteLifecyclePanel({
   kind,
   quoteId,
-  webType,
   customerName,
   title,
   previewRef,
@@ -165,6 +179,8 @@ export function QuoteLifecyclePanel({
 }) {
   const { systemUser } = useAuth();
   const projects = useQuotationClientProjects();
+  const { records: clientListRecords, addClient } = useQuotationClientList();
+  const { options: staffOptions } = useActiveStaffOptions([systemUser?.staff_id]);
   const [context, setContext] = useState<StaffContext | null>(null);
   const [email, setEmail] = useState('');
   const [comment, setComment] = useState('');
@@ -172,6 +188,7 @@ export function QuoteLifecyclePanel({
   const [projectQuery, setProjectQuery] = useState('');
   const [busy, setBusy] = useState('');
   const [confirmSend, setConfirmSend] = useState(false);
+  const [showCreateProject, setShowCreateProject] = useState(false);
   const canVoid = systemUser?.role === 'management' || systemUser?.role === 'system_dev';
   const canStamp = systemUser?.role !== 'accountant';
 
@@ -249,6 +266,9 @@ export function QuoteLifecyclePanel({
   // ---- 動作（兩種版型共用同一份行為） ----
 
   const sendQuote = async () => {
+    if (context && !isQuoteProjectLinked(context.quote.project_id)) {
+      throw new Error('請先關聯客戶項目再發送');
+    }
     if (prepare) await prepare();
     const sent = await quotePublic<{ token: string }>({
       action: 'staff_send',
@@ -295,6 +315,9 @@ export function QuoteLifecyclePanel({
 
   const createVersion = () =>
     void run('version', async () => {
+      if (context && !isQuoteProjectLinked(context.quote.project_id)) {
+        throw new Error('請先關聯客戶項目再建立新版本');
+      }
       const created = await quotePublic<{ id: string }>({ action: 'staff_new_version', kind, quote_id: quoteId });
       toast.success('已建立新版本');
       await onReplaced(created.id);
@@ -391,30 +414,65 @@ export function QuoteLifecyclePanel({
       await load();
     });
 
-  const unlinkProject = () =>
-    void run('unlink', async () => {
-      await quotePublic({ action: 'staff_link_project', kind, quote_id: quoteId, project_id: '' });
-      toast.success('已解除關聯');
-      await load();
-    });
+  const createProject = () => setShowCreateProject(true);
 
-  const createProject = () =>
-    void run('create-project', async () => {
+  const handleCreateProject = async (form: PitchingFormValues) => {
+    const selectedStaff = staffOptions.find((staff) => staff.value === form.mainPmId);
+    try {
       const created = await projects.addRecord({
-        clientName: customerName || '未命名客戶',
-        displayName: title || customerName || '報價專案',
-        inquiryDate: new Date().toISOString().slice(0, 10),
+        clientId: form.clientId.trim(),
+        clientName: form.clientName.trim(),
+        displayName: form.displayName.trim(),
+        inquiryDate: form.inquiryDate,
+        signedDate: form.signedDate || undefined,
+        handoverDate: form.handoverDate || undefined,
+        contractStartDate: form.contractStartDate || undefined,
+        contractEndDate: form.contractEndDate || undefined,
+        servicePeriods: parseServicePeriods(form.servicePeriods),
+        description: form.description.trim() || undefined,
+        projectTypeId: form.projectTypeId,
+        assignedPm: '',
+        assignedPmName: selectedStaff?.label || '',
+        mainPmId: form.mainPmId.trim() || undefined,
+        mainPmName: selectedStaff?.label || undefined,
         status: 'initial',
-        projectTypeId: projectTypeSlugForQuote(kind, webType),
-        assignedPm: systemUser?.staff_id || '',
-        assignedPmName: systemUser?.display_name || '',
-        mainPmId: systemUser?.staff_id,
+        webandsystemListId: form.webandsystemListId.trim() || undefined,
+        asanaLink: form.asanaLink.trim() || undefined,
       });
-      if (created.error || !created.data) throw new Error(created.error?.message || '未能建立專案');
+      if (created.error || !created.data) {
+        toast.error(created.error?.message || '未能建立專案');
+        return;
+      }
       await quotePublic({ action: 'staff_link_project', kind, quote_id: quoteId, project_id: created.data.id });
-      toast.success('已建立並關聯專案');
+      toast.success('已建立並關聯客戶項目');
+      setShowCreateProject(false);
       await load();
-    });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '未能建立專案');
+    }
+  };
+
+  const createProjectModal = showCreateProject ? (
+    <Suspense fallback={null}>
+      <QuotationSectionProvider moduleId={kind === 'web' ? 'system-dev' : 'quotation'}>
+        <PitchingFormModal
+          isOpen
+          onClose={() => setShowCreateProject(false)}
+          onSubmit={handleCreateProject}
+          clientOptions={clientListRecords.map(toQuotationClientSelectOption)}
+          staffOptions={staffOptions}
+          defaultMainPmId={systemUser?.staff_id}
+          defaultValues={
+            displayProjectSeedName(customerName, title)
+              ? { displayName: displayProjectSeedName(customerName, title) }
+              : undefined
+          }
+          createTitle="新增客戶項目"
+          onCreateClient={addClient}
+        />
+      </QuotationSectionProvider>
+    </Suspense>
+  ) : null;
 
   if (variant === 'drawer') {
     const shareExpired = context?.share ? new Date(context.share.expires_at).getTime() < Date.now() : false;
@@ -743,16 +801,6 @@ export function QuoteLifecyclePanel({
             <p className="truncate text-[11px] text-slate-400">
               {linkedProject ? `已關聯：${linkedProject.displayName}` : '尚未關聯專案'}
             </p>
-            {context?.quote.project_id && (
-              <button
-                type="button"
-                disabled={!!busy}
-                onClick={unlinkProject}
-                className="shrink-0 text-[11.5px] text-slate-500 transition-colors hover:text-rose-600 disabled:opacity-40"
-              >
-                解除關聯
-              </button>
-            )}
           </div>
         </DrawerCard>
 
@@ -891,6 +939,7 @@ export function QuoteLifecyclePanel({
           }}
           onClose={() => setConfirmSend(false)}
         />
+        {createProjectModal}
       </div>
     );
   }
@@ -1000,11 +1049,6 @@ export function QuoteLifecyclePanel({
             <Button type="button" variant="outline" className="h-8" disabled={!!busy} onClick={createProject}>
               一鍵建立新專案
             </Button>
-            {context?.quote.project_id && (
-              <Button type="button" variant="ghost" className="h-8" onClick={unlinkProject}>
-                解除關聯
-              </Button>
-            )}
           </div>
         </div>
 
@@ -1048,6 +1092,7 @@ export function QuoteLifecyclePanel({
         }}
         onClose={() => setConfirmSend(false)}
       />
+      {createProjectModal}
     </section>
   );
 

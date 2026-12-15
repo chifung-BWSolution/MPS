@@ -89,12 +89,13 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
     }
   };
 
-  // 二級目錄：總覽、三個探索視角與四個分類使用同一套卡片牆；工具頁仍然走原本的 id。
+  // 二級目錄：總覽、四個橫切視角與四個場景使用同一套卡片牆；工具頁仍然走原本的 id。
   const catalogCategoryId = isToolsCenterCategoryId(subModule) ? subModule : undefined;
   const preset: ToolsCenterPreset | undefined =
     subModule === 'ai-tools' ? 'ai'
     : subModule === 'tools-favorites' ? 'favorites'
     : subModule === 'tools-new' ? 'new'
+    : subModule === 'tools-recent' ? 'recent'
     : undefined;
 
   // 側欄「最近使用」的來源：真的開啟過目錄裡的工具才記錄，總覽與分類頁不算。

@@ -35,6 +35,7 @@ import {
   type QuoteKind,
   type QuoteMailEvent,
 } from "../../../src/lib/quoteEsign.ts";
+import { isQuoteProjectLinked } from "../../../src/lib/quoteProjectGuard.ts";
 
 const SIGNATURE_BUCKET = "quote-signatures";
 const DOCS_BUCKET = "quotation-docs";
@@ -816,6 +817,7 @@ async function handleSend(admin: SupabaseClient, actor: ContentActor, body: Reco
   const kind = requireKind(body);
   const quote = await readQuote(admin, kind, requireId(body));
   if (normalizeQuoteStatus(quote.status) !== "draft") fail(409, "invalid_state", "只有草稿可以發送");
+  if (!isQuoteProjectLinked(quote.project_id)) fail(409, "project_required", "請先關聯客戶項目再發送");
   const email = text(body.customer_email, 160);
   let share = await activeShare(admin, kind, quote.id);
   if (!share) {
@@ -868,6 +870,7 @@ async function handleNewVersion(admin: SupabaseClient, actor: ContentActor, body
   const quote = await readQuote(admin, kind, requireId(body));
   const status = normalizeQuoteStatus(quote.status);
   if (status === "draft" || status === "superseded") fail(409, "invalid_state", "這份報價不用另建版本");
+  if (!isQuoteProjectLinked(quote.project_id)) fail(409, "project_required", "請先關聯客戶項目再建立新版本");
   const version = (Number(quote.version) || 1) + 1;
   const inserted = kind === "event"
     ? {
@@ -1019,16 +1022,27 @@ async function handleLink(admin: SupabaseClient, actor: ContentActor, body: Reco
   const kind = requireKind(body);
   const quote = await readQuote(admin, kind, requireId(body));
   const projectId = text(body.project_id, 80);
-  await patchQuote(admin, kind, quote.id, { project_id: projectId || null });
-  await logEvent(admin, kind, quote.id, projectId ? "link" : "unlink", actor.displayName || "staff", {
-    project_id: projectId || null,
+  if (!projectId) fail(400, "project_required", "請選擇客戶項目");
+  const { data: linkedProject, error: projectError } = await admin
+    .from("quotation_client_project")
+    .select("id")
+    .eq("id", projectId)
+    .maybeSingle();
+  if (projectError) fail(500, "db_error", projectError.message);
+  if (!linkedProject) fail(404, "not_found", "找不到客戶項目");
+  const previousProjectId = (quote.project_id || "").trim();
+  await patchQuote(admin, kind, quote.id, { project_id: projectId });
+  await logEvent(admin, kind, quote.id, "link", actor.displayName || "staff", {
+    project_id: projectId,
+    previous_project_id: previousProjectId || null,
   });
-  if (projectId && countsTowardQuoteRevenue(normalizeQuoteStatus(quote.status))) {
+  if (countsTowardQuoteRevenue(normalizeQuoteStatus(quote.status))) {
     await syncLinkedProject(admin, projectId, actor.displayName || "staff");
-  } else if (!projectId && quote.project_id && countsTowardQuoteRevenue(normalizeQuoteStatus(quote.status))) {
-    await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
+    if (previousProjectId && previousProjectId !== projectId) {
+      await syncLinkedProject(admin, previousProjectId, actor.displayName || "staff");
+    }
   }
-  return { project_id: projectId || null };
+  return { project_id: projectId };
 }
 
 async function handleStaffUpload(admin: SupabaseClient, body: Record<string, unknown>) {

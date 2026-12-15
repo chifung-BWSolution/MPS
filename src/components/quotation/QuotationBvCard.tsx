@@ -66,11 +66,11 @@ export function QuotationBvCard({
       )}
     >
       <div className="flex items-start justify-between gap-3 mb-4">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-md bg-teal-50 flex items-center justify-center">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="w-8 h-8 shrink-0 rounded-md bg-teal-50 flex items-center justify-center">
             <Users size={16} className="text-teal-700" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h3 className="text-[14px] font-semibold">協作者 Collaborators</h3>
             <p className="text-[11px] text-muted-foreground mt-0.5">
               {COMPANY_BV_LABEL} {formatBvRatio(companyBvRatio)}%，協作者合計應為 {formatBvRatio(staffPool)}%。預設公司 {formatBvRatio(COMPANY_BV_RATIO)}%，可在批量設定修改。
@@ -80,7 +80,7 @@ export function QuotationBvCard({
         <button
           type="button"
           onClick={() => setPanelOpen(true)}
-          className="flex items-center gap-1 px-3 py-1.5 bg-teal-600 text-white rounded-md text-[12px] font-medium hover:bg-teal-700 transition-colors"
+          className="flex shrink-0 items-center gap-1 whitespace-nowrap px-3 py-1.5 bg-teal-600 text-white rounded-md text-[12px] font-medium hover:bg-teal-700 transition-colors"
         >
           <SlidersHorizontal size={13} /> 批量設定
         </button>

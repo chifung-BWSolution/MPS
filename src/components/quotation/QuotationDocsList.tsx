@@ -30,6 +30,7 @@ import {
   emptyQuotationDocFormDraft,
   type QuotationDocFormDraft,
 } from '@/components/quotation/QuotationDocFormDialog';
+import { QuotationOnlineQuotesTab } from '@/components/quotation/QuotationOnlineQuotesTab';
 
 function expiryBadge(status: ReturnType<typeof quotationDocExpiryStatus>) {
   if (status === 'expired') return { label: '已過期', className: 'bg-rose-50 text-rose-700' };
@@ -39,7 +40,7 @@ function expiryBadge(status: ReturnType<typeof quotationDocExpiryStatus>) {
 
 export function QuotationDocsList() {
   const { layoutTheme } = useApp();
-  const { allowedTypes } = useQuotationSection();
+  const { allowedTypes, moduleId } = useQuotationSection();
   const { rows, loading, error, addDoc, updateDoc } = useQuotationDocsList();
   const { types } = useQuotationDocTypes();
   const { records: projects, loading: projectsLoading, updateRecord } = useQuotationClientProjects();
@@ -49,6 +50,8 @@ export function QuotationDocsList() {
   const [editing, setEditing] = useState<QuotationListDoc | null>(null);
   const [draft, setDraft] = useState<QuotationDocFormDraft>(emptyQuotationDocFormDraft());
   const [saving, setSaving] = useState(false);
+  const [activeTab, setActiveTab] = useState<'online' | 'docs'>('online');
+  const [onlineCount, setOnlineCount] = useState<number | null>(null);
 
   const typeById = useMemo(() => new Map(types.map((type) => [type.id, type])), [types]);
 
@@ -73,6 +76,10 @@ export function QuotationDocsList() {
     const scopedIds = new Set(scopedProjects.map((project) => project.id));
     return new Set(projects.filter((project) => !scopedIds.has(project.id)).map((project) => project.id));
   }, [projects, scopedProjects]);
+  const docsCount = useMemo(
+    () => rows.filter((row) => !outOfScopeProjectIds.has(row.quotationClientProjectId)).length,
+    [rows, outOfScopeProjectIds],
+  );
 
   const projectOptions = useMemo(
     () =>
@@ -223,19 +230,56 @@ export function QuotationDocsList() {
     <div className="space-y-6">
       {layoutTheme === 'modern' ? (
         <PageHero
-          kicker="市場項目 · 報價與財務"
+          kicker={moduleId === 'system-dev' ? '開發項目 · 報價與財務' : '市場項目 · 報價與財務'}
           title="報價單列表"
-          description="管理已上傳的報價單文件，並可連結到客戶項目。"
+          description="管理線上報價單與已上傳的報價單文件，全部連結到客戶項目。"
         />
       ) : (
         <div>
           <h1 className="text-[32px] font-bold tracking-tight">報價單列表</h1>
           <p className="text-[14px] text-muted-foreground mt-1">
-            管理已上傳的報價單文件，並可連結到客戶項目。
+            管理線上報價單與已上傳的報價單文件，全部連結到客戶項目。
           </p>
         </div>
       )}
 
+      <div role="tablist" aria-label="報價單類型分頁" className="inline-flex w-fit items-center gap-1 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-1 shadow-card">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'online'}
+          onClick={() => setActiveTab('online')}
+          className={cn(
+            'inline-flex items-center gap-2 rounded-md px-3.5 py-2 text-[13px] font-semibold transition-colors',
+            activeTab === 'online' ? 'bg-[#0d1a2d] text-white' : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
+          )}
+        >
+          線上報價單
+          <span className={cn('inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold leading-4 tabular-nums', activeTab === 'online' ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-600')}>
+            {onlineCount == null ? '…' : onlineCount}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'docs'}
+          onClick={() => setActiveTab('docs')}
+          className={cn(
+            'inline-flex items-center gap-2 rounded-md px-3.5 py-2 text-[13px] font-semibold transition-colors',
+            activeTab === 'docs' ? 'bg-[#0d1a2d] text-white' : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
+          )}
+        >
+          已上傳文件
+          <span className={cn('inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold leading-4 tabular-nums', activeTab === 'docs' ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-600')}>
+            {docsCount}
+          </span>
+        </button>
+      </div>
+
+      {activeTab === 'online' ? (
+        <QuotationOnlineQuotesTab moduleId={moduleId} onCountChange={setOnlineCount} />
+      ) : (
+        <>
       <div className="flex items-center gap-3 flex-wrap">
         <div className="flex items-center gap-2 px-3 py-1.5 border border-border rounded-md text-sm flex-1 max-w-[280px] bg-white">
           <Search size={14} className="text-muted-foreground" />
@@ -406,6 +450,8 @@ export function QuotationDocsList() {
             </table>
           </div>
         </div>
+      )}
+        </>
       )}
 
       <QuotationDocFormDialog

@@ -9,18 +9,20 @@ import { useEventQuotes } from '@/hooks/useEventQuotes';
 import { useEventPriceItems } from '@/hooks/useEventPriceItems';
 import { useQuoteGallery } from '@/hooks/useQuoteGallery';
 import type { EventQuote } from '@/types/eventQuote';
+import { syncPitchingQuoteFinancials } from '@/lib/pitchingQuoteSync';
+import { fetchEventQuote } from '@/lib/quoteEsignApi';
+import { parseQuoteToolLink } from '@/lib/quoteProjectGuard';
 import {
-  clearPitchingPrefillParam,
+  clearQuoteToolParam,
   fetchPitchingQuotePrefill,
-  readPitchingPrefillId,
   type PitchingQuotePrefill,
 } from '@/lib/quotePrefillFromPitching';
+import { QuoteProjectPickerDialog } from '@/components/quotation/QuoteProjectPickerDialog';
 import { EventGallery } from './EventGallery';
 import { EventPriceList } from './EventPriceList';
 import { EventQuoteEditor } from './EventQuoteEditor';
 import { EventImportButton } from './EventImportButton';
 import { EventQuoteList } from './EventQuoteList';
-import { QuotePasswordGate } from '../quote-shared/QuotePasswordGate';
 
 type Tab = 'quotes' | 'prices' | 'gallery';
 
@@ -37,11 +39,7 @@ const TABS = [
  * 編輯器與 PDF 預覽在外觀上貼近原版；外殼用 MPS 的 shadcn 元件。
  */
 export function QuoteEventTool() {
-  return (
-    <QuotePasswordGate variant="event">
-      <QuoteEventToolContent />
-    </QuotePasswordGate>
-  );
+  return <QuoteEventToolContent />;
 }
 
 function QuoteEventToolContent() {
@@ -50,21 +48,39 @@ function QuoteEventToolContent() {
   const [tab, setTab] = useState<Tab>('quotes');
   const [editing, setEditing] = useState<EventQuote | 'new' | null>(null);
   const [prefill, setPrefill] = useState<PitchingQuotePrefill | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pendingImport, setPendingImport] = useState<EventQuote | null>(null);
 
   const quotesState = useEventQuotes();
   const priceState = useEventPriceItems();
   const galleryState = useQuoteGallery();
 
-  // 從 Pitching 帶 `?pitching=<id>` 進來就開一張預填草稿。
+  // 深連結：`?pitching=<id>` 開預填草稿；`?edit=<quoteId>` 直接開既有報價單。
   useEffect(() => {
-    const pitchingId = readPitchingPrefillId();
-    if (!pitchingId) return;
+    const { pitchingId, editId } = parseQuoteToolLink(window.location.hash);
     let cancelled = false;
+    if (editId) {
+      clearQuoteToolParam('edit');
+      void fetchEventQuote(editId)
+        .then((quote) => {
+          if (!cancelled) setEditing(quote);
+        })
+        .catch((error) => {
+          if (!cancelled) {
+            toast.error(error instanceof Error ? error.message : '找不到這筆報價單');
+          }
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (!pitchingId) return;
     void fetchPitchingQuotePrefill(pitchingId).then((next) => {
       if (cancelled) return;
+      clearQuoteToolParam('pitching');
       if (!next) {
-        toast.error('找不到這筆 Pitching，已改為空白報價單');
-        clearPitchingPrefillParam();
+        toast.error('找不到這筆 Pitching，請重新選擇客戶項目');
+        setPickerOpen(true);
         return;
       }
       setPrefill(next);
@@ -84,15 +100,19 @@ function QuoteEventToolContent() {
       : await quotesState.createQuote(quote);
     setEditing(saved);
     if (prefill) {
-      clearPitchingPrefillParam();
+      clearQuoteToolParam('pitching');
       setPrefill(null);
     }
+    // 報價 → Pitching 財務回寫；同步失敗不影響報價已儲存。
+    if (saved.project_id && saved.id) {
+      void syncPitchingQuoteFinancials(saved.project_id, {
+        kind: 'event',
+        quoteId: saved.id,
+      }).catch((err) => {
+        toast.error(`Pitching 財務同步失敗：${err instanceof Error ? err.message : String(err)}`);
+      });
+    }
     return saved;
-  };
-
-  const importQuote = async (quote: EventQuote): Promise<void> => {
-    const saved = await quotesState.createQuote(quote);
-    setEditing(saved);
   };
 
   return (
@@ -104,8 +124,8 @@ function QuoteEventToolContent() {
           description="活動報價單、價目表與附錄圖庫；支援 AI 生成項目及匯入過往報價。"
           actions={showQuoteActions ? (
             <div className="flex flex-wrap items-center gap-2">
-              <EventImportButton onImported={importQuote} />
-              <button type="button" className="m-btn m-btn-primary" onClick={() => setEditing('new')}>
+              <EventImportButton onImported={(quote) => setPendingImport(quote)} />
+              <button type="button" className="m-btn m-btn-primary" onClick={() => setPickerOpen(true)}>
                 <Plus />
                 新增報價單
               </button>
@@ -117,16 +137,16 @@ function QuoteEventToolContent() {
         <div>
           <h1 className="text-[32px] font-bold tracking-tight text-[#0d1a2d]">活動項目清單生成</h1>
           <p className="text-[14px] text-muted-foreground mt-1">
-            活動報價單、價目表與附錄圖庫；支援 AI 生成項目及匯入過往報價。
+            活動報價單、價目表與附錄圖庫；支援匯入過往報價。
           </p>
         </div>
         {showQuoteActions && (
           <div className="flex flex-wrap items-center gap-2">
-            <EventImportButton onImported={importQuote} />
+            <EventImportButton onImported={(quote) => setPendingImport(quote)} />
             <Button
               size="sm"
               className="h-8 gap-1.5 bg-teal-600 px-3 text-[12px] text-white hover:bg-teal-700"
-              onClick={() => setEditing('new')}
+              onClick={() => setPickerOpen(true)}
             >
               <Plus size={13} />
               新增報價單
@@ -167,7 +187,9 @@ function QuoteEventToolContent() {
               missingSchema={quotesState.missingSchema}
               error={quotesState.error}
               onOpen={(quote) => setEditing(quote)}
-              onDuplicate={quotesState.duplicateQuote}
+              onDuplicate={(quote, targetProjectId) =>
+                quotesState.duplicateQuote(quote, targetProjectId)
+              }
               onDelete={quotesState.deleteQuote}
             />
           )}
@@ -199,6 +221,36 @@ function QuoteEventToolContent() {
           )}
         </>
       )}
+
+      <QuoteProjectPickerDialog
+        open={pickerOpen}
+        kind="event"
+        mode="create"
+        onConfirm={async (projectId) => {
+          const next = await fetchPitchingQuotePrefill(projectId);
+          if (!next) throw new Error('找不到這筆客戶項目資料，請重新選擇');
+          setPrefill(next);
+          setEditing('new');
+          setPickerOpen(false);
+        }}
+        onClose={() => setPickerOpen(false)}
+      />
+
+      <QuoteProjectPickerDialog
+        open={!!pendingImport}
+        kind="event"
+        mode="import"
+        defaultNewProjectName={pendingImport?.title}
+        onConfirm={async (projectId) => {
+          const quote = pendingImport;
+          if (!quote) return;
+          const saved = await quotesState.createQuote({ ...quote, project_id: projectId });
+          setPendingImport(null);
+          toast.success('已匯入報價單');
+          setEditing(saved);
+        }}
+        onClose={() => setPendingImport(null)}
+      />
     </div>
   );
 }

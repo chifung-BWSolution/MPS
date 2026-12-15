@@ -137,10 +137,14 @@ export function QuoteEsignTool() {
             集中處理已發出報價的待辦：補章、作廢、新版本、關聯專案與轉發票；開單仍在原報價工具。
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           {state.lastLoadedAt && (
             <span className="text-[11px] text-slate-400">
-              更新於 {new Date(state.lastLoadedAt).toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit' })}
+              更新於{' '}
+              {new Date(state.lastLoadedAt).toLocaleTimeString('zh-HK', {
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
             </span>
           )}
           <button

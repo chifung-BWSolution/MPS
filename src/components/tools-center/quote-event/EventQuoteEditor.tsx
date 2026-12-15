@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ArrowLeft, Eye, FileSignature, Loader2, Printer, Save, Sparkles } from 'lucide-react';
+import { ArrowLeft, Eye, FileSignature, Loader2, Printer, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppLink } from '@/components/AppLink';
 import { Button } from '@/components/ui/button';
@@ -10,12 +10,10 @@ import { exportEventQuoteXlsx } from '@/lib/quoteXlsx';
 import { printQuoteElement } from '@/lib/quotePrint';
 import type {
   EventQuote,
-  EventQuoteItem,
   PriceItem,
   QuoteGalleryImage,
   QuoteImageCategory,
 } from '@/types/eventQuote';
-import { EventAIPanel } from './EventAIPanel';
 import { EventAppendixPicker } from './EventAppendixPicker';
 import { EventBasicInfo } from './EventBasicInfo';
 import { EventCostAnalysis } from './EventCostAnalysis';
@@ -30,7 +28,9 @@ import { QuoteLifecyclePanel } from '../quote-shared/QuoteLifecyclePanel';
 import { fetchEventQuote } from '@/lib/quoteEsignApi';
 import { isPayloadLocked, normalizeQuoteStatus } from '@/lib/quoteEsign';
 import { prefillEventQuote, type PitchingQuotePrefill } from '@/lib/quotePrefillFromPitching';
+import { requireQuoteProjectId } from '@/lib/quoteProjectGuard';
 import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
+import { QuoteProjectChip } from '@/components/quotation/QuoteProjectChip';
 
 interface Props {
   quote: EventQuote | null;
@@ -39,19 +39,20 @@ interface Props {
   prices: PriceItem[];
   images: QuoteGalleryImage[];
   categories: QuoteImageCategory[];
+  /** 嵌在側滑抽屜時隱藏 A4 預覽與匯出，只留表單。 */
+  compact?: boolean;
   onClose: () => void;
   onSave: (quote: EventQuote) => Promise<EventQuote>;
   onReplaced: (quote: EventQuote) => void;
 }
 
-export function EventQuoteEditor({ quote, prefill, prices, images, categories, onClose, onSave, onReplaced }: Props) {
+export function EventQuoteEditor({ quote, prefill, prices, images, categories, compact = false, onClose, onSave, onReplaced }: Props) {
   const [q, setQ] = useState<EventQuote>(() => {
     if (quote) return withTermDefaults(normalizeEventQuote(quote));
     const base = emptyQuote();
     return prefill ? prefillEventQuote(base, prefill) : base;
   });
   const [busy, setBusy] = useState<'' | 'save' | 'pdf'>('');
-  const [aiOpen, setAiOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [overlay, setOverlay] = useState<QuotePreviewOverlay>({});
   const previewRef = useRef<HTMLDivElement>(null);
@@ -77,7 +78,8 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, o
 
   const persist = async () => {
     if (paySum !== 100) throw new Error('付款百分比總和必須為 100%');
-    const saved = await onSave(q);
+    const projectId = requireQuoteProjectId(q.project_id);
+    const saved = await onSave({ ...q, project_id: projectId });
     setQ(saved);
   };
 
@@ -133,15 +135,6 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, o
     }
   };
 
-  const importAi = (result: { overview: string; items: EventQuoteItem[] }) => {
-    setQ((prev) => ({
-      ...prev,
-      overview: result.overview || prev.overview,
-      items: [...prev.items, ...result.items],
-    }));
-    setAiOpen(false);
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -151,6 +144,11 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, o
         <span className="text-sm font-semibold text-[#0d1a2d] truncate max-w-[240px]">
           {q.title || '未命名報價'}
         </span>
+        <QuoteProjectChip
+          kind="event"
+          projectId={q.project_id}
+          onProjectChange={(project_id) => set({ project_id })}
+        />
         {q.id && (
           <AppLink
             module="tools-center"
@@ -163,24 +161,29 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, o
           </AppLink>
         )}
         <div className="flex-1" />
-        <Button variant="outline" onClick={() => setAiOpen(true)} disabled={locked}>
-          <Sparkles className="w-4 h-4 mr-1" />AI 助手
-        </Button>
-        <Button variant="outline" onClick={() => setPreviewOpen(true)} disabled={!!busy}>
-          <Eye className="w-4 h-4 mr-1" />預覽
-        </Button>
+        {!compact && (
+          <>
+            <Button variant="outline" onClick={() => setPreviewOpen(true)} disabled={!!busy}>
+              <Eye className="w-4 h-4 mr-1" />預覽
+            </Button>
+          </>
+        )}
         <Button variant="outline" onClick={() => void save()} disabled={!!busy || locked}>
           {busy === 'save' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4 mr-1" />}
           儲存
         </Button>
-        <QuoteDownloadButton
-          disabled={!!busy}
-          loading={busy === 'pdf'}
-          onDownload={(format) => void download(format)}
-        />
-        <Button onClick={printQuote} disabled={!!busy}>
-          <Printer className="w-4 h-4 mr-1" />打印
-        </Button>
+        {!compact && (
+          <>
+            <QuoteDownloadButton
+              disabled={!!busy}
+              loading={busy === 'pdf'}
+              onDownload={(format) => void download(format)}
+            />
+            <Button onClick={printQuote} disabled={!!busy}>
+              <Printer className="w-4 h-4 mr-1" />打印
+            </Button>
+          </>
+        )}
       </div>
 
       <QuoteLifecyclePanel
@@ -206,8 +209,8 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, o
         prepare={persist}
       />
 
-      <div className="flex flex-col xl:flex-row gap-6 items-start">
-        <div className={`w-full xl:w-[480px] shrink-0 rounded-xl border border-[rgba(13,26,45,0.08)] bg-white overflow-hidden ${locked ? 'pointer-events-none opacity-80' : ''}`}>
+      <div className={compact ? 'flex flex-col gap-4 items-start' : 'flex flex-col xl:flex-row gap-6 items-start'}>
+        <div className={`w-full ${compact ? '' : 'xl:w-[480px]'} shrink-0 rounded-xl border border-[rgba(13,26,45,0.08)] bg-white overflow-hidden ${locked ? 'pointer-events-none opacity-80' : ''}`}>
           <QuoteSection title="基本資料">
             <EventBasicInfo
               q={q}
@@ -249,21 +252,21 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, o
           </QuoteSection>
         </div>
 
-        <div className="flex-1 min-w-0 w-full rounded-xl bg-[#ececea] p-6 overflow-auto">
-          <div className="quote-preview-clean mx-auto w-fit">
-            <EventQuotePreview
-              ref={previewRef}
-              q={q}
-              docType={overlay.docType || q.doc_type}
-              images={images}
-              categories={categories}
-              overlay={overlay}
-            />
+        {!compact && (
+          <div className="flex-1 min-w-0 w-full rounded-xl bg-[#ececea] p-6 overflow-auto">
+            <div className="quote-preview-clean mx-auto w-fit">
+              <EventQuotePreview
+                ref={previewRef}
+                q={q}
+                docType={overlay.docType || q.doc_type}
+                images={images}
+                categories={categories}
+                overlay={overlay}
+              />
+            </div>
           </div>
-        </div>
+        )}
       </div>
-
-      <EventAIPanel open={aiOpen} onClose={() => setAiOpen(false)} prices={prices} onImport={importAi} />
 
       <EventQuotePreviewDialog
         open={previewOpen}

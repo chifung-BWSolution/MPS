@@ -18,6 +18,8 @@ import { callGeminiJson, ContentLlmError } from "../_shared/contentLlm.ts";
  *   event_import_file    { storage_path }         → 完整活動報價草稿
  *   web_import_file      { storage_path }         → 完整開發報價草稿
  *   web_split_total      { type, total, brief }   → { items[] }（總和必定等於 total）
+ *   pitching_smart_fill  { brief, projectType, knownFields, projectTypes, priceHints }
+ *                        → { pitching_fields, quotation_draft, validation_warnings }
  *
  * 權限：只要求已登入（所有員工可用），不套 content 的 write 角色限制。
  * 契約沿用 content-*：`{ ok, data }` / `{ ok: false, code, error }`。
@@ -28,6 +30,8 @@ const ACTIONS = new Set([
   "event_import_file",
   "web_import_file",
   "web_split_total",
+  "pitching_smart_fill",
+  "pitching_rewrite_text",
 ]);
 
 const MAX_IMPORT_BYTES = 15 * 1024 * 1024;
@@ -419,6 +423,263 @@ async function handleWebSplitTotal(body: Record<string, unknown>): Promise<unkno
   return { items };
 }
 
+const PITCHING_FIELD_KEYS = [
+  "client_name_zh",
+  "client_name_en",
+  "contact_name",
+  "phone",
+  "email",
+  "display_name",
+  "project_type",
+  "inquiry_date",
+  "signed_date",
+  "handover_date",
+  "contract_start_date",
+  "contract_end_date",
+  "event_time",
+  "event_venue",
+  "estimated_pax",
+  "description",
+] as const;
+
+const DATE_FIELD_KEYS = new Set([
+  "inquiry_date",
+  "signed_date",
+  "handover_date",
+  "contract_start_date",
+  "contract_end_date",
+]);
+
+type AiConfidence = "high" | "medium" | "low";
+
+type PitchingAiField = { value: string; confidence: AiConfidence };
+
+type PitchingAiLineItem = {
+  name: string;
+  description: string;
+  quantity: number;
+  unit: string;
+  unit_price: number;
+  est_unit_cost: number;
+  status: "ai_suggested" | "needs_confirmation";
+};
+
+function normalizeConfidence(raw: unknown): AiConfidence {
+  return raw === "high" || raw === "medium" || raw === "low" ? raw : "low";
+}
+
+function normalizePitchingFields(raw: unknown): Record<string, PitchingAiField> {
+  const out: Record<string, PitchingAiField> = {};
+  if (!raw || typeof raw !== "object") return out;
+  const row = raw as Record<string, unknown>;
+  for (const key of PITCHING_FIELD_KEYS) {
+    const entry = row[key];
+    if (entry == null) continue;
+    const obj =
+      typeof entry === "object" && !Array.isArray(entry)
+        ? (entry as Record<string, unknown>)
+        : { value: entry };
+    const rawValue = asTrimmedString(obj.value, 4_000);
+    if (!rawValue) continue;
+    if (DATE_FIELD_KEYS.has(key)) {
+      const iso = asIsoDate(rawValue);
+      if (!iso) continue;
+      out[key] = { value: iso, confidence: normalizeConfidence(obj.confidence) };
+      continue;
+    }
+    out[key] = { value: rawValue, confidence: normalizeConfidence(obj.confidence) };
+  }
+  return out;
+}
+
+function normalizePitchingLineItem(raw: unknown): PitchingAiLineItem | null {
+  if (!raw || typeof raw !== "object") return null;
+  const row = raw as Record<string, unknown>;
+  const name = asTrimmedString(row.item_name ?? row.name, 300);
+  if (!name) return null;
+  const quantity = Math.max(0, Math.round(asMoney(row.qty ?? row.quantity)));
+  const unitPrice = Math.max(0, Math.round(asMoney(row.unit_price)));
+  const estCost = Math.max(0, Math.round(asMoney(row.est_unit_cost)));
+  return {
+    name,
+    description: asTrimmedString(row.description, 2_000),
+    quantity: quantity || 1,
+    unit: asTrimmedString(row.unit, 20),
+    unit_price: unitPrice,
+    est_unit_cost: estCost,
+    status: row.status === "needs_confirmation" ? "needs_confirmation" : "ai_suggested",
+  };
+}
+
+function summarizeDraft(items: PitchingAiLineItem[]) {
+  const income = items.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
+  const expense = items.reduce((sum, item) => sum + item.quantity * item.est_unit_cost, 0);
+  const gp = income - expense;
+  return {
+    est_income: Math.round(income),
+    est_expense: Math.round(expense),
+    est_gp: Math.round(gp),
+    est_gp_ratio: income > 0 ? Math.round((gp / income) * 1000) / 1000 : 0,
+  };
+}
+
+function normalizeValidationWarnings(raw: unknown) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((entry) => {
+      if (!entry || typeof entry !== "object") return null;
+      const row = entry as Record<string, unknown>;
+      const message = asTrimmedString(row.message, 300);
+      if (!message) return null;
+      const level = row.level === "warning" || row.level === "error" ? row.level : "info";
+      return {
+        field: asTrimmedString(row.field, 60),
+        level,
+        message,
+      };
+    })
+    .filter((entry): entry is { field: string; level: string; message: string } => entry !== null)
+    .slice(0, 10);
+}
+
+async function handlePitchingSmartFill(body: Record<string, unknown>): Promise<unknown> {
+  const brief = asTrimmedString(body.brief, 8_000);
+  if (!brief) fail(400, "invalid_brief", "請貼上客戶對話或需求內容（8000 字以內）");
+
+  const projectType = asTrimmedString(body.projectType, 120);
+  const projectTypes = Array.isArray(body.projectTypes) ? body.projectTypes.slice(0, 40) : [];
+  const typeRefs = projectTypes
+    .map((entry) => {
+      const row = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
+      const label = asTrimmedString(row.display ?? row.label, 80);
+      const code = asTrimmedString(row.code ?? row.id, 80);
+      return label && code ? `${code}｜${label}` : "";
+    })
+    .filter(Boolean)
+    .join("\n");
+
+  const hints = Array.isArray(body.priceHints) ? body.priceHints.slice(0, 60) : [];
+  const hintLines = hints
+    .map((entry) => {
+      const row = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
+      const name = asTrimmedString(row.name, 120);
+      if (!name) return "";
+      const min = Math.round(asMoney(row.min));
+      const median = Math.round(asMoney(row.median));
+      const max = Math.round(asMoney(row.max));
+      const sample = Math.round(asMoney(row.sample));
+      return `${asTrimmedString(row.category, 40) || "—"}｜${name}｜HK$${min} / ${median} / ${max}（樣本 ${sample}）`;
+    })
+    .filter(Boolean)
+    .join("\n");
+
+  const knownRaw =
+    body.knownFields && typeof body.knownFields === "object"
+      ? (body.knownFields as Record<string, unknown>)
+      : {};
+  const knownLines = Object.entries(knownRaw)
+    .map(([key, value]) => {
+      const text = asTrimmedString(value, 300);
+      return text ? `- ${key}：${text}` : "";
+    })
+    .filter(Boolean)
+    .join("\n");
+
+  const result = await callGeminiJson<{
+    pitching_fields?: unknown;
+    quotation_draft?: unknown;
+    validation_warnings?: unknown;
+  }>({
+    prompt: `你是香港營銷公司 BW SOLUTION 的資深項目經理。請從以下客戶對話／Email／Brief 擷取 Pitching（提案）欄位，並拆解報價項目。
+
+輸出 JSON 物件，只包含以下三個鍵：
+
+1. pitching_fields：每個欄位是 {"value": 字串, "confidence": "high" | "medium" | "low"}。只能使用下列鍵，沒有提到的就不要輸出：
+   - client_name_zh（客戶公司中文名）、client_name_en（英文名）
+   - contact_name（聯絡人）、phone、email
+   - display_name（提案顯示名稱，例如「BWG 2026 週年晚宴貴賓禮品提案」）
+   - project_type（必須是以下類型清單中的 code）
+   - inquiry_date、signed_date、handover_date、contract_start_date、contract_end_date（一律 YYYY-MM-DD）
+   - event_time（例如「18:00 - 22:30」）、event_venue、estimated_pax（純數字字串）
+   - description（潤飾後的提案描述，繁體中文，保留關鍵數量、規格、交付要求）
+
+2. quotation_draft：{"currency":"HKD","line_items":[...]}。每項：
+   - item_name（項目名稱）、description（規格細節）
+   - qty（數量，數字）、unit（單位，如 個、套、次、lot）
+   - unit_price（建議單價，港幣整數）、est_unit_cost（預估內部成本，港幣整數）
+   - status：資料充分用 "ai_suggested"；數量或成本靠推測用 "needs_confirmation"
+   若 Brief 有提到數量，優先用 Brief 的數字；沒有提到才用常見預設值並標 needs_confirmation。
+   若有歷史價格區間，單價要落在區間內；偏離要在 validation_warnings 說明。
+
+3. validation_warnings：陣列，每項 {"field": 欄位名, "level": "info" | "warning" | "error", "message": 繁體中文說明}。例如交期過短、數量缺漏、單價偏離歷史區間。沒有就輸出空陣列。
+
+嚴格規則：
+- 只輸出 JSON，不要 markdown 或說明文字。
+- 不確定的欄位寧可不輸出，不要編造電話、電郵、日期。
+- 金額一律港幣整數，不含符號。
+
+項目類型清單（code｜名稱）：
+${typeRefs || "（未提供）"}
+
+目前 Pitching 已填欄位（可作為補全依據，不要矛盾）：
+${knownLines || "（無）"}
+
+歷史同類型報價區間（分類｜項目｜最低 / 中位 / 最高（樣本數））：
+${hintLines || "（無歷史資料，請依一般行情估算）"}
+
+客戶對話／需求：
+${brief}`,
+    temperature: 0.3,
+  });
+
+  const pitchingFields = normalizePitchingFields(result.data?.pitching_fields);
+  const draft = (result.data?.quotation_draft ?? {}) as Record<string, unknown>;
+  const rawItems = Array.isArray(draft.line_items) ? draft.line_items : [];
+  const lineItems = rawItems
+    .map(normalizePitchingLineItem)
+    .filter((item): item is PitchingAiLineItem => item !== null)
+    .slice(0, 30);
+
+  return {
+    pitching_fields: pitchingFields,
+    quotation_draft: {
+      currency: "HKD",
+      line_items: lineItems,
+      estimated_summary: summarizeDraft(lineItems),
+    },
+    validation_warnings: normalizeValidationWarnings(result.data?.validation_warnings),
+  };
+}
+
+async function handlePitchingRewriteText(body: Record<string, unknown>): Promise<unknown> {
+  const text = asTrimmedString(body.text, 8_000);
+  if (!text) fail(400, "invalid_text", "請先輸入提案描述");
+
+  const mode =
+    body.mode === "condense" ? "condense" : body.mode === "items" ? "items" : "expand";
+  const instruction =
+    mode === "condense"
+      ? `把以下提案描述精簡成 3-5 條重點，每條一行、以「• 」開頭，刪掉重複與客套，保留數量、日期、規格、交付要求等可執行細節。`
+      : mode === "items"
+        ? `根據以下提案描述，列出報價細項草稿。每行一項，格式「• 項目名稱｜數量 單位｜HK$ 單價」，只列描述中能推斷的項目，不確定數量或單價就不要填數字，改寫「待確認」。不要加總價。`
+        : `把以下提案描述擴寫成完整、專業的繁體中文（香港用語）提案描述。保留原有事實與數字，補上客戶需求、交付範圍、時間地點、注意事項，不要編造客戶未提及的規格或價格。`;
+
+  const result = await callGeminiJson<{ text?: unknown }>({
+    prompt: `你是香港營銷公司 BW SOLUTION 的資深項目經理。${instruction}
+
+只輸出 JSON 物件：{"text":"改寫後的內容"}
+不要 markdown、不要標題、不要解釋。
+
+原文：
+${text}`,
+    temperature: 0.4,
+  });
+
+  const rewritten = asTrimmedString(result.data?.text, 8_000);
+  if (!rewritten) fail(502, "llm_error", "AI 未能改寫，請再試一次");
+  return { text: rewritten };
+}
+
 Deno.serve(async (req: Request) => {
   const methodGuard = guardMethod(req);
   if (methodGuard) return methodGuard;
@@ -443,6 +704,10 @@ Deno.serve(async (req: Request) => {
         return okJson(await handleWebImportFile(body));
       case "web_split_total":
         return okJson(await handleWebSplitTotal(body));
+      case "pitching_smart_fill":
+        return okJson(await handlePitchingSmartFill(body));
+      case "pitching_rewrite_text":
+        return okJson(await handlePitchingRewriteText(body));
       default:
         return failJson(400, "unknown_action", `未知的動作：${action}`);
     }
