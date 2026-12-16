@@ -106,6 +106,19 @@ const services = formatInquiryAsanaTaskName({
 });
 assert.equal(services, 'Wine Passions - Chris 9000 1111');
 
+const artistHelper = formatInquiryAsanaTaskName({
+  department: 'BW',
+  formName: 'Wall Creative 香港藝術義工計劃',
+  websiteName: 'Wall Design and Build 牆身設計工程',
+  answers: [
+    { label: '姓名', value: 'Joss Chau' },
+    { label: '稱謂', value: '小姐' },
+    { label: '聯絡電話', value: '61939002' },
+    { label: '居住地區 (方便工作安排)', value: '旺角' },
+  ],
+});
+assert.equal(artistHelper, 'Artist helper - Joss Chau 6193 9002');
+
 const dismantle = formatInquiryAsanaTaskName({
   department: 'BW',
   formName: 'Dismantle & Build 商業清拆還原 + 樓宇檢驗 - 網上報價',

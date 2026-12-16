@@ -151,6 +151,10 @@ export function formatInquiryAsanaTaskName(input: {
     }
   }
 
+  if (/藝術義工/.test(formName)) {
+    return joinTitle("Artist helper", [field(answers, ["姓名", "客人姓名", "名稱"]), phone]);
+  }
+
   const place = field(answers, ["工程地區", "工程地址", "地區"]);
   const category = field(answers, ["商業工程分類", "設計及工程分類", "工程地點分類", "服務分類", "活動性質"]);
   const size = areaText(field(answers, ["工程地盤大小(平方尺)", "工程地盤大小", "工程大小(平方尺)", "工程大小"]));
