@@ -148,6 +148,7 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
   'website/list': '所有網站與系統的站點清單、層級與狀態。',
   'website/traffic': 'GA4 流量：工作階段、使用者與來源。',
   'website/gsc': 'Search Console 曝光、點擊與平均排名。',
+  'website/form-settings': '設定查詢表格的欄位、通知、Asana 同發佈連結。',
   'website/asana-inquiries': '從 Asana 進來的查詢與指派。',
   'website/inquiry-stats': '查詢表單的來源與轉換統計。',
 
@@ -208,6 +209,7 @@ const ICONS: Record<string, ElementType> = {
   'work-categories': NotebookPen,
   traffic: LineChart,
   gsc: Search,
+  'form-settings': ClipboardList,
   'asana-inquiries': MessagesSquare,
   'inquiry-stats': PieChart,
   'google-ads': Target,

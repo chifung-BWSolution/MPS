@@ -149,6 +149,9 @@ export function resolveRoute(module: string, sub?: string): { module: string; su
   if (module === 'settings' && (sub === 'fcc-asana-mail' || sub === 'bw-asana-mail')) {
     return { module: 'website', subModule: 'asana-inquiries' };
   }
+  if (module === 'settings' && sub === 'form-settings') {
+    return { module: 'website', subModule: 'form-settings' };
+  }
   // 現代版面把 KOL 分類頁併進「全部KOL」的藥丸篩選；舊書籤直接落在全部KOL。
   // 經典版面保留原網址與原行為。
   if (
@@ -343,7 +346,7 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'list', label: '網站列表', section: '站點與數據' },
       { id: 'traffic', label: '網站流量', section: '站點與數據' },
       { id: 'gsc', label: 'Search Console', section: '站點與數據' },
-      { id: 'form-settings', label: '表格設定', section: '查詢與表單', classicOnly: true },
+      { id: 'form-settings', label: '表格設定', section: '查詢與表單' },
       { id: 'asana-inquiries', label: 'Asana 查詢', section: '查詢與表單', superAdminOnly: true },
       { id: 'inquiry-stats', label: '查詢統計', section: '查詢與表單', superAdminOnly: true },
       { id: 'analytics-connections', label: '分析工具連接', section: '連接設定', classicOnly: true },

@@ -45,7 +45,7 @@ export const LEGACY_SETTINGS_CATEGORIES: readonly LegacySettingsCategory[] = [
   {
     id: 'website',
     label: '網站系統',
-    description: '查詢表單與分析工具的連接設定。',
+    description: '分析工具的連接設定。',
     dotClass: 'bg-blue-500',
   },
 ] as const;
@@ -62,7 +62,6 @@ export const LEGACY_SETTINGS_CATEGORY_BY_ITEM: Readonly<Record<string, LegacySet
   'ads-data-sync': 'marketing',
   'ads-tags': 'marketing',
   'ads-email-alert': 'marketing',
-  'form-settings': 'website',
   'analytics-connections': 'website',
 };
 

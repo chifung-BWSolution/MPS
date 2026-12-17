@@ -92,7 +92,7 @@ export function InquiryFormView({
   const horizontalLabels = labelAlignment === 'left' || labelAlignment === 'right';
 
   return (
-    <form className="space-y-1" onSubmit={(event) => void handleSubmit(event)}>
+    <form className="flex flex-col gap-6" onSubmit={(event) => void handleSubmit(event)}>
       <div>
         <h2 className="text-[16px] font-bold tracking-tight text-slate-950">{formName || '未命名表格'}</h2>
         {websiteName && <p className="text-[12px] leading-4 text-slate-600">{websiteName}</p>}

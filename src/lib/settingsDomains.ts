@@ -98,7 +98,7 @@ const DATA_OPS: SettingsDomain = {
       label: '網站分析與追蹤串接',
       shortLabel: '網站與追蹤',
       description:
-        '表單轉換、來源歸因與 GA4、Search Console、廣告追蹤 ID 一起設定，一次完成網站上線與追蹤檢查。',
+        'GA4、Search Console 與廣告追蹤 ID 一起設定，一次完成網站上線與追蹤檢查。',
       dotClass: 'bg-blue-500',
       pages: [
         {
@@ -110,16 +110,6 @@ const DATA_OPS: SettingsDomain = {
             '統一管理各網站的 GA4、Search Console、Google Ads 與 Facebook Ads 連線狀態與帳戶識別碼，確保成效數據正確回傳。',
           statusSummary: 'GA4 · Search Console · Google Ads · Facebook Ads',
           primaryLabel: '管理連接',
-        },
-        {
-          id: 'form-settings',
-          label: '表格設定',
-          typeLabel: '網站追蹤',
-          badge: '表單規則',
-          description:
-            '設定網站查詢表單的欄位結構、提交通知對象與轉換追蹤配置，影響名單收集與來源歸因記錄。',
-          statusSummary: '查詢表單 · 提交通知 · 轉換追蹤',
-          primaryLabel: '設定表單',
         },
       ],
     },
@@ -256,7 +246,7 @@ const DATA_OPS: SettingsDomain = {
   ],
   kpis: [
     { label: '設定類型', value: 4, unit: '類', foot: '網站追蹤 · 廣告 · 帳號 · 主檔', icon: Layers },
-    { label: '設定項目', value: 12, unit: '項', foot: '本領域全部設定頁', icon: Settings2 },
+    { label: '設定項目', value: 11, unit: '項', foot: '本領域全部設定頁', icon: Settings2 },
     { label: '平台串接', value: 4, unit: '項', foot: 'GA4 · GSC · Google Ads · Meta', icon: Plug },
     { label: '主檔規則', value: 4, unit: '項', foot: '工作 · 成果 · 文件 · 項目類型', icon: Database },
   ],

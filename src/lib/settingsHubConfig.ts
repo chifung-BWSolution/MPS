@@ -28,14 +28,6 @@ export const SETTINGS_HUB_CARD_COPY: Readonly<Record<string, SettingsHubCardCopy
     statusSummary: 'GA4 · Search Console · Google Ads · Facebook Ads',
     primaryLabel: '管理連接',
   },
-  'form-settings': {
-    typeLabel: '網站追蹤',
-    badge: '表單規則',
-    description:
-      '設定網站查詢表單的欄位結構、提交通知對象與轉換追蹤配置，影響名單收集與來源歸因記錄。',
-    statusSummary: '查詢表單 · 提交通知 · 轉換追蹤',
-    primaryLabel: '設定表單',
-  },
   'ads-data-sync': {
     typeLabel: '廣告與同步',
     badge: '每日自動同步',
@@ -121,7 +113,6 @@ export const SETTINGS_HUB_CARD_COPY: Readonly<Record<string, SettingsHubCardCopy
 /** 同一分類內的顯示順序（跟設計書 §5 的表格一致）。 */
 export const SETTINGS_HUB_CARD_ORDER: readonly string[] = [
   'analytics-connections',
-  'form-settings',
   'ads-data-sync',
   'ads-tags',
   'ads-email-alert',
