@@ -170,6 +170,7 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
   const [activity, setActivity] = useState<Record<string, TaskActivity>>({});
   const [activityLoading, setActivityLoading] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
   const status = lockedStatus || jobStatus;
 
   const loadJobs = async (nextStatus: JobStatus, query: string, origin: JobOrigin, page: number) => {
@@ -220,6 +221,20 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
       }));
     } finally {
       setActivityLoading((current) => (current === taskGid ? null : current));
+    }
+  };
+
+  const retryJob = async (job: MailJob) => {
+    setRetryingId(job.id);
+    try {
+      const result = await callFunction<{ taskName?: string; warning?: string }>('submit-inquiry-form', { action: 'retry', jobId: job.id });
+      if (result.warning) toast.success(result.taskName ? `已開 task：${result.taskName}` : '已重開 task', { description: result.warning });
+      else toast.success(result.taskName ? `已開 task：${result.taskName}` : '已重開 task');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRetryingId(null);
+      await loadJobs(status, jobQuery, jobOrigin, jobPage);
     }
   };
 
@@ -342,6 +357,16 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
                 </button>
                 {eventHref && (
                   <a href={eventHref} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center px-3 text-[12px] text-sky-700 hover:underline">專案頁</a>
+                )}
+                {job.status === 'error' && job.origin === 'form' && (
+                  <button
+                    type="button"
+                    disabled={retryingId === job.id}
+                    onClick={() => void retryJob(job)}
+                    className="inline-flex min-h-11 shrink-0 items-center px-3 text-[12px] text-amber-800 hover:underline disabled:opacity-60"
+                  >
+                    {retryingId === job.id ? '重試中…' : '重試'}
+                  </button>
                 )}
                 {job.asana_task_gid && (
                   <a href={`https://app.asana.com/0/0/${job.asana_task_gid}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center px-3 text-[12px] text-teal-700 hover:underline">開啟</a>

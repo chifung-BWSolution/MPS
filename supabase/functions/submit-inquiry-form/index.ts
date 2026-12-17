@@ -171,6 +171,211 @@ function hktDate(date = new Date()): string {
   return date.toLocaleDateString("en-CA", { timeZone: "Asia/Hong_Kong" });
 }
 
+function jwtPayload(value: string): { role?: string; ref?: string } | null {
+  const part = value.split(".")[1];
+  if (!part) return null;
+  try {
+    const pad = part.length % 4 === 0 ? "" : "=".repeat(4 - (part.length % 4));
+    return JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/") + pad));
+  } catch {
+    return null;
+  }
+}
+
+async function isServiceRole(value: string): Promise<boolean> {
+  if (SUPABASE_SERVICE_ROLE_KEY && value === SUPABASE_SERVICE_ROLE_KEY) return true;
+  const payload = jwtPayload(value);
+  if (payload?.role !== "service_role") return false;
+  const ref = String(payload.ref || "");
+  if (ref && SUPABASE_URL && !SUPABASE_URL.includes(ref)) return false;
+  const anon = Deno.env.get("SUPABASE_ANON_KEY") || "";
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/inquiry_forms?select=id&limit=1`, {
+    headers: { apikey: anon, Authorization: `Bearer ${value}` },
+  });
+  return res.ok;
+}
+
+async function requireStaff(req: Request): Promise<Response | null> {
+  const bearer = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (!bearer) return json(401, { error: "請先登入" });
+  if (await isServiceRole(bearer)) return null;
+  const anon = Deno.env.get("SUPABASE_ANON_KEY") || SUPABASE_SERVICE_ROLE_KEY;
+  const userClient = createClient(SUPABASE_URL, anon, {
+    global: { headers: { Authorization: `Bearer ${bearer}` } },
+  });
+  const { data, error } = await userClient.auth.getUser(bearer);
+  if (error || !data.user) return json(401, { error: "請先登入" });
+  return null;
+}
+
+function storedAnswers(value: unknown): SubmissionAnswer[] {
+  if (!Array.isArray(value)) return [];
+  const answers: SubmissionAnswer[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as { fieldId?: unknown; label?: unknown; value?: unknown; files?: StoredFile[] };
+    const label = cleanText(row.label, 200);
+    if (!label) continue;
+    const raw = row.value;
+    const answerValue = Array.isArray(raw)
+      ? raw.map((part) => cleanText(part, 2000)).filter(Boolean)
+      : cleanText(raw, 4000);
+    answers.push({
+      fieldId: cleanText(row.fieldId, 80),
+      label,
+      value: answerValue,
+      files: Array.isArray(row.files) ? row.files : undefined,
+    });
+  }
+  return answers;
+}
+
+async function retryInquiryAsana(
+  db: ReturnType<typeof createClient>,
+  jobId: string,
+): Promise<Response> {
+  if (!/^[0-9a-f-]{36}$/i.test(jobId)) return json(400, { error: "缺少紀錄" });
+  const { data: claimed, error: claimError } = await db
+    .from("asana_mail_jobs")
+    .update({ status: "processing", error: null })
+    .eq("id", jobId)
+    .eq("status", "error")
+    .is("asana_task_gid", null)
+    .select("id, gmail_message_id, site_name")
+    .maybeSingle();
+  if (claimError) return json(500, { error: claimError.message });
+  if (!claimed) return json(409, { error: "這筆紀錄已經處理，或不可以重試" });
+
+  const fail = async (message: string, status = 400) => {
+    await db.from("asana_mail_jobs").update({ status: "error", error: message }).eq("id", jobId).eq("status", "processing");
+    return json(status, { error: message });
+  };
+
+  try {
+    const messageId = String(claimed.gmail_message_id || "");
+    const submissionId = messageId.startsWith("form:") ? messageId.slice(5) : "";
+    if (!/^[0-9a-f-]{36}$/i.test(submissionId)) return await fail("這筆不是表格回覆，不能在這裡重試");
+
+    const { data: submission, error: submissionError } = await db
+      .from("inquiry_form_submissions")
+      .select("id, form_id, link_id, answers, visitor_ip, referrer")
+      .eq("id", submissionId)
+      .maybeSingle();
+    if (submissionError) return await fail(submissionError.message, 500);
+    if (!submission) return await fail("找不到原來的表格回覆");
+
+    const { data: formData, error: formError } = await db
+      .from("inquiry_forms")
+      .select("id, name, department, asana_enabled, asana_project_gid, asana_assignee_gid, asana_collaborator_gids")
+      .eq("id", submission.form_id)
+      .maybeSingle();
+    if (formError) return await fail(formError.message, 500);
+    const form = formData as FormRow | null;
+    if (!form?.asana_enabled) return await fail("這份表格未啟用 Asana");
+    const project = cleanText(form.asana_project_gid, 32);
+    const assignee = cleanText(form.asana_assignee_gid, 32);
+    if (!/^\d+$/.test(project) || !/^\d+$/.test(assignee)) return await fail("未設定 Asana 專案或負責人");
+    if (!asanaToken()) return await fail("未設定 Asana token，不會開 task", 500);
+
+    let websiteName = cleanText(claimed.site_name);
+    let slug = "";
+    if (submission.link_id) {
+      const { data: link } = await db
+        .from("inquiry_form_links")
+        .select("slug, webandsystem_list(website_name)")
+        .eq("id", submission.link_id)
+        .maybeSingle();
+      const joined = Array.isArray(link?.webandsystem_list) ? link.webandsystem_list[0] : link?.webandsystem_list;
+      websiteName = cleanText(joined?.website_name) || websiteName;
+      slug = cleanText(link?.slug);
+    }
+    const department = form.department === "FC" || form.department === "WP" || form.department === "BW" ? form.department : "BW";
+    const { data: hostRow } = await db
+      .from("inquiry_public_hosts")
+      .select("host")
+      .eq("department", department)
+      .maybeSingle();
+    const publicHost = cleanText(hostRow?.host);
+    const linkPath = slug && publicHost ? inquiryPublicUrl(slug, publicHost) : "";
+    const answers = storedAnswers(submission.answers);
+    const { data: rule } = await db
+      .from("asana_mail_rules")
+      .select("workspace_gid, lunch_title_prefix, catering_title_prefix, fcp_title_prefix, consulting_title_prefix")
+      .eq("code", "fcc")
+      .maybeSingle();
+    const workspace = cleanText(rule?.workspace_gid, 32);
+    if (!/^\d+$/.test(workspace)) return await fail("找不到 Asana workspace", 500);
+
+    const tokenAnswers = answers.map((answer) => ({ label: answer.label, value: answer.value }));
+    const taskName = formatInquiryAsanaTaskName({
+      department: form.department,
+      formName: form.name,
+      websiteName,
+      answers: tokenAnswers,
+      fcc: {
+        lunch: rule?.lunch_title_prefix,
+        catering: rule?.catering_title_prefix,
+        fcp: rule?.fcp_title_prefix,
+        consulting: rule?.consulting_title_prefix,
+      },
+    }).replace(/[\r\n]+/g, " ").trim() || form.name;
+    const answerNotes = tokenAnswers
+      .map((answer) => `${answer.label}: ${(Array.isArray(answer.value) ? answer.value.join("、") : answer.value) || "—"}`)
+      .join("\n");
+    const taskNotes = [
+      form.name,
+      websiteName ? `網站：${websiteName}` : "",
+      linkPath ? `表格連結：${linkPath}` : "",
+      `來源頁面：${cleanText(submission.referrer, 1000) || "沒有"}`,
+      `訪客 IP：${cleanText(submission.visitor_ip, 128) || "沒有"}`,
+    ].filter(Boolean).concat(["", answerNotes]).join("\n");
+
+    const asanaTaskGid = await createAsanaTask({
+      workspace,
+      project,
+      name: taskName,
+      notes: taskNotes,
+      assignee,
+      followers: [...new Set((form.asana_collaborator_gids || [])
+        .map((gid) => cleanText(gid, 32))
+        .filter((gid) => /^\d+$/.test(gid) && gid !== assignee))],
+    });
+
+    const failedFiles: string[] = [];
+    for (const answer of answers) {
+      for (const file of answer.files || []) {
+        if (!file?.path) continue;
+        try {
+          const { data: blob, error: downloadError } = await db.storage.from(FILE_BUCKET).download(file.path);
+          if (downloadError || !blob) throw downloadError || new Error("下載失敗");
+          await attachAsanaFile(asanaTaskGid, new File([blob], safeFileName(file.name), { type: file.type || blob.type }), safeFileName(file.name));
+        } catch {
+          failedFiles.push(safeFileName(file.name || "file"));
+        }
+      }
+    }
+    const asanaError = failedFiles.length > 0 ? `task 已開，未能上傳：${failedFiles.join("、")}` : "";
+    const { error: jobError } = await db.from("asana_mail_jobs").update({
+      status: "created",
+      asana_task_gid: asanaTaskGid,
+      asana_project_gid: project,
+      task_name: taskName,
+      notes: taskNotes,
+      error: asanaError || null,
+    }).eq("id", jobId);
+    await db.from("inquiry_form_submissions").update({
+      asana_task_gid: asanaTaskGid,
+      asana_error: asanaError || null,
+    }).eq("id", submissionId);
+    if (jobError) return json(200, { success: true, taskName, taskGid: asanaTaskGid, warning: `task 已開，未能更新紀錄：${jobError.message}` });
+    return json(200, { success: true, taskName, taskGid: asanaTaskGid, warning: asanaError });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await db.from("asana_mail_jobs").update({ status: "error", error: message }).eq("id", jobId).eq("status", "processing");
+    return json(500, { error: message || "重試失敗" });
+  }
+}
+
 function asanaToken(): string {
   return Deno.env.get("ASANA_FCC_ACCESS_TOKEN")?.trim() || Deno.env.get("ASANA_ACCESS_TOKEN")?.trim() || "";
 }
@@ -331,6 +536,8 @@ Deno.serve(async (req: Request) => {
       startedAt?: number;
       website?: string;
       referrer?: string;
+      action?: string;
+      jobId?: string;
     };
     const rawFiles = new Map<string, File[]>();
     const contentType = req.headers.get("content-type") || "";
@@ -356,6 +563,11 @@ Deno.serve(async (req: Request) => {
       body = await req.json();
     }
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new InputError("答案格式不正確");
+    if (body.action === "retry") {
+      const denied = await requireStaff(req);
+      if (denied) return denied;
+      return await retryInquiryAsana(db, cleanText(body.jobId, 80));
+    }
     const linkKey = cleanText(body.linkId, 80);
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(linkKey);
     const isSlug = /^[a-z0-9][a-z0-9_-]{4,79}$/.test(linkKey.toLowerCase());
