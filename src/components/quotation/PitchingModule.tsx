@@ -1348,11 +1348,13 @@ export function PitchingDetail({
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
+        // 詳情頁命令優先於全局搜尋；capture 階段攔下，避免 AppLayout 的 listener 也觸發。
+        event.stopImmediatePropagation();
         setCommandOpen((prev) => !prev);
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
   useEffect(() => {

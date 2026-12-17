@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Check, Film, Globe, LayoutGrid, PenLine, Search } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
@@ -10,7 +10,6 @@ import {
   type ToolsCenterCategoryId,
 } from '@/lib/toolsCenterCatalog';
 import { summarizeCatalog, useToolsCenterCatalog } from '@/components/tools-center/toolsCenterView';
-import { FOCUS_TOOLS_SEARCH_EVENT } from './GlobalNav';
 
 /**
  * 工具中心的一級菜單（深色，44px）：工具總覽 + 四個功能場景。
@@ -31,15 +30,8 @@ export function ToolsWorkspaceBar() {
   const summary = useMemo(() => summarizeCatalog(catalog), [catalog]);
 
   const [query, setQuery] = useState('');
-  const inputRef = useRef<HTMLInputElement>(null);
 
   const atOverview = !isToolsCenterCategoryId(currentSubModule);
-
-  useEffect(() => {
-    const focus = () => inputRef.current?.focus();
-    window.addEventListener(FOCUS_TOOLS_SEARCH_EVENT, focus);
-    return () => window.removeEventListener(FOCUS_TOOLS_SEARCH_EVENT, focus);
-  }, []);
 
   const submitSearch = () => {
     const q = query.trim().toLowerCase();
@@ -93,7 +85,6 @@ export function ToolsWorkspaceBar() {
       <div className="ml-auto flex h-[28px] w-[210px] shrink-0 items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.08] px-2 text-white/50 focus-within:border-teal-400 focus-within:bg-white/[0.12]">
         <Search size={13} className="shrink-0" aria-hidden="true" />
         <input
-          ref={inputRef}
           id="tools-workspace-search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}

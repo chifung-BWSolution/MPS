@@ -15,7 +15,6 @@ import { Bell, LogOut, Palette, Search, UserCircle } from 'lucide-react';
  */
 
 const LAST_MODULE_KEY = 'mps.last-module';
-export const FOCUS_TOOLS_SEARCH_EVENT = 'mps:focus-tools-search';
 
 function readLastModule(): string | null {
   try {
@@ -25,7 +24,7 @@ function readLastModule(): string | null {
   }
 }
 
-export function GlobalNav() {
+export function GlobalNav({ onOpenSearch }: { onOpenSearch: () => void }) {
   const {
     currentModule,
     navigateTo,
@@ -87,13 +86,6 @@ export function GlobalNav() {
     navigateTo('tools-center', 'home');
   };
 
-  const openToolsSearch = () => {
-    if (!inTools) navigateTo('tools-center', 'home');
-    window.setTimeout(() => {
-      window.dispatchEvent(new Event(FOCUS_TOOLS_SEARCH_EVENT));
-    }, 60);
-  };
-
   return (
     <header className="fixed top-[var(--app-banner-h)] left-0 right-0 z-40 flex h-[44px] items-center gap-3 border-b border-[rgba(13,26,45,0.08)] bg-white px-3 text-[#0b1b2b]">
       <AppLink
@@ -112,8 +104,8 @@ export function GlobalNav() {
 
       <button
         type="button"
-        onClick={openToolsSearch}
-        aria-label="搜尋工具"
+        onClick={onOpenSearch}
+        aria-label="搜尋項目、報價、工具"
         className="ml-1 flex h-[30px] w-[270px] max-w-[34vw] shrink-0 items-center gap-2 rounded-lg border border-[rgba(13,26,45,0.1)] bg-[#f7fafc] px-2.5 text-[12.5px] text-[#7c93a6] transition-colors hover:border-teal-500 hover:bg-white"
       >
         <Search size={13} className="shrink-0" />
