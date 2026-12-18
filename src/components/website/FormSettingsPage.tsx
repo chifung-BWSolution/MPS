@@ -1411,8 +1411,7 @@ export function FormSettingsPage() {
 
   return (
     <div className="flex h-[calc(100dvh-var(--app-top-h)-3rem)] flex-col gap-2 overflow-hidden">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <h1 className="text-[20px] font-bold leading-none tracking-tight text-slate-950">表格設定</h1>
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
         <button
           type="button"
           className="inline-flex min-h-11 items-center gap-1.5 rounded-md bg-sky-700 px-3 text-[14px] font-medium text-white hover:bg-sky-800"

@@ -9,7 +9,6 @@ import {
   Plug,
   RefreshCw,
   Tags,
-  TextCursorInput,
   Tv,
   type LucideIcon,
 } from 'lucide-react';
@@ -32,7 +31,6 @@ const SETTINGS_ICON_META: Record<string, SettingsCatalogIconMeta> = {
   'ads-data-sync': { icon: RefreshCw, iconClass: 'bg-rose-50 text-rose-700' },
   'ads-tags': { icon: Tags, iconClass: 'bg-rose-50 text-rose-700' },
   'ads-email-alert': { icon: MailWarning, iconClass: 'bg-rose-50 text-rose-700' },
-  'form-settings': { icon: TextCursorInput, iconClass: 'bg-blue-50 text-blue-700' },
   'analytics-connections': { icon: Plug, iconClass: 'bg-blue-50 text-blue-700' },
 };
 

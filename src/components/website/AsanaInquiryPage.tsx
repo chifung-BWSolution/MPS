@@ -4,7 +4,6 @@ import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
 import { isSuperAdmin } from '@/lib/permissions';
 import { BwAsanaMailSettings } from '@/components/settings/BwAsanaMailSettings';
 import { FccAsanaMailSettings } from '@/components/settings/FccAsanaMailSettings';
@@ -171,6 +170,7 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
   const [activity, setActivity] = useState<Record<string, TaskActivity>>({});
   const [activityLoading, setActivityLoading] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
   const status = lockedStatus || jobStatus;
 
   const loadJobs = async (nextStatus: JobStatus, query: string, origin: JobOrigin, page: number) => {
@@ -221,6 +221,20 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
       }));
     } finally {
       setActivityLoading((current) => (current === taskGid ? null : current));
+    }
+  };
+
+  const retryJob = async (job: MailJob) => {
+    setRetryingId(job.id);
+    try {
+      const result = await callFunction<{ taskName?: string; warning?: string }>('submit-inquiry-form', { action: 'retry', jobId: job.id });
+      if (result.warning) toast.success(result.taskName ? `已開 task：${result.taskName}` : '已重開 task', { description: result.warning });
+      else toast.success(result.taskName ? `已開 task：${result.taskName}` : '已重開 task');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRetryingId(null);
+      await loadJobs(status, jobQuery, jobOrigin, jobPage);
     }
   };
 
@@ -343,6 +357,16 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
                 </button>
                 {eventHref && (
                   <a href={eventHref} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center px-3 text-[12px] text-sky-700 hover:underline">專案頁</a>
+                )}
+                {job.status === 'error' && job.origin === 'form' && (
+                  <button
+                    type="button"
+                    disabled={retryingId === job.id}
+                    onClick={() => void retryJob(job)}
+                    className="inline-flex min-h-11 shrink-0 items-center px-3 text-[12px] text-amber-800 hover:underline disabled:opacity-60"
+                  >
+                    {retryingId === job.id ? '重試中…' : '重試'}
+                  </button>
                 )}
                 {job.asana_task_gid && (
                   <a href={`https://app.asana.com/0/0/${job.asana_task_gid}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center px-3 text-[12px] text-teal-700 hover:underline">開啟</a>
@@ -486,25 +510,14 @@ export function AsanaInquiryPage() {
   const [section, setSection] = useState<Section>('records');
 
   if (!isSuperAdmin(systemUser?.role)) {
-    return isModern ? (
-      <PageHero kicker="網站系統" title="Asana 查詢" description="此頁面只限 Super Admin 查看。" />
-    ) : (
-      <div className="space-y-4">
-        <h1 className="text-[32px] font-bold tracking-tight">Asana 查詢</h1>
-        <p className="text-[14px] text-muted-foreground">此頁面只限 Super Admin 查看。</p>
-      </div>
-    );
+    return <p className="text-[14px] text-muted-foreground">此頁面只限 Super Admin 查看。</p>;
   }
 
   const sections = (dept === 'wp' ? SECTIONS.filter((item) => item.id === 'records' || item.id === 'notify') : SECTIONS);
 
   return (
     <div className="flex h-[calc(100dvh-var(--app-top-h)-3rem)] flex-col gap-3 overflow-hidden">
-      {isModern ? (
-        <PageHero kicker="網站系統" title="Asana 查詢" description="檢視各部門查詢記錄、規則與通知設定。" />
-      ) : null}
       <div className={`flex shrink-0 flex-wrap items-center gap-2 ${isModern ? 'm-toolbar' : ''}`}>
-        {isModern ? null : <h1 className="text-[20px] font-bold leading-none tracking-tight">Asana 查詢</h1>}
         {section !== 'notify' && (
           <div className="flex flex-wrap gap-1" role="tablist" aria-label="部門">
             {DEPTS.map((item) => (

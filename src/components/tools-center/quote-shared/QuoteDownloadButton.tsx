@@ -25,14 +25,17 @@ interface Props {
   onDownload: (format: QuoteDownloadFormat) => void;
 }
 
-/** 分拆式下載按鈕：主按鈕使用目前格式，右方 V 型箭頭切換 PDF／PNG／JPG */
+/**
+ * 分拆式下載按鈕：
+ * - 點右方 V 型箭頭打開選單；點選格式只切換並收起選單，不會立即下載。
+ * - 點主按鈕才用目前選中格式下載。
+ */
 export function QuoteDownloadButton({ disabled = false, loading = false, onDownload }: Props) {
   const [format, setFormat] = useState<QuoteDownloadFormat>('pdf');
   const current = FORMATS.find((option) => option.value === format) || FORMATS[0];
 
   const choose = (next: QuoteDownloadFormat) => {
     setFormat(next);
-    onDownload(next);
   };
 
   return (

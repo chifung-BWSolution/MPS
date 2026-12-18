@@ -14,7 +14,6 @@ const VideoLoginMethodsModule = lazyNamed(() => import('@/components/video/Video
 const AdsDataSyncModule = lazyNamed(() => import('@/components/marketing/AdsDataSyncModule'), 'AdsDataSyncModule');
 const AdsTagsSettingsModule = lazyNamed(() => import('@/components/marketing/AdsTagsSettingsModule'), 'AdsTagsSettingsModule');
 const AdsEmailAlertModule = lazyNamed(() => import('@/components/marketing/AdsEmailAlertModule'), 'AdsEmailAlertModule');
-const FormSettingsPage = lazyNamed(() => import('@/components/website/FormSettingsPage'), 'FormSettingsPage');
 const AnalyticsConnectionsModule = lazyNamed(() => import('@/components/website/AnalyticsConnectionsModule'), 'AnalyticsConnectionsModule');
 
 /** 設定頁只認得一個「模組情境」參數；沒有情境時就是全域視角。 */
@@ -33,7 +32,6 @@ const MODULE_SETTING_PAGE_BY_ID: Record<string, ComponentType<ModuleSettingPageP
   'ads-data-sync': AdsDataSyncModule,
   'ads-tags': AdsTagsSettingsModule,
   'ads-email-alert': AdsEmailAlertModule,
-  'form-settings': FormSettingsPage,
   'analytics-connections': AnalyticsConnectionsModule,
 };
 

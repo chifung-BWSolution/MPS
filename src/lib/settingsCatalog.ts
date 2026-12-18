@@ -31,7 +31,7 @@ export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
     id: 'website-tracking',
     label: '網站分析與追蹤串接',
     description:
-      '表單轉換、來源歸因與 GA4、Search Console、廣告追蹤 ID 一起設定，一次完成網站上線與追蹤檢查。',
+      'GA4、Search Console 與廣告追蹤 ID 一起設定，一次完成網站上線與追蹤檢查。',
     dotClass: 'bg-blue-500',
   },
   {
@@ -164,15 +164,6 @@ export const SETTINGS_CATALOG: readonly SettingsCatalogItem[] = [
     section: '設定',
     ownsHeader: true,
     legacyRoutes: ['marketing/ads-email-alert'],
-  },
-  {
-    id: 'form-settings',
-    label: '表格設定',
-    description: '設定網站查詢表單的欄位、通知與顯示方式。',
-    categoryId: 'website-tracking',
-    section: '連接設定',
-    ownsHeader: true,
-    legacyRoutes: ['website/form-settings'],
   },
   {
     id: 'analytics-connections',
