@@ -1,5 +1,6 @@
 import { useApp, mainMenuItems } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
+import { pagePermissionRoleLabel } from '@/lib/pagePermissionRoles';
 import { canAccessSettings } from '@/lib/permissions';
 import { LAYOUT_THEME_LABELS, LAYOUT_THEME_SWITCH_ENABLED } from '@/lib/layoutTheme';
 import { Search, Bell, LogOut, Palette, ArrowLeftRight, ShieldCheck, UserCircle, X } from 'lucide-react';
@@ -36,7 +37,7 @@ const moduleIcons: Record<string, React.ElementType> = {
 
 export function TopNav({ modulesOnly = false }: { modulesOnly?: boolean }) {
   const { currentModule, currentSubModule, layoutTheme, setLayoutTheme, themeIntroVisible, dismissThemeIntro, canAccessPage } = useApp();
-  const { systemUser, userInfo, signOut } = useAuth();
+  const { systemUser, signOut } = useAuth();
   const [searchFocused, setSearchFocused] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
@@ -479,9 +480,9 @@ export function TopNav({ modulesOnly = false }: { modulesOnly?: boolean }) {
               <span className="text-[11px] text-white/80 max-w-[80px] truncate hidden lg:inline">
                 {systemUser.display_name}
               </span>
-              {(userInfo?.role_tag || systemUser.role) && (
+              {systemUser.role && (
                 <span className="text-[9px] px-1.5 py-0.5 rounded bg-teal-600/30 text-teal-300 font-medium hidden lg:inline">
-                  {userInfo?.role_tag || systemUser.role}
+                  {pagePermissionRoleLabel(systemUser.role)}
                 </span>
               )}
             </button>
@@ -490,9 +491,9 @@ export function TopNav({ modulesOnly = false }: { modulesOnly?: boolean }) {
                 <div className="px-3 py-2 border-b border-border">
                   <p className="text-[12px] font-medium text-[#0d1a2d]">{systemUser.display_name}</p>
                   <p className="text-[10px] text-muted-foreground">{systemUser.email}</p>
-                  {(userInfo?.role_tag || systemUser.role) && (
+                  {systemUser.role && (
                     <span className="inline-block mt-1 text-[9px] px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 font-medium">
-                      {userInfo?.role_tag || systemUser.role}
+                      {pagePermissionRoleLabel(systemUser.role)}
                     </span>
                   )}
                 </div>

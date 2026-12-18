@@ -1,3 +1,5 @@
+import { formatMoneyAmount } from './formatMoney.ts';
+
 /** System-wide FX rates. Amounts are always stored in HKD. */
 export const SYSTEM_CURRENCIES = ['HKD', 'RMB', 'USD'] as const;
 export type SystemCurrency = (typeof SYSTEM_CURRENCIES)[number];
@@ -77,7 +79,7 @@ export function amountsToHkd<T extends Record<string, number>>(
 }
 
 export function formatMoney(amount: number, currency: SystemCurrency = DEFAULT_CURRENCY): string {
-  return `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+  return `${formatMoneyAmount(amount)} ${currency}`;
 }
 
 export function formatFxHint(currency: SystemCurrency): string {

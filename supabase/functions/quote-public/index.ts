@@ -82,10 +82,6 @@ function viewLink(origin: string, token: string): string {
   return `${origin}/quote/view/${encodeURIComponent(token)}`;
 }
 
-function isSupervisor(role: string): boolean {
-  return role === "management" || role === "system_dev";
-}
-
 type QuoteRow = Record<string, unknown> & {
   id: string;
   status?: string | null;
@@ -946,7 +942,6 @@ async function handleNewVersion(admin: SupabaseClient, actor: ContentActor, body
 }
 
 async function handleVoid(admin: SupabaseClient, actor: ContentActor, req: Request, body: Record<string, unknown>) {
-  if (!isSupervisor(actor.role)) fail(403, "forbidden", "只有主管可以作廢");
   const kind = requireKind(body);
   const quote = await readQuote(admin, kind, requireId(body));
   const status = normalizeQuoteStatus(quote.status);
@@ -1131,7 +1126,6 @@ async function handleStaffCommitDocumentPdf(
 }
 
 async function handleCounterSign(admin: SupabaseClient, actor: ContentActor, body: Record<string, unknown>) {
-  if (actor.role === "accountant") fail(403, "forbidden", "會計不能補蓋公司章");
   const kind = requireKind(body);
   const quote = await readQuote(admin, kind, requireId(body));
   if (normalizeQuoteStatus(quote.status) !== "customer_signed") fail(409, "invalid_state", "客戶尚未簽署");

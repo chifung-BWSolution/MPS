@@ -4,7 +4,7 @@ import type { LucideIcon } from 'lucide-react';
 import { AppLink } from '@/components/AppLink';
 import { useAuth } from '@/context/AuthContext';
 import { PageHero } from '@/components/layout/modern/PageHero';
-import { canAccessSettings } from '@/lib/permissions';
+import { canAccessSettings, isSuperAdmin } from '@/lib/permissions';
 import {
   settingsDomainById,
   settingsDomainPageCount,
@@ -98,6 +98,7 @@ function SettingsPageCard({ page, group }: { page: SettingsDomainPage; group: Se
 export function SettingsDomainHub({ domainId }: { domainId: SettingsDomainId }) {
   const { systemUser } = useAuth();
   const canSeeAdmin = canAccessSettings(systemUser?.role);
+  const canSeeSuperAdmin = isSuperAdmin(systemUser?.role);
   const domain = settingsDomainById(domainId);
 
   // 組織與權限、自動化、商務、監控四個領域整域只給管理層；
@@ -116,12 +117,23 @@ export function SettingsDomainHub({ domainId }: { domainId: SettingsDomainId }) 
     );
   }
 
-  return <SettingsDomainBody domainId={domainId} canSeeAdmin={canSeeAdmin} />;
+  return <SettingsDomainBody domainId={domainId} canSeeAdmin={canSeeAdmin} canSeeSuperAdmin={canSeeSuperAdmin} />;
 }
 
-function SettingsDomainBody({ domainId, canSeeAdmin }: { domainId: SettingsDomainId; canSeeAdmin: boolean }) {
+function SettingsDomainBody({
+  domainId,
+  canSeeAdmin,
+  canSeeSuperAdmin,
+}: {
+  domainId: SettingsDomainId;
+  canSeeAdmin: boolean;
+  canSeeSuperAdmin: boolean;
+}) {
   const domain = settingsDomainById(domainId);
-  const groups = useMemo(() => visibleDomainGroups(domain, canSeeAdmin), [domain, canSeeAdmin]);
+  const groups = useMemo(
+    () => visibleDomainGroups(domain, canSeeAdmin, canSeeSuperAdmin),
+    [domain, canSeeAdmin, canSeeSuperAdmin],
+  );
 
   const [query, setQuery] = useState('');
   const [pill, setPill] = useState<string>(ALL_PILL);

@@ -55,6 +55,7 @@ import {
 import {
   canManageAltPilot,
 } from "../../../src/lib/altPermissions.ts";
+import { resolveAccessRole } from "../../../src/lib/pagePermissionRoles.ts";
 import { isAltQuotaExceeded } from "../../../src/lib/altQuota.ts";
 import { buildBaselineHash, buildImageKey } from "../../../src/lib/altHash.ts";
 import {
@@ -267,6 +268,13 @@ async function usageSummary(
   };
 }
 
+async function accessRoleForStaff(admin: DbClient, staffId: string | null | undefined): Promise<string> {
+  if (!staffId) return "user";
+  const staff = await admin.from("staffs").select("user_role").eq("id", staffId).maybeSingle();
+  if (staff.error) return "user";
+  return resolveAccessRole((staff.data as { user_role?: string | null } | null)?.user_role);
+}
+
 async function resolveAppUser(
   admin: DbClient,
   authUserId: string,
@@ -276,11 +284,12 @@ async function resolveAppUser(
 
   const byAuth = await admin
     .from("users")
-    .select("id, role_tag")
+    .select("id, staff_id")
     .eq("auth_user_id", authUserId)
     .maybeSingle();
   if (!byAuth.error && byAuth.data?.id) {
-    return { id: String(byAuth.data.id), roleTag: String(byAuth.data.role_tag || "") };
+    const staffId = (byAuth.data as { staff_id?: string | null }).staff_id;
+    return { id: String(byAuth.data.id), roleTag: await accessRoleForStaff(admin, staffId) };
   }
 
   const normalizedEmail = email.trim().toLowerCase();
@@ -288,12 +297,13 @@ async function resolveAppUser(
 
   const byEmail = await admin
     .from("users")
-    .select("id, role_tag")
+    .select("id, staff_id")
     .eq("email", normalizedEmail)
     .limit(1)
     .maybeSingle();
   if (!byEmail.error && byEmail.data?.id) {
-    return { id: String(byEmail.data.id), roleTag: String(byEmail.data.role_tag || "") };
+    const staffId = (byEmail.data as { staff_id?: string | null }).staff_id;
+    return { id: String(byEmail.data.id), roleTag: await accessRoleForStaff(admin, staffId) };
   }
 
   return { id: null, roleTag: null };

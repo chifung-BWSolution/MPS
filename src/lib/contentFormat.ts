@@ -74,6 +74,7 @@ export const LLM_PRICING: Record<string, { input: number; output: number }> = {
   // 實際方案（含 batch／促銷）可能不同，這裡只作成本可視化。
   'grok-4.3': { input: 3, output: 15 },
   'grok-4.5': { input: 3, output: 15 },
+  'grok-4.7': { input: 2, output: 6 },
   'grok-4.20-0309-reasoning': { input: 3, output: 15 },
   'grok-4.20-0309-non-reasoning': { input: 0.2, output: 0.5 },
   'grok-4.20-multi-agent-0309': { input: 3, output: 15 },

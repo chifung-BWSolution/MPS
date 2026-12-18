@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { describeCronSchedule } from '@/lib/describeCronSchedule';
 import {
   scheduledTaskMeta,
   type ScheduledTaskCategory,
@@ -22,6 +23,8 @@ export interface ScheduledTaskRow {
 export interface ScheduledTask extends ScheduledTaskRow, ScheduledTaskMeta {
   durationMs: number | null;
   failing: boolean;
+  /** 給一般使用者看的香港時間說明，例如「每 2 分鐘」「每天凌晨 12:10」。 */
+  scheduleLabel: string;
 }
 
 function asNumber(value: unknown): number {
@@ -32,6 +35,7 @@ function asNumber(value: unknown): number {
 /**
  * 定時任務中心資料：呼叫 `scheduled_tasks_overview()` RPC（security definer，
  * 只回任務名稱／排程／最近狀態，不回 cron command）。
+ * SQL 沿 runid 主鍵讀最近 60 日，避免每支任務各掃一次全表而觸發 statement timeout。
  */
 export function useScheduledTasks() {
   const [rows, setRows] = useState<ScheduledTaskRow[]>([]);
@@ -84,6 +88,7 @@ export function useScheduledTasks() {
           ...meta,
           durationMs,
           failing: row.last_status !== null && row.last_status !== 'succeeded',
+          scheduleLabel: describeCronSchedule(row.schedule),
         };
       }),
     [rows],

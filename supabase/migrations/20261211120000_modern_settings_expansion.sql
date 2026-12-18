@@ -41,6 +41,9 @@ GRANT EXECUTE ON FUNCTION public.is_mps_settings_admin() TO authenticated;
 -- ------------------------------------------------------------
 -- 1. 定時任務總覽
 --    只回傳任務名稱／排程／最近狀態，不回傳 cron command（含 service token）。
+--    cron.job_run_details 只有 runid 主鍵，不能由本角色加 jobid 索引。
+--    若對每支任務各掃全表兩次，authenticated 的 8 秒 statement_timeout 會取消查詢。
+--    改為沿 runid 往回走到超過 60 日的那一列，再只聚合這一段。
 -- ------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.scheduled_tasks_overview()
 RETURNS TABLE (
@@ -60,12 +63,74 @@ STABLE
 SECURITY DEFINER
 SET search_path = public, cron
 AS $$
+DECLARE
+  v_max bigint;
+  v_cutoff bigint := 0;
+  v_time timestamptz;
+  v_guard integer := 0;
 BEGIN
   IF NOT public.is_mps_settings_admin() THEN
     RETURN;
   END IF;
 
+  SELECT max(runid) INTO v_max FROM cron.job_run_details;
+
+  IF v_max IS NOT NULL THEN
+    v_cutoff := v_max;
+    LOOP
+      v_guard := v_guard + 1;
+      EXIT WHEN v_guard > 400;
+
+      SELECT d.start_time
+        INTO v_time
+      FROM cron.job_run_details d
+      WHERE d.runid <= v_cutoff
+      ORDER BY d.runid DESC
+      LIMIT 1;
+
+      IF v_time IS NULL OR v_time < now() - interval '60 days' THEN
+        -- 最新一列已超出視窗：紀錄很少，改讀整段以免漏掉最後狀態。
+        IF v_guard = 1 THEN
+          v_cutoff := 0;
+        END IF;
+        EXIT;
+      END IF;
+
+      EXIT WHEN v_cutoff <= 1;
+      v_cutoff := greatest(v_cutoff - 25000, 1);
+    END LOOP;
+  END IF;
+
   RETURN QUERY
+  WITH windowed AS MATERIALIZED (
+    SELECT
+      x.jobid,
+      x.start_time,
+      x.end_time,
+      x.status,
+      left(coalesce(x.return_message, ''), 500) AS return_message
+    FROM cron.job_run_details x
+    WHERE x.runid >= v_cutoff
+  ),
+  latest AS (
+    SELECT DISTINCT ON (w.jobid)
+      w.jobid,
+      w.start_time,
+      w.end_time,
+      w.status,
+      w.return_message
+    FROM windowed w
+    ORDER BY w.jobid, w.start_time DESC
+  ),
+  counts AS (
+    SELECT
+      w.jobid,
+      count(*)::bigint AS run_count_24h,
+      count(*) FILTER (WHERE w.status <> 'succeeded')::bigint AS fail_count_24h
+    FROM windowed w
+    WHERE w.start_time > now() - interval '24 hours'
+    GROUP BY w.jobid
+  )
   SELECT
     j.jobid,
     j.jobname,
@@ -74,25 +139,12 @@ BEGIN
     d.start_time,
     d.end_time,
     d.status,
-    left(coalesce(d.return_message, ''), 500),
-    coalesce(r.run_count_24h, 0),
-    coalesce(r.fail_count_24h, 0)
+    d.return_message,
+    coalesce(c.run_count_24h, 0)::bigint,
+    coalesce(c.fail_count_24h, 0)::bigint
   FROM cron.job j
-  LEFT JOIN LATERAL (
-    SELECT x.start_time, x.end_time, x.status, x.return_message
-    FROM cron.job_run_details x
-    WHERE x.jobid = j.jobid
-    ORDER BY x.start_time DESC
-    LIMIT 1
-  ) d ON true
-  LEFT JOIN LATERAL (
-    SELECT
-      count(*) AS run_count_24h,
-      count(*) FILTER (WHERE y.status <> 'succeeded') AS fail_count_24h
-    FROM cron.job_run_details y
-    WHERE y.jobid = j.jobid
-      AND y.start_time > now() - interval '24 hours'
-  ) r ON true
+  LEFT JOIN latest d ON d.jobid = j.jobid
+  LEFT JOIN counts c ON c.jobid = j.jobid
   WHERE j.jobname NOT LIKE 'supabase_%'
   ORDER BY j.jobname;
 END

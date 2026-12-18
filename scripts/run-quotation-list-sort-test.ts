@@ -37,6 +37,16 @@ assert.match(headerSrc, /項目類型/);
 assert.match(headerSrc, /提案顯示名稱/);
 assert.match(headerSrc, /相關客戶/);
 assert.match(headerSrc, /負責 PM/);
+assert.match(headerSrc, /開發者/);
+assert.match(headerSrc, /showDeveloper &&/);
+assert.ok(headerSrc.indexOf('負責 PM') < headerSrc.indexOf('開發者'));
+assert.ok(headerSrc.indexOf('開發者') < headerSrc.indexOf('{labels.income}'));
+assert.match(pitchingSrc, /useClientProjectTopDevelopers/);
+assert.match(projectSrc, /useClientProjectTopDevelopers/);
+assert.match(pitchingSrc, /moduleId === 'system-dev'/);
+assert.match(projectSrc, /moduleId === 'system-dev'/);
+assert.match(pitchingSrc, /showDeveloper=\{showDeveloper\}/);
+assert.match(projectSrc, /showDeveloper=\{showDeveloper\}/);
 assert.match(headerSrc, /狀態/);
 assert.match(headerSrc, /預計收入/);
 assert.match(headerSrc, /總收入/);
@@ -50,8 +60,8 @@ assert.match(pitchingSrc, /estimatedMoneyFor/);
 assert.match(projectSrc, /useQuotationProjectActuals/);
 assert.match(projectSrc, /projectActualsFor/);
 assert.doesNotMatch(pitchingSrc, /useQuotationProjectActuals/);
-assert.match(pitchingSrc, /colSpan=\{QUOTATION_LIST_COLUMN_COUNT\}/);
-assert.match(projectSrc, /colSpan=\{QUOTATION_PROJECT_LIST_COLUMN_COUNT\}/);
+assert.match(pitchingSrc, /colSpan=\{QUOTATION_LIST_COLUMN_COUNT \+ \(showDeveloper \? 1 : 0\)\}/);
+assert.match(projectSrc, /colSpan=\{QUOTATION_PROJECT_LIST_COLUMN_COUNT \+ \(showDeveloper \? 1 : 0\)\}/);
 assert.match(headerSrc, /人工成本/);
 assert.match(headerSrc, /項目收益/);
 assert.equal(defaultQuotationListSortDir('labourCost'), 'desc');
@@ -156,6 +166,21 @@ assert.deepEqual(
   byPmAsc.map((r) => r.id),
   ['b', 'a', 'c'],
 );
+
+const byDeveloperAsc = sortQuotationListRecords(
+  [
+    { ...rows[0], developerName: 'Zoe' },
+    { ...rows[1], developerName: 'Ada' },
+    { ...rows[2], developerName: '' },
+  ],
+  'developer',
+  'asc',
+);
+assert.deepEqual(
+  byDeveloperAsc.map((r) => r.id),
+  ['b', 'a', 'c'],
+);
+assert.equal(defaultQuotationListSortDir('developer'), 'asc');
 
 const byStatusAsc = sortQuotationListRecords(rows, 'status', 'asc', '2026-08-25');
 assert.deepEqual(

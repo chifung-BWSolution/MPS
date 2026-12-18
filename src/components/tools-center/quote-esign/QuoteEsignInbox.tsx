@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
 import { CheckCircle2, Loader2 } from 'lucide-react';
-import { useAuth } from '@/context/AuthContext';
 import {
   countInboxRows,
   groupInboxRows,
@@ -31,9 +30,6 @@ export function QuoteEsignInbox({
 }) {
   const groups = useMemo(() => groupInboxRows(rows, now), [rows, now]);
   const total = useMemo(() => countInboxRows(rows, now), [rows, now]);
-  const { systemUser } = useAuth();
-  const canStamp = systemUser?.role !== 'accountant';
-
   if (loading) {
     return (
       <div className="flex justify-center rounded-xl border border-[rgba(13,26,45,0.08)] bg-white py-20">
@@ -75,11 +71,9 @@ export function QuoteEsignInbox({
                 row={row}
                 onOpen={onOpen}
                 actionLabel={
-                  group.id === 'stamp' && !canStamp
-                    ? '查看'
-                    : group.id === 'to_send' && row.status === 'sent'
-                      ? '處理'
-                      : ACTION_LABEL[group.id]
+                  group.id === 'to_send' && row.status === 'sent'
+                    ? '處理'
+                    : ACTION_LABEL[group.id]
                 }
                 now={now}
               />

@@ -32,10 +32,17 @@ function formatDateTime(value: string | null): string {
 
 function formatDuration(ms: number | null): string {
   if (ms === null) return '—';
-  if (ms < 1000) return `${ms}ms`;
+  if (ms < 1000) return `${ms} 毫秒`;
   const seconds = Math.round(ms / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  if (seconds < 60) return `${seconds} 秒`;
+  return `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
+}
+
+function formatRunStatus(status: string | null): string {
+  if (!status) return '—';
+  if (status === 'succeeded') return '成功';
+  if (status === 'failed') return '失敗';
+  return status;
 }
 
 function StatusPill({ task }: { task: ScheduledTask }) {
@@ -59,7 +66,7 @@ export function ScheduledTasksPage() {
       if (statusFilter === 'inactive' && task.active) return false;
       if (statusFilter === 'failing' && !task.failing) return false;
       if (!needle) return true;
-      return `${task.label} ${task.jobname} ${task.description}`
+      return `${task.label} ${task.jobname} ${task.description} ${task.scheduleLabel}`
         .toLowerCase()
         .includes(needle);
     });
@@ -88,7 +95,7 @@ export function ScheduledTasksPage() {
         kicker="系統設定 · 營運自動化"
         title="定時任務中心"
         badge={`${tasks.length} 個任務 · ${failingCount} 個需注意`}
-        description="所有 pg_cron／Edge Function 排程集中在這裡：排程、上次執行、耗時、失敗原因與 24 小時執行次數。"
+        description="所有自動執行的工作集中在這裡：幾時跑、上次有沒有跑成、花了多久、失敗原因，以及最近 24 小時跑了幾次。"
         search={{
           value: query,
           onChange: setQuery,
@@ -208,13 +215,13 @@ export function ScheduledTasksPage() {
                           <StatusPill task={task} />
                         </span>
                         <span className="mt-0.5 block truncate text-[10.5px] font-medium text-teal-700">
-                          {task.schedule} · {SCHEDULED_TASK_CATEGORY_LABELS[task.category]}
+                          {task.scheduleLabel} · {SCHEDULED_TASK_CATEGORY_LABELS[task.category]}
                         </span>
                       </span>
                     </div>
                     <div className="mt-2 flex items-center justify-between border-t border-[rgba(13,26,45,0.06)] pt-1.5 text-[10px] text-muted-foreground">
                       <span>上次 {formatDateTime(task.last_start_time)} · {formatDuration(task.durationMs)}</span>
-                      <span>24h {task.run_count_24h} 次</span>
+                      <span>近 24 小時 {task.run_count_24h} 次</span>
                     </div>
                   </button>
                 );
@@ -234,17 +241,15 @@ export function ScheduledTasksPage() {
                     <span className="m-tag">{SCHEDULED_TASK_CATEGORY_LABELS[selected.category]}</span>
                   </div>
                   <p className="mt-1.5 text-[12px] leading-6 text-muted-foreground">{selected.description}</p>
-                  <p className="mt-1 font-mono text-[10.5px] text-muted-foreground">
-                    {selected.jobname} · {selected.schedule}
-                  </p>
+                  <p className="mt-1 text-[12px] leading-6 text-teal-800">{selected.scheduleLabel}</p>
                 </div>
                 <div className="grid gap-2.5 p-4 sm:grid-cols-3">
                   <div className="rounded-lg border border-[rgba(13,26,45,0.07)] bg-[#f8fbfd] px-3 py-2.5">
                     <div className="flex items-center gap-1.5 text-[10px] font-bold text-muted-foreground">
                       <Clock size={12} /> 排程
                     </div>
-                    <p className="mt-1 font-mono text-[12px] font-semibold">{selected.schedule}</p>
-                    <p className="mt-0.5 text-[10px] text-muted-foreground">Asia/Hong_Kong</p>
+                    <p className="mt-1 text-[13px] font-semibold leading-5">{selected.scheduleLabel}</p>
+                    <p className="mt-0.5 text-[10px] text-muted-foreground">香港時間</p>
                   </div>
                   <div className="rounded-lg border border-[rgba(13,26,45,0.07)] bg-[#f8fbfd] px-3 py-2.5">
                     <div className="flex items-center gap-1.5 text-[10px] font-bold text-muted-foreground">
@@ -252,7 +257,7 @@ export function ScheduledTasksPage() {
                     </div>
                     <p className="mt-1 text-[12px] font-semibold">{formatDateTime(selected.last_start_time)}</p>
                     <p className="mt-0.5 text-[10px] text-muted-foreground">
-                      {formatDuration(selected.durationMs)} · {selected.last_status ?? '—'}
+                      {formatDuration(selected.durationMs)} · {formatRunStatus(selected.last_status)}
                     </p>
                   </div>
                   <div className="rounded-lg border border-[rgba(13,26,45,0.07)] bg-[#f8fbfd] px-3 py-2.5">
@@ -298,7 +303,7 @@ export function ScheduledTasksPage() {
                         : '啟用任務'}
                   </button>
                   <span className="text-[10.5px] text-muted-foreground">
-                    啟用／停用會直接更新 pg_cron；立即執行仍由系統開發在 Edge Function 或 Dashboard 觸發。
+                    啟用或停用會立即生效。若要馬上重跑，請由系統開發在後台手動觸發。
                   </span>
                 </div>
               </div>
@@ -312,12 +317,9 @@ export function ScheduledTasksPage() {
                 </div>
                 <div className="space-y-2 px-4 py-3 text-[11.5px] leading-6 text-muted-foreground">
                   <p>
-                    任務由 Supabase <span className="font-mono">pg_cron</span> 建立；最近狀態來自{' '}
-                    <span className="font-mono">cron.job_run_details</span>。任務 command 不會回傳前端，避免洩漏 service token。
+                    這些工作由系統按上面的時間自動執行。最近一次的結果顯示在上方。內部指令不會出現在這個頁面。
                   </p>
-                  <p>
-                    若需要立即重跑，請由系統開發在 Supabase Dashboard 或對應 Edge Function 手動觸發。
-                  </p>
+                  <p>若需要立刻重跑，請由系統開發在後台手動觸發。</p>
                 </div>
               </div>
             </>

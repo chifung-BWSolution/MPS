@@ -1625,3 +1625,220 @@ a.m-feed-row:hover b { color: var(--m-teal-700); }
 .theme-modern .m-page > div > div[class*='flex']:has(h1:not(.m-hero-title)):not(:has(table)):not(:has(form)) h1 {
   margin-top: 0;
 }
+
+/* =========================================================================
+ * 經典系統設定：定時任務、通知規則、整合連接、權限矩陣
+ * SettingsModule 在經典版面掛上 html.settings-classic。
+ * 現代版面不掛這個 class，所以 PageHero / m-* 維持原樣。
+ * 對話框會 portal 到 body，所以選擇器從 html 起算。
+ * ========================================================================= */
+
+html.settings-classic {
+  --m-ink: #0d1a2d;
+  --m-ink-soft: #243246;
+  --m-muted: #64748b;
+  --m-muted-2: #94a3b8;
+  --m-page: transparent;
+  --m-surface: #ffffff;
+  --m-line: rgba(13, 26, 45, 0.08);
+  --m-line-2: rgba(13, 26, 45, 0.14);
+  --m-line-soft: rgba(13, 26, 45, 0.06);
+  --m-hero-line: transparent;
+  --m-teal: #0d9488;
+  --m-teal-700: #0f766e;
+  --m-teal-soft: #f0fdfa;
+  --m-ok: #0f9d76;
+  --m-danger: #d6455f;
+  --m-warn: #b45309;
+  --m-r-hero: 0px;
+  --m-r-card: 6px;
+  --m-r-ctl: 6px;
+  --m-r-dialog: 8px;
+  --m-shadow-1: 0 1px 2px rgba(13, 26, 45, 0.04);
+  --m-shadow-2: 0 1px 2px rgba(13, 26, 45, 0.04);
+  --m-gloss: none;
+  --m-card-bg: #ffffff;
+}
+
+html.settings-classic .m-hero {
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+html.settings-classic .m-hero::before,
+html.settings-classic .m-hero::after {
+  display: none;
+}
+html.settings-classic .m-kicker {
+  display: none;
+}
+html.settings-classic .m-hero-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+  font-size: 32px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: #0d1a2d;
+}
+html.settings-classic .m-hero-title > span:first-child {
+  font-size: inherit;
+  line-height: inherit;
+}
+html.settings-classic .m-hero-dot {
+  display: none;
+}
+html.settings-classic .m-badge,
+html.settings-classic .m-badge--teal {
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: #64748b;
+}
+html.settings-classic .m-badge svg {
+  display: none;
+}
+html.settings-classic .m-hero-desc {
+  max-width: 720px;
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #64748b;
+}
+html.settings-classic .m-hero-actions {
+  width: auto;
+  min-width: 220px;
+  padding-top: 0;
+}
+html.settings-classic .m-hero-search {
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid rgba(13, 26, 45, 0.14);
+  background: #fff;
+  box-shadow: none;
+}
+html.settings-classic .m-hero-search kbd {
+  display: none;
+}
+html.settings-classic .m-stats {
+  margin: 16px 0 0;
+  padding: 0;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+}
+html.settings-classic .m-stat,
+html.settings-classic .m-stat:first-child {
+  padding: 14px 16px;
+  border: 1px solid rgba(13, 26, 45, 0.08);
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(13, 26, 45, 0.04);
+}
+html.settings-classic .m-stat-label {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: #64748b;
+}
+html.settings-classic .m-stat-value {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+html.settings-classic .m-btn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: none;
+}
+html.settings-classic .m-btn-sm {
+  height: 28px;
+  padding: 0 10px;
+}
+html.settings-classic .m-btn-primary {
+  background: #0d9488;
+  border-color: #0d9488;
+  color: #fff;
+  box-shadow: none;
+}
+html.settings-classic .m-btn-primary:hover {
+  background: #0f766e;
+  filter: none;
+}
+html.settings-classic .m-btn-ghost {
+  background: #fff;
+  border-color: rgba(13, 26, 45, 0.14);
+  color: #0d1a2d;
+  box-shadow: none;
+}
+html.settings-classic .m-btn-ghost:hover {
+  background: #f8fafc;
+  border-color: rgba(13, 26, 45, 0.2);
+}
+html.settings-classic .m-chip {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border-color: rgba(13, 26, 45, 0.12);
+  box-shadow: none;
+  font-weight: 500;
+}
+html.settings-classic .m-chip:hover {
+  transform: none;
+  background: #f8fafc;
+  box-shadow: none;
+}
+html.settings-classic .m-chip[aria-pressed='true'] {
+  background: #f0fdfa;
+  color: #0f766e;
+  border-color: #99f6e4;
+  box-shadow: none;
+}
+html.settings-classic .m-chip[aria-pressed='true'] svg {
+  color: #0f766e;
+}
+html.settings-classic .m-chip[aria-pressed='true'] .m-chip-count {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+html.settings-classic .m-card,
+html.settings-classic .m-panel {
+  background: #fff;
+  border: 1px solid rgba(13, 26, 45, 0.08);
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgba(13, 26, 45, 0.04);
+}
+html.settings-classic .m-card--hover:hover {
+  transform: none;
+  box-shadow: 0 1px 2px rgba(13, 26, 45, 0.04);
+}
+html.settings-classic .m-empty {
+  border-radius: 6px;
+  border: 1px dashed rgba(13, 26, 45, 0.16);
+  background: #fff;
+}
+html.settings-classic .m-tag {
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #475569;
+}
+html.settings-classic .m-note {
+  border-radius: 6px;
+  background: #fff;
+}
+html.settings-classic .m-table-foot {
+  background: #fff;
+}

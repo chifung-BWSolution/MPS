@@ -17,14 +17,6 @@ major_version = 17
 enabled = true
 port = 54323
 
-# Ingest authenticates with a separate collector secret. Export verifies the
-# bearer token and queries the RPCs with that token. The cost endpoint only exports.
-[functions.mps-development-command-logs]
-verify_jwt = false
-
-[functions.mps-development-cost]
-verify_jwt = false
-
 # CLI 3.x 起 inbucket 改名 local_smtp（本地開發的收信匣，只影響 supabase start）
 [local_smtp]
 enabled = true
@@ -86,6 +78,11 @@ verify_jwt = true
 # Weekday 08:00 HKT progress mail. Cron sends the service-role JWT.
 # The function rejects anything that is not service_role.
 [functions.project-progress-digest]
+verify_jwt = true
+
+# Weekday 08:00 HKT KOL application mail. Cron sends the service-role JWT.
+# The function rejects anything that is not service_role.
+[functions.kol-new-apply-digest]
 verify_jwt = true
 
 [functions.otc-leave-day-report]

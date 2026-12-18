@@ -9,6 +9,7 @@ import {
   ShieldOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { appConfirm } from '@/lib/appDialog';
 import { PageHero } from '@/components/layout/modern/PageHero';
 import { useMyLoginSecurity } from '@/hooks/useMyLoginSecurity';
 import { cn } from '@/lib/utils';
@@ -72,7 +73,7 @@ export function LoginSecurityPage() {
   };
 
   const handleSignOutAll = async () => {
-    if (!window.confirm('這會撤銷所有裝置上的登入 session，包括目前這個瀏覽器。確定要繼續？')) return;
+    if (!(await appConfirm('這會撤銷所有裝置上的登入 session，包括目前這個瀏覽器。確定要繼續？'))) return;
     const result = await signOutEverywhere();
     if (!result.ok) toast.error('登出所有裝置失敗', { description: result.error });
   };

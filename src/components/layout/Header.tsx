@@ -3,6 +3,7 @@ import { Search, Bell, Plus, Home } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
 import { AppLink } from '@/components/AppLink';
+import { pagePermissionRoleLabel } from '@/lib/pagePermissionRoles';
 export function Header() {
   const { user, sidebarCollapsed, currentModule, currentSubModule } = useApp();
   const [searchFocused, setSearchFocused] = useState(false);
@@ -86,23 +87,7 @@ export function Header() {
           <div className="hidden lg:flex flex-col">
             <span className="text-[13px] font-medium leading-tight text-[#0d1a2d]">{user.name}</span>
             <span className="text-[11px] text-muted-foreground">
-              {user.role === 'management'
-                ? '管理層'
-                : user.role === 'project_manager'
-                  ? '專案經理'
-                  : user.role === 'designer'
-                    ? '設計師'
-                    : user.role === 'accountant'
-                      ? '會計'
-                      : user.role === 'copywriter'
-                        ? '文案'
-                        : user.role === 'video_editor'
-                          ? '影片剪輯'
-                          : user.role === 'marketing'
-                            ? '市場推廣'
-                            : user.role === 'staff'
-                              ? '員工'
-                              : user.role}
+              {pagePermissionRoleLabel(user.role)}
             </span>
           </div>
         </div>

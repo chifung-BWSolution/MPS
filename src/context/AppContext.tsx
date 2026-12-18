@@ -22,7 +22,8 @@ import {
 } from '@/lib/layoutTheme';
 import { beginPageNavigation } from '@/lib/supabaseFetch';
 import { fetchDeniedPathsForRole } from '@/hooks/usePagePermissions';
-import { canAccessSettings } from '@/lib/permissions';
+import { resolveAccessRole } from '@/lib/pagePermissionRoles';
+import { canAccessSettings, isSuperAdmin } from '@/lib/permissions';
 import { applyLocationHash, buildSameOriginHref, installAppNavGestureListener } from '@/lib/appNavigation';
 import { redirectLegacyKolListProfileHash } from '@/lib/kolProfileNavigation';
 import { buildSupplierJumpQuery } from '@/lib/supplierJump';
@@ -44,20 +45,21 @@ export interface SubMenuItem {
   badge?: string;
   /** Muted note under the label, e.g. （非公開）. */
   caption?: string;
-  /** Super Admin only. Check users.role_tag, not the collapsed systemUser.role. */
+  /** Super Admin only. Uses the access role resolved from staffs.user_role. */
   superAdminOnly?: boolean;
   /** 只在「經典」主題出現（現代主題把設置頁集中到「設置」，KOL 分類頁則併進「全部KOL」的藥丸篩選）。 */
   classicOnly?: boolean;
   /** 只在「現代」主題出現（經典主題完全看不到，直接開網址也會回首頁）。 */
   modernOnly?: boolean;
+  /**
+   * 經典主題沒有「總覽」時，不要把這一頁當成模組的落地頁。
+   * 直接打開這一頁的網址仍然有效。
+   */
+  skipClassicDefault?: boolean;
 }
 
 /** 只在現代主題提供的系統設定子頁；經典主題直接開網址時回設置總覽。 */
 const MODERN_ONLY_SETTINGS_SUBMODULES = new Set([
-  'scheduled-tasks',
-  'notification-rules',
-  'integrations',
-  'permissions-matrix',
   'notification-preferences',
   'login-security',
 ]);
@@ -69,7 +71,7 @@ export function resolveSubModule(module: string, sub?: string): string {
   // 否則切回經典的人會看到一個新加的空白工作區。
   if (menuItem?.defaultSub === 'overview' && getActiveLayoutTheme() === 'classic' && (!sub || sub === 'overview')) {
     const firstFunctional = menuItem.subMenus.find(
-      (item) => item.id !== 'overview' && !item.hidden && !item.retired,
+      (item) => item.id !== 'overview' && !item.hidden && !item.retired && !item.skipClassicDefault,
     );
     if (firstFunctional) return firstFunctional.id;
   }
@@ -136,6 +138,30 @@ export function resolveRoute(module: string, sub?: string): { module: string; su
   }
   // Removed: 通知設定 was a local-state demo page
   if (module === 'settings' && sub === 'notifications') {
+    return { module: 'settings', subModule: resolveSubModule('settings') };
+  }
+  // Removed: 電郵連接 was a dedicated Resend status page. The same check lives on 整合連接.
+  if (module === 'settings' && sub === 'email-connection') {
+    return { module: 'settings', subModule: 'integrations' };
+  }
+  // Removed: 通知規則中心 was an unwired catalog. Live mail is documented on 系統通知.
+  if (module === 'settings' && sub === 'notification-rules') {
+    return { module: 'settings', subModule: 'system-notifications' };
+  }
+  // Removed: 角色權限 was a read-only legend. Page access lives on 權限矩陣.
+  if (module === 'settings' && sub === 'roles') {
+    return { module: 'settings', subModule: 'permissions-matrix' };
+  }
+  // Removed: PRD功能描述 was an in-app reader. The same Markdown stays in docs/.
+  if (module === 'settings' && sub === 'prd') {
+    return { module: 'settings', subModule: resolveSubModule('settings') };
+  }
+  // Removed: 每日指令記錄.
+  if (module === 'settings' && sub === 'daily-command-logs') {
+    return { module: 'settings', subModule: resolveSubModule('settings') };
+  }
+  // Removed: 開發成本. Hourly-rate versions and the export function are gone with the page.
+  if (module === 'settings' && sub === 'development-cost') {
     return { module: 'settings', subModule: resolveSubModule('settings') };
   }
   // Removed: V1 藝人表格 preview. Live form is 藝人管理 → 新增與面試.
@@ -332,7 +358,11 @@ export const mainMenuItems: MainMenuItem[] = [
     id: 'system-dev',
     label: '開發項目',
     defaultSub: 'overview',
-    subMenus: [{ id: 'overview', label: '總覽' }, ...quotationSectionSubMenus],
+    subMenus: [
+      { id: 'overview', label: '總覽' },
+      { id: 'dev-rules', label: '志豐開發規則', section: '開發規範', skipClassicDefault: true },
+      ...quotationSectionSubMenus,
+    ],
   },
   {
     id: 'website',
@@ -351,7 +381,7 @@ export const mainMenuItems: MainMenuItem[] = [
   },
   {
     id: 'marketing',
-    label: '營銷管理',
+    label: '廣告管理',
     defaultSub: 'overview',
     subMenus: [
       { id: 'overview', label: '總覽' },
@@ -502,31 +532,25 @@ export const mainMenuItems: MainMenuItem[] = [
         adminOnly,
       })),
       { id: 'profile', label: '個人設定', section: '個人與組織', hidden: true },
-      // 現代主題新增的營運設定；經典主題完全隱藏。
-      { id: 'scheduled-tasks', label: '定時任務中心', section: '營運自動化', modernOnly: true, adminOnly: true },
-      { id: 'notification-rules', label: '通知規則中心', section: '營運自動化', modernOnly: true, adminOnly: true },
-      { id: 'integrations', label: '整合連接與憑證', section: '連接與存取', modernOnly: true, adminOnly: true },
-      { id: 'permissions-matrix', label: '權限矩陣', section: '連接與存取', modernOnly: true, adminOnly: true },
       // 全域設定：不在側欄出現，由右上角齒輪進入。
       { id: 'notification-preferences', label: '通知偏好', section: '個人與安全', modernOnly: true, hidden: true },
       { id: 'login-security', label: '登入與安全', section: '個人與安全', modernOnly: true, hidden: true },
-      { id: 'staff-directory', label: '員工列表', section: '個人與組織', adminOnly: true },
-      { id: 'users', label: '用戶管理', section: '個人與組織', adminOnly: true },
-      { id: 'roles', label: '角色權限', section: '個人與組織', adminOnly: true },
-      { id: 'companies', label: '公司管理', section: '個人與組織', adminOnly: true },
-      { id: 'brands', label: '品牌管理', section: '個人與組織', adminOnly: true },
-      { id: 'quotation-settings', label: '客戶報價設定', section: '業務與財務預設', adminOnly: true },
-      { id: 'terms-conditions', label: '條款及細則管理', section: '業務與財務預設', adminOnly: true },
-      { id: 'credit-cards', label: '信用卡管理', section: '業務與財務預設', adminOnly: true },
-      { id: 'options', label: '選項設定', section: '業務與財務預設', adminOnly: true },
-      { id: 'email-connection', label: '電郵連接', section: '通知與系統紀錄', adminOnly: true },
-      { id: 'system-notifications', label: '系統通知', section: '通知與系統紀錄', adminOnly: true },
-      { id: 'login-logs', label: '登入紀錄', section: '通知與系統紀錄', adminOnly: true },
-      { id: 'system-feedback', label: '意見反饋', section: '通知與系統紀錄', adminOnly: true },
-      { id: 'ai-usage', label: 'AI 用量統計', section: 'AI 與研發治理', adminOnly: true },
-      { id: 'prd', label: 'PRD功能描述', section: 'AI 與研發治理', adminOnly: true },
-      { id: 'daily-command-logs', label: '每日指令記錄', section: 'AI 與研發治理', adminOnly: true },
-      { id: 'development-cost', label: '開發成本', section: 'AI 與研發治理', adminOnly: true },
+      // 經典側欄分段：標題寫在 section，順序即顯示順序。
+      { id: 'companies', label: '公司管理', section: '系統設定', adminOnly: true },
+      { id: 'brands', label: '品牌管理', section: '系統設定', adminOnly: true },
+      { id: 'users', label: '用戶管理', section: '系統設定', adminOnly: true },
+      { id: 'staff-directory', label: '員工列表', section: '系統設定', adminOnly: true },
+      { id: 'permissions-matrix', label: '權限矩陣', section: '系統設定', adminOnly: true },
+      { id: 'credit-cards', label: '信用卡管理', section: '選項設定', adminOnly: true },
+      { id: 'quotation-settings', label: '客戶報價設定', section: '選項設定', adminOnly: true },
+      { id: 'terms-conditions', label: '條款及細則管理', section: '選項設定', adminOnly: true },
+      { id: 'options', label: '選項設定', section: '選項設定', adminOnly: true },
+      { id: 'system-notifications', label: '系統通知', section: '系統監控', adminOnly: true },
+      { id: 'scheduled-tasks', label: '定時任務中心', section: '系統監控', adminOnly: true },
+      { id: 'integrations', label: '整合連接與憑證', section: '系統監控', adminOnly: true },
+      { id: 'ai-usage', label: 'AI 用量統計', section: '系統監控', adminOnly: true },
+      { id: 'login-logs', label: '登入紀錄', section: '系統監控', adminOnly: true },
+      { id: 'system-feedback', label: '意見反饋', section: '系統監控', adminOnly: true },
       ...moduleSettingsSubMenus,
     ],
   },
@@ -560,7 +584,7 @@ const fallbackUser: User = {
   id: '0',
   name: 'User',
   email: '',
-  role: 'management',
+  role: 'user',
   accessibleCompanies: ['c1', 'c2', 'c3'],
 };
 
@@ -607,7 +631,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const dismissThemeIntro = useCallback(() => {
-    // 保留目前主題（預設現代），記住已看過提示。
+    // 保留目前主題，記住已看過提示。
     writeStoredLayoutTheme(getActiveLayoutTheme());
     setThemeIntroVisible(false);
   }, []);
@@ -690,7 +714,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setDeniedPagePaths(new Set());
       return;
     }
-    const denied = await fetchDeniedPathsForRole(systemUser?.role);
+    const denied = await fetchDeniedPathsForRole(
+      systemUser?.role ? resolveAccessRole(systemUser.role) : null,
+    );
     setDeniedPagePaths(denied);
   }, [layoutTheme, systemUser?.role]);
 
@@ -702,9 +728,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (path: string, fallback = true) => {
       // 權限矩陣是現代主題的功能；經典主題完全沿用原本的導覽與權限。
       if (layoutTheme !== 'modern') return true;
-      // 管理層／系統開發／公司行政不受矩陣限制，避免把自己鎖在設定頁外。
-      if (systemUser?.role && canAccessSettings(systemUser.role)) return true;
+      // Super Admin 不受矩陣限制。Admin 依矩陣，但永遠可以打開系統設定。
+      if (isSuperAdmin(systemUser?.role)) return true;
       if (!path) return fallback;
+      if (
+        canAccessSettings(systemUser?.role) &&
+        (path === 'settings' || path.startsWith('settings/'))
+      ) {
+        return true;
+      }
       return !deniedPagePaths.has(path);
     },
     [deniedPagePaths, layoutTheme, systemUser?.role],
@@ -714,11 +746,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const user: User = useMemo(() => {
     if (!systemUser) return fallbackUser;
     
-    // Ensure role is a valid UserRole, default to 'management' if not mappable
-    const validRoles: UserRole[] = ['management', 'project_manager', 'designer', 'accountant', 'copywriter', 'video_editor', 'marketing', 'staff', 'chief_editor'];
-    const mappedRole: UserRole = validRoles.includes(systemUser.role as UserRole)
-      ? (systemUser.role as UserRole)
-      : 'management';
+    const mappedRole: UserRole = resolveAccessRole(systemUser.role);
 
     return {
       id: systemUser.id || '0',

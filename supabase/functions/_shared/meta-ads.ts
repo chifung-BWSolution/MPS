@@ -1086,7 +1086,6 @@ function moneyLabel(value: string, currency: string): string {
   const n = Number(value);
   if (!Number.isFinite(n)) return value || "—";
   const formatted = (n / 100).toLocaleString("zh-HK", {
-    minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
   return currency ? `${currency} ${formatted}` : formatted;
@@ -1160,7 +1159,6 @@ function describeBudgetChange(extra: Record<string, unknown>): string {
 
   const dollar = (amount: number) => {
     const formatted = (amount / 100).toLocaleString("zh-HK", {
-      minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     });
     const code = currency.trim().toUpperCase();

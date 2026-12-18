@@ -1,10 +1,9 @@
-import { lazy, Suspense, useState, useEffect } from 'react';
+import { Suspense, useState, useEffect, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Edit, Trash2, Shield, X, Plus, Save, FileText, UserCircle } from 'lucide-react';
 import { CompanyManagementSettings } from './CompanyManagementSettings';
 import { BrandManagementSettings } from './BrandManagementSettings';
 import { CreditCardsSettings } from './CreditCardsSettings';
-import { EmailConnectionSettings } from './EmailConnectionSettings';
 import { SystemNotificationsSettings } from './SystemNotificationsSettings';
 import { LoginLogsSettings } from './LoginLogsSettings';
 import { SystemFeedbackSettings } from './SystemFeedbackSettings';
@@ -14,7 +13,7 @@ import { StaffDirectory } from './StaffDirectory';
 import { UserManagement } from './UserManagement';
 import { SettingsHub } from './SettingsHub';
 import { useAuth } from '@/context/AuthContext';
-import { mainMenuItems, useApp } from '@/context/AppContext';
+import { useApp } from '@/context/AppContext';
 import { PageHero } from '@/components/layout/modern/PageHero';
 import { supabase } from '@/lib/supabase';
 import { canAccessSettings } from '@/lib/permissions';
@@ -23,20 +22,25 @@ import { isSettingsDomainId } from '@/lib/settingsDomains';
 import { SettingsDomainHub } from './SettingsDomainHub';
 import { useSystemOptions } from '@/hooks/useSystemOptions';
 import { toast } from 'sonner';
+import { appConfirm } from '@/lib/appDialog';
 import { ModuleSettingPage } from './ModuleSettingPage';
 import { lazyNamed } from '@/lib/lazyNamed';
 import { RequiredMark } from '@/components/ui/required-mark';
 
 const ScheduledTasksPage = lazyNamed(() => import('./ScheduledTasksPage'), 'ScheduledTasksPage');
-const NotificationRulesPage = lazyNamed(() => import('./NotificationRulesPage'), 'NotificationRulesPage');
 const IntegrationsPage = lazyNamed(() => import('./IntegrationsPage'), 'IntegrationsPage');
 const PermissionMatrixPage = lazyNamed(() => import('./PermissionMatrixPage'), 'PermissionMatrixPage');
 const NotificationPreferencesPage = lazyNamed(() => import('./NotificationPreferencesPage'), 'NotificationPreferencesPage');
 const LoginSecurityPage = lazyNamed(() => import('./LoginSecurityPage'), 'LoginSecurityPage');
 
-const PrdSettings = lazy(() => import('./development/PrdSettings'));
-const DailyCommandLogsSettings = lazy(() => import('./development/DailyCommandLogsSettings'));
-const DevelopmentCostSettings = lazy(() => import('./development/DevelopmentCostSettings'));
+/** 經典版面打開這四頁時，把現代元件收成經典的標題、卡片與按鈕。 */
+function ClassicOpsScope({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    document.documentElement.classList.add('settings-classic');
+    return () => document.documentElement.classList.remove('settings-classic');
+  }, []);
+  return <>{children}</>;
+}
 
 export function SettingsModule({ subModule }: { subModule?: string }) {
   const { systemUser } = useAuth();
@@ -81,7 +85,7 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
           </p>
         </div>
         <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-6 text-[13px] text-muted-foreground">
-          您目前的身份標籤沒有權限查看此頁面。如需存取，請聯絡系統管理員。
+          你目前的存取等級沒有權限查看此頁面。如需存取，請聯絡系統管理員。
         </div>
       </div>
     );
@@ -92,22 +96,20 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
     return <SettingsDomainHub domainId={activeTab} />;
   }
 
-  // 現代主題新增的營運設定頁。經典主題的路由已由 resolveRoute 導回設置總覽，
-  // 這裡再守一層，避免直接渲染不屬於經典版面的頁面。
-  if (layoutTheme === 'modern') {
-    const modernPage =
-      activeTab === 'scheduled-tasks' ? <ScheduledTasksPage /> :
-      activeTab === 'notification-rules' ? <NotificationRulesPage /> :
-      activeTab === 'integrations' ? <IntegrationsPage /> :
-      activeTab === 'permissions-matrix' ? <PermissionMatrixPage /> :
-      null;
-    if (modernPage) {
-      return (
-        <Suspense fallback={<p role="status" className="text-[13px] text-muted-foreground">載入設定頁…</p>}>
-          {modernPage}
-        </Suspense>
-      );
-    }
+  // 定時任務、整合連接、權限矩陣：經典與現代共用同一頁。
+  // 經典時掛上 settings-classic，頁面與彈出的對話框都改用經典樣式。
+  const operationsPage =
+    activeTab === 'scheduled-tasks' ? <ScheduledTasksPage /> :
+    activeTab === 'integrations' ? <IntegrationsPage /> :
+    activeTab === 'permissions-matrix' ? <PermissionMatrixPage /> :
+    null;
+  if (operationsPage) {
+    const page = (
+      <Suspense fallback={<p role="status" className="text-[13px] text-muted-foreground">載入設定頁…</p>}>
+        {operationsPage}
+      </Suspense>
+    );
+    return layoutTheme === 'classic' ? <ClassicOpsScope>{page}</ClassicOpsScope> : page;
   }
 
   // 集中過來的模組設定頁（工作類型、文件類型、頻道設定…）。
@@ -119,11 +121,9 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
     switch (activeTab) {
       case 'profile': return { title: '個人設定', subtitle: '查看個人資料。資料由 OTC2 同步，無法在此修改。' };
       case 'users': return { title: '用戶管理', subtitle: '從員工列表選擇員工加入系統，支援 Google 電郵登入。' };
-      case 'email-connection': return { title: '電郵連接', subtitle: '以 Resend 寄出所有系統電郵。請把 re_xxxxxxxxx 換成正式 API key。' };
       case 'system-notifications': return { title: '系統通知', subtitle: '記錄已設定的系統電郵，並可預覽正式 HTML 範本。' };
       case 'companies': return { title: '公司管理', subtitle: '管理多間公司資料及銀行帳戶。' };
       case 'brands': return { title: '品牌管理', subtitle: '管理品牌，每個品牌歸屬於一間公司。' };
-      case 'roles': return { title: '角色權限', subtitle: '各身份標籤目前的存取範圍。標籤在員工列表或用戶管理設定。' };
       case 'options': return { title: '選項設定', subtitle: '管理網站／系統建立表單的開發平台選項。' };
       case 'credit-cards': return { title: '信用卡管理', subtitle: '管理公司付款信用卡。' };
       case 'quotation-settings': return { title: '客戶報價設定', subtitle: '管理報價類型、預設服務項目及付款安排。' };
@@ -132,9 +132,6 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
       case 'login-logs': return { title: '登入紀錄', subtitle: '查看用戶登入歷史記錄。' };
       case 'system-feedback': return { title: '意見反饋', subtitle: '按工具查看星級、AI 滿意率與待處理反饋，並回覆提交同事。' };
       case 'ai-usage': return { title: 'AI 用量統計', subtitle: '按功能、供應商及模型查看調用次數、Token 用量與估算成本。' };
-      case 'prd': return { title: 'PRD功能描述', subtitle: '查閱 MPS 頁面規格和開發需求。' };
-      case 'daily-command-logs': return { title: '每日指令記錄', subtitle: '按香港日期查看開發指令、耗時及工具用量。' };
-      case 'development-cost': return { title: '開發成本', subtitle: '按生效時薪計算已完成指令的記錄工時。' };
       default: return { title: '個人設定', subtitle: '查看個人資料。資料由 OTC2 同步，無法在此修改。' };
     }
   };
@@ -170,17 +167,9 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
         <SystemNotificationsSettings />
       ) : activeTab === 'ai-usage' ? (
         <AiUsageSettings />
-      ) : activeTab === 'prd' || activeTab === 'daily-command-logs' || activeTab === 'development-cost' ? (
-        <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">載入中…</p>}>
-          {activeTab === 'prd' && <PrdSettings />}
-          {activeTab === 'daily-command-logs' && <DailyCommandLogsSettings />}
-          {activeTab === 'development-cost' && <DevelopmentCostSettings />}
-        </Suspense>
       ) : (
         <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-6">
           {activeTab === 'profile' && <ProfileSection />}
-          {activeTab === 'roles' && <RolesSection />}
-          {activeTab === 'email-connection' && <EmailConnectionSettings />}
           {activeTab === 'login-logs' && <LoginLogsSettings />}
           {activeTab === 'system-feedback' && <SystemFeedbackSettings />}
           {activeTab === 'options' && <OptionsSection />}
@@ -194,16 +183,10 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
 function ProfileSection() {
   // Extended role options including new roles
   const ALL_ROLES: { value: string; label: string; color: string; description: string }[] = [
-    { value: 'super_admin', label: 'Super Admin', color: 'bg-red-50 text-red-700 border-red-200', description: '最高權限，可管理所有系統設定' },
-    { value: 'system_dev', label: '系統開發', color: 'bg-violet-50 text-violet-700 border-violet-200', description: '系統開發及技術維護' },
-    { value: 'company_admin', label: '公司行政', color: 'bg-indigo-50 text-indigo-700 border-indigo-200', description: '公司層面行政管理' },
-    { value: 'management', label: '管理層', color: 'bg-purple-50 text-purple-700 border-purple-200', description: '全模組存取，審批及報告' },
-    { value: 'project_manager', label: '項目經理', color: 'bg-blue-50 text-blue-700 border-blue-200', description: '專案管理、任務分派' },
-    { value: 'designer', label: '設計師', color: 'bg-pink-50 text-pink-700 border-pink-200', description: '影片製作、營銷管理' },
-    { value: 'accountant', label: '會計', color: 'bg-amber-50 text-amber-700 border-amber-200', description: '財務管理、報告匯出' },
-    { value: 'copywriter', label: '文案同事', color: 'bg-emerald-50 text-emerald-700 border-emerald-200', description: '文章管理、社交媒體' },
-    { value: 'video_editor', label: '影片剪輯', color: 'bg-orange-50 text-orange-700 border-orange-200', description: '影片製作、頻道管理' },
-    { value: 'marketing', label: '市場推廣', color: 'bg-cyan-50 text-cyan-700 border-cyan-200', description: 'SEO、付費廣告、社交媒體' },
+    { value: 'user', label: 'User', color: 'bg-slate-50 text-slate-700 border-slate-200', description: '頁面依權限矩陣。不能開系統設定。' },
+    { value: 'senior_user', label: 'Senior User', color: 'bg-blue-50 text-blue-700 border-blue-200', description: '另一組權限矩陣。不能開系統設定。' },
+    { value: 'admin', label: 'Admin', color: 'bg-purple-50 text-purple-700 border-purple-200', description: '可以開系統設定。其餘頁面依權限矩陣。' },
+    { value: 'super_admin', label: 'Super Admin', color: 'bg-red-50 text-red-700 border-red-200', description: '不受權限矩陣限制，並可進入 Super Admin 專頁。' },
   ];
 
   const { systemUser, session } = useAuth();
@@ -448,8 +431,8 @@ function UsersSection() {
     setIsModalOpen(false);
   };
 
-  const handleDelete = (userId: string) => {
-    if (confirm('確定要刪除此使用者嗎？')) {
+  const handleDelete = async (userId: string) => {
+    if (await appConfirm('確定要刪除此使用者嗎？')) {
       setUsers((prev) => prev.filter((u) => u.id !== userId));
     }
   };
@@ -602,55 +585,6 @@ function UserModal({ user, onSave, onClose }: { user: UserItem | null; onSave: (
             <Save size={13} /> {user ? '儲存' : '新增'}
           </button>
         </div>
-      </div>
-    </div>
-  );
-}
-
-function RolesSection() {
-  const navModules = mainMenuItems.filter((item) => !item.retired).map((item) => item.label).join('、');
-  const settingsRoles = [
-    { role: 'Super Admin', tag: 'super_admin', calendar: '工作日曆可切換全部部門' },
-    { role: '公司行政', tag: 'company_admin', calendar: '工作日曆可切換全部部門' },
-    { role: '管理層', tag: 'management', calendar: '工作日曆可切換全部部門' },
-    { role: '系統開發', tag: 'system_dev', calendar: '工作日曆只看自己所屬部門' },
-  ];
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h3 className="text-[18px] font-bold">目前的存取規則</h3>
-        <p className="text-[13px] text-muted-foreground mt-1">
-          模組名稱與頂部導覽一致，每一項為一個模組。
-        </p>
-      </div>
-
-      <div className="border border-border/50 rounded-md p-4 space-y-2 text-[13px]">
-        <p><span className="font-medium">系統設定：</span>選單只對下方四個身份顯示。其餘身份打開設定頁會看到無權限提示；直接打開「個人設定」仍可查看自己的資料。</p>
-        <p><span className="font-medium">工作日曆：</span>Super Admin、公司行政、管理層可切換全部部門。系統開發與其餘身份只看自己在員工資料中的部門。</p>
-        <p><span className="font-medium">身份標籤：</span>存在用戶資料的 role_tag，在「員工列表」或「用戶管理」指定。這頁只說明現況，不能在此修改權限。</p>
-      </div>
-
-      <div className="space-y-3">
-        {settingsRoles.map((r) => (
-          <div key={r.tag} className="border border-border/50 rounded-md p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <Shield size={14} className="text-teal-600" />
-              <h4 className="text-[14px] font-bold">{r.role}</h4>
-              <span className="text-[11px] text-muted-foreground">{r.tag}</span>
-            </div>
-            <div className="space-y-1 text-[12px]">
-              <div>
-                <span className="text-muted-foreground font-medium">模組：</span>
-                <span>{navModules}</span>
-              </div>
-              <div>
-                <span className="text-muted-foreground font-medium">額外範圍：</span>
-                <span>{r.calendar}</span>
-              </div>
-            </div>
-          </div>
-        ))}
       </div>
     </div>
   );

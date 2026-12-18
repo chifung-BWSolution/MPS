@@ -1,0 +1,88 @@
+import type { DevRule } from './types';
+
+const ELLA = '[Shopify Ella Theme] themeforest.net upgrade CORE';
+const ELLA_URL = 'https://app.asana.com/1/6649488167653/project/1152936219066784/task/1159531748328041';
+
+export const shopifyRules: DevRule[] = [
+  {
+    id: 'shopify-which-tool',
+    type: 'shopify',
+    scope: 'tools',
+    title: '商店用 Shopify，宣傳站可以另做',
+    body: '要賣東西、用 Ella 和 GemPages 的店用 Shopify。只做宣傳、要搶搜尋的站可以評估 Framer 或 Webflow。登入後的業務系統不要建在 Shopify 主題裡。選工具時先看這次是商店、宣傳站，還是系統。',
+    sourceName: 'OB design tools - webflow vs shopify vs framer.com',
+    sourceUrl: 'https://app.asana.com/1/6649488167653/project/1152936219066784/task/1201053574463015',
+  },
+  {
+    id: 'shopify-ella-demo',
+    type: 'shopify',
+    scope: 'layout',
+    title: '版面先對 Ella 的 demo',
+    body: '不確定區塊怎麼排時，先看 Ella 主題的電腦版和手機版 demo，以及設計元素指引。同一版本的站互相比，比從零畫更快，也更容易看出差在哪。',
+    sourceName: '[OB website shopify] - Ella theme detailed guideline & design elements',
+    sourceUrl: 'https://app.asana.com/1/6649488167653/project/1152936219066784/task/1153152539474946',
+  },
+  {
+    id: 'shopify-upgrade-steps',
+    type: 'shopify',
+    scope: 'process',
+    title: '升級 Ella 的順序',
+    body: '收到新版本通知後，下載並保留每一版。匯入用小於 5MB 的 zip。順序是：加入新主題、對照舊站調版面、補上公司固定的程式、檢查每一種頁面、發佈、再到 GemPages 把頁面重新發佈一次、再檢查整站。同一版本的站最好用同一版主題，結構才對得上。',
+    sourceName: ELLA,
+    sourceUrl: ELLA_URL,
+  },
+  {
+    id: 'shopify-upgrade-code',
+    type: 'shopify',
+    scope: 'frontend',
+    title: '升級後要補回的版面修正',
+    body: '對照舊站抄設定之後，檢查這些固定修正：頁尾 ISO 圖寬度改為 120；logo 最大寬度改為 400；手機版隱藏購物車圖示（資訊站）；近期文章隱藏發佈日期。GemPages 和 Ella 對不上時，空的 hr 用 inline-block，按鈕用 inline-block，頁首右側客服文字的上邊距改為 15px。改完再逐頁看 GemPages。',
+    sourceName: ELLA,
+    sourceUrl: ELLA_URL,
+  },
+  {
+    id: 'shopify-gempages-speed',
+    type: 'shopify',
+    scope: 'seo',
+    title: 'GemPages 要預載字體和樣式，然後整站重發',
+    body: '要加快頁面時，在 GemPages 的偏好設定勾選預載字體和樣式表，然後把現有頁面重新發佈。只改設定而不重發，線上頁不會更新。',
+    sourceName: 'OB website google SEO ranking skill article training - page speed',
+    sourceUrl: 'https://app.asana.com/1/6649488167653/project/1143853431902943/task/1144528481128986',
+  },
+  {
+    id: 'shopify-noindex',
+    type: 'shopify',
+    scope: 'seo',
+    title: '公開商店不要被 noindex 排除',
+    body: '對外要被搜尋的 Shopify 站，檢查有沒有被 noindex 排除。這和內部系統相反：內部系統拒絕搜尋器，公開商店要能被收錄。',
+    sourceName: 'Shopify - SEO noindex',
+    sourceUrl: 'https://app.asana.com/1/6649488167653/project/1152936219066784/task/1203652947600985',
+  },
+  {
+    id: 'shopify-redirect',
+    type: 'shopify',
+    scope: 'seo',
+    title: '改網址要做轉址',
+    body: '改路徑或下架舊網址時做 URL redirect，並看對搜尋的影響。不要讓舊連結直接 404。',
+    sourceName: '[OB website shopify] - URL Redirect & SEO impact',
+    sourceUrl: 'https://app.asana.com/1/6649488167653/project/1152936219066784/task/1155010160180387',
+  },
+  {
+    id: 'shopify-pixel',
+    type: 'shopify',
+    scope: 'seo',
+    title: '有廣告的店要裝 Facebook Pixel',
+    body: '商店要投放 Facebook 或 Instagram 廣告時，在 Shopify 設定 Pixel。沒有 Pixel 就無法核對廣告帶來的行為。',
+    sourceName: 'OB Website Shopify Set up Facebook Pixel ID',
+    sourceUrl: 'https://app.asana.com/1/6649488167653/project/1152936219066784/task/1195267920423811',
+  },
+  {
+    id: 'shopify-accounts',
+    type: 'shopify',
+    scope: 'accounts',
+    title: '主題、外掛和後台的登入只放在 Asana',
+    body: 'Ella、Shopify 夥伴、GemPages 和各站後台的登入以 Asana 上的對應任務為準。這本指南不存放帳號或密碼。換人或交接時改那裡的任務，不要把登入抄進程式或文件庫。',
+    sourceName: ELLA,
+    sourceUrl: ELLA_URL,
+  },
+];

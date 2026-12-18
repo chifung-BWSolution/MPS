@@ -123,14 +123,14 @@ const mainName = buildMainItemName({
   siteAddress: 'Tsuen Wan',
 });
 assert.match(mainName, /主要收入 #2 payment 50%/);
-assert.match(mainName, /Contract Sum: \$10,000\.00/);
+assert.match(mainName, /Contract Sum: \$10,000/);
 assert.match(mainName, /Site Address: Tsuen Wan/);
 assert.equal(
   buildMainItemName({ typeLabel: '後加項目', installmentNo: 1, incomeAmount: 100, sameTypeSum: 0 }).includes('Site Address'),
   false,
 );
 
-assert.equal(formatDocumentMoney(1234.5), '$1,234.50');
+assert.equal(formatDocumentMoney(1234.5), '$1,234.5');
 assert.equal(invoiceFilename('250900001', 'Acme / Ltd'), 'Invoice_250900001_Acme _ Ltd.pdf');
 assert.equal(receiptFilename('REC-1', 'Lee'), 'Receipt_REC-1_Lee.pdf');
 assert.equal(documentExistsColor(false, 'invoice'), 'text-muted-foreground/40');
@@ -289,7 +289,7 @@ assert.equal(
     totalAmount: 6000,
     hasWebsite: true,
   }),
-  '本網站已於 2026 年 3 月 15 日綁定域名並正式上線啟用。下一年度服務費用將於 2027 年 3 月 15 日前收取，計費標準為：500.00 元/月 × 12 個月，共計 6,000.00 元整。',
+  '本網站已於 2026 年 3 月 15 日綁定域名並正式上線啟用。下一年度服務費用將於 2027 年 3 月 15 日前收取，計費標準為：500 元/月 × 12 個月，共計 6,000 元整。',
 );
 assert.match(
   buildServiceRenewalMessage({
@@ -300,7 +300,7 @@ assert.match(
     totalAmount: 6000,
     hasWebsite: false,
   }),
-  /× 3 個月，共計 6,000\.00 元整。/,
+  /× 3 個月，共計 6,000 元整。/,
 );
 assert.equal(
   buildServiceRenewalMessage({
@@ -311,7 +311,7 @@ assert.equal(
     totalAmount: 25800,
     hasWebsite: true,
   }),
-  '本網站已綁定域名並正式上線啟用。下一年度服務費用將於 2026 年 10 月 31 日前收取，計費標準為：12,900.00 元/月 × 2 個月，共計 25,800.00 元整。',
+  '本網站已綁定域名並正式上線啟用。下一年度服務費用將於 2026 年 10 月 31 日前收取，計費標準為：12,900 元/月 × 2 個月，共計 25,800 元整。',
 );
 assert.equal(
   buildServiceRenewalMessage({

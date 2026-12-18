@@ -1,3 +1,4 @@
+import { formatMoneyAmount } from './formatMoney.ts';
 import { formatLocalIsoDate, parseLocalIsoDate } from './quotationIncomes';
 import { quotationProjectSubModule } from './quotationProjectNavigation';
 import { projectTypeByIdOrCode, type QuotationProjectType } from './quotationProjectTypes';
@@ -529,6 +530,6 @@ export function importantDateProjectHash(
 
 export function formatImportantDateAmount(amount: number | undefined, currency?: string): string | undefined {
   if (amount == null || !Number.isFinite(amount)) return undefined;
-  const value = `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const value = formatMoneyAmount(amount);
   return currency ? `${value} ${currency}` : value;
 }

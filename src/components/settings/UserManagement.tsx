@@ -7,25 +7,26 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { appConfirm } from '@/lib/appDialog';
 import { invokeProvisionStaffAuth } from '@/lib/provisionStaffAuthApi';
 import { useAuth } from '@/context/AuthContext';
 import { RequiredMark } from '@/components/ui/required-mark';
+import { PAGE_PERMISSION_ROLES, resolveAccessRole } from '@/lib/pagePermissionRoles';
 
-// Role labels matching PRD
-const ROLE_OPTIONS: { value: string; label: string; color: string }[] = [
-  { value: 'super_admin', label: 'Super Admin', color: 'bg-red-50 text-red-700 border-red-200' },
-  { value: 'system_dev', label: '系統開發', color: 'bg-violet-50 text-violet-700 border-violet-200' },
-  { value: 'company_admin', label: '公司行政', color: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  { value: 'management', label: '管理層', color: 'bg-purple-50 text-purple-700 border-purple-200' },
-  { value: 'project_manager', label: '項目經理', color: 'bg-blue-50 text-blue-700 border-blue-200' },
-  { value: 'designer', label: '設計師', color: 'bg-pink-50 text-pink-700 border-pink-200' },
-  { value: 'accountant', label: '會計', color: 'bg-amber-50 text-amber-700 border-amber-200' },
-  { value: 'copywriter', label: '文案同事', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  { value: 'video_editor', label: '影片剪輯', color: 'bg-orange-50 text-orange-700 border-orange-200' },
-  { value: 'marketing', label: '市場推廣', color: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
-];
+const ROLE_COLORS: Record<string, string> = {
+  user: 'bg-slate-50 text-slate-700 border-slate-200',
+  senior_user: 'bg-blue-50 text-blue-700 border-blue-200',
+  admin: 'bg-purple-50 text-purple-700 border-purple-200',
+  super_admin: 'bg-red-50 text-red-700 border-red-200',
+};
 
-const STAFF_PICKER_SELECT = 'id, display_name, full_name, position, work_email, team_name, base_location, status, profile_pic_url';
+const ROLE_OPTIONS: { value: string; label: string; color: string }[] = PAGE_PERMISSION_ROLES.map((role) => ({
+  value: role.value,
+  label: role.label,
+  color: ROLE_COLORS[role.value],
+}));
+
+const STAFF_PICKER_SELECT = 'id, display_name, full_name, position, work_email, team_name, base_location, status, profile_pic_url, user_role';
 
 /** Staff row from picker — identity is staffs.id. */
 interface StaffPickerItem {
@@ -47,6 +48,7 @@ type UsersStaffJoin = {
   position?: string | null;
   profile_pic_url?: string | null;
   work_email?: string | null;
+  user_role?: string | null;
 } | {
   display_name?: string | null;
   team_name?: string | null;
@@ -54,6 +56,7 @@ type UsersStaffJoin = {
   position?: string | null;
   profile_pic_url?: string | null;
   work_email?: string | null;
+  user_role?: string | null;
 }[] | null;
 
 /** UI shape for whitelist users (backed by public.users + staffs via staff_id). */
@@ -62,7 +65,7 @@ interface SystemUser {
   staff_id: string; // users.staff_id → staffs.id (uuid)
   display_name: string;
   email: string;
-  role: string; // maps to users.role_tag
+  role: string; // staffs.user_role, resolved to User / Senior User / Admin / Super Admin
   department: string | null;
   office: string | null;
   position: string | null;
@@ -84,7 +87,7 @@ function mapUsersRow(row: any): SystemUser {
     staff_id: row.staff_id,
     display_name: staff?.display_name || row.email || row.staff_id || '',
     email: row.email || '',
-    role: row.role_tag || 'staff',
+    role: resolveAccessRole(staff?.user_role),
     department: staff?.team_name || null,
     office: staff?.base_location || null,
     position: staff?.position || null,
@@ -114,7 +117,7 @@ export function UserManagement() {
     try {
       const { data, error } = await supabase
         .from('users')
-        .select('*, staffs(display_name, team_name, base_location, position, profile_pic_url, work_email)')
+        .select('*, staffs(display_name, team_name, base_location, position, profile_pic_url, work_email, user_role)')
         .order('created_at', { ascending: false });
 
       if (error) throw error;
@@ -138,15 +141,22 @@ export function UserManagement() {
       const workEmail = staff.work_email || '';
       const resolvedEmail = loginEmail || workEmail || null;
 
+      const accessRole = resolveAccessRole(role);
+      const { error: roleError } = await supabase
+        .from('staffs')
+        .update({ user_role: accessRole })
+        .eq('id', staff.id);
+      if (roleError) throw roleError;
+
       const { data, error } = await supabase
         .from('users')
         .upsert({
           staff_id: staff.id,
           email: resolvedEmail,
-          role_tag: role,
+          role_tag: accessRole,
           updated_at: new Date().toISOString(),
         }, { onConflict: 'staff_id' })
-        .select('*, staffs(display_name, team_name, base_location, position, profile_pic_url, work_email)')
+        .select('*, staffs(display_name, team_name, base_location, position, profile_pic_url, work_email, user_role)')
         .single();
 
       if (error) throw error;
@@ -189,13 +199,22 @@ export function UserManagement() {
     try {
       const dbUpdates: Record<string, unknown> = { updated_at: new Date().toISOString() };
       if (updates.email !== undefined) dbUpdates.email = updates.email;
-      if (updates.role !== undefined) dbUpdates.role_tag = updates.role;
+      if (updates.role !== undefined) dbUpdates.role_tag = resolveAccessRole(updates.role);
+
+      const current = systemUsers.find((row) => row.id === userId);
+      if (updates.role !== undefined && current?.staff_id) {
+        const { error: roleError } = await supabase
+          .from('staffs')
+          .update({ user_role: resolveAccessRole(updates.role) })
+          .eq('id', current.staff_id);
+        if (roleError) throw roleError;
+      }
 
       const { data, error } = await supabase
         .from('users')
         .update(dbUpdates)
         .eq('id', userId)
-        .select('*, staffs(display_name, team_name, base_location, position, profile_pic_url, work_email)')
+        .select('*, staffs(display_name, team_name, base_location, position, profile_pic_url, work_email, user_role)')
         .single();
 
       if (error) throw error;
@@ -222,7 +241,7 @@ export function UserManagement() {
       toast.error('不能停用目前登入中的帳戶');
       return;
     }
-    const confirmed = window.confirm(
+    const confirmed = await appConfirm(
       `停用「${user.display_name || user.email}」的登入帳戶？\n\n員工資料、日報與其他工作紀錄會保留。此人將無法再登入，直到重新加入系統使用者。`,
     );
     if (!confirmed) return;
@@ -304,7 +323,7 @@ export function UserManagement() {
           <p className="text-blue-700">
             從「<span className="font-medium">員工列表</span>」（OTC2 同步之在職員工）中選擇員工加入系統使用者名單。
             加入後，該員工可使用 <span className="font-medium">Google 電郵登入</span> 本系統。
-            系統會根據所分配的「<span className="font-medium">身份標籤</span>」決定該使用者可存取的功能模組。
+            系統會根據員工資料的 access role（User、Senior User、Admin、Super Admin）決定該使用者可存取的頁面。
           </p>
         </div>
       </div>
@@ -516,7 +535,7 @@ function StaffPickerModal({
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStaff, setSelectedStaff] = useState<StaffPickerItem | null>(null);
-  const [selectedRole, setSelectedRole] = useState('designer');
+  const [selectedRole, setSelectedRole] = useState('user');
   const [loginEmail, setLoginEmail] = useState('');
 
   useEffect(() => {

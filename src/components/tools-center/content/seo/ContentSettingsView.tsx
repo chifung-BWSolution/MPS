@@ -52,6 +52,7 @@ import {
 } from '@/lib/contentFormat.ts';
 import { can, describeRole } from '@/lib/contentPermissions.ts';
 import type { ContentBreakerMode, ContentSettings } from '@/lib/contentTypes.ts';
+import { formatUpToFractionDigits } from '@/lib/formatMoney';
 import { cn } from '@/lib/utils';
 import { ContentEmptyState } from '../shell/ContentEmptyState';
 import { ContentPageHeader } from '../shell/ContentPageHeader';
@@ -61,15 +62,11 @@ import { ContentPageHeader } from '../shell/ContentPageHeader';
 // ============================================================
 
 const MODEL_OPTIONS: { value: string; label: string }[] = [
-  { value: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen（建議）' },
-  { value: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite（最省）' },
-  { value: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash（舊版穩定）' },
+  { value: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen（最新）' },
 ];
 
 const MODEL_DESCRIPTION: Record<string, string> = {
-  'gemini-4-hydrogen': 'Gemini 4 的日常型號，速度和成本適合文章生成。',
-  'gemini-2.5-flash-lite': '速度最快、成本最低，適合大量短篇或初稿。',
-  'gemini-2.0-flash': '上一代模型，穩定但長文的 SEO 細節較弱。',
+  'gemini-4-hydrogen': '目前的 Gemini 文字型號。舊的 Flash 設定會自動改走這個型號。',
 };
 
 const BREAKER_OPTIONS: { value: ContentBreakerMode; label: string; description: string }[] = [
@@ -140,7 +137,7 @@ function editableFingerprint(value: EditableSettings): string {
 function modelPriceLabel(model: string): string {
   const price = LLM_PRICING[model];
   if (!price) return '牌價未設定，成本估算會以預設模型計算。';
-  return `牌價：輸入 US$${price.input.toFixed(2)} / 輸出 US$${price.output.toFixed(2)}（每 100 萬 tokens，估算用）`;
+  return `牌價：輸入 US$${formatUpToFractionDigits(price.input, 2, { useGrouping: false })} / 輸出 US$${formatUpToFractionDigits(price.output, 2, { useGrouping: false })}（每 100 萬 tokens，估算用）`;
 }
 
 // ============================================================

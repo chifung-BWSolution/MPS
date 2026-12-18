@@ -145,14 +145,26 @@ assert.doesNotMatch(
   '經典版面也要能打開設置總覽，不可再轉去個人設定',
 );
 assert.match(settingsBlock, /\.\.\.moduleSettingsSubMenus/, '系統設定模組要掛上集中過來的設定頁');
-// 現代主題新增頁：只在 modern 顯示，經典主題由 resolveRoute 導回設置總覽。
-for (const id of ['scheduled-tasks', 'notification-rules', 'integrations', 'permissions-matrix']) {
-  assert.match(
+// 定時任務、整合連接、權限矩陣進經典系統設定側欄，不再被現代主題獨占。
+for (const id of ['scheduled-tasks', 'integrations', 'permissions-matrix']) {
+  assert.match(settingsBlock, new RegExp(`id: '${id}'`), `${id} 要留在系統設定選單`);
+  assert.doesNotMatch(
     settingsBlock,
-    new RegExp(`id: '${id}'[^}]*modernOnly: true`),
-    `${id} 必須是現代主題限定`,
+    new RegExp(`id: '${id}'[^}]*modernOnly`),
+    `${id} 不可再標成現代限定`,
   );
 }
+assert.match(
+  read('src/components/settings/SettingsModule.tsx'),
+  /settings-classic/,
+  '經典版面打開營運設定頁時要套上經典樣式',
+);
+assert.doesNotMatch(
+  read('src/components/settings/SettingsModule.tsx'),
+  /theme-modern/,
+  '營運設定頁在經典版面不可再包進現代主題',
+);
+assert.match(read('src/index.css'), /html\.settings-classic \.m-hero/, '經典樣式要收平現代頁頭');
 for (const id of ['notification-preferences', 'login-security']) {
   assert.match(
     settingsBlock,
@@ -359,9 +371,8 @@ assert.match(
 );
 assert.match(topNav, /module="dashboard"[\s\S]{0,80}返回工作首頁/, 'Logo 要成為全站工作首頁入口');
 
-// 10. 現代主題五個營運設定頁
+// 10. 現代主題營運設定頁
 const scheduledPage = read('src/components/settings/ScheduledTasksPage.tsx');
-const notificationPage = read('src/components/settings/NotificationRulesPage.tsx');
 const integrationsPage = read('src/components/settings/IntegrationsPage.tsx');
 const permissionPage = read('src/components/settings/PermissionMatrixPage.tsx');
 const preferencePage = read('src/components/settings/NotificationPreferencesPage.tsx');
@@ -369,10 +380,6 @@ const securityPage = read('src/components/settings/LoginSecurityPage.tsx');
 assert.match(scheduledPage, /useScheduledTasks/, '定時任務頁要讀 cron RPC');
 assert.match(scheduledPage, /scheduledTaskMeta/, '定時任務要用可讀名稱');
 assert.match(scheduledPage, /setTaskActive/, '定時任務要可啟用／停用');
-assert.match(notificationPage, /useNotificationRules/, '通知規則頁要接規則 hook');
-assert.match(notificationPage, /useNotificationSends/, '通知規則頁要顯示發送紀錄');
-assert.match(notificationPage, /recordSend/, '通知規則頁要寫入發送紀錄');
-assert.match(notificationPage, /sendEmail/, '通知規則頁要提供測試發送');
 assert.match(integrationsPage, /useIntegrationStatus/, '整合連接頁要接真實連接狀態');
 assert.match(permissionPage, /usePagePermissions/, '權限矩陣頁要接權限 hook');
 assert.match(permissionPage, /saveRoleDeniedPaths/, '權限矩陣要可儲存角色 deny 清單');
@@ -387,7 +394,6 @@ assert.match(securityHook, /mfa\.verify/, '安全 hook 要驗證 TOTP');
 const settingsModuleSource = read('src/components/settings/SettingsModule.tsx');
 for (const name of [
   'ScheduledTasksPage',
-  'NotificationRulesPage',
   'IntegrationsPage',
   'PermissionMatrixPage',
   'NotificationPreferencesPage',
@@ -411,6 +417,15 @@ for (const token of [
 assert.match(migration, /is_mps_settings_admin/, 'migration 要有管理員判斷函式');
 assert.match(migration, /SECURITY DEFINER/, 'cron RPC 要用 security definer');
 assert.match(migration, /cron\.job_run_details/, 'cron RPC 要讀執行紀錄');
+assert.doesNotMatch(
+  migration,
+  /LEFT JOIN LATERAL/,
+  '定時任務總覽不能對每支任務各掃一次 cron.job_run_details',
+);
+assert.match(migration, /60 days/, '定時任務總覽只讀最近 60 日執行紀錄');
+const overviewPerf = read('supabase/migrations/20261216180200_scheduled_tasks_overview_perf.sql');
+assert.match(overviewPerf, /scheduled_tasks_overview/, '要有定時任務查詢修正 migration');
+assert.doesNotMatch(overviewPerf, /LEFT JOIN LATERAL/, '修正後的函式不能恢復逐任務全表掃描');
 const actionMigration = read('supabase/migrations/20261211130000_modern_settings_actions.sql');
 assert.match(actionMigration, /set_scheduled_task_active/, 'migration 要有任務啟停 RPC');
 assert.match(actionMigration, /is_mps_settings_admin/, '任務啟停要檢查管理員');
@@ -440,15 +455,15 @@ assert.match(
   /canAccessPage/, '直接開網址也要套用權限矩陣',
 );
 
-// 11. 版面主題：預設現代、可切換回經典，且首次進入有提示
-assert.equal(DEFAULT_LAYOUT_THEME, 'modern', '第一次進入預設現代版面');
+// 11. 版面主題：預設經典、仍可切換到現代，且首次進入有提示
+assert.equal(DEFAULT_LAYOUT_THEME, 'classic', '第一次進入預設經典版面');
 assert.equal(isLayoutTheme('modern'), true);
 assert.equal(isLayoutTheme(''), false);
 assert.equal(LAYOUT_THEME_LABELS.modern, '現代');
 assert.equal(LAYOUT_THEME_LABELS.classic, '經典');
 assert.equal(LAYOUT_THEME_STORAGE_KEY.includes('theme'), true);
 assert.equal(LAYOUT_THEME_SWITCH_ENABLED, true, '主題切換入口要開放');
-assert.equal(resolveInitialLayoutTheme(), 'modern', '未儲存過主題時初始版面是現代');
+assert.equal(resolveInitialLayoutTheme(), 'classic', '未儲存過主題時初始版面是經典');
 assert.match(topNav, /LAYOUT_THEME_SWITCH_ENABLED && \(/, '切換按鈕要受旗標控制');
 assert.match(topNav, /setLayoutTheme/, '頂部導覽保留主題切換實作');
 assert.match(topNav, /LAYOUT_THEME_LABELS\[layoutTheme\]/, '切換按鈕要顯示目前主題');
@@ -466,7 +481,7 @@ assert.match(topNav, /subModule="profile"/, '個人設定要從齒輪選單進�
 assert.match(topNav, /ArrowLeftRight/, '版面主題要有獨立的切換按鈕');
 assert.doesNotMatch(topNav, /role="menuitemradio"/, '版面主題不可放進全域設定選單');
 const themeLib = read('src/lib/layoutTheme.ts');
-assert.match(themeLib, /DEFAULT_LAYOUT_THEME: LayoutTheme = 'modern'/, '預設主題必須是現代');
+assert.match(themeLib, /DEFAULT_LAYOUT_THEME: LayoutTheme = 'classic'/, '預設主題必須是經典');
 assert.match(themeLib, /LAYOUT_THEME_SWITCH_ENABLED = true/, '切換入口旗標預設開放');
 assert.match(themeLib, /applyLayoutThemeToDocument/, '主題要同步到 <html> 的 class');
 assert.match(themeLib, /localStorage/, '主題選擇要記住');
@@ -502,8 +517,38 @@ assert.equal(
   new Set(allDomainPageIds).size,
   '每個設定頁只能屬於一個領域',
 );
-assert.equal(SETTINGS_PAGE_TOTAL, 33, '五大領域合計 33 頁');
-assert.equal(SETTINGS_TOTAL_WITH_HOME, 34, '加上設置總覽共 34 頁');
+assert.equal(SETTINGS_PAGE_TOTAL, 27, '五大領域合計 27 頁');
+assert.equal(SETTINGS_TOTAL_WITH_HOME, 28, '加上設置總覽共 28 頁');
+assert.doesNotMatch(settingsBlock, /id: 'notification-rules'/, '通知規則中心已從系統設定選單移除');
+assert.match(
+  appContext,
+  /module === 'settings' && sub === 'notification-rules'/,
+  '舊 #settings/notification-rules 要轉到系統通知',
+);
+assert.doesNotMatch(settingsBlock, /id: 'roles'/, '角色權限頁已從系統設定選單移除');
+assert.doesNotMatch(settingsBlock, /id: 'prd'/, 'PRD功能描述已從系統設定選單移除');
+assert.doesNotMatch(settingsBlock, /id: 'daily-command-logs'/, '每日指令記錄已從系統設定選單移除');
+assert.doesNotMatch(settingsBlock, /id: 'development-cost'/, '開發成本已從系統設定選單移除');
+assert.match(
+  appContext,
+  /module === 'settings' && sub === 'roles'/,
+  '舊 #settings/roles 要轉到權限矩陣',
+);
+assert.match(
+  appContext,
+  /module === 'settings' && sub === 'prd'/,
+  '舊 #settings/prd 要離開該頁',
+);
+assert.match(
+  appContext,
+  /module === 'settings' && sub === 'daily-command-logs'/,
+  '舊 #settings/daily-command-logs 要離開該頁',
+);
+assert.match(
+  appContext,
+  /module === 'settings' && sub === 'development-cost'/,
+  '舊 #settings/development-cost 要離開該頁',
+);
 assert.equal(
   SETTINGS_DOMAINS.filter((domain) => domain.adminOnly).length,
   4,

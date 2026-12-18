@@ -13,6 +13,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { canManageAltPilot } from "../../../src/lib/altPermissions.ts";
+import { resolveAccessRole } from "../../../src/lib/pagePermissionRoles.ts";
 import { sealCredential, vaultConfigured } from "../_shared/contentVault.ts";
 
 const SUPABASE_URL = (Deno.env.get("SUPABASE_URL") || "").replace(/\/+$/, "");
@@ -183,20 +184,25 @@ async function requireManager(admin: SupabaseClient, req: Request): Promise<void
 
   const byAuth = await admin
     .from("users")
-    .select("role_tag")
+    .select("staff_id")
     .eq("auth_user_id", data.user.id)
     .maybeSingle();
-  let roleTag = String(byAuth.data?.role_tag || "");
-  if (!roleTag && data.user.email) {
+  let staffId = (byAuth.data as { staff_id?: string | null } | null)?.staff_id ?? null;
+  if (!staffId && data.user.email) {
     const byEmail = await admin
       .from("users")
-      .select("role_tag")
+      .select("staff_id")
       .eq("email", data.user.email.trim().toLowerCase())
       .limit(1)
       .maybeSingle();
-    roleTag = String(byEmail.data?.role_tag || "");
+    staffId = (byEmail.data as { staff_id?: string | null } | null)?.staff_id ?? null;
   }
-  if (!canManageAltPilot(roleTag)) {
+  let userRole = "";
+  if (staffId) {
+    const staff = await admin.from("staffs").select("user_role").eq("id", staffId).maybeSingle();
+    userRole = String((staff.data as { user_role?: string | null } | null)?.user_role || "");
+  }
+  if (!canManageAltPilot(resolveAccessRole(userRole))) {
     throw new Error("只有管理人員可以建立 Shopify OAuth 授權連結");
   }
 }

@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { Search, RefreshCw, Users, Phone, Building2, Briefcase, UserCheck, UserX, Tag, ChevronDown, Shield, Ban, CheckSquare, Square, MinusSquare, CloudDownload, CheckCircle2, AlertCircle, Loader2, ArrowUpDown, Database, Save, Chrome, Edit } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { invokeProvisionStaffAuth } from '@/lib/provisionStaffAuthApi';
+import { resolveAccessRole } from '@/lib/pagePermissionRoles';
 
 const STAFF_SELECT =
   'id, display_name, full_name, chinese_name, position, user_role, status, work_email, private_email, work_phone, private_phone, profile_pic_url, base_location, team_name, company_list_id, brand_list_id, entry_date, termination_date, company:company_list!staffs_company_list_id_fkey ( company_code, company_name_zh, company_name_en )';
@@ -55,18 +56,12 @@ function isActiveStaff(staff: StaffRow): boolean {
   return (staff.status || '').toLowerCase() === 'active' && !staff.termination_date;
 }
 
-// Role labels (身份標籤) matching the PRD roles - determines page access
+// Access level stored on staffs.user_role. This is what the permission matrix reads.
 const ROLE_LABELS: Record<string, { label: string; color: string; modules: string }> = {
-  super_admin: { label: 'Super Admin', color: 'bg-red-50 text-red-700 border-red-200', modules: '所有模組 + 系統設定' },
-  system_dev: { label: '系統開發', color: 'bg-violet-50 text-violet-700 border-violet-200', modules: '所有模組 + 開發工具' },
-  company_admin: { label: '公司行政', color: 'bg-indigo-50 text-indigo-700 border-indigo-200', modules: '公司管理、財務、報告、設定' },
-  management: { label: '管理層', color: 'bg-purple-50 text-purple-700 border-purple-200', modules: '所有模組' },
-  project_manager: { label: '項目經理', color: 'bg-blue-50 text-blue-700 border-blue-200', modules: '工作首頁、工作匯報、網站管理、營銷管理、影片製作、供應管理、客戶報價' },
-  designer: { label: '設計師', color: 'bg-pink-50 text-pink-700 border-pink-200', modules: '工作首頁、工作匯報、影片製作、營銷管理、工具中心' },
-  accountant: { label: '會計', color: 'bg-amber-50 text-amber-700 border-amber-200', modules: '工作首頁、財務管理、報告、供應管理' },
-  copywriter: { label: '文案同事', color: 'bg-emerald-50 text-emerald-700 border-emerald-200', modules: '工作首頁、工作匯報、網站管理(文章)、營銷管理(社交媒體)' },
-  video_editor: { label: '影片剪輯', color: 'bg-orange-50 text-orange-700 border-orange-200', modules: '工作首頁、工作匯報、影片製作、影片頻道' },
-  marketing: { label: '市場推廣', color: 'bg-cyan-50 text-cyan-700 border-cyan-200', modules: '工作首頁、工作匯報、SEO、付費廣告、社交媒體、營銷管理' },
+  user: { label: 'User', color: 'bg-slate-50 text-slate-700 border-slate-200', modules: '頁面依權限矩陣。不能開系統設定。' },
+  senior_user: { label: 'Senior User', color: 'bg-blue-50 text-blue-700 border-blue-200', modules: '另一組權限矩陣。不能開系統設定。' },
+  admin: { label: 'Admin', color: 'bg-purple-50 text-purple-700 border-purple-200', modules: '可以開系統設定。其餘頁面依權限矩陣。' },
+  super_admin: { label: 'Super Admin', color: 'bg-red-50 text-red-700 border-red-200', modules: '不受權限矩陣限制，並可進入 Super Admin 專頁。' },
 };
 
 type StaffClassification = 'system_user' | 'other_staff' | 'disabled';
@@ -130,6 +125,7 @@ export function StaffDirectory() {
   const [saving, setSaving] = useState(false);
   const [saveResult, setSaveResult] = useState<{ success: boolean; message: string } | null>(null);
   const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
+  const [accessRoleDraft, setAccessRoleDraft] = useState<Record<string, string>>({});
   const [selectedStaffIds, setSelectedStaffIds] = useState<Set<string>>(new Set());
 
   // Login email map: staffs.id -> users.email (inline editable)
@@ -209,7 +205,7 @@ export function StaffDirectory() {
 
           return {
             staff_id: c.staffId,
-            role_tag: c.roleTag || null,
+            role_tag: accessRoleDraft[c.staffId] || c.roleTag || null,
             email: loginEmail,
             updated_at: new Date().toISOString(),
           };
@@ -257,6 +253,25 @@ export function StaffDirectory() {
             console.warn('[StaffDirectory] provision Auth user failed:', provisionErr);
           }
         }
+      }
+
+      const draftEntries = Object.entries(accessRoleDraft);
+      if (draftEntries.length > 0) {
+        for (const [staffId, role] of draftEntries) {
+          const { error: roleErr } = await supabase
+            .from('staffs')
+            .update({ user_role: role })
+            .eq('id', staffId);
+          if (roleErr) {
+            setSaveResult({ success: false, message: `儲存角色失敗: ${roleErr.message}` });
+            setSaving(false);
+            return;
+          }
+        }
+        setStaffList((prev) => prev.map((staff) => (
+          accessRoleDraft[staff.id] ? { ...staff, user_role: accessRoleDraft[staff.id] } : staff
+        )));
+        setAccessRoleDraft({});
       }
 
       setSaveResult({ success: true, message: '設定已成功儲存！' });
@@ -388,9 +403,10 @@ export function StaffDirectory() {
     return staffList.filter(s => isTerminated(s)).length;
   }, [staffList]);
 
-  const getStaffRole = (staffId: string): string | undefined => {
-    const config = userConfigs.find(c => c.staffId === staffId);
-    return config?.roleTag;
+  const getStaffRole = (staffId: string): string => {
+    if (accessRoleDraft[staffId]) return accessRoleDraft[staffId];
+    const staff = staffList.find((row) => row.id === staffId);
+    return resolveAccessRole(staff?.user_role);
   };
 
   const handleSetClassification = (staffId: string, classification: StaffClassification) => {
@@ -406,14 +422,7 @@ export function StaffDirectory() {
   };
 
   const handleSetRole = (staffId: string, roleTag: string) => {
-    setUserConfigs(prev => {
-      const existing = prev.find(c => c.staffId === staffId);
-      if (existing) {
-        return prev.map(c => c.staffId === staffId ? { ...c, roleTag, classification: 'system_user' } : c);
-      } else {
-        return [...prev, { staffId, classification: 'system_user', roleTag }];
-      }
-    });
+    setAccessRoleDraft((prev) => ({ ...prev, [staffId]: resolveAccessRole(roleTag) }));
     setEditingStaffId(null);
     setHasUnsavedChanges(true);
   };
@@ -1108,7 +1117,7 @@ interface RoleTagCellProps {
   onRemoveRole: (id: string) => void;
 }
 
-function RoleTagCell({ staffId, roleInfo, roleTag, isEditing, setEditingStaffId, onSetRole, onRemoveRole }: RoleTagCellProps) {
+function RoleTagCell({ staffId, roleInfo, roleTag, isEditing, setEditingStaffId, onSetRole }: RoleTagCellProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [dropdownPos, setDropdownPos] = useState<{ top: number; left: number } | null>(null);
@@ -1166,7 +1175,7 @@ function RoleTagCell({ staffId, roleInfo, roleTag, isEditing, setEditingStaffId,
             ref={triggerRef}
             onClick={() => setEditingStaffId(isEditing ? null : staffId)}
             className="text-muted-foreground hover:text-teal-600 p-0.5"
-            title="更改身份標籤"
+            title="Change access role"
           >
             <ChevronDown size={12} />
           </button>
@@ -1178,7 +1187,7 @@ function RoleTagCell({ staffId, roleInfo, roleTag, isEditing, setEditingStaffId,
           className="inline-flex items-center gap-1 px-2 py-1 rounded border border-dashed border-amber-300 bg-amber-50/50 text-[11px] text-amber-700 font-medium hover:bg-amber-50 transition-colors"
         >
           <Tag size={10} />
-          指定身份標籤
+          Set access role
           <ChevronDown size={10} />
         </button>
       )}
@@ -1204,17 +1213,6 @@ function RoleTagCell({ staffId, roleInfo, roleTag, isEditing, setEditingStaffId,
               <p className="text-[10px] text-muted-foreground mt-0.5 ml-0.5 leading-tight">{modules}</p>
             </button>
           ))}
-          {roleTag && (
-            <>
-              <div className="border-t border-border/50 my-1" />
-              <button
-                onClick={() => onRemoveRole(staffId)}
-                className="w-full text-left px-3 py-1.5 text-[11px] text-rose-600 hover:bg-rose-50 transition-colors"
-              >
-                移除身份標籤
-              </button>
-            </>
-          )}
         </div>,
         document.body
       )}
@@ -1343,7 +1341,7 @@ function StaffTable({
               </th>
               <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">電話</th>
               {showRoleColumn && (
-                <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">身份標籤</th>
+                <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">Access role</th>
               )}
               {showActionColumn && (
                 <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">分類操作</th>

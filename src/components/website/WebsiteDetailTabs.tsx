@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, X, ExternalLink, Video, Megaphone, TrendingUp, Link2, ChevronLeft, ChevronRight, Sparkles, Loader2, Unlink, Search, Edit, Trash2, MapPin, RefreshCw, ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { formatMoneyFromMicros } from '@/lib/formatMoney';
 import { cn } from '@/lib/utils';
+import { appConfirm } from '@/lib/appDialog';
 import { BrandFieldBadge, MutedFieldBadge, NullableBadge, StatusFieldBadge } from '@/components/ui/nullable-badge';
 import { WebsiteProfileFull } from '@/types/app';
 import {
@@ -229,7 +230,7 @@ export function WebsiteVideosTab({
   };
 
   const handleUnlink = async (linkId: string) => {
-    if (!confirm('確定取消關聯此影片？')) return;
+    if (!(await appConfirm('確定取消關聯此影片？'))) return;
     setUnlinkingId(linkId);
     try {
       const count = await unlinkVideoFromWebsite(site.id, linkId);

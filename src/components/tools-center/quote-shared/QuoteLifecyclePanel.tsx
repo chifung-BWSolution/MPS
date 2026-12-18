@@ -189,9 +189,6 @@ export function QuoteLifecyclePanel({
   const [busy, setBusy] = useState('');
   const [confirmSend, setConfirmSend] = useState(false);
   const [showCreateProject, setShowCreateProject] = useState(false);
-  const canVoid = systemUser?.role === 'management' || systemUser?.role === 'system_dev';
-  const canStamp = systemUser?.role !== 'accountant';
-
   const load = async () => {
     if (!quoteId) return;
     const next = await quotePublic<StaffContext>({ action: 'staff_context', kind, quote_id: quoteId });
@@ -509,7 +506,7 @@ export function QuoteLifecyclePanel({
     const docActionsAvailable =
       (context ? invoiceUnlocked(status, context.quote.invoice_trigger) : false) ||
       Boolean(context?.dto.pdf_url) ||
-      (canVoid && status !== 'draft' && status !== 'voided' && status !== 'superseded');
+      (status !== 'draft' && status !== 'voided' && status !== 'superseded');
     const sendCardHint =
       status === 'draft'
         ? '發出後內容會自動鎖定；客戶可線上確認並補章。'
@@ -566,7 +563,7 @@ export function QuoteLifecyclePanel({
                 </span>
               </div>
             </div>
-            {status === 'customer_signed' && canStamp && (
+            {status === 'customer_signed' && (
               <Button type="button" className="mt-3 h-10 w-full rounded-lg" disabled={!!busy} onClick={counterSign}>
                 {busy === 'stamp' ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 補蓋公司章並回傳
@@ -890,7 +887,7 @@ export function QuoteLifecyclePanel({
               )}
             </div>
 
-            {canVoid && status !== 'draft' && status !== 'voided' && status !== 'superseded' && (
+            {status !== 'draft' && status !== 'voided' && status !== 'superseded' && (
               <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
                 <p className="text-[11.5px] font-medium text-slate-600">作廢此報價（需填原因）</p>
                 <div className="flex items-center gap-2">
@@ -995,7 +992,7 @@ export function QuoteLifecyclePanel({
             建立新版本
           </Button>
         )}
-        {status === 'customer_signed' && canStamp && (
+        {status === 'customer_signed' && (
           <Button type="button" disabled={!!busy} onClick={counterSign}>
             {busy === 'stamp' ? <Loader2 className="w-4 h-4 animate-spin" /> : '補蓋公司章並回傳'}
           </Button>
@@ -1070,7 +1067,7 @@ export function QuoteLifecyclePanel({
         </div>
       </div>
 
-      {canVoid && status !== 'draft' && status !== 'voided' && status !== 'superseded' && (
+      {status !== 'draft' && status !== 'voided' && status !== 'superseded' && (
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
           <Input className="h-9 max-w-sm" placeholder="作廢原因" value={voidReason} onChange={(event) => setVoidReason(event.target.value)} />
           <Button type="button" variant="outline" disabled={!!busy || !voidReason.trim()} onClick={voidQuote}>

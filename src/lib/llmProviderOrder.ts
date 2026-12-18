@@ -6,26 +6,60 @@ export const TEXT_LLM_ORDER = ['grok', 'gemini'] as const;
 
 export type TextLlmProvider = (typeof TEXT_LLM_ORDER)[number];
 
-/** Gemini 4 裡取代 Flash 的型號。API 沒有名為 gemini-4 的代號。 */
-export const GEMINI_4_MODEL = 'gemini-4-hydrogen';
+/** 目前文字生成用的最新一般型號。影像、影片、Live 不走這兩個常數。 */
+export const LATEST_GROK_MODEL = 'grok-4.7';
+export const LATEST_GEMINI_MODEL = 'gemini-4-hydrogen';
+
+/** Gemini 4 裡的日常型號。API 沒有名為 gemini-4 的代號。 */
+export const GEMINI_4_MODEL = LATEST_GEMINI_MODEL;
 
 /** 尚未呼叫過時顯示的具體型號。各工具可再傳入自己的設定值。 */
 export const DEFAULT_CONNECTED_MODELS: Record<TextLlmProvider, string> = {
-  grok: 'grok-4.5',
-  gemini: GEMINI_4_MODEL,
+  grok: LATEST_GROK_MODEL,
+  gemini: LATEST_GEMINI_MODEL,
 };
 
-/** 舊的 gemini-2.5-flash 一律改走 Gemini 4 Hydrogen。其他型號保持原樣。 */
+const STALE_GROK_TEXT_MODELS = new Set([
+  'grok-2',
+  'grok-3',
+  'grok-3-mini',
+  'grok-4',
+  'grok-4.1',
+  'grok-4.3',
+  'grok-4.5',
+]);
+
+function isSpecializedGemini(model: string): boolean {
+  return model.includes('image')
+    || model.includes('omni')
+    || model.includes('live')
+    || model.includes('tts')
+    || model.includes('video');
+}
+
+/**
+ * 空值與 Gemini 1–3 文字型號改走 Gemini 4 Hydrogen。
+ * Gemini 4 與之後的型號、以及測試用的自訂 id，保持原樣。
+ * 生圖、影片、Live 不在這裡改。
+ */
 export function resolveGeminiModel(model: string | null | undefined): string {
   const value = (model || '').trim();
-  if (!value || value === 'gemini-2.5-flash') return GEMINI_4_MODEL;
+  if (!value) return LATEST_GEMINI_MODEL;
+  const id = value.toLowerCase();
+  if (!id.startsWith('gemini-') || isSpecializedGemini(id)) return value;
+  if (/^gemini-[123](\.|-|$)/.test(id)) return LATEST_GEMINI_MODEL;
   return value;
 }
 
-/** 這個 xAI 團隊沒有 grok-4.7。空值或 4.7 都改走已在用的 grok-4.5。 */
+/**
+ * 空值與較舊的 Grok 文字型號改走 Grok 4.7。
+ * 尚未收錄的新型號（例如之後的 grok-4.8）保持原樣，避免把更新的設定降回去。
+ */
 export function resolveGrokModel(model: string | null | undefined): string {
   const value = (model || '').trim();
-  if (!value || value.toLowerCase() === 'grok-4.7') return DEFAULT_CONNECTED_MODELS.grok;
+  if (!value) return LATEST_GROK_MODEL;
+  const id = value.toLowerCase();
+  if (id.startsWith('grok-4.20') || STALE_GROK_TEXT_MODELS.has(id)) return LATEST_GROK_MODEL;
   return value;
 }
 

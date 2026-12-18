@@ -1,87 +1,15 @@
+import {
+  artistFormDraftFromPayload,
+  artistFormDraftName,
+  artistFormDraftPercent,
+  isMissingArtistFormDraftStore,
+  type ArtistFormDraftFields,
+} from '@/lib/artistFormDraft';
 import { supabase } from '@/lib/supabase';
 
-export interface ArtistApplyV2Form {
-  applicationNo: string;
-  applicationDate: string;
-  nameZh: string;
-  nameEn: string;
-  displayName: string;
-  gender: string;
-  birthDate: string;
-  age: string;
-  idLastFour: string;
-  nationality: string;
-  residence: string;
-  residenceOther: string;
-  phone: string;
-  whatsapp: string;
-  email: string;
-  emergencyName: string;
-  emergencyRelation: string;
-  emergencyPhone: string;
-  categories: string[];
-  categoryOther: string;
-  height: string;
-  weight: string;
-  shoeSize: string;
-  clothingSize: string;
-  hairColor: string;
-  languages: string[];
-  languageOther: string;
-  languageFluency: string;
-  readScriptAbility: string;
-  adlibAbility: string;
-  outdoorShooting: string;
-  studioShooting: string;
-  liveStreaming: string;
-  travelAvailability: string[];
-  earlyNightShift: string;
-  weekendHolidayWork: string;
-  licenseOrQualification: string;
-  specialTalents: string;
-  instagramAccount: string;
-  instagramFollowers: string;
-  xiaohongshuAccount: string;
-  xiaohongshuFollowers: string;
-  youtubeAccount: string;
-  youtubeFollowers: string;
-  facebookAccount: string;
-  facebookFollowers: string;
-  tiktokAccount: string;
-  tiktokFollowers: string;
-  otherPlatform: string;
-  writeContentAbility: string;
-  shootEditAbility: string;
-  liveCommerceExperience: string;
-  liveCommerceDetails: string;
-  portfolioLinks: string;
-  signedCompanyBefore: string;
-  contractStatus: string;
-  agencyCompanyName: string;
-  contractPeriod: string;
-  needAgencyConsent: string;
-  previousBrands: string;
-  shootingTypes: string[];
-  representativeWorks: string;
-  pricingModes: string[];
-  priceRangeFrom: string;
-  priceRangeTo: string;
-  reimbursableExpenses: string;
-  imagePositioning: string[];
-  developmentFocus: string;
-  unacceptableJobs: string;
-  dreamBrands: string;
-  companySupportDirections: string[];
-  companySupportOther: string;
-  submittedFiles: string[];
-  otherFileNote: string;
-  uploadedFileNames: string[];
-  applicantSignature: string;
-  applicantSignDate: string;
-  guardianName: string;
-  guardianSignature: string;
-  guardianSignDate: string;
-}
+export { artistFormDraftFromPayload, artistFormDraftName, artistFormDraftPercent };
+
+export type ArtistApplyV2Form = ArtistFormDraftFields;
 
 interface ArtistApplyPhotoPayload {
   fileRole: string;
@@ -415,4 +343,44 @@ export async function loadArtistApplication(id: string): Promise<ArtistApplicati
     raw_payload: raw,
     submitted_at: row.applied_at,
   };
+}
+
+export interface ArtistFormDraft {
+  form: Partial<ArtistApplyV2Form>;
+  updatedAt: string | null;
+}
+
+export async function loadArtistFormDraft(inviteToken: string): Promise<ArtistFormDraft | null> {
+  const { data, error } = await supabase.rpc('load_artist_form_draft', { invite_token: inviteToken });
+  if (error) throw error;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const row = data as { payload?: unknown; updated_at?: string };
+  return {
+    form: artistFormDraftFromPayload(row.payload) ?? {},
+    updatedAt: typeof row.updated_at === 'string' ? row.updated_at : null,
+  };
+}
+
+const MAX_DRAFT_CHARS = 800000;
+
+export async function saveArtistFormDraft(inviteToken: string, form: ArtistApplyV2Form): Promise<void> {
+  const body: ArtistApplyV2Form = { ...form };
+  if (JSON.stringify(body).length > MAX_DRAFT_CHARS) {
+    body.applicantSignature = '';
+  }
+  if (JSON.stringify(body).length > MAX_DRAFT_CHARS) {
+    throw new Error('表格內容過大，未能同步。');
+  }
+  const { error } = await supabase.rpc('save_artist_form_draft', {
+    invite_token: inviteToken,
+    payload: body,
+  });
+  if (error) throw error;
+}
+
+export async function deleteArtistFormDraft(inviteToken: string): Promise<void> {
+  const { error } = await supabase.rpc('delete_artist_form_draft', { invite_token: inviteToken });
+  if (!error) return;
+  if (isMissingArtistFormDraftStore(error)) return;
+  throw new Error(error.message || '刪除同步內容失敗');
 }

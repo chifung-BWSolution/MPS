@@ -394,7 +394,7 @@ export function StoryboardPromptTool() {
             {FILM_PROMPT_HISTORY_NOTICE}
           </p>
         ) : null}
-        <ModelUsagePill modelUsage={modelUsage} models={{ grok: 'grok-4.5', gemini: 'gemini-4-hydrogen' }} />
+        <ModelUsagePill modelUsage={modelUsage} models={{ grok: 'grok-4.7', gemini: 'gemini-4-hydrogen' }} />
         <Button
           type="button"
           size="sm"

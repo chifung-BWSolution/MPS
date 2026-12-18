@@ -213,6 +213,18 @@ assert.equal(since, '2026-11-08T00:00:00.000Z');
 assert.equal(feedbackSinceIso(null), null);
 
 const dock = readFileSync(join(root, 'src/components/layout/AppLayout.tsx'), 'utf8');
+const feedbackDock = readFileSync(join(root, 'src/components/feedback/FloatingFeedbackDock.tsx'), 'utf8');
+const pointerDown = feedbackDock.slice(
+  feedbackDock.indexOf('const onPointerDown'),
+  feedbackDock.indexOf('const onPointerMove'),
+);
+const pointerMove = feedbackDock.slice(
+  feedbackDock.indexOf('const onPointerMove'),
+  feedbackDock.indexOf('const endDrag'),
+);
+assert.equal(pointerDown.includes('setPointerCapture'), false);
+assert.match(pointerMove, /setPointerCapture/);
+assert.match(feedbackDock, /onClick=\{\(\) => \{\s*if \(swallowClick\.current\)/);
 const topNav = readFileSync(join(root, 'src/components/layout/TopNav.tsx'), 'utf8');
 const website = readFileSync(join(root, 'src/components/website/WebsiteModule.tsx'), 'utf8');
 assert.match(dock, /FloatingFeedbackDock/);

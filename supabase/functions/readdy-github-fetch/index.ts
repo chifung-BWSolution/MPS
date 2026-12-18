@@ -1,4 +1,5 @@
 import { fetchWithAiUsage } from "../_shared/ai-usage.ts";
+import { resolveGeminiModel } from "../../../src/lib/llmProviderOrder.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {
   corsHeaders,
@@ -200,7 +201,7 @@ async function interpretPageSourcesWithGemini(input: {
 }): Promise<string | null> {
   const apiKey = (Deno.env.get("GEMINI_API_KEY") || "").trim();
   if (!apiKey || !input.pageSource.trim()) return null;
-  const model = (Deno.env.get("GEMINI_MODEL") || "gemini-4-hydrogen").trim();
+  const model = resolveGeminiModel((Deno.env.get("GEMINI_MODEL") || "").trim());
   const sources = pageSourceBundle(input.pageFile, input.pageSource, input.fileMap);
   const metaLine = `/* === PAGE META: path="${input.pagePath}" title="${input.pageTitle}" locale="${input.locale}" === */`;
   const prompt = `You read a Readdy page before any assembler runs. The first FILE is the page component. Later FILE blocks are the components and data it imports. Produce the rendered page.

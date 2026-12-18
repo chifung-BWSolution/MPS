@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useApp, mainMenuItems, resolveSubModule, type SubMenuItem } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
+import { pagePermissionRoleLabel } from '@/lib/pagePermissionRoles';
 import { canAccessSettings, isSuperAdmin } from '@/lib/permissions';
 import {
   TOOLS_CENTER_CATEGORIES,
@@ -126,18 +127,62 @@ function SidebarSubItem({
 }
 
 function getRoleLabel(role: string) {
-  switch (role) {
-    case 'management': return '管理層';
-    case 'project_manager': return '專案經理';
-    case 'designer': return '設計師';
-    case 'accountant': return '會計';
-    case 'copywriter': return '文案';
-    case 'video_editor': return '影片剪輯';
-    case 'marketing': return '市場推廣';
-    case 'chief_editor': return '總編輯';
-    case 'staff': return '員工';
-    default: return role;
+  return pagePermissionRoleLabel(role);
+}
+
+/** 經典「系統設定」側欄：依 section 分成靜態標題，不收合。 */
+function settingsNavSections(items: SubMenuItem[]): { label: string; items: SubMenuItem[] }[] {
+  const sections: { label: string; items: SubMenuItem[] }[] = [];
+  for (const item of items) {
+    const label = item.section ?? '';
+    const current = sections[sections.length - 1];
+    if (current && current.label === label) current.items.push(item);
+    else sections.push({ label, items: [item] });
   }
+  return sections;
+}
+
+function SettingsSectionedNav({
+  items,
+  currentModule,
+  currentSubModule,
+  sidebarCollapsed,
+}: {
+  items: SubMenuItem[];
+  currentModule: string;
+  currentSubModule: string;
+  sidebarCollapsed: boolean;
+}) {
+  const sections = settingsNavSections(items);
+  return (
+    <div className="space-y-1">
+      {sections.map((section, index) => (
+        <div key={section.label || `section-${index}`}>
+          {!sidebarCollapsed && section.label && (
+            <div
+              className={cn(
+                'px-3 pb-1 text-[11px] font-semibold text-muted-foreground',
+                index === 0 ? 'pt-0.5' : 'mt-2 border-t border-[rgba(13,26,45,0.06)] pt-2',
+              )}
+            >
+              {section.label}
+            </div>
+          )}
+          <ul className="space-y-0.5">
+            {section.items.map((subItem) => (
+              <SidebarSubItem
+                key={subItem.id}
+                subItem={subItem}
+                currentModule={currentModule}
+                currentSubModule={currentSubModule}
+                sidebarCollapsed={sidebarCollapsed}
+              />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -156,9 +201,9 @@ const SETTINGS_MODULE_NAV_SUB_ITEMS: SubMenuItem[] = [
 export function Sidebar() {
   const { user, currentModule, currentSubModule, sidebarCollapsed, setSidebarCollapsed, layoutTheme, canAccessPage } = useApp();
   const hash = useWindowHash();
-  const { systemUser, userInfo } = useAuth();
+  const { systemUser } = useAuth();
   const canSeeAdmin = canAccessSettings(systemUser?.role);
-  const canSeeSuperAdmin = isSuperAdmin(userInfo?.role_tag, systemUser?.position);
+  const canSeeSuperAdmin = isSuperAdmin(systemUser?.role);
   const isModernTheme = layoutTheme === 'modern';
 
   // Get the current module's menu item
@@ -255,7 +300,7 @@ export function Sidebar() {
     if (!isModernTheme || !isSettingsModule) return [];
     const sectionOf = (item: SubMenuItem) => {
       if (item.id === SETTINGS_HOME_ID) return '概覽';
-      if (item.id === 'scheduled-tasks' || item.id === 'notification-rules') return '營運自動化';
+      if (item.id === 'scheduled-tasks') return '營運自動化';
       if (item.id === 'integrations' || item.id === 'permissions-matrix') return '連接與存取';
       if (['設置', '設定', '連接設定'].includes(item.section ?? '')) return '模組設定';
       return '系統治理';
@@ -325,7 +370,14 @@ export function Sidebar() {
             canAccessPage={canAccessPage}
           />
         ) : hasSubMenus ? (
-          settingsGroups.length > 0 ? (
+          currentModule === 'settings' ? (
+            <SettingsSectionedNav
+              items={sidebarNavItems}
+              currentModule={currentModule}
+              currentSubModule={activeSubModule}
+              sidebarCollapsed={sidebarCollapsed}
+            />
+          ) : settingsGroups.length > 0 ? (
             <ul className="space-y-0.5">
               {settingsGroups.flatMap((group) => group.items).map((subItem) => (
                 <SidebarSubItem

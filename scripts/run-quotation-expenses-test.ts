@@ -234,7 +234,7 @@ assert.equal(validateBulkExpenseInput({
   installmentCount: '1',
   rows: [{ dueDate: '2026-01-01', installmentNumber: '1', billedAmount: '' }],
 }), '第 1 期請填寫應付金額');
-assert.equal(formatExpenseMoney(1200), '$1,200.00 HKD');
+assert.equal(formatExpenseMoney(1200), '$1,200 HKD');
 assert.equal(formatExpenseDate('2026-09-04'), '2026/09/04');
 
 assert.equal(validateExpenseInput({
@@ -533,7 +533,7 @@ assert.equal(recurringGroup.length, 1);
 assert.equal(recurringGroup[0].id, 'rec-1');
 assert.match(
   formatRecurringSettingDetails(recurringGroup[0]),
-  /每月 · 進行中 · 自動化已執行 4 次 · 下次 2026\/09\/20 · Franco's card · 每期 \$368\.00 HKD/,
+  /每月 · 進行中 · 自動化已執行 4 次 · 下次 2026\/09\/20 · Franco's card · 每期 \$368 HKD/,
 );
 assert.deepEqual(recurringSettingsFromRows(grouped[0].rows), []);
 assert.equal(latestExpenseDueDate([

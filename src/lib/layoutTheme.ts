@@ -6,7 +6,8 @@
  * - 現代（modern）：各模組設置集中到左下角「設置」入口，並套用
  *   designs/modern-redesign 的頁頭與卡片版面（`.theme-modern` 作用域）。
  *
- * 選擇存 localStorage；第一次進入沒有記錄時預設現代，並顯示一次介紹浮窗。
+ * 選擇存 localStorage；沒有記錄時預設經典，並顯示一次介紹浮窗。
+ * 右上角仍可切到現代。儲存鍵用 v2，避免舊的自動「現代」記錄把人留在現代版面。
  * `resolveRoute` 會讀這裡的 active theme 決定轉址方向（React 與非 React
  * 呼叫端共用）。
  */
@@ -20,8 +21,8 @@ export type LayoutTheme = 'classic' | 'modern';
  */
 export const LAYOUT_THEME_SWITCH_ENABLED = true;
 
-export const LAYOUT_THEME_STORAGE_KEY = 'mps.layout-theme';
-export const DEFAULT_LAYOUT_THEME: LayoutTheme = 'modern';
+export const LAYOUT_THEME_STORAGE_KEY = 'mps.layout-theme-v2';
+export const DEFAULT_LAYOUT_THEME: LayoutTheme = 'classic';
 
 /** 套在 <html> 上的 class；現代版面的所有樣式都掛在它下面。 */
 export const MODERN_THEME_CLASS = 'theme-modern';
@@ -57,7 +58,7 @@ export function writeStoredLayoutTheme(theme: LayoutTheme): void {
 
 let activeTheme: LayoutTheme | null = null;
 
-/** 目前生效的主題；切換入口關閉時固定現代。 */
+/** 目前生效的主題；切換入口關閉時使用預設主題。 */
 export function getActiveLayoutTheme(): LayoutTheme {
   if (!LAYOUT_THEME_SWITCH_ENABLED) return DEFAULT_LAYOUT_THEME;
   return activeTheme ?? readStoredLayoutTheme() ?? DEFAULT_LAYOUT_THEME;

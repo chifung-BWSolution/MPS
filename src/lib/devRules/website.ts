@@ -1,0 +1,88 @@
+import type { DevRule } from './types';
+
+const DESIGN = 'BWT Website design language + ppt 網站設計標準 + 圖片運用標準';
+const DESIGN_URL = 'https://app.asana.com/1/6649488167653/task/1210853014630821';
+
+export const websiteRules: DevRule[] = [
+  {
+    id: 'website-guideline-lives-in-docs',
+    type: 'website',
+    scope: 'training',
+    title: '設計標準用可更新的文件，不要只留 PDF',
+    body: '網站設計標準以 Google 文件、簡報或 Canva 連結保存，方便之後改同一份。PDF 只是某一刻的副本。做版前先看現行的設計指引。',
+    sourceName: DESIGN,
+    sourceUrl: DESIGN_URL,
+  },
+  {
+    id: 'website-type-scale',
+    type: 'website',
+    scope: 'frontend',
+    title: '正文字級有下限',
+    body: '電腦和平板的正文不小於 16px，行距不小於 1.6em，建議 16–18px、行距 1.6–1.8em。手機正文不小於 18px，行距不小於 1.8em。中文用 Noto Sans TC 或 Noto Sans HK，讓 Windows、Android、iOS 和 macOS 看起來一致。Hero、輔助文字和 Global Styles 跟最新字體規範，不要每頁各寫一套。',
+    sourceName: DESIGN,
+    sourceUrl: DESIGN_URL,
+  },
+  {
+    id: 'website-image-size',
+    type: 'website',
+    scope: 'frontend',
+    title: '圖片寬度控制在 2000px 以內',
+    body: '從素材網站下載時，先打開預覽，再選小型或中尺寸。不要在預覽頁直接下載原圖。解析度維持在 2000px 以內，頁面才載得快。',
+    sourceName: DESIGN,
+    sourceUrl: DESIGN_URL,
+  },
+  {
+    id: 'website-image-format',
+    type: 'website',
+    scope: 'frontend',
+    title: '網站圖用 WebP，透明圖才用 PNG',
+    body: '相片用 JPG。Logo、圖示、截圖和需要透明的圖用 PNG。放上網站、landing page、網誌和產品圖時改用 WebP。iPhone 原相如果是 HEIC，交出去或放進後台前先轉成通用格式。AVIF 可以留意，但還不是每站的預設。',
+    sourceName: DESIGN,
+    sourceUrl: DESIGN_URL,
+  },
+  {
+    id: 'website-people-and-places',
+    type: 'website',
+    scope: 'frontend',
+    title: '人物用亞洲人面孔，場景不要用外國建築',
+    body: '內容裡的人物圖片使用亞洲人面孔。建築和工程類圖片注意背景，避免外國風格。資訊圖和技術圖先在 Google 或 Pinterest 找現成、術語正確的圖，最後才用 AI 生圖。',
+    sourceName: DESIGN,
+    sourceUrl: DESIGN_URL,
+  },
+  {
+    id: 'website-alt',
+    type: 'website',
+    scope: 'seo',
+    title: '每張圖都寫中文和英文 ALT',
+    body: '為網站圖片寫中文和英文 ALT，用來做搜尋流量。關鍵字要對應該頁在賣的服務，不要留空。',
+    sourceName: 'Website ATL 圖片關鍵字 - ai prompt',
+    sourceUrl: 'https://app.asana.com/1/6649488167653/project/1212718178502383/task/1212153817075420',
+  },
+  {
+    id: 'website-page-speed',
+    type: 'website',
+    scope: 'seo',
+    title: '上線前用 PageSpeed 看速度',
+    body: '用 PageSpeed Insights 檢查。圖片、字體和版面是速度的主要來源。公開網站求載入快；慢一秒就少一批人留下。',
+    sourceName: 'OB website google SEO ranking skill article training - page speed',
+    sourceUrl: 'https://app.asana.com/1/6649488167653/project/1143853431902943/task/1144528481128986',
+  },
+  {
+    id: 'website-contact',
+    type: 'website',
+    scope: 'layout',
+    title: '聯絡表格和電郵轉寄要一起改',
+    body: '改聯絡方式時，表格、轉寄和頁面上的聯絡資料一起更新。訪客送出的查詢要到得了負責的人。',
+    sourceName: 'OB website - contact info + update emailmeform + email forwarding',
+    sourceUrl: 'https://app.asana.com/1/6649488167653/project/1152936219066784/task/1155109275123608',
+  },
+  {
+    id: 'website-header-footer',
+    type: 'website',
+    scope: 'layout',
+    title: '選單先顧手機，頁尾要像一家公司',
+    body: '頂部選單以手機版為先。頁尾要完整，像一家公司的頁尾，而不是空白或只有一行字。設計元素先對照現行主題的電腦版和手機版 demo，再自己發明區塊。',
+    sourceName: 'OB Site - Top menu shopify menu improvement (mobile focus)',
+    sourceUrl: 'https://app.asana.com/1/6649488167653/project/1152936219066784/task/1201391693030403',
+  },
+];

@@ -15,6 +15,7 @@ export type QuotationListSortKey =
   | 'displayName'
   | 'clientName'
   | 'mainPm'
+  | 'developer'
   | 'income'
   | 'expense'
   | 'gp'
@@ -28,6 +29,7 @@ export type QuotationListSortable = Pick<
   PitchingRecord,
   'inquiryDate' | 'status' | 'projectTypeId' | 'displayName' | 'clientName' | 'mainPmName'
 > & {
+  developerName?: string | null;
   income?: number | null;
   expense?: number | null;
   gp?: number | null;
@@ -42,6 +44,7 @@ export const QUOTATION_LIST_SORT_KEYS: QuotationListSortKey[] = [
   'displayName',
   'clientName',
   'mainPm',
+  'developer',
   'income',
   'expense',
   'gp',
@@ -83,6 +86,10 @@ export function getQuotationListSortValue(
     case 'mainPm': {
       const name = formatMainPmName(record);
       return name === '—' ? null : name;
+    }
+    case 'developer': {
+      const name = record.developerName?.trim() || '';
+      return name && name !== '—' ? name : null;
     }
     case 'income':
       return record.income ?? null;

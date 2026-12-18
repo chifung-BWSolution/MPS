@@ -12,6 +12,7 @@ import {
   type UsersWhitelistRow,
 } from '@/services/authStaffResolve';
 import { setCachedAuthSession } from '@/lib/authSessionCache';
+import { resolveAccessRole } from '@/lib/pagePermissionRoles';
 import { isUsersUuid } from '@/lib/loginLogs';
 import { normalizePhonePassword } from '@/lib/phonePassword';
 import type { User as SupabaseUser, Session } from '@supabase/supabase-js';
@@ -68,10 +69,11 @@ type StaffDirectoryLite = {
   profile_pic_url: string | null;
   team_name: string | null;
   base_location: string | null;
+  user_role: string | null;
 };
 
 const STAFFS_LITE_SELECT =
-  'id, display_name, full_name, status, position, work_email, private_email, work_phone, private_phone, profile_pic_url, team_name, base_location';
+  'id, display_name, full_name, status, position, work_email, private_email, work_phone, private_phone, profile_pic_url, team_name, base_location, user_role';
 
 // Canonical Bubble staffs.id — not the leftover "Lowell Lo (manual)" placeholder.
 const MANUAL_SUPER_ADMIN_STAFF_UUID = '04102dd8-8d0f-4536-82cd-904cc0769227';
@@ -96,8 +98,8 @@ const HARDCODED_BYPASS_USERS: Record<string, HardcodedBypassProfile> = {
     staff_id: MANUAL_SUPER_ADMIN_STAFF_UUID,
     bubble_staff_id: MANUAL_SUPER_ADMIN_BUBBLE_STAFF_ID,
     display_name: 'Lowell Lo',
-    role: 'management',
-    role_tag: 'Administrator',
+    role: 'super_admin',
+    role_tag: 'super_admin',
     classification: 'management',
     position: 'Super Admin',
     department: 'Management',
@@ -107,8 +109,8 @@ const HARDCODED_BYPASS_USERS: Record<string, HardcodedBypassProfile> = {
     staff_id: MANUAL_DEV_BYPASS_LEO_STAFF_UUID,
     bubble_staff_id: '1730356521386x105918728272347140',
     display_name: 'Leo Tse',
-    role: 'system_dev',
-    role_tag: 'system_dev',
+    role: 'admin',
+    role_tag: 'admin',
     classification: 'system_user',
     position: 'IT System Officer / 技術系統主任',
     department: 'System',
@@ -138,6 +140,7 @@ function applyStaffEnrichment(
   return {
     ...prev,
     display_name: staff.display_name || staff.full_name || prev.display_name,
+    role: resolveAccessRole(staff.user_role),
     department: staff.team_name || prev.department,
     office: staff.base_location || prev.office,
     position: staff.position || prev.position,
@@ -348,102 +351,21 @@ async function findSystemUser(opts: {
 }
 
 /**
- * Maps various role strings (Chinese, English, mixed) to standardized internal role values.
- */
-function mapRoleToInternal(roleTag: string | null | undefined, classification?: string | null): string {
-  if (!roleTag && !classification) return 'staff';
-  
-  const raw = (roleTag || classification || '').toLowerCase().trim();
-
-  // Chief editor（總編輯）— 必須先於 generic "admin" / "editor" 判斷，
-  // 否則 role_tag 寫成「Chief Editor (Administrator)」會被歸類為 management。
-  if (
-    raw === 'chief_editor' ||
-    raw.includes('chief editor') ||
-    raw.includes('editor-in-chief') ||
-    raw.includes('editor in chief') ||
-    raw.includes('總編輯') ||
-    raw.includes('总编辑')
-  ) {
-    return 'chief_editor';
-  }
-
-  // System developer (must run before the generic "system" / "admin" checks)
-  if (raw === 'system_dev' || raw.includes('系統開發')) {
-    return 'system_dev';
-  }
-  
-  // Management / Admin mappings
-  if (raw.includes('admin') || raw.includes('管理') || raw === 'super admin' || raw === 'management') {
-    return 'management';
-  }
-  // Project Manager
-  if (raw.includes('pm') || raw.includes('project manager') || raw.includes('項目經理')) {
-    return 'project_manager';
-  }
-  // Designer
-  if (raw.includes('design') || raw.includes('設計')) {
-    return 'designer';
-  }
-  // Accountant
-  if (raw.includes('account') || raw.includes('會計') || raw.includes('finance')) {
-    return 'accountant';
-  }
-  // Copywriter
-  if (raw.includes('copy') || raw.includes('文案') || raw.includes('writer')) {
-    return 'copywriter';
-  }
-  // Video Editor
-  if (raw.includes('video') || raw.includes('影片') || raw.includes('editor')) {
-    return 'video_editor';
-  }
-  // Marketing
-  if (raw.includes('market') || raw.includes('營銷') || raw.includes('推廣')) {
-    return 'marketing';
-  }
-  // System user / staff as default
-  if (raw.includes('系統使用者') || raw.includes('system') || raw.includes('staff') || raw.includes('在職')) {
-    return 'staff';
-  }
-  
-  return 'staff';
-}
-
-/**
- * Maps role to a display role_tag string for the UI
- */
-function mapRoleTagDisplay(roleTag: string | null | undefined, classification?: string | null): string {
-  const internalRole = mapRoleToInternal(roleTag, classification);
-  const roleTagMap: Record<string, string> = {
-    'management': 'Administrator',
-    'chief_editor': '總編輯',
-    'system_dev': '系統開發',
-    'project_manager': 'Project Manager',
-    'designer': 'Designer',
-    'accountant': 'Accountant',
-    'copywriter': 'Copywriter',
-    'video_editor': 'Video Editor',
-    'marketing': 'Marketing',
-    'staff': 'Staff',
-  };
-  return roleTagMap[internalRole] || 'Staff';
-}
-
-/**
- * Bootstrap a SystemUserProfile from a users row + optional staffs enrichment.
+ * Bootstrap a SystemUserProfile from a users row + staffs.user_role.
  */
 function bootstrapSystemUserFromUserInfo(
   uiRecord: any,
   email: string,
   staff?: StaffDirectoryLite | null
 ): SystemUserProfile {
-  const role = mapRoleToInternal(uiRecord.role_tag);
+  const role = resolveAccessRole(staff?.user_role);
   const displayName =
     staff?.display_name || staff?.full_name || uiRecord.email || email;
   console.log('[Auth:bootstrap] Creating SystemUserProfile from users:', {
     staff_id: uiRecord.staff_id,
     display_name: displayName,
     role_tag: uiRecord.role_tag,
+    user_role: staff?.user_role || null,
     staff_status: staff?.status || null,
     mapped_role: role,
   });
@@ -495,7 +417,7 @@ function normalizeRestoredSystemUser(raw: any): SystemUserProfile | null {
     staff_id,
     display_name: raw.display_name || raw.email || 'User',
     email: raw.email || raw.google_email || '',
-    role: raw.role || 'staff',
+    role: resolveAccessRole(raw.role),
     department: raw.department ?? null,
     office: raw.office ?? null,
     position: raw.position ?? null,
@@ -875,16 +797,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               id: uInfo.id,
               staff_id: uInfo.staff_id,
               auth_user_id: uInfo.auth_user_id ?? null,
-              role_tag: uInfo.role_tag || mapRoleTagDisplay(uInfo.role_tag),
+              role_tag: uInfo.role_tag ?? null,
               email: uInfo.email ?? null,
             };
             setUserInfo(mappedUInfo);
-
-            if (uInfo.role_tag) {
-              const enrichedRole = mapRoleToInternal(uInfo.role_tag);
-              console.log('[Auth] Enriching role from users:', uInfo.role_tag, '->', enrichedRole);
-              setSystemUser(prev => prev ? { ...prev, role: enrichedRole } : prev);
-            }
           } else {
             setUserInfo(null);
           }

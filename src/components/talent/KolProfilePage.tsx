@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Camera, Loader2, Plus, Star, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { appConfirm, appPrompt } from '@/lib/appDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -362,8 +363,8 @@ export function KolProfilePage() {
     let extras: { fee_standard?: string; recognized_by?: string } | undefined;
     if (action === 'star') {
       const warn = starUpgradeWarning(profile.rating_avg);
-      if (warn && !window.confirm(warn)) return;
-      const fee = window.prompt('請輸入星級藝人收費標準（可留空稍後補）', profile.fee_standard || '');
+      if (warn && !(await appConfirm(warn))) return;
+      const fee = await appPrompt('請輸入星級藝人收費標準（可留空稍後補）', profile.fee_standard || '');
       if (fee === null) return;
       extras = { fee_standard: fee.trim() || undefined, recognized_by: actorName };
     }

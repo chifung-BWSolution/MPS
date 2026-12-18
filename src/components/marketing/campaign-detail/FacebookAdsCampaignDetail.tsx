@@ -7,7 +7,7 @@ import {
   setFacebookAdsCampaignHash,
 } from '@/lib/adsCampaignNavigation';
 import { formatBidStrategy } from '@/lib/adsBidStrategy';
-import { formatMoneyFromMicros } from '@/lib/formatMoney';
+import { formatMoneyFromMicros, formatUpToFractionDigits } from '@/lib/formatMoney';
 import { FacebookAdsConversionHover } from '@/components/marketing/FacebookAdsConversionHover';
 import type { DateRangePreset, FacebookAdsMetricTotals } from '@/types/facebookAds';
 import { AdsCampaignDetailShell } from './AdsCampaignDetailShell';
@@ -94,7 +94,7 @@ function buildKpis(
     {
       id: 'ctr',
       label: 'CTR',
-      value: `${(totals.ctr * 100).toFixed(2)}%`,
+      value: `${formatUpToFractionDigits(totals.ctr * 100, 2, { useGrouping: false })}%`,
       deltaPct: pctChange(totals.ctr, previous.ctr),
       sparkline: series.map((p) => p.ctr * 100),
     },

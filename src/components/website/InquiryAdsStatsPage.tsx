@@ -151,7 +151,7 @@ function sourcePresentation(row: UnmatchedRow): { title: string; detail: string 
 export function InquiryAdsStatsPage() {
   const { layoutTheme } = useApp();
   const isModern = layoutTheme === 'modern';
-  const { userInfo, systemUser } = useAuth();
+  const { systemUser } = useAuth();
   const [dateFrom, setDateFrom] = useState(() => hongKongDate(-29));
   const [dateTo, setDateTo] = useState(() => hongKongDate(0));
   const [rows, setRows] = useState<StatsRow[]>([]);
@@ -166,7 +166,7 @@ export function InquiryAdsStatsPage() {
   const [savingKey, setSavingKey] = useState('');
   const [sourceDialogOpen, setSourceDialogOpen] = useState(false);
 
-  const allowed = isSuperAdmin(userInfo?.role_tag, systemUser?.position);
+  const allowed = isSuperAdmin(systemUser?.role);
 
   useEffect(() => {
     if (!sourceDialogOpen) return;

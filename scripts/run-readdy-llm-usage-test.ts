@@ -6,6 +6,7 @@ import {
   recordReaddyLlmUsage,
   type ReaddyUsageDbClient,
 } from '../supabase/functions/_shared/readdy-llm-usage.ts';
+import { resolveGeminiModel, resolveGrokModel } from '../src/lib/llmProviderOrder.ts';
 
 // Gemini usage extraction
 assert.deepEqual(
@@ -31,6 +32,28 @@ assert.deepEqual(
 );
 
 assert.deepEqual(extractGeminiUsage(null), { tokensIn: 0, tokensOut: 0 });
+
+assert.deepEqual(
+  extractGeminiUsage({
+    usage_metadata: {
+      prompt_token_count: 40,
+      thoughts_token_count: 20,
+    },
+  }),
+  { tokensIn: 40, tokensOut: 20 },
+);
+
+assert.equal(resolveGeminiModel('gemini-2.0-flash'), 'gemini-4-hydrogen');
+assert.equal(resolveGeminiModel('gemini-2.5-flash'), 'gemini-4-hydrogen');
+assert.equal(resolveGeminiModel('gemini-2.5-flash-lite'), 'gemini-4-hydrogen');
+assert.equal(resolveGeminiModel('gemini-4-carbon'), 'gemini-4-carbon');
+assert.equal(resolveGeminiModel('gemini-omni-1.2-flash'), 'gemini-omni-1.2-flash');
+assert.equal(resolveGeminiModel(''), 'gemini-4-hydrogen');
+assert.equal(resolveGrokModel(''), 'grok-4.7');
+assert.equal(resolveGrokModel('grok-4.5'), 'grok-4.7');
+assert.equal(resolveGrokModel('grok-4.3'), 'grok-4.7');
+assert.equal(resolveGrokModel('grok-4.20-0309-reasoning'), 'grok-4.7');
+assert.equal(resolveGrokModel('grok-4.8'), 'grok-4.8');
 
 // Grok usage extraction (OpenAI-style: total_tokens === prompt + completion)
 assert.deepEqual(
@@ -68,9 +91,9 @@ assert.deepEqual(
 );
 
 // Cost estimation
-assert.equal(estimateReaddyLlmCostUsd('grok-4.7', 1_000_000, 100_000), 4.5);
+assert.equal(estimateReaddyLlmCostUsd('grok-4.7', 1_000_000, 100_000), 2.6);
 assert.equal(estimateReaddyLlmCostUsd('grok-3-mini', 1_000_000, 1_000_000), 0.8);
-assert.equal(estimateReaddyLlmCostUsd('gemini-4-hydrogen', 1_000_000, 100_000), 0.55);
+assert.equal(estimateReaddyLlmCostUsd('gemini-4-hydrogen', 1_000_000, 100_000), 2.25);
 assert.equal(estimateReaddyLlmCostUsd('gemini-2.0-flash', 1_000_000, 1_000_000), 0.5);
 assert.equal(estimateReaddyLlmCostUsd('grok-future-model', 500_000, 100_000), 3);
 
@@ -120,7 +143,7 @@ assert.deepEqual(insertedRows[0].row, {
   status: 'ok',
   tokens_in: 10000,
   tokens_out: 2000,
-  cost_usd: 0.06,
+    cost_usd: 0.032,
 });
 
 // DB errors are swallowed without throwing

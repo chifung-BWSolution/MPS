@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
  * 1. 一級菜單 11 個，且不再有平面設計／供應管理／專案策劃。
  * 2. 平面設計頁面與路由完全移除；舊網址落在行銷管理首頁。
  * 3. 舊網址 alias 必達新落點（供應商、舊報表、舊文章、專案詳情）。
- * 4. 側欄只有一層：沒有 collapsibleSections／分組標題。
+ * 4. 側欄不收合分組。系統設定用靜態分段標題，其他模組仍是平鋪清單。
  * 5. 所有子頁 id 唯一、所有 `linkTo` 目標真實存在。
  */
 
@@ -161,7 +161,7 @@ for (const module of modules) {
 }
 assert.equal(new Set(toolIds).size, toolIds.size, '工具中心 id 不可重複');
 
-// 6. 側欄只有一層：不再有 collapsibleSections／分組標題／收合狀態。
+// 6. 側欄不收合分組。系統設定用靜態分段標題；其他模組仍是平鋪清單。
 assert.doesNotMatch(appContext, /collapsibleSections/);
 assert.doesNotMatch(appContext, /defaultCollapsedSections/);
 const sidebar = read('src/components/layout/Sidebar.tsx');
@@ -169,8 +169,8 @@ assert.doesNotMatch(sidebar, /groupBySection/);
 assert.doesNotMatch(sidebar, /collapsibleSections/);
 assert.doesNotMatch(sidebar, /aria-expanded/);
 assert.doesNotMatch(sidebar, /collapsedSections/);
-assert.doesNotMatch(sidebar, /subItem\.section/);
-assert.match(sidebar, /visibleSubItems\.map/, '側欄必須直接列出可見頁面');
+assert.match(sidebar, /settingsNavSections/, '系統設定側欄要依 section 顯示分段標題');
+assert.match(sidebar, /sidebarNavItems\.map/, '側欄必須直接列出可見頁面');
 
 // 7. 首頁死鏈修復：近期活動指向真實工作匯報頁。
 const recentActivity = read('src/components/dashboard/RecentActivity.tsx');

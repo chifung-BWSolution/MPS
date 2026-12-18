@@ -1,5 +1,5 @@
 import type { AdsKpiItem } from '@/components/marketing/campaign-detail/types';
-import { formatMoneyAmount } from '@/lib/formatMoney';
+import { formatMoneyAmount, formatUpToFractionDigits } from '@/lib/formatMoney';
 import type { AdsCompareMetric, AdsCompareSeriesPoint, AdsCompareTotals } from '@/types/adsComparison';
 
 export const ADS_COMPARE_METRICS: {
@@ -163,7 +163,7 @@ export function buildAdsCompareKpis(
     {
       id: 'ctr',
       label: 'CTR',
-      value: `${(totals.ctr * 100).toFixed(2)}%`,
+      value: `${formatUpToFractionDigits(totals.ctr * 100, 2, { useGrouping: false })}%`,
       deltaPct: pctChange(totals.ctr, previous.ctr),
       sparkline: series.map((p) => p.ctr * 100),
     },
@@ -219,12 +219,12 @@ export function formatMetricValue(value: number, metric: AdsCompareMetric): stri
     case 'clicks':
       return value.toLocaleString(undefined, { maximumFractionDigits: 0 });
     case 'conversions':
-      return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return formatUpToFractionDigits(value);
     case 'cost':
     case 'cpc':
       return formatMoneyAmount(value);
     case 'ctr':
-      return `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+      return `${formatUpToFractionDigits(value, 2, { useGrouping: false })}%`;
   }
 }
 

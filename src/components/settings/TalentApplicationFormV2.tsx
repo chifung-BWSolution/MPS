@@ -1,12 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Check, FileText, RotateCcw, Send } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { CrudModalFooter, useModalFooterHost } from '@/components/ui/modal-layout';
 import { SingleLineValue } from '@/components/ui/single-line-value';
-import { submitArtistApplyV2 } from '@/lib/artist-apply-api';
+import { artistFormDraftPercent, loadArtistFormDraft, saveArtistFormDraft, submitArtistApplyV2, type ArtistApplyV2Form } from '@/lib/artist-apply-api';
 import { SignaturePad } from './SignaturePad';
 import { RequiredMark } from '@/components/ui/required-mark';
+import { appConfirm } from '@/lib/appDialog';
 
 type Choice = { value: string; label: string };
 
@@ -105,6 +106,9 @@ interface TalentApplicationFormV2Props {
   inviteToken?: string;
   initialValue?: Partial<FormState>;
   onSave?: (form: FormState) => Promise<void>;
+  /** Staff preview of an in-progress invite. Reloads whenever initialValue changes. */
+  liveDraft?: boolean;
+  syncedAt?: string | null;
 }
 
 const initialState: FormState = {
@@ -504,20 +508,98 @@ function SectionCard({ title, hint, children }: { title: string; hint?: string; 
   );
 }
 
+const filledFieldPercent = (value: FormState): number => artistFormDraftPercent(value);
+
 export function TalentApplicationFormV2({
   mode = 'draft',
   inviteToken,
   initialValue,
   onSave,
+  liveDraft = false,
+  syncedAt = null,
 }: TalentApplicationFormV2Props = {}) {
   const readOnly = mode === 'view';
   const footerHost = useModalFooterHost();
+  const shouldSyncDraft = mode === 'submit' && Boolean(inviteToken);
   const [form, setForm] = useState<FormState>(() => ({ ...initialState, ...(initialValue ?? {}) }));
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submittedAt, setSubmittedAt] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [currentStep, setCurrentStep] = useState(0);
+  const [draftReady, setDraftReady] = useState(!shouldSyncDraft);
+  const [syncState, setSyncState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const lastSavedRef = useRef(JSON.stringify({ ...initialState, ...(initialValue ?? {}) }));
+  const latestFormRef = useRef(form);
+  const savingRef = useRef(false);
+  const pendingSaveRef = useRef(false);
+  latestFormRef.current = form;
+
+  const incomingDraft = liveDraft ? JSON.stringify(initialValue ?? {}) : '';
+  useEffect(() => {
+    if (!liveDraft) return;
+    const parsed = incomingDraft ? (JSON.parse(incomingDraft) as Partial<FormState>) : {};
+    const next = { ...initialState, ...parsed };
+    lastSavedRef.current = JSON.stringify(next);
+    setForm(next);
+  }, [liveDraft, incomingDraft]);
+
+  useEffect(() => {
+    if (!shouldSyncDraft || !inviteToken) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const row = await loadArtistFormDraft(inviteToken);
+        if (cancelled) return;
+        if (row?.form) {
+          const next = { ...initialState, ...row.form };
+          lastSavedRef.current = JSON.stringify(next);
+          setForm(next);
+        }
+      } catch {
+        if (!cancelled) setSyncState('error');
+      } finally {
+        if (!cancelled) setDraftReady(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [shouldSyncDraft, inviteToken]);
+
+  useEffect(() => {
+    if (!draftReady || !shouldSyncDraft || !inviteToken) return;
+    const snapshot = JSON.stringify(form);
+    if (snapshot === lastSavedRef.current) return;
+    const handle = window.setTimeout(() => {
+      void (async () => {
+        if (savingRef.current) {
+          pendingSaveRef.current = true;
+          return;
+        }
+        savingRef.current = true;
+        setSyncState('saving');
+        try {
+          let current = latestFormRef.current;
+          do {
+            pendingSaveRef.current = false;
+            const body = JSON.stringify(current);
+            if (body !== lastSavedRef.current) {
+              await saveArtistFormDraft(inviteToken, current as ArtistApplyV2Form);
+              lastSavedRef.current = body;
+            }
+            current = latestFormRef.current;
+          } while (pendingSaveRef.current || JSON.stringify(current) !== lastSavedRef.current);
+          setSyncState('saved');
+        } catch {
+          setSyncState('error');
+        } finally {
+          savingRef.current = false;
+        }
+      })();
+    }, 700);
+    return () => window.clearTimeout(handle);
+  }, [form, draftReady, shouldSyncDraft, inviteToken]);
 
   const totalSteps = formSteps.length;
   const currentStepMeta = formSteps[currentStep];
@@ -533,8 +615,8 @@ export function TalentApplicationFormV2({
     setSavedAt(new Date().toLocaleString('zh-HK'));
   };
 
-  const handleReset = () => {
-    if (confirm('確定要重設表格內容嗎？')) {
+  const handleReset = async () => {
+    if (await appConfirm('確定要重設表格內容嗎？')) {
       setForm({ ...initialState, ...(initialValue ?? {}) });
       setSavedAt(null);
       setSubmitError(null);
@@ -562,6 +644,14 @@ export function TalentApplicationFormV2({
         await onSave(form);
         setSavedAt(new Date().toLocaleString('zh-HK'));
       } else {
+        if (inviteToken) {
+          try {
+            await saveArtistFormDraft(inviteToken, form as ArtistApplyV2Form);
+            lastSavedRef.current = JSON.stringify(form);
+          } catch {
+            // The submission itself still carries the current answers.
+          }
+        }
         await submitArtistApplyV2(form, inviteToken);
         setSubmittedAt(new Date().toLocaleString('zh-HK'));
       }
@@ -571,6 +661,17 @@ export function TalentApplicationFormV2({
       setSubmitting(false);
     }
   };
+
+  const livePercent = filledFieldPercent(form);
+  const shownPercent = readOnly && !liveDraft ? 100 : liveDraft ? livePercent : progressPercent;
+
+  if (!draftReady) {
+    return (
+      <div className="mx-auto flex w-full max-w-[920px] items-center justify-center rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-8 py-16 text-[13px] text-muted-foreground">
+        正在載入已同步的填寫內容…
+      </div>
+    );
+  }
 
   if (submittedAt && mode === 'submit') {
     return (
@@ -598,7 +699,14 @@ export function TalentApplicationFormV2({
           {mode === 'edit' && submitError && <span className="text-rose-600">{submitError}</span>}
           {mode === 'edit' && !submitError && (isLastStep ? '請確認資料後保存修改。' : '請完成本頁後進入下一頁。')}
           {mode === 'submit' && submitError && <span className="text-rose-600">{submitError}</span>}
-          {mode === 'submit' && !submitError && (isLastStep ? '請確認資料後遞交表格。' : '請完成本頁後進入下一頁。')}
+          {mode === 'submit' && !submitError && (
+            <span>
+              {syncState === 'saving' && '正在同步… '}
+              {syncState === 'saved' && <span className="text-teal-700">已同步 · </span>}
+              {syncState === 'error' && <span className="text-rose-600">同步失敗，將再試 · </span>}
+              {isLastStep ? '請確認資料後遞交表格。' : '請完成本頁後進入下一頁。'}
+            </span>
+          )}
         </div>
       </div>
       <div className="flex items-center justify-between gap-2">
@@ -676,21 +784,30 @@ export function TalentApplicationFormV2({
         <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-[12px] font-semibold text-teal-700">
-              {readOnly ? '完整表格' : `第 ${currentStep + 1} / ${totalSteps} 頁`}
+              {readOnly ? (liveDraft ? '同步中的表格' : '完整表格') : `第 ${currentStep + 1} / ${totalSteps} 頁`}
             </p>
             <h3 className="mt-1 text-[16px] font-bold text-[#0d1a2d]">
-              {readOnly ? '已遞交完整資料' : currentStepMeta.title}
+              {readOnly ? (liveDraft ? '目前已填寫的內容' : '已遞交完整資料') : currentStepMeta.title}
             </h3>
             <p className="mt-1 text-[12px] text-muted-foreground">
-              {readOnly ? '以下為藝人已遞交的全部 4 頁申請內容。' : currentStepMeta.description}
+              {readOnly
+                ? (liveDraft
+                  ? '以下為這份表格目前已同步的內容，尚未填寫的欄位會留空。'
+                  : '以下為藝人已遞交的全部 4 頁申請內容。')
+                : currentStepMeta.description}
             </p>
+            {liveDraft && (
+              <p className="mt-1 text-[12px] text-muted-foreground">
+                {syncedAt ? `最後同步：${new Date(syncedAt).toLocaleString('zh-HK')}` : '尚未有同步內容'}
+              </p>
+            )}
           </div>
           <div className="rounded-full bg-white px-3 py-1 text-[12px] font-bold text-teal-700 shadow-sm">
-            進度 {readOnly ? 100 : progressPercent}%
+            進度 {shownPercent}%
           </div>
         </div>
         <div className="h-2 overflow-hidden rounded-full bg-white">
-          <div className="h-full rounded-full bg-teal-600 transition-all duration-300" style={{ width: `${readOnly ? 100 : progressPercent}%` }} />
+          <div className="h-full rounded-full bg-teal-600 transition-all duration-300" style={{ width: `${shownPercent}%` }} />
         </div>
       </div>
 

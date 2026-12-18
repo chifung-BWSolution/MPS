@@ -465,7 +465,6 @@ export function AdsClickTrendModule() {
           formatTooltip={(value) =>
             moneyMetric
               ? `$${Number(value).toLocaleString(undefined, {
-                  minimumFractionDigits: 2,
                   maximumFractionDigits: 2,
                 })}`
               : Number(value).toLocaleString(undefined, {

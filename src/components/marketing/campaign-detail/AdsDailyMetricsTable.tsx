@@ -1,4 +1,4 @@
-import { formatMoneyAmount } from '@/lib/formatMoney';
+import { formatMoneyAmount, formatUpToFractionDigits } from '@/lib/formatMoney';
 import { FacebookAdsConversionHover } from '@/components/marketing/FacebookAdsConversionHover';
 import type { AdsDailySeriesPoint } from './types';
 
@@ -46,7 +46,7 @@ export function AdsDailyMetricsTable({ series }: { series: AdsDailySeriesPoint[]
                   {r.clicks.toLocaleString()}
                 </td>
                 <td className="px-3 py-1.5 text-right tabular-nums">
-                  {(r.ctr * 100).toFixed(2)}%
+                  {formatUpToFractionDigits(r.ctr * 100, 2, { useGrouping: false })}%
                 </td>
                 <td className="px-3 py-1.5 text-right tabular-nums">{formatMoney(r.cost)}</td>
                 <td className="px-3 py-1.5 text-right tabular-nums">{formatMoney(r.cpc)}</td>

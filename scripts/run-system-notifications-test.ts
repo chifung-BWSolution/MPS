@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { ANNUAL_FEES_REMINDER_SUBJECT } from '../src/lib/annualFeeReminder.ts';
 import { DEFAULT_RECEIVABLES_ALERT_RECIPIENTS } from '../src/lib/receivablesAlert.ts';
 import { PROJECT_PROGRESS_DIGEST_BCC, PROJECT_PROGRESS_DIGEST_TO } from '../src/lib/projectProgressDigest.ts';
+import { KOL_NEW_APPLY_BCC, KOL_NEW_APPLY_TO } from '../src/lib/kolNewApplyDigest.ts';
 
 await register('./node-src-alias.mjs', import.meta.url);
 const { buildSystemNotificationCatalog } = await import('../src/lib/systemNotifications.ts');
@@ -20,6 +21,8 @@ assert.deepEqual(docs.map((doc) => doc.id), [
   'annual-fees-reminder',
   'receivables-alert',
   'project-progress-digest',
+  'kol-new-apply',
+  'day-report-question',
   'fcc-asana-digest',
   'asana-inquiry-unmatched',
   'inquiry-form-submission',
@@ -33,8 +36,8 @@ assert.deepEqual(docs.map((doc) => doc.id), [
   'quote-completed',
   'quote-voided',
 ]);
-assert.equal(docs.filter((doc) => doc.kind === 'scheduled').length, 5);
-assert.equal(docs.filter((doc) => doc.kind === 'manual').length, 10);
+assert.equal(docs.filter((doc) => doc.kind === 'scheduled').length, 6);
+assert.equal(docs.filter((doc) => doc.kind === 'manual').length, 11);
 
 const annual = byId.get('annual-fees-reminder');
 assert.ok(annual);
@@ -86,6 +89,49 @@ assert.doesNotMatch(progress.previewHtml, /2 分 —/);
 assert.match(progress.previewHtml, /Franco傾下/);
 assert.match(progress.previewHtml, /#quotation\/projects\?id=sample-shop/);
 assert.match(progress.to.note, /需要協助/);
+
+const kolApply = byId.get('kol-new-apply');
+assert.ok(kolApply);
+assert.equal(kolApply.kind, 'scheduled');
+assert.equal(kolApply.name, 'KOL 新申請');
+assert.equal(kolApply.subject, 'KOL 新申請（{報告日}）共 {筆數} 筆');
+assert.match(kolApply.frequency, /每個工作天（星期一至五）08:00/);
+assert.match(kolApply.frequency, /0 0 \* \* 1-5/);
+assert.match(kolApply.frequency, /星期一涵蓋上星期五 08:00/);
+assert.match(kolApply.trigger, /kol_apply/);
+assert.match(kolApply.trigger, /沒有新申請時不會寄出/);
+assert.deepEqual([...kolApply.to.addresses], [...KOL_NEW_APPLY_TO]);
+assert.deepEqual(kolApply.cc, []);
+assert.deepEqual([...kolApply.bcc], [...KOL_NEW_APPLY_BCC]);
+assert.equal(kolApply.previewSubject, 'KOL 新申請（2026-11-17）共 2 筆');
+assert.match(kolApply.previewHtml, /lang="zh-Hant"/);
+assert.match(kolApply.previewHtml, /藝人表單（1 筆）/);
+assert.match(kolApply.previewHtml, /手動新增（1 筆）/);
+assert.match(kolApply.previewHtml, /陳小美/);
+assert.match(kolApply.previewHtml, /林大文/);
+assert.match(kolApply.previewHtml, /#talent\/kol-apply/);
+assert.match(kolApply.previewHtml, /#talent\/invite/);
+assert.match(kolApply.purpose, /不附登入碼/);
+assert.doesNotMatch(kolApply.previewHtml, /登入碼/);
+
+const questionMail = byId.get('day-report-question');
+assert.ok(questionMail);
+assert.equal(questionMail.kind, 'manual');
+assert.equal(questionMail.subject, '日報疑問 — {提問人}（{匯報日期}）');
+assert.match(questionMail.frequency, /無固定排程/);
+assert.equal(questionMail.to.summary, '表單所選在職員工的工作電郵');
+assert.deepEqual(questionMail.to.addresses, []);
+assert.deepEqual(questionMail.cc, []);
+assert.deepEqual(questionMail.bcc, []);
+assert.equal(questionMail.previewSubject, '日報疑問 — 李小明（2026-11-09）');
+assert.match(questionMail.previewHtml, /lang="zh-Hant"/);
+assert.match(questionMail.previewHtml, /dir="ltr"/);
+assert.match(questionMail.previewHtml, /這段文案的語氣是否要再正式一點/);
+assert.match(questionMail.previewHtml, /客戶想保留「手工」兩個字/);
+assert.match(questionMail.previewHtml, /範例客戶項目/);
+assert.match(questionMail.previewHtml, /ming@example.com/);
+assert.match(questionMail.purpose, /不會寫入日報/);
+assert.match(questionMail.to.note, /Reply-to/);
 
 const fccDigest = byId.get('fcc-asana-digest');
 assert.ok(fccDigest);
@@ -161,11 +207,31 @@ assert.match(readdy.previewHtml, /\/services/);
 assert.match(readdy.previewHtml, /已 Publish 到正式站/);
 assert.match(readdy.purpose, /自動 Publish/);
 
+const submitPage = read('src/components/day-report/SubmitReportPage.tsx');
+assert.match(submitPage, /疑問提出/);
+assert.match(submitPage, /buildDayReportQuestionEmail/);
+const entryPayload = submitPage.match(/const buildEntryPayload = \([\s\S]*?sort_order: sortOrder,\s*\};/);
+assert.ok(entryPayload);
+assert.doesNotMatch(entryPayload[0], /questionText|questionStaffId/);
+
 const menu = read('src/context/AppContext.tsx');
-assert.match(menu, /電郵連接[\s\S]*系統通知[\s\S]*登入紀錄/);
+assert.match(menu, /系統通知[\s\S]*登入紀錄/);
+assert.doesNotMatch(menu, /id: 'email-connection'/);
+assert.match(menu, /sub === 'email-connection'/);
+assert.doesNotMatch(menu, /id: 'notification-rules'/);
+assert.match(menu, /sub === 'notification-rules'/);
 const settings = read('src/components/settings/SettingsModule.tsx');
 assert.match(settings, /system-notifications/);
 assert.match(settings, /SystemNotificationsSettings/);
+
+const notificationsPage = read('src/components/settings/SystemNotificationsSettings.tsx');
+assert.match(notificationsPage, /全部展開/);
+assert.match(notificationsPage, /全部收起/);
+assert.match(notificationsPage, /aria-expanded=\{open\}/);
+assert.match(notificationsPage, /收件設定/);
+assert.match(notificationsPage, /hidden=\{!open\}/);
+assert.match(notificationsPage, /KOL 新申請於每個工作天 08:00/);
+assert.match(notificationsPage, /kol-new-apply/);
 
 const annualFn = read('supabase/functions/annual-fees-reminder/index.ts');
 const receivablesFn = read('supabase/functions/receivables-alert/index.ts');

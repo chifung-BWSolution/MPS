@@ -1,25 +1,46 @@
 export interface PagePermissionRole {
-  value: string;
+  value: AccessRole;
   label: string;
 }
 
-/** 與 users.role／AuthContext 的角色值對齊。 */
+/** Page access levels. Stored on staffs.user_role and used as page_permissions.role. */
+export type AccessRole = 'user' | 'senior_user' | 'admin' | 'super_admin';
+
 export const PAGE_PERMISSION_ROLES: readonly PagePermissionRole[] = [
-  { value: 'management', label: '管理層' },
-  { value: 'project_manager', label: '項目經理' },
-  { value: 'designer', label: '設計師' },
-  { value: 'accountant', label: '會計' },
-  { value: 'copywriter', label: '文案' },
-  { value: 'video_editor', label: '影片剪輯' },
-  { value: 'marketing', label: '市場推廣' },
-  { value: 'chief_editor', label: '總編輯' },
-  { value: 'staff', label: '員工' },
-  { value: 'company_admin', label: '公司行政' },
-  { value: 'system_dev', label: '系統開發' },
+  { value: 'user', label: 'User' },
+  { value: 'senior_user', label: 'Senior User' },
+  { value: 'admin', label: 'Admin' },
   { value: 'super_admin', label: 'Super Admin' },
 ];
 
+const ACCESS_ROLE_SET = new Set<string>(PAGE_PERMISSION_ROLES.map((item) => item.value));
+
+/**
+ * Map staffs.user_role (and any already-resolved access role) to one of the four levels.
+ * Unrecognised values, including old job tags, are User.
+ */
+export function resolveAccessRole(value: string | null | undefined): AccessRole {
+  const raw = String(value || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[\s-]+/g, '_');
+  if (raw === 'super_admin' || raw === 'superadmin' || raw === '超級管理員' || raw === '超级管理员') return 'super_admin';
+  if (
+    raw === 'senior_user' ||
+    raw === 'senioruser' ||
+    raw === 'senior' ||
+    raw === '高級用戶' ||
+    raw === '高级用户' ||
+    raw === '資深用戶' ||
+    raw === '资深用户'
+  ) return 'senior_user';
+  if (raw === 'admin' || raw === 'administrator' || raw === '管理員' || raw === '管理员') return 'admin';
+  if (ACCESS_ROLE_SET.has(raw)) return raw as AccessRole;
+  return 'user';
+}
+
 export function pagePermissionRoleLabel(role: string | null | undefined): string {
-  if (!role) return '未指定角色';
-  return PAGE_PERMISSION_ROLES.find((item) => item.value === role)?.label ?? role;
+  if (!role) return 'User';
+  const resolved = resolveAccessRole(role);
+  return PAGE_PERMISSION_ROLES.find((item) => item.value === resolved)?.label ?? 'User';
 }

@@ -1,9 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import {
-  can,
-  resolveInternalRole,
-} from "../../../src/lib/contentPermissions.ts";
+import { can } from "../../../src/lib/contentPermissions.ts";
+import { resolveAccessRole } from "../../../src/lib/pagePermissionRoles.ts";
 import type { ContentAction } from "../../../src/lib/contentTypes.ts";
 
 /**
@@ -134,6 +132,7 @@ interface UserRoleRow {
   id: string;
   role_tag: string | null;
   email: string | null;
+  staff_id?: string | null;
   auth_user_id?: string | null;
   classification?: string | null;
   display_name?: string | null;
@@ -170,8 +169,8 @@ async function selectUserRow(
 
 /**
  * 驗 JWT 並解析出內部角色。
- * - service_role：cron / worker 內部呼叫，視為 management（完整權限）
- * - 一般使用者：以 users.auth_user_id → users.role_tag 映射，查不到時 fallback email
+ * - service_role：cron / worker 內部呼叫，視為 Super Admin（完整權限）
+ * - 一般使用者：users → staffs.user_role，查不到時 fallback email
  */
 export async function requireActor(req: Request): Promise<RequireActorResult> {
   const token = bearerToken(req);
@@ -185,7 +184,7 @@ export async function requireActor(req: Request): Promise<RequireActorResult> {
         kind: "service",
         userId: null,
         authUserId: null,
-        role: "management",
+        role: "super_admin",
         displayName: "service",
         email: null,
       },
@@ -221,7 +220,25 @@ export async function requireActor(req: Request): Promise<RequireActorResult> {
     };
   }
 
-  const role = resolveInternalRole(row?.role_tag ?? null, row?.classification ?? null);
+  let userRole: string | null = null;
+  if (row?.staff_id) {
+    const { data: staffRow, error: staffError } = await admin
+      .from("staffs")
+      .select("user_role")
+      .eq("id", row.staff_id)
+      .maybeSingle();
+    if (staffError) {
+      return {
+        response: failJson(
+          500,
+          "identity_lookup_failed",
+          `無法查詢使用者角色：${dbError(staffError)}`,
+        ),
+      };
+    }
+    userRole = (staffRow as { user_role?: string | null } | null)?.user_role ?? null;
+  }
+  const role = resolveAccessRole(userRole);
   return {
     actor: {
       kind: "user",

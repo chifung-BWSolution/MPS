@@ -1,3 +1,4 @@
+import { formatMoneyAmount, formatUpToFractionDigits } from './formatMoney.ts';
 import {
   brandingFromCompany,
   type CompanyBrandingSource,
@@ -264,7 +265,7 @@ export function resolveCustomerName(input: {
 }
 
 export function formatDocumentMoney(amount: number): string {
-  return `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return formatMoneyAmount(amount);
 }
 
 export function formatDocumentDate(value: string | null | undefined): string {
@@ -295,8 +296,7 @@ export function formatServiceRenewalDate(iso: string | null | undefined): string
 }
 
 export function formatServiceRenewalAmount(amount: number): string {
-  const value = Number.isFinite(amount) ? amount : 0;
-  return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return formatUpToFractionDigits(Number.isFinite(amount) ? amount : 0);
 }
 
 function formatServiceRenewalCount(count: number): string {
@@ -394,7 +394,7 @@ export function documentExistsColor(exists: boolean, kind: 'invoice' | 'receipt'
 }
 
 export function canViewDocumentMoney(role: string | null | undefined): boolean {
-  return role !== 'designer';
+  return Boolean(String(role || '').trim());
 }
 
 export function emptyLine(): InvoiceLineItem {

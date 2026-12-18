@@ -1,4 +1,5 @@
 import { fetchWithAiUsage } from "../_shared/ai-usage.ts";
+import { geminiApiKeys, geminiAuthOrBillingFailure } from "../_shared/geminiKeys.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { resolveGeminiModel, resolveGrokModel } from "../../../src/lib/llmProviderOrder.ts";
 import { ADVISOR_TOOL_DEFINITIONS } from "./tools.ts";
@@ -9,7 +10,6 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const DEFAULT_GROK_MODEL = "grok-4.7";
 const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
 const MAX_MESSAGES = 12;
 const MAX_TOOL_ROUNDS = 6;
@@ -210,11 +210,7 @@ async function callGrok(
 ): Promise<string> {
   const apiKey = (Deno.env.get("XAI_API_KEY") || Deno.env.get("GROK_API_KEY") || "").trim();
   if (!apiKey) throw new Error("XAI_API_KEY 未設定");
-  const requested = (Deno.env.get("GROK_MODEL") || "").trim();
-  // 這個團隊已開通 grok-4.7。空值沿用 4.7。
-  const model = !requested || requested.toLowerCase() === "grok-4.7"
-    ? DEFAULT_GROK_MODEL
-    : resolveGrokModel(requested);
+  const model = resolveGrokModel((Deno.env.get("GROK_MODEL") || "").trim());
 
   const grokMessages: GrokMessage[] = [
     { role: "system", content: system },
@@ -311,7 +307,9 @@ async function callGeminiOnce(prompt: string, model: string, apiKey: string): Pr
   }, { feature: "ads-campaign-advisor", operation: "advise", provider: "gemini", model });
   if (!res.ok) {
     const err = await res.text();
-    throw new Error(`Gemini (${model}) error: ${err}`);
+    const error = new Error(`Gemini (${model}) HTTP ${res.status}: ${err}`);
+    (error as Error & { status?: number }).status = res.status;
+    throw error;
   }
   const data = await res.json();
   const text = String(data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "").trim();
@@ -325,8 +323,8 @@ async function callGemini(
   ctx: AdvisorDateContext,
   toolsUsed: ToolUsed[],
 ): Promise<string> {
-  const apiKey = (Deno.env.get("GEMINI_API_KEY") || "").trim();
-  if (!apiKey) throw new Error("GEMINI_API_KEY 未設定");
+  const keys = geminiApiKeys();
+  if (keys.length === 0) throw new Error("GEMINI_API_KEY 未設定");
   const model = resolveGeminiModel((Deno.env.get("GEMINI_MODEL") || "").trim() || DEFAULT_GEMINI_MODEL);
 
   let extra = "";
@@ -336,7 +334,21 @@ async function callGemini(
       messages,
       extra + (round === MAX_TOOL_ROUNDS - 1 ? "\n已達工具上限，必須回傳 {\"reply\":\"...\"}。" : ""),
     );
-    const text = await callGeminiOnce(prompt, model, apiKey);
+    let text = "";
+    let lastError: unknown;
+    for (let index = 0; index < keys.length; index += 1) {
+      try {
+        text = await callGeminiOnce(prompt, model, keys[index]);
+        lastError = undefined;
+        break;
+      } catch (error) {
+        lastError = error;
+        const status = (error as { status?: number }).status;
+        if (!geminiAuthOrBillingFailure(status ?? 0) || index === keys.length - 1) throw error;
+        console.warn(`[ads-campaign-advisor] Gemini HTTP ${status}，改試下一把 API key`);
+      }
+    }
+    if (!text) throw lastError instanceof Error ? lastError : new Error("Gemini 呼叫失敗");
     const parsed = parseJsonObject(text);
     const reply = typeof parsed?.reply === "string" ? parsed.reply.trim() : "";
     const toolCall = parsed?.tool_call && typeof parsed.tool_call === "object"

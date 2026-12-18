@@ -11,6 +11,7 @@ import {
   serviceClient,
 } from "../_shared/contentAuth.ts";
 import { generateArticleWithLlm, llmConfigured } from "../_shared/contentLlm.ts";
+import { resolveGeminiModel } from "../../../src/lib/llmProviderOrder.ts";
 import { enrichSocialPost } from "../_shared/contentSocialEnrich.ts";
 import { deriveForArticle, SocialDeriveError } from "../_shared/contentSocialDerive.ts";
 import { syncSocialCopiesForArticle } from "../_shared/contentSocialLinks.ts";
@@ -365,7 +366,7 @@ async function loadSettings(supabase: Db): Promise<ContentSettings> {
   const row = (data ?? {}) as Partial<ContentSettings>;
   return {
     id: "default",
-    model: row.model && row.model !== "gemini-2.5-flash" ? row.model : "gemini-4-hydrogen",
+    model: resolveGeminiModel(row.model),
     daily_article_limit: Number(row.daily_article_limit ?? 0),
     daily_llm_call_limit: Number(row.daily_llm_call_limit ?? 30),
     digest_time: row.digest_time || "09:00",

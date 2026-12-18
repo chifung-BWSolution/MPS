@@ -6,6 +6,7 @@ import {
 import { DayReportOutputSummary } from '@/components/day-report/DayReportOutputSummary';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { appConfirm } from '@/lib/appDialog';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { Calendar as DayPickerCalendar } from '@/components/ui/calendar';
@@ -83,6 +84,8 @@ import {
   type DayReportWeekCard,
 } from '@/lib/dayReportCompletion';
 import { applyLocationHash } from '@/lib/appNavigation';
+import { buildDayReportQuestionEmail } from '@/lib/dayReportQuestionEmail';
+import { sendEmail } from '@/lib/resendApi';
 import {
   buildDayReportSubmitHash,
   parseDayReportSubmitQuery,
@@ -114,6 +117,28 @@ const EMPTY_AI_TOOLS: AiToolsSelection = {
   video: [],
   videoOther: '',
 };
+
+type QuestionStaffOption = {
+  id: string;
+  name: string;
+  email: string;
+};
+
+function isWorkEmail(value: string | null | undefined): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value ?? '').trim());
+}
+
+function clearQuestionDraft(
+  setQuestionText: (value: string) => void,
+  setQuestionStaffId: (value: string) => void,
+  keyRef: { current: string | null },
+  fingerprintRef: { current: string },
+) {
+  setQuestionText('');
+  setQuestionStaffId('');
+  keyRef.current = null;
+  fingerprintRef.current = '';
+}
 
 type SavedEntry = {
   id: string;
@@ -332,6 +357,12 @@ export function SubmitReportPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDeletingEntryId, setIsDeletingEntryId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [questionText, setQuestionText] = useState('');
+  const [questionStaffId, setQuestionStaffId] = useState('');
+  const [questionStaffOptions, setQuestionStaffOptions] = useState<QuestionStaffOption[]>([]);
+  const [questionStaffLoaded, setQuestionStaffLoaded] = useState(false);
+  const questionEmailKeyRef = useRef<string | null>(null);
+  const questionEmailFingerprintRef = useRef('');
   const [existingReportId, setExistingReportId] = useState<string | null>(null);
   const [savedEntries, setSavedEntries] = useState<SavedEntry[]>([]);
   const [isLoadingExisting, setIsLoadingExisting] = useState(true);
@@ -414,6 +445,7 @@ export function SubmitReportPage() {
     setForm(createBlankForm());
     setEditingEntryId(null);
     setFormError(null);
+    clearQuestionDraft(setQuestionText, setQuestionStaffId, questionEmailKeyRef, questionEmailFingerprintRef);
   }, []);
 
   const applyHeader = useCallback((report: DayReportHeader, staffId: string, date: string) => {
@@ -771,6 +803,43 @@ export function SubmitReportPage() {
     return () => { cancelled = true; };
   }, [viewQuery.staffId]);
 
+  useEffect(() => {
+    clearQuestionDraft(setQuestionText, setQuestionStaffId, questionEmailKeyRef, questionEmailFingerprintRef);
+  }, [selectedDate]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('staffs')
+          .select('id, display_name, chinese_name, full_name, work_email, status, termination_date')
+          .order('display_name', { ascending: true });
+        if (cancelled) return;
+        if (error) {
+          console.warn('[SubmitReport] active staff lookup failed:', error.message);
+          setQuestionStaffLoaded(true);
+          return;
+        }
+        const options = (data || [])
+          .filter((row) => (row.status || '').toLowerCase() === 'active' && !row.termination_date && isWorkEmail(row.work_email))
+          .map((row) => ({
+            id: row.id,
+            name: (row.display_name || row.chinese_name || row.full_name || '未命名').trim() || '未命名',
+            email: String(row.work_email || '').trim(),
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
+        setQuestionStaffOptions(options);
+        setQuestionStaffLoaded(true);
+      } catch (err) {
+        if (cancelled) return;
+        console.warn('[SubmitReport] active staff lookup failed:', err instanceof Error ? err.message : err);
+        setQuestionStaffLoaded(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
   const officeInitializedRef = useRef(false);
   useEffect(() => {
     if (!systemUser || officeInitializedRef.current) return;
@@ -1097,10 +1166,58 @@ export function SubmitReportPage() {
       setFormError('請選擇項目進度程度及工作迫切性。');
       return;
     }
+    const question = questionText.trim();
+    const questionRecipient = questionStaffOptions.find((staff) => staff.id === questionStaffId) ?? null;
+    if ((question.length > 0) !== Boolean(questionRecipient)) {
+      setFormError(question ? '請選擇要接收疑問的同事。' : '請填寫疑問內容。');
+      return;
+    }
 
     setIsSavingTask(true);
     setFormError(null);
     try {
+      if (question && questionRecipient) {
+        const asker = questionStaffOptions.find((staff) => staff.id === currentStaffId);
+        const askerName = currentStaffName.trim() || asker?.name || '同事';
+        const askerEmail = asker?.email || '';
+        const workTitle = form.title.trim();
+        const relatedName = form.relatedName.trim();
+        const fingerprint = [
+          selectedDate,
+          questionRecipient.id,
+          questionRecipient.email,
+          askerName,
+          askerEmail,
+          question,
+          workTitle,
+          relatedName,
+        ].join('\u0001');
+        if (questionEmailFingerprintRef.current !== fingerprint || !questionEmailKeyRef.current) {
+          questionEmailFingerprintRef.current = fingerprint;
+          questionEmailKeyRef.current = `day-report-question/${currentStaffId}/${selectedDate}/${crypto.randomUUID()}`;
+        }
+        const mail = buildDayReportQuestionEmail({
+          askerName,
+          askerEmail,
+          reportDate: selectedDate,
+          question,
+          workTitle,
+          relatedName,
+        });
+        try {
+          await sendEmail({
+            to: questionRecipient.email,
+            subject: mail.subject,
+            html: mail.html,
+            text: mail.text,
+            replyTo: askerEmail || undefined,
+            idempotencyKey: questionEmailKeyRef.current,
+          });
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : '請重試';
+          throw new Error(`疑問電郵未能寄出：${detail}`);
+        }
+      }
       const resolved = await resolveImportedAsanaDayReportTarget(form.relatedId, form.relatedName);
       if (resolved.retargeted) {
         toast.info('此 Asana 項目已成為客戶項目，工時將記入該客戶項目');
@@ -1130,6 +1247,7 @@ export function SubmitReportPage() {
         if (error) throw new Error(error.message);
       }
       await refreshSavedEntries(existingReportId);
+      if (question && questionRecipient) toast.success(`已把疑問寄給 ${questionRecipient.name}`);
       resetForm();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : '儲存任務失敗，請重試。');
@@ -1146,7 +1264,7 @@ export function SubmitReportPage() {
 
   const handleDeleteEntry = async (entry: SavedEntry) => {
     if (!existingReportId) return;
-    if (!confirm(`確定刪除「${entry.title || '未命名任務'}」？`)) return;
+    if (!(await appConfirm(`確定刪除「${entry.title || '未命名任務'}」？`))) return;
     setIsDeletingEntryId(entry.id);
     setFormError(null);
     try {
@@ -1259,7 +1377,7 @@ export function SubmitReportPage() {
   const handleDeleteReport = async () => {
     if (!existingReportId || !currentStaffId || isTodaySelected) return;
     const dateLabel = formatDateFull(selectedDate);
-    if (!confirm(`確定要刪除 ${dateLabel} 的整份匯報嗎？\n此日期內的所有任務記錄將一併刪除，而且無法復原。`)) {
+    if (!(await appConfirm(`確定要刪除 ${dateLabel} 的整份匯報嗎？\n此日期內的所有任務記錄將一併刪除，而且無法復原。`))) {
       return;
     }
     setIsDeleting(true);
@@ -1907,11 +2025,11 @@ export function SubmitReportPage() {
 
           <div className="p-4 rounded-lg border border-border/60 bg-white shadow-sm">
             <div className="flex items-center justify-between mb-3">
-              <span className="text-[14px] font-bold text-teal-600 uppercase tracking-wide flex items-center gap-1.5">
-                <span className="w-6 h-6 rounded-full bg-teal-100 flex items-center justify-center text-[14px]">
-                  {editingEntryId ? <Pencil size={12} /> : <Plus size={12} />}
-                </span>
-                {editingEntryId ? '編輯任務' : '新增任務'}
+              <span className="flex items-center gap-2">
+                {editingEntryId
+                  ? <Pencil size={14} className="text-amber-500" />
+                  : <Plus size={14} className="text-amber-500" />}
+                <span className="text-[14px] font-bold text-foreground">任務記錄</span>
               </span>
               {editingEntryId && (
                 <button type="button" onClick={resetForm} className="text-[13px] text-muted-foreground hover:text-foreground">
@@ -2187,6 +2305,54 @@ export function SubmitReportPage() {
                   })}
                 </div>
               </div>
+            </div>
+
+            <div className="mb-3">
+              <div className="flex flex-col gap-1.5 lg:flex-row lg:items-start lg:gap-3">
+                <label htmlFor="day-report-question" className="text-[13px] font-semibold text-muted-foreground shrink-0 lg:w-[6.75rem] lg:pt-1">
+                  疑問提出
+                </label>
+                <div className="flex min-w-0 flex-1 flex-col gap-2 md:flex-row md:items-start">
+                  <textarea
+                    id="day-report-question"
+                    value={questionText}
+                    onChange={(e) => setQuestionText(e.target.value)}
+                    rows={3}
+                    className="min-w-0 flex-1 px-2.5 py-2 border border-border rounded-md text-[15px] resize-y leading-relaxed"
+                    placeholder="輸入想問同事的問題...（可換行）"
+                  />
+                  <div className="w-full md:w-56 shrink-0">
+                    <label htmlFor="day-report-question-staff" className="sr-only">接收疑問的同事</label>
+                    <select
+                      id="day-report-question-staff"
+                      value={questionStaffId}
+                      onChange={(e) => setQuestionStaffId(e.target.value)}
+                      className="w-full px-2.5 py-2 border border-border rounded-md text-[15px] bg-white"
+                    >
+                      <option value="">選擇同事...</option>
+                      {questionStaffOptions.map((staff) => {
+                        const sharedName = questionStaffOptions.some((other) => other.id !== staff.id && other.name === staff.name);
+                        return (
+                          <option key={staff.id} value={staff.id}>
+                            {sharedName ? `${staff.name}（${staff.email}）` : staff.name}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <p className="mt-1.5 text-[12px] text-muted-foreground lg:pl-[7.5rem]">
+                選填。填了疑問並選擇在職員工後，送出這筆任務會把問題電郵給該同事，不會寫入匯報。
+              </p>
+              {questionStaffLoaded && questionStaffOptions.length === 0 && (
+                <p className="mt-1 text-[12px] text-amber-700 lg:pl-[7.5rem]">沒有可選的在職員工。名單只包括在職而且有工作電郵的同事。</p>
+              )}
+              {((questionText.trim().length > 0) !== (questionStaffId.length > 0)) && (
+                <p className="mt-1 text-[12px] text-amber-700 lg:pl-[7.5rem]">
+                  {questionText.trim() ? '請選擇要接收疑問的同事。' : '請填寫疑問內容。'}
+                </p>
+              )}
             </div>
 
             <div className="mb-3 p-3 rounded-md bg-purple-50/50 border border-purple-100">

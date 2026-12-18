@@ -43,8 +43,8 @@ assert.equal(percentChange(0, 0), 0);
 assert.equal(amountDelta(100, 80), -20);
 assert.equal(formatSignedPercent(12.5), '+12.5%');
 assert.equal(formatSignedPercent(-8), '-8.0%');
-assert.equal(formatSignedMoney(1200), '+$1,200.00');
-assert.equal(formatSignedMoney(-1200), '-$1,200.00');
+assert.equal(formatSignedMoney(1200), '+$1,200');
+assert.equal(formatSignedMoney(-1200), '-$1,200');
 
 const analysis = buildCostAnalysis({
   estimatedIncome: 20000,

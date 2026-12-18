@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AppLink } from '@/components/AppLink';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
+import { pagePermissionRoleLabel } from '@/lib/pagePermissionRoles';
 import { LAYOUT_THEME_LABELS, LAYOUT_THEME_SWITCH_ENABLED } from '@/lib/layoutTheme';
 import { cn } from '@/lib/utils';
 import { Bell, LogOut, Palette, Search, UserCircle } from 'lucide-react';
@@ -33,7 +34,7 @@ export function GlobalNav({ onOpenSearch }: { onOpenSearch: () => void }) {
     themeIntroVisible,
     dismissThemeIntro,
   } = useApp();
-  const { systemUser, userInfo, signOut } = useAuth();
+  const { systemUser, signOut } = useAuth();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
@@ -187,9 +188,9 @@ export function GlobalNav({ onOpenSearch }: { onOpenSearch: () => void }) {
               <span className="hidden max-w-[92px] truncate text-[12px] font-semibold lg:inline">
                 {systemUser.display_name}
               </span>
-              {(userInfo?.role_tag || systemUser.role) && (
+              {systemUser.role && (
                 <span className="hidden rounded bg-[#e7f6f4] px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 lg:inline">
-                  {userInfo?.role_tag || systemUser.role}
+                  {pagePermissionRoleLabel(systemUser.role)}
                 </span>
               )}
             </button>

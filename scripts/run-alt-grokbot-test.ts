@@ -252,7 +252,7 @@ function assertGrokbotRequest(init?: RequestInit): void {
     search_parameters?: unknown;
   };
   if (body.search_parameters) throw new Error('GrokBot 不應再送已停用的 live search');
-  if (body.model !== 'grok-4.5') throw new Error(`GrokBot 模型應為 grok-4.5，實際 ${body.model}`);
+  if (body.model !== 'grok-4.7') throw new Error(`GrokBot 模型應為 grok-4.7，實際 ${body.model}`);
 }
 
 function jsonResponse(body: unknown, status = 200): Response {

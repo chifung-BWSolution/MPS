@@ -2,6 +2,7 @@ import {
   DEFAULT_CURRENCY,
   type SystemCurrency,
 } from './currency.ts';
+import { formatMoneyAmount } from './formatMoney.ts';
 
 export const INCOMES_TABLE = 'incomes';
 export const INCOME_PAYMENT_RECORDS_BUCKET = 'income-payment-records';
@@ -423,7 +424,7 @@ export function incomeToWriteInput(
 }
 
 export function formatIncomeMoney(amount: number, currency = 'HKD'): string {
-  return `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+  return `${formatMoneyAmount(amount)} ${currency}`;
 }
 
 export function formatIncomeDate(value: string | undefined): string {

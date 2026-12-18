@@ -158,13 +158,13 @@ export function useIntegrationStatus() {
     next.push({
       id: 'resend',
       label: 'Resend',
-      description: '所有系統電郵、通知與測試寄件。',
+      description: '系統電郵是否已設定 Resend API key。',
       accountCount: resend.status?.configured ? 1 : 0,
       status: resend.status?.configured ? 'connected' : resend.error ? 'error' : 'empty',
       statusLabel: resend.status?.configured ? '已連接' : resend.error ? '讀取失敗' : '未設定',
       detail: resend.status?.from || resend.error || '尚未設定寄件地址',
-      actionLabel: '管理',
-      href: '#settings/email-connection',
+      actionLabel: '',
+      href: '',
     });
 
     setItems(next);

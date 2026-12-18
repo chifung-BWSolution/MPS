@@ -101,7 +101,10 @@ async function budgetNote(db: Db): Promise<string | null> {
     (sum, row) => sum + (Number(row.cost_usd) || 0),
     0,
   );
-  if (spent >= cap) return `今日 AI 花費約 ${spent.toFixed(2)} USD，已達上限 ${cap} USD，本窗口不評分、不生成`;
+  if (spent >= cap) {
+    const spentLabel = spent.toLocaleString("en-US", { maximumFractionDigits: 2, useGrouping: false });
+    return `今日 AI 花費約 ${spentLabel} USD，已達上限 ${cap} USD，本窗口不評分、不生成`;
+  }
   return null;
 }
 

@@ -14,6 +14,7 @@ import {
   CreditCard,
   FileSpreadsheet,
   FileText,
+  BookOpen,
   Briefcase,
   FolderKanban,
   Gauge,
@@ -144,6 +145,7 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
   'system-dev/important-dates': '專案與客戶的關鍵日期提醒。',
   'system-dev/list': '所有報價單與版本，含簽署狀態。',
   'system-dev/bv-allocation': '把項目收入分配到 BV 與業績。',
+  'system-dev/dev-rules': '公司的開發類型與範圍規則，給同事和 AI 一起讀。',
 
   'website/list': '所有網站與系統的站點清單、層級與狀態。',
   'website/traffic': 'GA4 流量：工作階段、使用者與來源。',
@@ -187,6 +189,7 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
 
 const ICONS: Record<string, ElementType> = {
   'asana-pending': Inbox,
+  'dev-rules': BookOpen,
   pitching: Send,
   projects: FolderKanban,
   clients: Building2,
@@ -352,14 +355,14 @@ function RecentActivityPanel() {
 }
 
 export function ModuleWorkspace({ moduleId }: { moduleId: string }) {
-  const { systemUser, userInfo } = useAuth();
+  const { systemUser } = useAuth();
   const [query, setQuery] = useState('');
 
   const menu = mainMenuItems.find((item) => item.id === moduleId);
   const copy = MODULE_WORKSPACE_COPY[moduleId];
 
   const canSeeAdmin = canAccessSettings(systemUser?.role);
-  const canSeeSuperAdmin = isSuperAdmin(userInfo?.role_tag, systemUser?.position);
+  const canSeeSuperAdmin = isSuperAdmin(systemUser?.role);
 
   const visibleItems = useMemo(() => {
     if (!menu) return [];

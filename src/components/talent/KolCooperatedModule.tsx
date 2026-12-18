@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { appConfirm } from '@/lib/appDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -92,7 +93,7 @@ export function KolCooperatedModule() {
 
   const handleDelete = async (row: KolCooperationRow) => {
     const label = row.project_name || row.kol_profile?.name || '此筆記錄';
-    if (!confirm(`確定刪除「${label}」？`)) return;
+    if (!(await appConfirm(`確定刪除「${label}」？`))) return;
     setDeletingId(row.id);
     try {
       await deleteCooperationRecord(row.id);

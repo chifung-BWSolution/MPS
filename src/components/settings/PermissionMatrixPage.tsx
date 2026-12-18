@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { PageHero } from '@/components/layout/modern/PageHero';
 import { mainMenuItems, useApp } from '@/context/AppContext';
 import { usePagePermissions } from '@/hooks/usePagePermissions';
-import { PAGE_PERMISSION_ROLES, pagePermissionRoleLabel } from '@/lib/pagePermissionRoles';
+import { PAGE_PERMISSION_ROLES, pagePermissionRoleLabel, type AccessRole } from '@/lib/pagePermissionRoles';
 import { cn } from '@/lib/utils';
 
 interface PageRow {
@@ -39,7 +39,7 @@ const ALL_ROWS = buildRows();
 export function PermissionMatrixPage() {
   const { refreshPagePermissions } = useApp();
   const { rows, loading, error, refresh, saveRoleDeniedPaths, deniedByRole } = usePagePermissions();
-  const [role, setRole] = useState(PAGE_PERMISSION_ROLES[1].value);
+  const [role, setRole] = useState<AccessRole>(PAGE_PERMISSION_ROLES[0].value);
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
@@ -48,7 +48,7 @@ export function PermissionMatrixPage() {
   const serverDenied = useMemo(() => deniedByRole(role), [deniedByRole, role]);
   const activeDenied = dirty ? draft : serverDenied;
 
-  const selectRole = (nextRole: string) => {
+  const selectRole = (nextRole: AccessRole) => {
     setRole(nextRole);
     setDraft(new Set(rows.filter((row) => row.role === nextRole && !row.allowed).map((row) => row.path)));
     setDirty(false);
@@ -112,7 +112,7 @@ export function PermissionMatrixPage() {
         kicker="系統設定 · 連接與存取"
         title="權限矩陣"
         badge={`${PAGE_PERMISSION_ROLES.length} 個角色`}
-        description="以角色控制每個一級模組與二級頁面可否進入；沒有設定的頁面沿用預設權限。變更會即時影響側欄與頂部導覽。"
+        description="以 staffs.user_role 的四個等級控制每個一級模組與二級頁面可否進入。沒有設定的頁面沿用允許。User 與 Senior User 依這張表；Admin 依這張表，但永遠可以進入系統設定；Super Admin 不受這張表限制。"
         search={{
           value: query,
           onChange: setQuery,
@@ -136,7 +136,7 @@ export function PermissionMatrixPage() {
             icon: <Shield aria-hidden="true" />,
             value: PAGE_PERMISSION_ROLES.length,
             unit: '個',
-            foot: <span>與用戶 role 對齊</span>,
+            foot: <span>來自 staffs.user_role</span>,
           },
           {
             label: '可設定頁面',
@@ -237,7 +237,7 @@ export function PermissionMatrixPage() {
 
         <div className="flex items-center justify-between gap-2 border-t border-[rgba(13,26,45,0.06)] bg-[#fbfdff] px-4 py-2.5">
           <span className="text-[10.5px] text-muted-foreground">
-            只儲存「被拒絕」的路徑；沒有列出的頁面＝允許。管理層／Super Admin 仍可在 `permissions.ts` 的規則下進入系統設定。
+            只儲存「被拒絕」的路徑；沒有列出的頁面＝允許。等級存在員工的 user_role。Super Admin 不受這張表限制。Admin 依這張表，但永遠可以進入系統設定。
           </span>
           {dirty ? (
             <button type="button" className="m-btn m-btn-primary m-btn-sm" onClick={() => void handleSave()} disabled={saving}>

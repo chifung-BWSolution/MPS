@@ -39,9 +39,11 @@ import {
 } from '@/data/pitchingData';
 import {
   QuotationClientProjectTableHeaders,
+  QuotationDeveloperCell,
   QuotationListMoneyCells,
   useQuotationListSort,
 } from '@/components/quotation/QuotationListSortHeader';
+import { useClientProjectTopDevelopers } from '@/hooks/useClientProjectTopDevelopers';
 import { useQuotationProjectActuals } from '@/hooks/useQuotationProjectActuals';
 import { projectActualsFor, QUOTATION_PROJECT_LIST_COLUMN_COUNT } from '@/lib/quotationListMoney';
 
@@ -54,23 +56,27 @@ function ProjectList({
   onView: (record: PitchingRecord) => void;
   onEdit: (record: PitchingRecord) => void;
 }) {
-  const { typeOptions } = useQuotationSection();
+  const { typeOptions, moduleId } = useQuotationSection();
+  const showDeveloper = moduleId === 'system-dev';
   const { query, setQuery } = useQuotationListQuery('projects');
   const searchQuery = query.q;
   const projectTypeFilter = query.type;
   const statusFilter = query.projectState;
   const progressFilter = query.progress;
   const { actuals, loading: actualsLoading, error: actualsError } = useQuotationProjectActuals();
+  const developerIds = useMemo(() => records.map((record) => record.id), [records]);
+  const { names: developerNames } = useClientProjectTopDevelopers(developerIds, showDeveloper);
 
   const withMoney = useMemo(
     () =>
       records.map((record) => {
+        const developerName = showDeveloper ? developerNames[record.id] || '' : '';
         if (actualsLoading || actualsError) {
-          return { ...record, income: null, expense: null, gp: null, labourCost: null, projectReturn: null };
+          return { ...record, income: null, expense: null, gp: null, labourCost: null, projectReturn: null, developerName };
         }
-        return { ...record, ...projectActualsFor(record.id, actuals) };
+        return { ...record, ...projectActualsFor(record.id, actuals), developerName };
       }),
-    [records, actuals, actualsLoading, actualsError],
+    [records, actuals, actualsLoading, actualsError, developerNames, showDeveloper],
   );
 
   const filtered = useMemo(() => {
@@ -86,7 +92,8 @@ function ProjectList({
           p.displayName.toLowerCase().includes(query) ||
           formatProjectTypes(p.projectTypeId).toLowerCase().includes(query) ||
           formatMainPmName(p).toLowerCase().includes(query) ||
-          p.assignedPmName.toLowerCase().includes(query)
+          p.assignedPmName.toLowerCase().includes(query) ||
+          (p.developerName || '').toLowerCase().includes(query)
         );
       }
       return true;
@@ -176,6 +183,7 @@ function ProjectList({
                 onSort={onSort}
                 moneyColumns="actual"
                 remainingDaysLabel="項目進度"
+                showDeveloper={showDeveloper}
               />
             </thead>
             <tbody>
@@ -198,6 +206,7 @@ function ProjectList({
                     <ProjectDisplayNameCell record={record} />
                     <td className="px-4 py-3 text-[13px]">{formatRelatedClientName(record)}</td>
                     <td className="px-4 py-3 text-[13px]">{formatMainPmName(record)}</td>
+                    {showDeveloper && <QuotationDeveloperCell name={record.developerName} />}
                     <QuotationListMoneyCells
                       income={record.income}
                       expense={record.expense}
@@ -214,7 +223,7 @@ function ProjectList({
                 ))}
               {sorted.length === 0 && (
                 <tr>
-                  <td colSpan={QUOTATION_PROJECT_LIST_COLUMN_COUNT} className="px-4 py-8 text-center text-[13px] text-muted-foreground">
+                  <td colSpan={QUOTATION_PROJECT_LIST_COLUMN_COUNT + (showDeveloper ? 1 : 0)} className="px-4 py-8 text-center text-[13px] text-muted-foreground">
                     沒有找到符合條件的 Project 紀錄
                   </td>
                 </tr>

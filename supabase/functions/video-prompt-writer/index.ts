@@ -2,7 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { bearerToken, requireActor, SUPABASE_ANON_KEY } from "../_shared/contentAuth.ts";
 import { callDeepSeekText, callGeminiText, callGrokText, ContentLlmError } from "../_shared/contentLlm.ts";
 import { opencodeApiKey } from "../_shared/opencode.ts";
-import { GEMINI_4_MODEL, resolveGeminiModel, resolveGrokModel } from "../../../src/lib/llmProviderOrder.ts";
+import { LATEST_GEMINI_MODEL, LATEST_GROK_MODEL, resolveGeminiModel, resolveGrokModel } from "../../../src/lib/llmProviderOrder.ts";
 import {
   decideAccess,
   handleVideoPromptRequest,
@@ -20,8 +20,8 @@ import {
  * 只生成提示詞，不呼叫外部影片或配音服務，不寫內容資料表。
  */
 
-const DEFAULT_GEMINI_MODEL = GEMINI_4_MODEL;
-const DEFAULT_GROK_MODEL = "grok-4.5";
+const DEFAULT_GEMINI_MODEL = LATEST_GEMINI_MODEL;
+const DEFAULT_GROK_MODEL = LATEST_GROK_MODEL;
 
 function toPromptError(error: unknown): PromptModelError {
   if (error instanceof PromptModelError) return error;

@@ -1,4 +1,5 @@
 import { fetchWithAiUsage } from "../_shared/ai-usage.ts";
+import { resolveGeminiModel, resolveGrokModel } from "../../../src/lib/llmProviderOrder.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { captureRenderedPage, extractSharedChromeFromScenes, publishCapturedImages, resolveRenderUrl, type RenderedPage } from "../_shared/readdy-render.ts";
 import { CAPTURE_DEVICES, comparePageLayouts, LAYOUT_MEASUREMENT_VERSION } from "../_shared/readdy-layout-score.ts";
@@ -2052,7 +2053,7 @@ async function tryGeminiRoles(
 ): Promise<Partial<FramerIrPayload> | null> {
   const apiKey = (Deno.env.get("GEMINI_API_KEY") || "").trim();
   if (!apiKey) return null;
-  const model = (Deno.env.get("GEMINI_MODEL") || "gemini-4-hydrogen").trim();
+  const model = resolveGeminiModel((Deno.env.get("GEMINI_MODEL") || "").trim());
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
   const res = await fetchWithAiUsage(url, {
     method: "POST",
@@ -2121,7 +2122,7 @@ async function tryGeminiIr(
 ): Promise<Partial<FramerIrPayload> | null> {
   const apiKey = (Deno.env.get("GEMINI_API_KEY") || "").trim();
   if (!apiKey) return null;
-  const model = (Deno.env.get("GEMINI_MODEL") || "gemini-4-hydrogen").trim();
+  const model = resolveGeminiModel((Deno.env.get("GEMINI_MODEL") || "").trim());
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
 
   const res = await fetchWithAiUsage(url, {
@@ -2174,7 +2175,7 @@ async function tryGrokIr(
 ): Promise<Partial<FramerIrPayload> | null> {
   const apiKey = (Deno.env.get("XAI_API_KEY") || "").trim();
   if (!apiKey) return null;
-  const model = (Deno.env.get("XAI_MODEL") || "grok-4.7").trim();
+  const model = resolveGrokModel((Deno.env.get("XAI_MODEL") || "").trim());
 
   const res = await fetchWithAiUsage("https://api.x.ai/v1/chat/completions", {
     method: "POST",

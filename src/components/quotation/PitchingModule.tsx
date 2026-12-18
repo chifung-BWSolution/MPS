@@ -98,9 +98,11 @@ import { dateOrderWarnings, gpRatioWarning } from '@/lib/pitchingGuards';
 import { CompletionPhotosSection } from '@/components/quotation/CompletionPhotosSection';
 import {
   QuotationClientProjectTableHeaders,
+  QuotationDeveloperCell,
   QuotationListMoneyCells,
   useQuotationListSort,
 } from '@/components/quotation/QuotationListSortHeader';
+import { useClientProjectTopDevelopers } from '@/hooks/useClientProjectTopDevelopers';
 import { estimatedMoneyFor, QUOTATION_LIST_COLUMN_COUNT } from '@/lib/quotationListMoney';
 import { toExternalHref } from '@/lib/externalUrl';
 import {
@@ -1066,16 +1068,24 @@ function PitchingList({
   onView: (record: PitchingRecord) => void;
   onEdit: (record: PitchingRecord) => void;
 }) {
-  const { typeOptions } = useQuotationSection();
+  const { typeOptions, moduleId } = useQuotationSection();
+  const showDeveloper = moduleId === 'system-dev';
   const { query, setQuery } = useQuotationListQuery('pitching');
   const searchQuery = query.q;
   const projectTypeFilter = query.type;
   const dealFilter = query.status;
   const projectStatusFilter = query.projectStatus;
+  const developerIds = useMemo(() => records.map((record) => record.id), [records]);
+  const { names: developerNames } = useClientProjectTopDevelopers(developerIds, showDeveloper);
 
   const withMoney = useMemo(
-    () => records.map((record) => ({ ...record, ...estimatedMoneyFor(record) })),
-    [records],
+    () =>
+      records.map((record) => ({
+        ...record,
+        ...estimatedMoneyFor(record),
+        developerName: showDeveloper ? developerNames[record.id] || '' : '',
+      })),
+    [records, developerNames, showDeveloper],
   );
 
   const listScoped = useMemo(() => {
@@ -1090,7 +1100,8 @@ function PitchingList({
           p.displayName.toLowerCase().includes(query) ||
           formatProjectTypes(p.projectTypeId).toLowerCase().includes(query) ||
           formatMainPmName(p).toLowerCase().includes(query) ||
-          p.assignedPmName.toLowerCase().includes(query)
+          p.assignedPmName.toLowerCase().includes(query) ||
+          (p.developerName || '').toLowerCase().includes(query)
         );
       }
       return true;
@@ -1174,6 +1185,7 @@ function PitchingList({
                 sortDir={sortDir}
                 onSort={onSort}
                 moneyColumns="estimated"
+                showDeveloper={showDeveloper}
               />
             </thead>
             <tbody>
@@ -1199,6 +1211,7 @@ function PitchingList({
                     />
                     <td className="px-4 py-3 text-[13px]">{formatRelatedClientName(record)}</td>
                     <td className="px-4 py-3 text-[13px]">{formatMainPmName(record)}</td>
+                    {showDeveloper && <QuotationDeveloperCell name={record.developerName} />}
                     <QuotationListMoneyCells
                       income={record.income}
                       expense={record.expense}
@@ -1212,7 +1225,7 @@ function PitchingList({
                 ))}
               {sorted.length === 0 && (
                 <tr>
-                  <td colSpan={QUOTATION_LIST_COLUMN_COUNT} className="px-4 py-8 text-center text-[13px] text-muted-foreground">
+                  <td colSpan={QUOTATION_LIST_COLUMN_COUNT + (showDeveloper ? 1 : 0)} className="px-4 py-8 text-center text-[13px] text-muted-foreground">
                     沒有找到符合條件的 Pitching 紀錄
                   </td>
                 </tr>

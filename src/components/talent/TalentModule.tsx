@@ -12,7 +12,7 @@ import { useApp } from '@/context/AppContext';
 import { PageHero } from '@/components/layout/modern/PageHero';
 import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
 import { TalentApplicationFormV2 } from '@/components/settings/TalentApplicationFormV2';
-import { loadArtistApplication, updateArtistApplyV2, type ArtistApplyV2Form } from '@/lib/artist-apply-api';
+import { artistFormDraftName, artistFormDraftPercent, deleteArtistFormDraft, loadArtistApplication, updateArtistApplyV2, type ArtistApplyV2Form } from '@/lib/artist-apply-api';
 import { interviewRatingInsert } from '@/components/talent/kolRating';
 import { uploadTalentPhoto } from '@/lib/talentPhoto';
 import { VolunteerRecruitmentModule } from '@/components/marketing/VolunteerRecruitmentModule';
@@ -21,6 +21,7 @@ import { KolProfilePage } from '@/components/talent/KolProfilePage';
 import { KolCooperatedModule } from '@/components/talent/KolCooperatedModule';
 import { KolApplyModule } from '@/components/talent/KolApplyModule';
 import { RequiredMark } from '@/components/ui/required-mark';
+import { appAlert, appConfirm } from '@/lib/appDialog';
 
 // =====================================================================
 // Types
@@ -487,7 +488,7 @@ function CategoryChip({ id }: { id: TalentCategoryId }) {
   );
 }
 
-function SkillCheckboxRow({
+function SkillOptionPills({
   checkedIds,
   readOnly = false,
   onToggle,
@@ -498,23 +499,39 @@ function SkillCheckboxRow({
 }) {
   const checked = checkedIds instanceof Set ? checkedIds : new Set(checkedIds);
   return (
-    <div className="flex flex-wrap gap-x-3 gap-y-1.5">
-      {TALENT_CATEGORIES.map(c => (
-        <label
-          key={c.id}
-          className={cn('inline-flex items-center gap-1.5', !readOnly && 'cursor-pointer')}
-        >
-          <input
-            type="checkbox"
-            checked={checked.has(c.id)}
-            readOnly={readOnly}
-            disabled={readOnly}
-            onChange={readOnly ? undefined : () => onToggle?.(c.id)}
-            className="w-3.5 h-3.5 accent-teal-600 shrink-0"
-          />
-          <span className="text-[10.5px] text-muted-foreground whitespace-nowrap">{c.label}</span>
-        </label>
-      ))}
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label="技能">
+      {TALENT_CATEGORIES.map(c => {
+        const active = checked.has(c.id);
+        const className = cn(
+          'inline-flex items-center rounded-full border px-3 py-1 text-[12px] transition-colors',
+          active
+            ? 'border-purple-400 bg-purple-100 text-purple-800'
+            : 'border-border bg-white text-muted-foreground',
+          readOnly
+            ? 'cursor-default'
+            : active
+              ? 'cursor-pointer hover:bg-purple-200'
+              : 'cursor-pointer hover:border-purple-300',
+        );
+        if (readOnly) {
+          return (
+            <span key={c.id} className={className} aria-pressed={active}>
+              {c.label}
+            </span>
+          );
+        }
+        return (
+          <button
+            key={c.id}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onToggle?.(c.id)}
+            className={className}
+          >
+            {c.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -864,19 +881,24 @@ function TalentForm({
         <button
           type="button"
           onClick={() => {
-            if (!form.name?.trim()) { alert('請輸入姓名'); return; }
-            const media = [
-              ...(auditionUrl.trim() ? [auditionUrl.trim()] : []),
-              ...(auditionFile ? [auditionFile] : []),
-              ...mediaExtras,
-            ];
-            onSave({
-              ...form,
-              rating,
-              overallRating: computeOverall(rating),
-              interviewNotes: interviewNotes.trim() || undefined,
-              auditionMediaUrls: media.length > 0 ? media : undefined,
-            });
+            void (async () => {
+              if (!form.name?.trim()) {
+                await appAlert('請輸入姓名');
+                return;
+              }
+              const media = [
+                ...(auditionUrl.trim() ? [auditionUrl.trim()] : []),
+                ...(auditionFile ? [auditionFile] : []),
+                ...mediaExtras,
+              ];
+              onSave({
+                ...form,
+                rating,
+                overallRating: computeOverall(rating),
+                interviewNotes: interviewNotes.trim() || undefined,
+                auditionMediaUrls: media.length > 0 ? media : undefined,
+              });
+            })();
           }}
           className="px-4 py-2 text-[13px] bg-teal-600 text-white rounded-md hover:bg-teal-700"
         >
@@ -1310,7 +1332,7 @@ function TalentList() {
       setCooperationOverlayVersion(v => v + 1);
       setStageSelectTarget(null);
     } catch (err) {
-      alert(`更新合作狀態失敗：${err instanceof Error ? err.message : String(err)}`);
+      await appAlert(`更新合作狀態失敗：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setStageUpdating(false);
     }
@@ -1387,7 +1409,7 @@ function TalentList() {
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="text-[12px] font-medium text-muted-foreground shrink-0">技能</span>
-          <SkillCheckboxRow checkedIds={skillFilters} onToggle={toggleSkillFilter} />
+          <SkillOptionPills checkedIds={skillFilters} onToggle={toggleSkillFilter} />
         </div>
         <div className="text-[12px] text-muted-foreground">
           顯示 {filtered.length} 位藝人
@@ -2068,9 +2090,9 @@ function CollaborationReviewModal({
 
   const selected = overlay.collaborations.find(c => c.id === selectedId);
 
-  const handleStopCooperation = () => {
+  const handleStopCooperation = async () => {
     if (talent.cooperationStage === 'stage5') return;
-    if (!confirm(`確認停止與 ${talent.name} 的合作？`)) return;
+    if (!(await appConfirm(`確認停止與 ${talent.name} 的合作？`))) return;
     void onStageChange('stage5');
   };
 
@@ -2274,11 +2296,13 @@ function InterviewRatingEditor({ talent, onSave, onCancel }: {
         <button
           type="button"
           onClick={() => {
-            if (!reportHours || reportHours <= 0) {
-              alert('請填寫匯報工時（必須大於 0）');
-              return;
-            }
-            onSave(r, notes, scheduledAt, reportHours, mediaUrl || undefined);
+            void (async () => {
+              if (!reportHours || reportHours <= 0) {
+                await appAlert('請填寫匯報工時（必須大於 0）');
+                return;
+              }
+              onSave(r, notes, scheduledAt, reportHours, mediaUrl || undefined);
+            })();
           }}
           className="px-4 py-2 text-[13px] bg-teal-600 text-white rounded-md hover:bg-teal-700"
         >
@@ -2491,6 +2515,8 @@ function TalentInterviews() {
     row: TalentFormRow;
     source: 'direct' | 'after_interview';
   } | null>(null);
+  const [draftByToken, setDraftByToken] = useState<Record<string, { name: string; updatedAt: string | null; percent: number }>>({});
+  const [draftReload, setDraftReload] = useState(0);
 
   const refresh = async () => {
     setLoading(true);
@@ -2541,6 +2567,7 @@ function TalentInterviews() {
       setRows([]);
     } finally {
       setLoading(false);
+      setDraftReload((n) => n + 1);
     }
   };
 
@@ -2578,13 +2605,45 @@ function TalentInterviews() {
 
   const inviteUrl = generated ? `${getSiteOrigin()}/talent/invite/${generated.token}` : '';
   const pending = talents.filter(t => t.inviteToken && !t.inviteSubmittedAt);
+  const pendingTokenKey = pending.map(t => t.inviteToken).join('|');
+
+  useEffect(() => {
+    const tokens = pendingTokenKey ? pendingTokenKey.split('|') : [];
+    if (tokens.length === 0) {
+      setDraftByToken({});
+      return;
+    }
+    let cancelled = false;
+    const loadDrafts = async () => {
+      const { data, error: draftError } = await supabase
+        .from('artist_form_draft')
+        .select('invite_token, payload, updated_at')
+        .in('invite_token', tokens);
+      if (cancelled || draftError || !data) return;
+      const next: Record<string, { name: string; updatedAt: string | null; percent: number }> = {};
+      for (const row of data as { invite_token: string; payload: unknown; updated_at: string | null }[]) {
+        next[row.invite_token] = {
+          name: artistFormDraftName(row.payload),
+          updatedAt: row.updated_at,
+          percent: artistFormDraftPercent(row.payload),
+        };
+      }
+      setDraftByToken(next);
+    };
+    void loadDrafts();
+    const timer = window.setInterval(() => { void loadDrafts(); }, 8000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [pendingTokenKey, draftReload]);
 
   const openForm = (id: string) => {
     window.open(`/talent/submissions/${id}`, '_blank', 'noopener,noreferrer');
   };
 
   const handleReject = async (row: TalentFormRow, _source: 'direct' | 'after_interview') => {
-    if (!confirm(`確定不會取錄「${formDisplayName(row)}」？此筆會移到已處理。`)) return;
+    if (!(await appConfirm(`確定不會取錄「${formDisplayName(row)}」？此筆會移到已處理。`))) return;
     try {
       const { error: updErr } = await supabase
         .from('kol_apply')
@@ -2596,7 +2655,7 @@ function TalentInterviews() {
       if (updErr) throw updErr;
       await refresh();
     } catch (err) {
-      alert(`操作失敗：${err instanceof Error ? err.message : String(err)}`);
+      await appAlert(`操作失敗：${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -2680,7 +2739,7 @@ function TalentInterviews() {
       setClassifyTarget(null);
       await refresh();
     } catch (err) {
-      alert(`操作失敗：${err instanceof Error ? err.message : String(err)}`);
+      await appAlert(`操作失敗：${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -2815,15 +2874,46 @@ function TalentInterviews() {
           <EmptyState icon={Link2} title="目前沒有等待填表的藝人" hint="產生連結並發送給藝人後會顯示在這裡。" />
         ) : (
           <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] divide-y divide-border">
-            {pending.map(t => (
-              <div key={t.id} className="px-4 py-3 flex items-center justify-between">
-                <div>
-                  <div className="text-[13px] font-medium">{t.name}</div>
-                  <div className="text-[11px] text-muted-foreground">
+            {pending.map(t => {
+              const draft = t.inviteToken ? draftByToken[t.inviteToken] : undefined;
+              const draftName = draft?.name || '';
+              const percent = draft?.percent ?? 0;
+              return (
+              <div key={t.id} className="px-4 py-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[13px] font-medium">{draftName || t.name}</div>
+                  <div className="text-[11px] font-mono text-[#0d1a2d] break-all">
+                    填表編號：{t.inviteToken}
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <div
+                      className="h-1.5 w-32 overflow-hidden rounded-full bg-[#e8eef3]"
+                      role="progressbar"
+                      aria-valuenow={percent}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label="完成度"
+                    >
+                      <div className="h-full rounded-full bg-teal-600" style={{ width: `${percent}%` }} />
+                    </div>
+                    <span className="text-[11px] tabular-nums text-muted-foreground">完成 {percent}%</span>
+                  </div>
+                  <div className="text-[11px] text-muted-foreground mt-1">
                     產生時間：{t.inviteCreatedAt ? new Date(t.inviteCreatedAt).toLocaleString() : '—'}
+                    {draft?.updatedAt ? ` · 最後同步：${new Date(draft.updatedAt).toLocaleString('zh-HK')}` : ''}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.open(`/talent/invite/${t.inviteToken}?view=1`, '_blank', 'noopener,noreferrer');
+                    }}
+                    className="text-[12px] px-3 py-1.5 border border-border rounded-md hover:bg-muted inline-flex items-center gap-1"
+                  >
+                    開啟表格
+                    <ExternalLink size={12} />
+                  </button>
                   <button
                     onClick={() => {
                       const url = `${getSiteOrigin()}/talent/invite/${t.inviteToken}`;
@@ -2835,9 +2925,24 @@ function TalentInterviews() {
                   </button>
                   <button
                     onClick={() => {
-                      if (confirm('確定要刪除此筆未填寫紀錄嗎？')) {
+                      const token = t.inviteToken;
+                      void (async () => {
+                        if (!(await appConfirm('確定要刪除此筆未填寫紀錄嗎？已同步的填寫內容會一併刪除。'))) return;
+                        if (token) {
+                          try {
+                            await deleteArtistFormDraft(token);
+                          } catch (err) {
+                            const message = err instanceof Error
+                              ? err.message
+                              : err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+                                ? err.message
+                                : '未知錯誤';
+                            await appAlert(`刪除同步內容失敗：${message}`);
+                            return;
+                          }
+                        }
                         remove(t.id);
-                      }
+                      })();
                     }}
                     className="text-[12px] px-3 py-1.5 border border-rose-200 text-rose-600 rounded-md hover:bg-rose-50"
                   >
@@ -2845,7 +2950,8 @@ function TalentInterviews() {
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -3026,7 +3132,7 @@ function TalentInterviews() {
                 setEditing(null);
                 await refresh();
               } catch (err) {
-                alert(`保存失敗：${err instanceof Error ? err.message : String(err)}`);
+                await appAlert(`保存失敗：${err instanceof Error ? err.message : String(err)}`);
               }
             }}
           />

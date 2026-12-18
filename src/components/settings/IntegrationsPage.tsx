@@ -18,7 +18,6 @@ const SUB_MODULE_BY_ID: Record<string, string> = {
   asana: 'ads-data-sync',
   ga4: 'analytics-connections',
   gsc: 'analytics-connections',
-  resend: 'email-connection',
 };
 
 const ICON_BY_ID: Record<string, string> = {
@@ -52,13 +51,15 @@ function IntegrationCard({ item }: { item: IntegrationStatus }) {
         <span className="min-w-0 truncate text-[10.5px] text-muted-foreground" title={item.detail}>
           {item.detail}
         </span>
-        <AppLink
-          module="settings"
-          subModule={SUB_MODULE_BY_ID[item.id] ?? 'analytics-connections'}
-          className="m-btn m-btn-ghost m-btn-sm shrink-0 no-underline"
-        >
-          {item.actionLabel}
-        </AppLink>
+        {SUB_MODULE_BY_ID[item.id] ? (
+          <AppLink
+            module="settings"
+            subModule={SUB_MODULE_BY_ID[item.id]}
+            className="m-btn m-btn-ghost m-btn-sm shrink-0 no-underline"
+          >
+            {item.actionLabel}
+          </AppLink>
+        ) : null}
       </div>
     </article>
   );
@@ -164,7 +165,7 @@ export function IntegrationsPage() {
       ) : null}
 
       <div className="m-card px-4 py-3 text-[11px] leading-6 text-muted-foreground">
-        連接卡片會即時讀取各平台的帳戶表（GA4 properties、GSC sites、Google Ads／Meta 帳戶、Asana Pitching 專案）與 Resend 狀態；憑證本身不會回到前端。若需要重新授權，請進入對應的「分析工具連接」或「電郵連接」頁。
+        連接卡片會即時讀取各平台的帳戶表（GA4 properties、GSC sites、Google Ads／Meta 帳戶、Asana Pitching 專案）與 Resend 是否已設定；憑證本身不會回到前端。若需要重新授權，請進入「分析工具連接」。
       </div>
     </div>
   );

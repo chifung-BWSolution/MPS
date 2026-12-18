@@ -28,6 +28,13 @@ import {
   type ProjectProgressDigestSource,
 } from './projectProgressDigest.ts';
 import {
+  KOL_NEW_APPLY_BCC,
+  KOL_NEW_APPLY_TO,
+  buildKolNewApplyEmail,
+  type KolApplyDigestRow,
+} from './kolNewApplyDigest.ts';
+import { buildDayReportQuestionEmail } from './dayReportQuestionEmail.ts';
+import {
   READDY_CONVERSION_RESULT_TO,
   buildReaddyConversionResultEmail,
 } from './readdyConversionMail.ts';
@@ -73,6 +80,8 @@ export function buildSystemNotificationCatalog(): SystemNotificationDoc[] {
   const annualPreview = buildAnnualFeePreview();
   const receivablesPreview = buildReceivablesPreview();
   const progressPreview = buildProjectProgressPreview();
+  const kolPreview = buildKolNewApplyPreview();
+  const questionPreview = buildDayReportQuestionPreview();
   const fccDigestPreview = buildFccDigestPreview();
   const unmatchedPreview = buildUnmatchedPreview();
   const inquirySubmissionPreview = buildInquirySubmissionPreview();
@@ -134,6 +143,42 @@ export function buildSystemNotificationCatalog(): SystemNotificationDoc[] {
       bcc: PROJECT_PROGRESS_DIGEST_BCC,
       previewHtml: progressPreview.html,
       previewSubject: progressPreview.subject,
+    },
+    {
+      id: 'kol-new-apply',
+      name: 'KOL 新申請',
+      kind: 'scheduled',
+      subject: 'KOL 新申請（{報告日}）共 {筆數} 筆',
+      purpose: '把每個工作天早上之前新寫入 kol_apply 的申請整理成一封信，按申請來源分開。每筆列出姓名、電話、電郵、Instagram、範疇、審核狀態同建立時間，方便同事跟進新報名。不附登入碼。',
+      trigger: '排程 kol-new-apply-digest 於每個工作天 08:00（香港時間）呼叫 kol-new-apply-digest。掃描 kol_apply，以資料建立時間計算，列入上一個工作天 08:00 至當日 08:00 新寫入的列，並按 source 分開。星期一由上星期五 08:00 起計。該時段沒有新申請時不會寄出。',
+      frequency: '每個工作天（星期一至五）08:00（香港時間）。Cron：0 0 * * 1-5（UTC 00:00）。星期一涵蓋上星期五 08:00 至當日 08:00，其餘工作天涵蓋前一日 08:00 至當日 08:00。',
+      to: {
+        addresses: KOL_NEW_APPLY_TO,
+        summary: '固定收件人',
+        note: '同一封信的 To 是以上地址，不廣播給在職員工。Cc 不用。Bcc 是 brandingworks.online@gmail.com。環境變數 KOL_NEW_APPLY_TO、KOL_NEW_APPLY_BCC 可以取代這兩份名單。',
+      },
+      cc: [],
+      bcc: KOL_NEW_APPLY_BCC,
+      previewHtml: kolPreview.html,
+      previewSubject: kolPreview.subject,
+    },
+    {
+      id: 'day-report-question',
+      name: '日報疑問提出',
+      kind: 'manual',
+      subject: '日報疑問 — {提問人}（{匯報日期}）',
+      purpose: '同事在提交匯報時，把當筆任務上的疑問電郵給所選的在職員工。疑問只出現在電郵，不會寫入日報。',
+      trigger: '同事在提交匯報的任務表單填了「疑問提出」，並選了一位有工作電郵的在職員工，然後按「新增任務」或「更新任務」時寄出。疑問或同事只填了一邊時不會送出該筆任務。兩邊都留空就只儲存任務，不寄信。',
+      frequency: '無固定排程。由同事送出該筆任務時寄出。',
+      to: {
+        addresses: [],
+        summary: '表單所選在職員工的工作電郵',
+        note: '沒有固定名單。收件人是送出當下所選、狀態為在職、沒有離職日期，而且有工作電郵的同事，一人一封。Reply-to 是提問人的工作電郵；提問人沒有工作電郵時不設 Reply-to。沒有 Cc、Bcc。',
+      },
+      cc: [],
+      bcc: [],
+      previewHtml: questionPreview.html,
+      previewSubject: questionPreview.subject,
     },
     {
       id: 'fcc-asana-digest',
@@ -294,7 +339,7 @@ export function buildSystemNotificationCatalog(): SystemNotificationDoc[] {
       'quote-voided',
       '報價已作廢',
       'voided',
-      '主管作廢已發出的報價後通知客戶，說明連結已失效。',
+      '同事作廢已發出的報價後通知客戶，說明連結已失效。',
       '狀態變成已作廢，而且分享連結上有客戶電郵時寄出。',
       '發送連結時填寫的客戶電郵',
     ),
@@ -543,6 +588,64 @@ function buildProjectProgressPreview(): { html: string; subject: string } {
     rows: toProjectProgressDigestRows(sources, CANONICAL_SITE_URL),
   });
   return { html: email.html, subject: email.subject };
+}
+
+function buildKolNewApplyPreview(): { html: string; subject: string } {
+  const rows: KolApplyDigestRow[] = [
+    {
+      id: 'sample-manual',
+      name: '陳小美',
+      nameEn: null,
+      email: 'mei@example.com',
+      phone: '91234567',
+      instagramAccount: 'mei.eats',
+      instagramFollowers: 12800,
+      specialty: '食評',
+      blogThemes: ['美食 Food'],
+      talentCategories: [],
+      auditStatus: 'pending_review',
+      source: '手動新增',
+      createdAt: '2026-11-16T14:20:00.000Z',
+    },
+    {
+      id: 'sample-artist',
+      name: '林大文',
+      nameEn: 'Lam Tai Man',
+      email: 'taiman@example.com',
+      phone: '61234567',
+      instagramAccount: null,
+      instagramFollowers: null,
+      specialty: null,
+      blogThemes: [],
+      talentCategories: ['host', 'photo_model'],
+      auditStatus: 'pending_review',
+      source: 'artist_form',
+      createdAt: '2026-11-16T02:05:00.000Z',
+    },
+  ];
+  const email = buildKolNewApplyEmail({
+    window: {
+      startIso: '2026-11-16T00:00:00.000Z',
+      endIso: '2026-11-17T00:00:00.000Z',
+      startLabel: '2026-11-16 08:00',
+      endLabel: '2026-11-17 08:00',
+      reportDate: '2026-11-17',
+    },
+    rows,
+    siteOrigin: CANONICAL_SITE_URL,
+  });
+  return { html: email.html, subject: email.subject };
+}
+
+function buildDayReportQuestionPreview(): { html: string; subject: string } {
+  return buildDayReportQuestionEmail({
+    askerName: '李小明',
+    askerEmail: 'ming@example.com',
+    reportDate: '2026-11-09',
+    workTitle: '撰寫產品介紹',
+    relatedName: '範例客戶項目',
+    question: '這段文案的語氣是否要再正式一點？\n客戶想保留「手工」兩個字。',
+  });
 }
 
 function buildFccDigestPreview(): { html: string; subject: string } {

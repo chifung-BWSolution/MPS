@@ -41,7 +41,7 @@ const RETRY_MIN_REMAINING_MS = 18_000;
 const MAX_RETRY_MS = 25_000;
 const MAX_OUTPUT_TOKENS = 8_192;
 
-const DEFAULT_GROK_MODEL = "grok-4.5";
+const DEFAULT_GROK_MODEL = "grok-4.7";
 const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
 
 const GROK_ENDPOINT = "https://api.x.ai/v1/chat/completions";

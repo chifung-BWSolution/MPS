@@ -1,4 +1,5 @@
 import { fetchWithAiUsage } from "./ai-usage.ts";
+import { geminiApiKeys, geminiAuthOrBillingFailure } from "./geminiKeys.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { sameHeadline, type ComposedLongform } from "../../../src/lib/contentSocialGenerate.ts";
 import {
@@ -203,48 +204,63 @@ async function postGemini(params: {
   /** 部分新模型不接受 thinkingBudget，傳 false 就不要帶這個欄位。 */
   thinking?: boolean;
 }): Promise<{ ok: boolean; status: number; text: string; raw: string; tokensIn: number; tokensOut: number }> {
-  const response = await fetchWithAiUsage(
-    `${ENDPOINT}/${encodeURIComponent(params.model)}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey(),
-      },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: params.prompt }] }],
-        generationConfig: {
-          temperature: params.temperature,
-          maxOutputTokens: params.maxOutputTokens,
-          responseMimeType: "application/json",
-          ...(params.thinking === false ? {} : { thinkingConfig: { thinkingBudget: 0 } }),
-        },
-      }),
-      signal: params.signal,
-    },
-    {
-      feature: "content-automation",
-      operation: params.operation,
-      provider: "gemini",
-      model: params.model,
-    },
-  );
-  const raw = await response.text();
-  let text = "";
-  let tokensIn = 0;
-  let tokensOut = 0;
-  try {
-    const payload = JSON.parse(raw) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
-      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
-    };
-    text = (payload.candidates?.[0]?.content?.parts ?? []).map((part) => part.text || "").join("").trim();
-    tokensIn = Number(payload.usageMetadata?.promptTokenCount) || 0;
-    tokensOut = Number(payload.usageMetadata?.candidatesTokenCount) || 0;
-  } catch {
-    text = "";
+  const keys = geminiApiKeys("social");
+  if (keys.length === 0) {
+    return { ok: false, status: 0, text: "", raw: "缺少 Gemini API key", tokensIn: 0, tokensOut: 0 };
   }
-  return { ok: response.ok, status: response.status, text, raw, tokensIn, tokensOut };
+  const body = JSON.stringify({
+    contents: [{ role: "user", parts: [{ text: params.prompt }] }],
+    generationConfig: {
+      temperature: params.temperature,
+      maxOutputTokens: params.maxOutputTokens,
+      responseMimeType: "application/json",
+      ...(params.thinking === false ? {} : { thinkingConfig: { thinkingBudget: 0 } }),
+    },
+  });
+  let last = { ok: false, status: 0, text: "", raw: "", tokensIn: 0, tokensOut: 0 };
+  for (let index = 0; index < keys.length; index += 1) {
+    const response = await fetchWithAiUsage(
+      `${ENDPOINT}/${encodeURIComponent(params.model)}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": keys[index],
+        },
+        body,
+        signal: params.signal,
+      },
+      {
+        feature: "content-automation",
+        operation: params.operation,
+        provider: "gemini",
+        model: params.model,
+      },
+    );
+    const raw = await response.text();
+    let text = "";
+    let tokensIn = 0;
+    let tokensOut = 0;
+    try {
+      const payload = JSON.parse(raw) as {
+        candidates?: { content?: { parts?: { text?: string }[] } }[];
+        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
+        usage_metadata?: { prompt_token_count?: number; candidates_token_count?: number; thoughts_token_count?: number };
+      };
+      const meta = payload.usageMetadata;
+      const snake = payload.usage_metadata;
+      text = (payload.candidates?.[0]?.content?.parts ?? []).map((part) => part.text || "").join("").trim();
+      tokensIn = Number(meta?.promptTokenCount ?? snake?.prompt_token_count) || 0;
+      tokensOut = (Number(meta?.candidatesTokenCount ?? snake?.candidates_token_count) || 0)
+        + (Number(meta?.thoughtsTokenCount ?? snake?.thoughts_token_count) || 0);
+    } catch {
+      text = "";
+    }
+    last = { ok: response.ok, status: response.status, text, raw, tokensIn, tokensOut };
+    if (last.ok || !geminiAuthOrBillingFailure(response.status) || index === keys.length - 1) return last;
+    console.warn(`[content-social] Gemini HTTP ${response.status}，改試下一把 API key`);
+  }
+  return last;
 }
 
 export interface SocialLlmInput {

@@ -27,7 +27,9 @@ async function storeUsage(
     status = "invalid_response";
   }
 
-  const usage = call.provider === "gemini" ? payload?.usageMetadata : payload?.usage;
+  const usage = call.provider === "gemini"
+    ? (payload?.usageMetadata ?? payload?.usage_metadata)
+    : payload?.usage;
   const { tokensIn, tokensOut } = call.provider === "gemini"
     ? extractGeminiUsage(payload)
     : extractGrokUsage(payload);
@@ -40,7 +42,9 @@ async function storeUsage(
       : undefined);
   const reportedCost = call.provider === "deepseek" ? usage?.opencode?.list_cost : undefined;
   const hasTokenUsage = tokensIn > 0 || tokensOut > 0 ||
-    (call.provider === "gemini" ? usage?.totalTokenCount === 0 : usage?.total_tokens === 0);
+    (call.provider === "gemini"
+      ? (usage?.totalTokenCount ?? usage?.total_token_count) === 0
+      : usage?.total_tokens === 0);
   const cost = typeof reportedCost === "number" && Number.isFinite(reportedCost) && reportedCost >= 0
     ? reportedCost
     : hasTokenUsage && rates ? (tokensIn * rates.input + tokensOut * rates.output) / 1_000_000 : null;

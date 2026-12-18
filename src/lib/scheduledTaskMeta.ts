@@ -75,6 +75,11 @@ const KNOWN_TASKS: Record<string, ScheduledTaskMeta> = {
     description: '每個工作天早上寄出前一日評為 1–3 分的項目。',
     category: 'people',
   },
+  'kol-new-apply-digest': {
+    label: 'KOL 新申請',
+    description: '每個工作天早上寄出新建立的 KOL 申請，並按來源分開列出。',
+    category: 'people',
+  },
   'annual-fees-reminder-weekly': {
     label: '年費提醒',
     description: '每週寄出年費即將到期提醒。',

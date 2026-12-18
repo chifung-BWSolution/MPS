@@ -264,7 +264,7 @@ assert.equal(
   ], ['a']),
   false,
 );
-assert.equal(formatIncomeMoney(1200), '$1,200.00 HKD');
+assert.equal(formatIncomeMoney(1200), '$1,200 HKD');
 assert.equal(formatIncomeDate('2026-09-04'), '2026/09/04');
 
 assert.equal(validateIncomeInput({

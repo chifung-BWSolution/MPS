@@ -1,4 +1,5 @@
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
+import { formatUpToFractionDigits } from '@/lib/formatMoney';
 import type { AdsDailySeriesPoint } from './types';
 
 const COLORS = ['#2563eb', '#94a3b8', '#0d9488'];
@@ -56,7 +57,7 @@ export function AdsDonutChart({ series }: { series: AdsDailySeriesPoint[] }) {
               </PieChart>
             </ResponsiveContainer>
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-              <div className="text-[18px] font-bold tabular-nums">{ctr.toFixed(2)}%</div>
+              <div className="text-[18px] font-bold tabular-nums">{formatUpToFractionDigits(ctr, 2, { useGrouping: false })}%</div>
               <div className="text-[10px] text-muted-foreground">CTR</div>
             </div>
           </>

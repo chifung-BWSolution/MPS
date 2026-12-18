@@ -131,8 +131,8 @@ assert.equal(labourOnly.q1, undefined);
 assert.deepEqual(actualProjectCardMoney(labourOnly.q3), labourOnly.q3);
 assert.deepEqual(projectActualsFor('missing', {}), { income: 0, expense: 0, gp: 0, labourCost: 0, projectReturn: 0 });
 
-assert.equal(formatQuotationListMoney(249.6), '$249.60');
-assert.equal(formatQuotationListMoney(1234.5), '$1,234.50');
+assert.equal(formatQuotationListMoney(249.6), '$249.6');
+assert.equal(formatQuotationListMoney(1234.5), '$1,234.5');
 assert.equal(quotationListGpClass(1200), 'text-emerald-600');
 assert.equal(quotationListGpClass(-50), 'text-rose-600');
 assert.equal(quotationListGpClass(0), '');

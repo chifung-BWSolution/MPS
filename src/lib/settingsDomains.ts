@@ -2,7 +2,6 @@ import type { LucideIcon } from 'lucide-react';
 import {
   Activity,
   BadgeCheck,
-  BookOpen,
   Building2,
   Clock3,
   CreditCard,
@@ -59,6 +58,8 @@ export interface SettingsDomainPage {
   primaryLabel: string;
   /** 只有管理層或以上能進入。 */
   adminOnly?: boolean;
+  /** 只放行 staffs.user_role 解析後的 Super Admin，與權限矩陣同一套等級。 */
+  superAdminOnly?: boolean;
 }
 
 export interface SettingsDomainGroup {
@@ -266,7 +267,7 @@ const ORG_ACCESS: SettingsDomain = {
   id: 'org-access',
   label: '組織與權限',
   description:
-    '員工資料、登入帳號、角色授權與公司品牌主檔。新增成員、查某個人為什麼看不到某頁，都從這六頁開始。',
+    '員工資料、登入帳號、頁面授權與公司品牌主檔。新增成員、查某個人為什麼看不到某頁，都從這五頁開始。',
   icon: Users,
   iconClass: 'bg-violet-50 text-violet-600',
   adminOnly: true,
@@ -304,22 +305,11 @@ const ORG_ACCESS: SettingsDomain = {
     },
     {
       id: 'roles',
-      label: '角色定義與頁面授權',
+      label: '頁面授權',
       shortLabel: '角色與權限',
-      description: '角色定義與逐頁授權；要改「誰能進哪一頁」，這兩頁是唯一入口。',
+      description: '逐頁指定哪些角色可以進入。要改「誰能進哪一頁」，從權限矩陣開始。',
       dotClass: 'bg-violet-500',
       pages: [
-        {
-          id: 'roles',
-          label: '角色權限',
-          typeLabel: '角色與權限',
-          badge: '身份標籤',
-          description:
-            '檢視各身份標籤目前的存取範圍；標籤本身在員工列表或用戶管理指派。',
-          statusSummary: '角色定義與模組授權',
-          primaryLabel: '檢視角色',
-          adminOnly: true,
-        },
         {
           id: 'permissions-matrix',
           label: '權限矩陣',
@@ -364,9 +354,9 @@ const ORG_ACCESS: SettingsDomain = {
     },
   ],
   kpis: [
-    { label: '權限模組', value: 6, unit: '項', foot: '本領域全部設定頁', icon: ShieldCheck },
+    { label: '權限模組', value: 5, unit: '項', foot: '本領域全部設定頁', icon: ShieldCheck },
     { label: '帳號與人員', value: 2, unit: '項', foot: '員工主檔 · 登入帳號', icon: Users },
-    { label: '角色與矩陣', value: 2, unit: '項', foot: '角色定義 · 逐頁授權', icon: KeyRound },
+    { label: '權限矩陣', value: 1, unit: '項', foot: '角色 × 頁面授權', icon: KeyRound },
     { label: '組織架構', value: 2, unit: '項', foot: '公司主檔 · 品牌主檔', icon: Building2 },
   ],
 };
@@ -375,7 +365,7 @@ const AUTOMATION: SettingsDomain = {
   id: 'automation',
   label: '自動化與通知',
   description:
-    '排程任務、通知規則、第三方憑證與發信服務。系統自己該做的事、以及它出問題時要通知誰，都在這裡設定。',
+    '排程任務、系統通知與第三方憑證。系統自己該做的事，以及已設定的系統電郵，都在這裡查看。',
   icon: Clock3,
   iconClass: 'bg-amber-50 text-amber-600',
   adminOnly: true,
@@ -413,32 +403,11 @@ const AUTOMATION: SettingsDomain = {
     },
     {
       id: 'notify-email',
-      label: '通知規則、發信與紀錄',
+      label: '系統通知',
       shortLabel: '通知與電郵',
-      description: '事件觸發規則、發信服務與已寄出的通知紀錄，三頁串成一條通知鏈。',
+      description: '已設定的系統電郵與正式 HTML 範本。',
       dotClass: 'bg-cyan-500',
       pages: [
-        {
-          id: 'notification-rules',
-          label: '通知規則中心',
-          typeLabel: '通知與電郵',
-          badge: '事件規則',
-          description:
-            '設定系統事件觸發通知的規則：什麼事件、通知誰、走哪個渠道，避免重要異動沒人知道。',
-          statusSummary: '事件 · 收件人 · 渠道',
-          primaryLabel: '設定規則',
-          adminOnly: true,
-        },
-        {
-          id: 'email-connection',
-          label: '電郵連接',
-          typeLabel: '通知與電郵',
-          badge: '發信服務',
-          description: '以 Resend 寄出所有系統電郵，設定寄件人與 API key，驗證失敗時通知不會送出。',
-          statusSummary: 'Resend API key 與寄件人',
-          primaryLabel: '設定發信',
-          adminOnly: true,
-        },
         {
           id: 'system-notifications',
           label: '系統通知',
@@ -453,10 +422,10 @@ const AUTOMATION: SettingsDomain = {
     },
   ],
   kpis: [
-    { label: '維運項目', value: 5, unit: '項', foot: '本領域全部設定頁', icon: Clock3 },
+    { label: '維運項目', value: 3, unit: '項', foot: '本領域全部設定頁', icon: Clock3 },
     { label: '自動化排程', value: 1, unit: '項', foot: 'Cron Job 執行監控', icon: Activity },
-    { label: '通知機制', value: 2, unit: '項', foot: '事件規則 · 通知範本', icon: Mail },
-    { label: '外部串接', value: 2, unit: '項', foot: 'API 憑證 · 發信服務', icon: Plug },
+    { label: '通知機制', value: 1, unit: '項', foot: '系統通知範本', icon: Mail },
+    { label: '外部串接', value: 1, unit: '項', foot: 'API 憑證', icon: Plug },
   ],
 };
 
@@ -540,7 +509,7 @@ const MONITORING: SettingsDomain = {
   id: 'monitoring',
   label: '系統監控與開發',
   description:
-    '登入稽核、團隊反饋、AI Token 成本與 PRD 文件庫。系統本身的帳、紀錄與規格都集中在這六頁。',
+    '登入稽核、團隊反饋與 AI Token 用量。系統本身的帳與紀錄集中在這三頁。',
   icon: Activity,
   iconClass: 'bg-rose-50 text-rose-600',
   adminOnly: true,
@@ -577,15 +546,15 @@ const MONITORING: SettingsDomain = {
     },
     {
       id: 'ai-cost',
-      label: 'AI 用量與開發成本',
-      shortLabel: 'AI 與成本',
-      description: 'AI 調用與開發成本的帳，按功能、供應商與模型拆開看。',
+      label: 'AI 用量',
+      shortLabel: 'AI 用量',
+      description: 'AI 調用的帳，按功能、供應商與模型拆開看。',
       dotClass: 'bg-violet-500',
       pages: [
         {
           id: 'ai-usage',
           label: 'AI 用量統計',
-          typeLabel: 'AI 與成本',
+          typeLabel: 'AI 用量',
           badge: 'Token 統計',
           description:
             '按功能、供應商及模型查看調用次數、Token 用量與估算成本，判斷哪個工具在燒錢。',
@@ -593,53 +562,14 @@ const MONITORING: SettingsDomain = {
           primaryLabel: '查看用量',
           adminOnly: true,
         },
-        {
-          id: 'development-cost',
-          label: '開發成本',
-          typeLabel: 'AI 與成本',
-          badge: '工時成本',
-          description: '按生效時薪計算已完成指令的記錄工時，作為研發投入的參考。',
-          statusSummary: '生效時薪與已完成指令',
-          primaryLabel: '查看成本',
-          adminOnly: true,
-        },
-      ],
-    },
-    {
-      id: 'prd-commands',
-      label: 'PRD 規格與每日指令',
-      shortLabel: 'PRD 與指令',
-      description: '需求規格與每日指令紀錄，交付與回溯的依據。',
-      dotClass: 'bg-blue-500',
-      pages: [
-        {
-          id: 'prd',
-          label: 'PRD 功能描述',
-          typeLabel: 'PRD 與指令',
-          badge: '需求文件',
-          description: '查閱 MPS 各頁面的規格與開發需求，實作前先確認這裡的定義。',
-          statusSummary: '各模組需求規格',
-          primaryLabel: '開啟 PRD',
-          adminOnly: true,
-        },
-        {
-          id: 'daily-command-logs',
-          label: '每日指令記錄',
-          typeLabel: 'PRD 與指令',
-          badge: '指令日誌',
-          description: '按香港日期查看開發指令、耗時及工具用量，回溯當天做了什麼。',
-          statusSummary: '日期 · 指令 · 耗時',
-          primaryLabel: '查看日誌',
-          adminOnly: true,
-        },
       ],
     },
   ],
   kpis: [
-    { label: '監控與研發', value: 6, unit: '項', foot: '本領域全部設定頁', icon: Activity },
-    { label: '安全與反饋', value: 2, unit: '項', foot: '登入稽核 · 意見反饋', icon: ShieldCheck },
-    { label: 'AI 與成本', value: 2, unit: '項', foot: 'Token 用量 · 開發工時', icon: Sparkles },
-    { label: 'PRD 與指令', value: 2, unit: '項', foot: '需求規格 · 每日日誌', icon: BookOpen },
+    { label: '監控與研發', value: 3, unit: '項', foot: '本領域全部設定頁', icon: Activity },
+    { label: '登入紀錄', value: 1, unit: '項', foot: 'IP 與登入時間', icon: ShieldCheck },
+    { label: '意見反饋', value: 1, unit: '項', foot: '星級 · 滿意率 · 待處理', icon: ScrollText },
+    { label: 'AI 用量', value: 1, unit: '項', foot: 'Token 與估算成本', icon: Sparkles },
   ],
 };
 
@@ -701,11 +631,15 @@ export function visibleSettingsDomains(canSeeAdmin: boolean): SettingsDomain[] {
 export function visibleDomainGroups(
   domain: SettingsDomain,
   canSeeAdmin: boolean,
+  canSeeSuperAdmin = false,
 ): SettingsDomainGroup[] {
   return domain.groups
     .map((group) => ({
       ...group,
-      pages: group.pages.filter((page) => canSeeAdmin || !page.adminOnly),
+      pages: group.pages.filter((page) => {
+        if (page.superAdminOnly && !canSeeSuperAdmin) return false;
+        return canSeeAdmin || !page.adminOnly;
+      }),
     }))
     .filter((group) => group.pages.length > 0);
 }

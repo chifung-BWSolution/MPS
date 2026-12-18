@@ -190,7 +190,6 @@ export function FloatingFeedbackDock() {
       originY: rect.top,
       moved: false,
     };
-    event.currentTarget.setPointerCapture(event.pointerId);
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -199,7 +198,13 @@ export function FloatingFeedbackDock() {
     const dx = event.clientX - state.startX;
     const dy = event.clientY - state.startY;
     if (!state.moved && Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
-    state.moved = true;
+    if (!state.moved) {
+      state.moved = true;
+      // Capturing on pointerdown retargets the click off the button, so the dialog never opens.
+      if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }
+    }
     if (!dragging) setDragging(true);
     const height = dockRef.current?.offsetHeight ?? 36;
     setPos(clampDockPos(state.originX + dx, state.originY + dy, height));
@@ -242,6 +247,13 @@ export function FloatingFeedbackDock() {
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
+        onClick={() => {
+          if (swallowClick.current) {
+            swallowClick.current = false;
+            return;
+          }
+          setOpen(true);
+        }}
       >
         <div className="group flex h-9 items-stretch overflow-hidden rounded-full border border-slate-200/90 bg-white/95 text-[#0d1a2d] shadow-md backdrop-blur transition-colors hover:border-teal-300 focus-within:border-teal-300">
           <button
@@ -253,13 +265,6 @@ export function FloatingFeedbackDock() {
             aria-label={unread > 0 ? hint : '意見反饋'}
             aria-haspopup="dialog"
             aria-expanded={open}
-            onClick={() => {
-              if (swallowClick.current) {
-                swallowClick.current = false;
-                return;
-              }
-              setOpen(true);
-            }}
           >
             <span className="flex h-9 w-9 shrink-0 items-center justify-center">
               <MessageSquare size={15} aria-hidden="true" />

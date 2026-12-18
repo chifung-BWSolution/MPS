@@ -11,6 +11,7 @@ import { STAFF_FILTER_ALL } from '@/components/day-report/staffDirectoryFilter';
 import { useCategoryLookup } from '@/hooks/useCategoryLookup';
 import { resolveCategoryLabel } from '@/lib/workCategoryLabel';
 import { parseDayReportOutput } from '@/lib/dayReportOutput';
+import { formatUpToFractionDigits } from '@/lib/formatMoney';
 
 const FINAL_STATUS = '最終稿';
 const DRAFT_STATUS = '未完成初稿';
@@ -428,7 +429,7 @@ export function OutputEfficiencyPage() {
                     <td className="px-3 py-3 text-right tabular-nums">{row.taskCount}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{formatHours(row.hours)}小時</td>
                     <td className="px-3 py-3 text-right tabular-nums">{row.quantity}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{row.hoursPerOutput.toFixed(2)}小時/成果</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{formatUpToFractionDigits(row.hoursPerOutput, 2, { useGrouping: false })}小時/成果</td>
                     <td className="px-3 py-3 text-right tabular-nums">{row.revisionCount}</td>
                     <td className="px-3 py-3">
                       {row.aiTools.length > 0 ? (

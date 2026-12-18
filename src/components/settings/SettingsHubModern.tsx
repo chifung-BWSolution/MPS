@@ -3,9 +3,10 @@ import { ArrowRight, Layers, Search, ShieldCheck, Sparkles } from 'lucide-react'
 import { AppLink } from '@/components/AppLink';
 import { useAuth } from '@/context/AuthContext';
 import { PageHero } from '@/components/layout/modern/PageHero';
-import { canAccessSettings } from '@/lib/permissions';
+import { canAccessSettings, isSuperAdmin } from '@/lib/permissions';
 import {
   SETTINGS_DOMAINS,
+  SETTINGS_PAGE_TOTAL,
   SETTINGS_TOTAL_WITH_HOME,
   visibleDomainGroups,
   visibleSettingsDomains,
@@ -51,13 +52,15 @@ const ADMIN_ONLY_PAGE_COUNT = SETTINGS_DOMAINS.reduce(
 function DomainCard({
   domain,
   canSeeAdmin,
+  canSeeSuperAdmin,
 }: {
   domain: SettingsDomain;
   canSeeAdmin: boolean;
+  canSeeSuperAdmin: boolean;
 }) {
   const Icon = domain.icon;
   const accent = DOMAIN_ACCENT[domain.id] ?? FALLBACK_ACCENT;
-  const groups = visibleDomainGroups(domain, canSeeAdmin);
+  const groups = visibleDomainGroups(domain, canSeeAdmin, canSeeSuperAdmin);
   const pageCount = groups.reduce((total, group) => total + group.pages.length, 0);
   const sample = groups.flatMap((group) => group.pages).slice(0, 4);
 
@@ -109,6 +112,7 @@ function DomainCard({
 export function SettingsHubModern() {
   const { systemUser } = useAuth();
   const canSeeAdmin = canAccessSettings(systemUser?.role);
+  const canSeeSuperAdmin = isSuperAdmin(systemUser?.role);
   const [query, setQuery] = useState('');
 
   const domains = useMemo(() => visibleSettingsDomains(canSeeAdmin), [canSeeAdmin]);
@@ -120,12 +124,12 @@ export function SettingsHubModern() {
       return domains.map((domain) => ({
         domain,
         pages: [] as string[],
-        groups: visibleDomainGroups(domain, canSeeAdmin).length,
+        groups: visibleDomainGroups(domain, canSeeAdmin, canSeeSuperAdmin).length,
       }));
     }
     return domains
       .map((domain) => {
-        const groups = visibleDomainGroups(domain, canSeeAdmin);
+        const groups = visibleDomainGroups(domain, canSeeAdmin, canSeeSuperAdmin);
         const pages = groups
           .flatMap((group) => group.pages)
           .filter((page) =>
@@ -137,14 +141,14 @@ export function SettingsHubModern() {
         return { domain, pages: pages.map((page) => page.label), groups: groups.length };
       })
       .filter((entry) => entry.pages.length > 0);
-  }, [canSeeAdmin, domains, normalizedQuery]);
+  }, [canSeeAdmin, canSeeSuperAdmin, domains, normalizedQuery]);
 
   return (
     <div className="space-y-4">
       <PageHero
         kicker="系統設定 · 設置總覽"
         title="系統設定"
-        description="33 個設定頁收斂成五個管理領域。搜尋框可跨全部設定即時過濾名稱、標籤與用途；任何一頁都能用「領域 → 卡片」或直接搜尋兩條路抵達。"
+        description={`${SETTINGS_PAGE_TOTAL} 個設定頁收斂成五個管理領域。搜尋框可跨全部設定即時過濾名稱、標籤與用途；任何一頁都能用「領域 → 卡片」或直接搜尋兩條路抵達。`}
         search={{
           value: query,
           onChange: setQuery,
@@ -202,7 +206,7 @@ export function SettingsHubModern() {
             <div className="m-grid m-grid-3">
               {matched.map(({ domain, pages }) => (
                 <div key={domain.id} className="flex flex-col gap-2">
-                  <DomainCard domain={domain} canSeeAdmin={canSeeAdmin} />
+                  <DomainCard domain={domain} canSeeAdmin={canSeeAdmin} canSeeSuperAdmin={canSeeSuperAdmin} />
                   {normalizedQuery ? (
                     <p className="px-1 text-[11px] text-muted-foreground">
                       命中 {pages.length} 頁：{pages.join(' · ')}
@@ -222,7 +226,7 @@ export function SettingsHubModern() {
                   </span>
                   <b className="text-[13px] text-[#0d1a2d]">記不住放在哪一區？</b>
                   <span className="text-[11.5px] leading-[1.55] text-muted-foreground">
-                    直接搜尋 33 項設定，命中後顯示所屬領域與權限，不用逐區翻。
+                    直接搜尋 {SETTINGS_PAGE_TOTAL} 項設定，命中後顯示所屬領域與權限，不用逐區翻。
                   </span>
                 </AppLink>
               ) : null}

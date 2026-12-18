@@ -6,6 +6,7 @@ import { useAuth, AuthProvider } from "./context/AuthContext";
 import { LoginPage } from "./components/auth/LoginPage";
 import { Loader2 } from "lucide-react";
 import { VersionUpdateBar } from "./components/layout/VersionUpdateBar";
+import { AppDialogHost } from "./components/ui/AppDialogHost";
 import { lazyNamed } from "./lib/lazyNamed";
 import { isInquiryPublicHost } from "./lib/siteUrl";
 
@@ -69,12 +70,12 @@ function PublicFormHostNotice() {
 }
 
 function App() {
-  if (typeof window !== 'undefined' && isInquiryPublicHost(window.location.hostname) && !isPublicInquiryPath()) {
-    return <PublicFormHostNotice />;
-  }
+  const publicHostOnly = typeof window !== 'undefined' && isInquiryPublicHost(window.location.hostname) && !isPublicInquiryPath();
 
   return (
-    <AuthProvider>
+    <>
+      {publicHostOnly ? <PublicFormHostNotice /> : (
+      <AuthProvider>
       <VersionUpdateBar />
       <Suspense fallback={<p>Loading...</p>}>
         <>
@@ -144,7 +145,10 @@ function App() {
           <Toaster />
         </>
       </Suspense>
-    </AuthProvider>
+      </AuthProvider>
+      )}
+      <AppDialogHost />
+    </>
   );
 }
 

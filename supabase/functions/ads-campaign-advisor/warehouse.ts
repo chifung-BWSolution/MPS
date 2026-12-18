@@ -60,7 +60,6 @@ function moneyFromMicros(micros: number) {
     micros,
     amount,
     display: `$${amount.toLocaleString(undefined, {
-      minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`,
   };
@@ -75,7 +74,7 @@ function deriveTotals(impressions: number, clicks: number, costMicros: number, c
     clicks,
     conversions,
     ctr,
-    ctrDisplay: `${(ctr * 100).toFixed(2)}%`,
+    ctrDisplay: `${(ctr * 100).toLocaleString("en-US", { maximumFractionDigits: 2, useGrouping: false })}%`,
     cost: moneyFromMicros(costMicros),
     averageCpc: moneyFromMicros(averageCpcMicros),
     cpa: cpaMicros == null ? null : moneyFromMicros(cpaMicros),

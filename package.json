@@ -35,6 +35,7 @@
     "alt-interface:test": "node scripts/run-alt-interface-test.ts",
     "supplier-jump:test": "node scripts/run-supplier-quick-jump-test.ts",
     "settings-hub:test": "node scripts/run-settings-hub-test.mjs",
+    "dev-rules:test": "node scripts/run-dev-rules-test.ts",
     "grokbot:bridge": "node scripts/grokbot-bridge/index.mjs"
   },
   "dependencies": {
@@ -80,7 +81,7 @@
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "date-fns": "^3.6.0",
-    "docx": "^9.16.2",
+    "docx": "^9.17.0",
     "embla-carousel-react": "^8.6.0",
     "framer-motion": "^11.18.0",
     "html2canvas": "^1.4.1",

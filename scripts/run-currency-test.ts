@@ -46,8 +46,8 @@ assert.deepEqual(amountsToHkd({ billedAmount: 10, paymentAmount: 4, badDebt: 1 }
 assert.equal(parseSystemCurrency('USD'), 'USD');
 assert.equal(parseSystemCurrency('yen'), 'HKD');
 assert.equal(isSystemCurrency('RMB'), true);
-assert.equal(formatMoney(1200), '$1,200.00 HKD');
-assert.equal(formatMoney(249.6), '$249.60 HKD');
+assert.equal(formatMoney(1200), '$1,200 HKD');
+assert.equal(formatMoney(249.6), '$249.6 HKD');
 assert.match(formatFxHint('RMB'), /1\.15/);
 
 const backlink = read('src/lib/backlinkCurrency.ts');

@@ -36,7 +36,7 @@ function clampLimit(value: unknown, fallback: number, max: number): number {
 }
 
 function pctDisplay(value: number): string {
-  return `${(value * 100).toFixed(2)}%`;
+  return `${(value * 100).toLocaleString("en-US", { maximumFractionDigits: 2, useGrouping: false })}%`;
 }
 
 function uniqueHints(hints: WebsiteHint[]): WebsiteHint[] {

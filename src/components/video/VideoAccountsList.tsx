@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Plus, Loader2, ArrowDown, ArrowUp, ArrowUpDown, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { appAlert } from '@/lib/appDialog';
 import { formatChannelCodes, formatLinkedLoginMethods } from '@/types/vchannel';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -120,7 +121,7 @@ export function VideoAccountsList() {
       : await addAccount(payload);
     setSaving(false);
     if (err) {
-      alert(typeof err === 'object' && 'message' in err ? err.message : String(err));
+      await appAlert(typeof err === 'object' && err && 'message' in err ? String(err.message) : String(err));
       return;
     }
     setShowAccountModal(false);
@@ -129,7 +130,7 @@ export function VideoAccountsList() {
   const toggleAccountActive = async (account: typeof accounts[0]) => {
     const err = await updateAccount(account.id, { isActive: !account.isActive });
     if (err) {
-      alert(typeof err === 'object' && 'message' in err ? err.message : String(err));
+      await appAlert(typeof err === 'object' && err && 'message' in err ? String(err.message) : String(err));
     }
   };
 

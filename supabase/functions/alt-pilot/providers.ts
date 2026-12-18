@@ -1,5 +1,5 @@
 import { fetchWithAiUsage } from "../_shared/ai-usage.ts";
-import { resolveGeminiModel } from "../../../src/lib/llmProviderOrder.ts";
+import { LATEST_GROK_MODEL, resolveGeminiModel, resolveGrokModel } from "../../../src/lib/llmProviderOrder.ts";
 import { fetchImageBytes } from "./guard.ts";
 /**
  * ALT Pilot · LLM provider（Grok → Gemini）
@@ -49,7 +49,7 @@ export interface ProviderResult {
 }
 
 const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
-const DEFAULT_GROK_MODEL = 'grok-4.5';
+const DEFAULT_GROK_MODEL = LATEST_GROK_MODEL;
 const DEFAULT_DEEPSEEK_MODEL = 'deepseek-v4.1-flash';
 const DEFAULT_OPENCODE_GO_BASE_URL = 'https://opencode.ai/inference/go/v1';
 const MAX_OUTPUT_TOKENS = 700;
@@ -94,15 +94,9 @@ function geminiModel(request: VisionRequest): string {
   );
 }
 
-function resolveAltGrokModel(model: string): string {
-  const value = model.trim();
-  if (!value || value.toLowerCase() === 'grok-4.7') return DEFAULT_GROK_MODEL;
-  return value;
-}
-
 function grokModel(request: VisionRequest): string {
   const envModel = (Deno.env.get('GROK_MODEL') || '').trim();
-  return resolveAltGrokModel(
+  return resolveGrokModel(
     envModel || pickProviderModel('grok', request.model, request.fallbackModel, DEFAULT_GROK_MODEL),
   );
 }
@@ -476,7 +470,7 @@ async function callGrokBatch(request: BatchVisionRequest): Promise<ProviderResul
   const apiKey = (Deno.env.get('XAI_API_KEY') || Deno.env.get('GROK_API_KEY') || '').trim();
   if (!apiKey) throw new AltProviderError('provider_not_configured', 'XAI_API_KEY 未設定', 503);
 
-  const model = resolveAltGrokModel(
+  const model = resolveGrokModel(
     (Deno.env.get('GROK_MODEL') || '').trim() ||
       pickProviderModel('grok', request.model, request.fallbackModel, DEFAULT_GROK_MODEL),
   );
@@ -716,7 +710,7 @@ async function searchViaXaiResponsesOnce(
 
 export async function searchViaXaiResponsesWebSearch(
   query: string | readonly string[],
-  model = 'grok-4.5',
+  model = LATEST_GROK_MODEL,
 ): Promise<{ terms: string[]; status: number; note: string }> {
   const apiKey = (Deno.env.get('XAI_API_KEY') || Deno.env.get('GROK_API_KEY') || '').trim();
   const seeds = (Array.isArray(query) ? query : [query])
@@ -724,7 +718,7 @@ export async function searchViaXaiResponsesWebSearch(
     .filter(Boolean)
     .slice(0, 3);
   if (!apiKey || seeds.length === 0) return { terms: [], status: 0, note: 'unset' };
-  const models = [...new Set([model, 'grok-4.5', 'grok-4.3'].filter(Boolean))];
+  const models = [...new Set([resolveGrokModel(model), 'grok-4.5', 'grok-4.3'].filter(Boolean))];
   let last: { terms: string[]; status: number; note: string } = { terms: [], status: 0, note: 'unset' };
   const prompt = webSearchPrompt(seeds);
   for (const candidate of models) {

@@ -24,12 +24,12 @@ export const MODEL_PRICING_PER_1M: Readonly<Record<string, { input: number; outp
   "gemini-2.5-flash": { input: 0.3, output: 2.5 },
   "gemini-2.5-flash-lite": { input: 0.1, output: 0.4 },
   "gemini-2.0-flash": { input: 0.1, output: 0.4 },
-  "gemini-4-hydrogen": { input: 0.3, output: 2.5 },
+  "gemini-4-hydrogen": { input: 1.5, output: 7.5 },
   "grok-3-mini": { input: 0.3, output: 0.5 },
   "grok-4.20-0309-non-reasoning": { input: 0.2, output: 0.5 },
   "grok-4.3": { input: 3, output: 15 },
   "grok-4.5": { input: 3, output: 15 },
-  "grok-4.7": { input: 3, output: 15 },
+  "grok-4.7": { input: 2, output: 6 },
   "grok-4.20-0309-reasoning": { input: 3, output: 15 },
   "grok-4.20-multi-agent-0309": { input: 3, output: 15 },
 };
@@ -42,9 +42,14 @@ function toNonNegInt(value: unknown): number {
 
 /** Extract prompt and output (candidates + thoughts) token counts from a Gemini response payload. */
 export function extractGeminiUsage(payload: unknown): { tokensIn: number; tokensOut: number } {
-  const meta = (payload as { usageMetadata?: Record<string, unknown> } | null)?.usageMetadata;
-  const tokensIn = toNonNegInt(meta?.promptTokenCount);
-  const tokensOut = toNonNegInt(meta?.candidatesTokenCount) + toNonNegInt(meta?.thoughtsTokenCount);
+  const body = payload as {
+    usageMetadata?: Record<string, unknown>;
+    usage_metadata?: Record<string, unknown>;
+  } | null;
+  const meta = body?.usageMetadata ?? body?.usage_metadata;
+  const tokensIn = toNonNegInt(meta?.promptTokenCount ?? meta?.prompt_token_count);
+  const tokensOut = toNonNegInt(meta?.candidatesTokenCount ?? meta?.candidates_token_count)
+    + toNonNegInt(meta?.thoughtsTokenCount ?? meta?.thoughts_token_count);
   return { tokensIn, tokensOut };
 }
 

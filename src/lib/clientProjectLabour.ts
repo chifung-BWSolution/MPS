@@ -171,3 +171,76 @@ export function groupStaffLabour<T extends LabourTaskInput>(tasks: T[]): StaffLa
 export function sumStaffLabourCost(groups: Array<Pick<StaffLabourGroup, 'labourCost'>>): number {
   return roundMoney(groups.reduce((sum, group) => sum + group.labourCost, 0));
 }
+
+export type DeveloperHourEntry = {
+  staffId: string | null;
+  relatedId: string | null;
+  hours: number | string | null;
+};
+
+/** projects hub that points at one quotation_client_project. */
+export type QuotationClientProjectLink = {
+  projectId: string;
+  clientProjectId: string;
+};
+
+export type TopDeveloper = {
+  staffId: string;
+  hours: number;
+};
+
+/**
+ * Staff with the most day-report hours on each client project.
+ * An entry counts when its related id is the projects hub, and that hub
+ * points at the client project. Entries stored on the client project id count too.
+ * Equal hours keep the staff id that sorts first.
+ */
+export function topDeveloperByClientProject(
+  entries: DeveloperHourEntry[],
+  links: QuotationClientProjectLink[],
+  clientProjectIds: string[] = [],
+): Map<string, TopDeveloper> {
+  const owners = new Map<string, string>();
+  for (const clientProjectId of clientProjectIds) {
+    const id = clientProjectId.trim();
+    if (id) owners.set(id, id);
+  }
+  for (const link of links) {
+    const projectId = link.projectId.trim();
+    const clientProjectId = link.clientProjectId.trim();
+    if (!projectId || !clientProjectId) continue;
+    owners.set(projectId, clientProjectId);
+    owners.set(clientProjectId, clientProjectId);
+  }
+
+  const byProject = new Map<string, Map<string, number>>();
+  for (const entry of entries) {
+    const relatedId = entry.relatedId?.trim() || '';
+    const staffId = entry.staffId?.trim() || '';
+    const clientProjectId = owners.get(relatedId);
+    if (!relatedId || !staffId || !clientProjectId) continue;
+    const hours = toHours(entry.hours);
+    if (hours <= 0) continue;
+    const staffHours = byProject.get(clientProjectId) ?? new Map<string, number>();
+    staffHours.set(staffId, (staffHours.get(staffId) ?? 0) + hours);
+    byProject.set(clientProjectId, staffHours);
+  }
+
+  const winners = new Map<string, TopDeveloper>();
+  for (const [clientProjectId, staffHours] of byProject) {
+    let best: TopDeveloper | null = null;
+    for (const [staffId, rawHours] of staffHours) {
+      const hours = roundHours(rawHours);
+      if (hours <= 0) continue;
+      if (
+        !best
+        || hours > best.hours
+        || (hours === best.hours && staffId.localeCompare(best.staffId) < 0)
+      ) {
+        best = { staffId, hours };
+      }
+    }
+    if (best) winners.set(clientProjectId, best);
+  }
+  return winners;
+}

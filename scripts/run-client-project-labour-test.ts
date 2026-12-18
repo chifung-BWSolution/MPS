@@ -12,6 +12,7 @@ import {
   labourCost,
   relatedIdsForClientProject,
   sumStaffLabourCost,
+  topDeveloperByClientProject,
 } from '../src/lib/clientProjectLabour.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -78,6 +79,30 @@ assert.equal(staffB.labourCost, 1750);
 assert.equal(staffB.ratio, 58.3);
 assert.equal((staffA.ratio ?? 0) + (staffB.ratio ?? 0), 100);
 assert.equal(sumStaffLabourCost(groups), labourCost(staffA.totalHours + staffB.totalHours));
+
+const developers = topDeveloperByClientProject(
+  [
+    { staffId: 'dev-a', relatedId: 'hub-q1', hours: 2 },
+    { staffId: 'dev-b', relatedId: 'q1', hours: 3 },
+    { staffId: 'dev-b', relatedId: 'hub-q1', hours: 1.2 },
+    { staffId: 'dev-a', relatedId: 'hub-w1', hours: 20 },
+    { staffId: 'dev-c', relatedId: 'other', hours: 9 },
+    { staffId: 'dev-a', relatedId: 'q3', hours: 1 },
+    { staffId: 'dev-d', relatedId: 'q3', hours: 1 },
+    { staffId: '', relatedId: 'q3', hours: 8 },
+    { staffId: 'dev-a', relatedId: 'q3', hours: 0 },
+  ],
+  [
+    { projectId: 'hub-q1', clientProjectId: 'q1' },
+    { projectId: 'hub-q3', clientProjectId: 'q3' },
+  ],
+  ['q1', 'q3'],
+);
+assert.equal(developers.get('q1')?.staffId, 'dev-b');
+assert.equal(developers.get('q1')?.hours, 4.2);
+assert.equal(developers.get('q3')?.staffId, 'dev-a');
+assert.equal(developers.get('q3')?.hours, 1);
+assert.equal(developers.has('other'), false);
 
 const hoursTab = read('src/components/quotation/PitchingWorkHoursTab.tsx');
 assert.match(hoursTab, /showLabour = Boolean\(projectId\) && !websiteId/);

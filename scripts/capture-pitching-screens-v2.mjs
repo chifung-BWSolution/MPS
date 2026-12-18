@@ -129,7 +129,7 @@ async function main() {
     `(() => {
       localStorage.setItem('sb-kwcevjcmdjadhrygjyfp-auth-token', ${JSON.stringify(session)});
       localStorage.setItem('mps_dev_bypass_session', JSON.stringify({ kind: 'google', systemUser: ${USER_JSON}, userInfo: null }));
-      localStorage.setItem('mps.layout-theme', 'modern');
+      localStorage.setItem('mps.layout-theme-v2', 'modern');
       localStorage.setItem('mps.quote-event.gate', '1');
       localStorage.setItem('mps.quote-web.gate', '1');
       return true;

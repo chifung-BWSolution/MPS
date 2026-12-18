@@ -16,10 +16,10 @@ import {
   type ReportProjectKindFilter,
 } from '@/lib/reportProjectKind';
 import { LABOUR_RATE_LABEL, labourCost, roundHours, toHours } from '@/lib/clientProjectLabour';
+import { formatMoneyAmount, formatUpToFractionDigits } from '@/lib/formatMoney';
 import {
   computeGp,
   estimatedMoneyFor,
-  formatQuotationListMoney,
   quotationListGpClass,
 } from '@/lib/quotationListMoney';
 import { INCOMES_TABLE } from '@/lib/quotationIncomes';
@@ -182,8 +182,7 @@ function shiftAnchor(periodType: PeriodType, anchor: Date, delta: number): Date 
 }
 
 function formatHours(n: number): string {
-  const rounded = roundHours(n);
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  return formatUpToFractionDigits(n, 2, { useGrouping: false });
 }
 
 function formatSignedDate(value: string | null | undefined): string {
@@ -667,9 +666,9 @@ export function ProjectHourBenefitPage() {
                     <td className="px-3 py-3 whitespace-nowrap">{row.statusLabel}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{row.people}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{formatHours(row.hours)}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{formatQuotationListMoney(row.labourCost)}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{formatMoneyAmount(row.labourCost)}</td>
                     <td className={cn('px-3 py-3 text-right tabular-nums', quotationListGpClass(row.projectReturn))}>
-                      {row.projectReturn == null ? '—' : formatQuotationListMoney(row.projectReturn)}
+                      {row.projectReturn == null ? '—' : formatMoneyAmount(row.projectReturn)}
                     </td>
                   </tr>
                 ))}

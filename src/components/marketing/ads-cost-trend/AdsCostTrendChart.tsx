@@ -18,7 +18,6 @@ function formatMoneyTick(value: number): string {
 
 function formatMoneyTooltip(value: number): string {
   return `$${Number(value).toLocaleString(undefined, {
-    minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
 }

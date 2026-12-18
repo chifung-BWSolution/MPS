@@ -46,7 +46,7 @@ export function NotificationPreferencesPage() {
         kicker="全域設定 · 通知"
         title="通知偏好"
         badge="只影響你本人"
-        description="選擇要用哪些渠道接收通知；系統管理員設定的通知規則仍會決定事件與收件人。"
+        description="選擇要用哪些渠道接收通知。系統電郵仍按各功能自己的收件人寄出。"
       />
 
       {error ? (

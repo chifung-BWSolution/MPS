@@ -153,18 +153,25 @@ function MoneyValue({
   );
 }
 
+export function QuotationDeveloperCell({ name }: { name?: string | null }) {
+  const label = name?.trim();
+  return <td className="px-4 py-3 text-[13px]">{label && label !== '—' ? label : '—'}</td>;
+}
+
 export function QuotationClientProjectTableHeaders({
   sortKey,
   sortDir,
   onSort,
   moneyColumns,
   remainingDaysLabel = '剩餘天數',
+  showDeveloper = false,
 }: {
   sortKey: QuotationListSortKey;
   sortDir: QuotationListSortDir;
   onSort: (key: QuotationListSortKey) => void;
   moneyColumns: QuotationListMoneyColumns;
   remainingDaysLabel?: string;
+  showDeveloper?: boolean;
 }) {
   const labels = QUOTATION_LIST_MONEY_LABELS[moneyColumns];
 
@@ -212,6 +219,15 @@ export function QuotationClientProjectTableHeaders({
         sortDir={sortDir}
         onSort={onSort}
       />
+      {showDeveloper && (
+        <QuotationListSortableTh
+          label="開發者"
+          sortKey="developer"
+          activeKey={sortKey}
+          sortDir={sortDir}
+          onSort={onSort}
+        />
+      )}
       <QuotationListSortableTh
         label={labels.income}
         sortKey="income"

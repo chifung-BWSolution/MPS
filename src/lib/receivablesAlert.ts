@@ -1,3 +1,4 @@
+import { formatMoneyAmount } from './formatMoney.ts';
 import { CANONICAL_SITE_URL } from './siteUrl.ts';
 
 /** Lines kept in one email so Gmail does not clip the message. */
@@ -84,10 +85,8 @@ export function escapeHtml(value: string): string {
 
 export function formatAlertMoney(amount: number, currency = 'HKD'): string {
   const safe = Number.isFinite(amount) ? amount : 0;
-  const fixed = (Math.round(safe * 100) / 100).toFixed(2);
-  const [whole, frac] = fixed.split('.');
-  const withCommas = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return `$${withCommas}.${frac} ${currency || 'HKD'}`;
+  const rounded = Math.round(safe * 100) / 100;
+  return `${formatMoneyAmount(rounded)} ${currency || 'HKD'}`;
 }
 
 export function formatAlertDate(value: string | undefined): string {

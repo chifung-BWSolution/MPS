@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Search, Settings2, X } from 'lucide-react';
+import { ArrowRight, Clock3, Plug, Search, Settings2, Shield, X } from 'lucide-react';
 import { AppLink } from '@/components/AppLink';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings } from '@/lib/permissions';
@@ -15,6 +15,27 @@ interface LegacyEntry {
   item: SettingsCatalogItem;
   category: LegacySettingsCategory;
 }
+
+const OPERATIONS_PAGES = [
+  {
+    id: 'scheduled-tasks',
+    label: '定時任務中心',
+    description: '查看 pg_cron 排程、上次執行與 24 小時結果，並可啟用或停用任務。',
+    icon: Clock3,
+  },
+  {
+    id: 'integrations',
+    label: '整合連接與憑證',
+    description: '查看 Google Ads、Meta、GA4、Search Console、Asana 與 Resend 的連接狀態。',
+    icon: Plug,
+  },
+  {
+    id: 'permissions-matrix',
+    label: '權限矩陣',
+    description: '按角色關閉個別頁面。未設定的頁面沿用原本的預設權限。',
+    icon: Shield,
+  },
+] as const;
 
 /**
  * 經典版面的設置總覽：保留改版前按一級模組分組的 5 類卡片與原本文案，
@@ -50,6 +71,12 @@ export function SettingsHubClassic() {
   })).filter((group) => group.entries.length > 0);
 
   const visibleCount = groups.reduce((total, group) => total + group.entries.length, 0);
+  const operationsPages = canSeeAdmin
+    ? OPERATIONS_PAGES.filter((page) => {
+        if (!normalizedQuery) return true;
+        return `${page.label} ${page.description}`.toLowerCase().includes(normalizedQuery);
+      })
+    : [];
 
   return (
     <div className="space-y-5">
@@ -92,6 +119,69 @@ export function SettingsHubClassic() {
       </div>
 
       <div className="space-y-7">
+        {operationsPages.length > 0 ? (
+          <section aria-labelledby="legacy-settings-section-operations">
+            <div className="mb-3 flex min-w-0 items-center gap-3">
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="h-1.5 w-1.5 rounded-full bg-teal-500" />
+                <h2
+                  id="legacy-settings-section-operations"
+                  className="whitespace-nowrap text-[18px] font-bold tracking-tight text-[#0d1a2d]"
+                >
+                  營運設定
+                </h2>
+                <span className="whitespace-nowrap text-[11px] text-muted-foreground">
+                  {operationsPages.length} 項
+                </span>
+              </div>
+              <p className="hidden min-w-0 flex-1 truncate text-[12px] text-muted-foreground md:block">
+                排程、連接狀態與頁面權限。
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {operationsPages.map((page) => {
+                const Icon = page.icon;
+                return (
+                  <AppLink
+                    key={page.id}
+                    module="settings"
+                    subModule={page.id}
+                    aria-label={`開啟 ${page.label}`}
+                    className="group flex min-h-[184px] flex-col rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-[18px] pb-0 pt-[18px] text-inherit no-underline shadow-card transition-[box-shadow,border-color] duration-200 hover:border-teal-200 hover:shadow-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/40 focus-visible:ring-offset-2"
+                  >
+                    <div className="flex min-w-0 items-start gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-teal-50 text-teal-700">
+                        <Icon size={19} strokeWidth={1.8} />
+                      </div>
+                      <div className="min-w-0 flex-1 pt-px">
+                        <h3 className="truncate text-[15.5px] font-semibold leading-tight tracking-tight text-[#0d1a2d]">
+                          {page.label}
+                        </h3>
+                        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">營運設定</p>
+                      </div>
+                    </div>
+                    <p className="mt-3.5 line-clamp-2 min-h-[41px] text-[12.5px] leading-[1.64] text-muted-foreground">
+                      {page.description}
+                    </p>
+                    <div className="mt-auto flex min-h-[43px] items-center justify-between gap-3 border-t border-[rgba(13,26,45,0.07)]">
+                      <span className="inline-flex items-center gap-1 text-[10.5px] text-muted-foreground">
+                        <Settings2 size={11} />
+                        系統設定
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-700">
+                        開啟設定
+                        <ArrowRight
+                          size={11}
+                          className="transition-transform duration-150 group-hover:translate-x-0.5"
+                        />
+                      </span>
+                    </div>
+                  </AppLink>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
         {groups.length > 0 ? (
           groups.map(({ category, entries: categoryEntries }) => (
             <section key={category.id} aria-labelledby={`legacy-settings-section-${category.id}`}>
@@ -159,7 +249,7 @@ export function SettingsHubClassic() {
               </div>
             </section>
           ))
-        ) : (
+        ) : operationsPages.length === 0 ? (
           <div
             role="status"
             className="flex flex-col items-center justify-center rounded-lg border border-dashed border-[rgba(13,26,45,0.16)] bg-white/60 px-6 py-14 text-center"
@@ -179,7 +269,7 @@ export function SettingsHubClassic() {
               </button>
             )}
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import { PageHero } from '@/components/layout/modern/PageHero';
 import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
+import { canAccessSettings } from '@/lib/permissions';
 import { Calendar as DayPickerCalendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
@@ -578,10 +579,7 @@ function WorkCalendar() {
   const [availableDepartments, setAvailableDepartments] = useState<string[]>([]);
   const [staffNameById, setStaffNameById] = useState<Record<string, string>>({});
 
-  const isSuperAdmin = useMemo(() => {
-    const role = (systemUser?.role || '').toLowerCase().replace(/[\s-]/g, '_');
-    return role === 'super_admin' || role === 'management' || role === 'administrator' || role === 'admin';
-  }, [systemUser]);
+  const isSuperAdmin = useMemo(() => canAccessSettings(systemUser?.role), [systemUser?.role]);
 
   const year = currentMonth.getFullYear();
   const month = currentMonth.getMonth();

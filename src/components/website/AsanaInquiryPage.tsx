@@ -481,11 +481,11 @@ function UnmatchedLog({ ruleCode, functionName }: { ruleCode: 'bw' | 'fcc'; func
 export function AsanaInquiryPage() {
   const { layoutTheme } = useApp();
   const isModern = layoutTheme === 'modern';
-  const { userInfo, systemUser } = useAuth();
+  const { systemUser } = useAuth();
   const [dept, setDept] = useState<Dept>('bw');
   const [section, setSection] = useState<Section>('records');
 
-  if (!isSuperAdmin(userInfo?.role_tag, systemUser?.position)) {
+  if (!isSuperAdmin(systemUser?.role)) {
     return isModern ? (
       <PageHero kicker="網站系統" title="Asana 查詢" description="此頁面只限 Super Admin 查看。" />
     ) : (

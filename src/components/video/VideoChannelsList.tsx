@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useMemo, useState } from 'react';
 import { Plus, Search, Edit, KeyRound, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { appAlert } from '@/lib/appDialog';
 import { EmptyDash, MutedFieldBadge } from '@/components/ui/nullable-badge';
 import { formatLinkedLoginMethods, type Vchannel } from '@/types/vchannel';
 import { useVchannels } from '@/hooks/useVchannels';
@@ -165,7 +166,7 @@ export function VideoChannelsList() {
       : await addAccount(payload);
     setSavingAccount(false);
     if (err) {
-      alert(typeof err === 'object' && 'message' in err ? err.message : String(err));
+      await appAlert(typeof err === 'object' && err && 'message' in err ? String(err.message) : String(err));
       return;
     }
     setShowAccountModal(false);

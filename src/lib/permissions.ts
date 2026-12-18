@@ -1,41 +1,18 @@
 /**
- * Permission helpers.
+ * Page-access helpers.
  *
- * Current policy: everything is open to every authenticated user EXCEPT
- * the "系統設定" (System Settings) module, which is restricted to roles
- * mapped to 管理層 / management or above.
- *
- * Role enrichment from users.role_tag happens in
- * AuthContext (see mapRoleToInternal), so by the time we read
- * systemUser.role here it already reflects the staff directory tag.
+ * The access role is staffs.user_role, resolved to User / Senior User / Admin / Super Admin
+ * in AuthContext before it is stored on systemUser.role.
  */
 
-const SETTINGS_ROLES = new Set([
-  'management',
-  'super_admin',
-  'administrator',
-  'admin',
-  'company_admin',
-  'system_dev',
-]);
+import { resolveAccessRole } from '@/lib/pagePermissionRoles';
 
 export function canAccessSettings(role: string | null | undefined): boolean {
-  if (!role) return false;
-  const normalized = role.toLowerCase().replace(/[\s-]/g, '_');
-  return SETTINGS_ROLES.has(normalized);
+  const resolved = resolveAccessRole(role);
+  return resolved === 'admin' || resolved === 'super_admin';
 }
 
-/** Super Admin only. Use users.role_tag; position covers the approved bypass profile. */
-export function isSuperAdmin(
-  roleTag: string | null | undefined,
-  position?: string | null,
-): boolean {
-  const normalize = (value: string | null | undefined) =>
-    String(value || '').toLowerCase().replace(/[\s-]/g, '_');
-  const normalizedRole = normalize(roleTag);
-  const normalizedPosition = normalize(position);
-  return normalizedRole === 'super_admin' ||
-    normalizedRole === 'superadmin' ||
-    normalizedPosition === 'super_admin' ||
-    normalizedPosition === 'superadmin';
+/** Super Admin only. Pass the resolved access role (systemUser.role) or raw staffs.user_role. */
+export function isSuperAdmin(role: string | null | undefined): boolean {
+  return resolveAccessRole(role) === 'super_admin';
 }

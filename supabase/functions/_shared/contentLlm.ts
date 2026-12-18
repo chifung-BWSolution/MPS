@@ -1,4 +1,6 @@
 import { fetchWithAiUsage } from "./ai-usage.ts";
+import { geminiApiKeys, geminiAuthOrBillingFailure } from "./geminiKeys.ts";
+import { extractGeminiUsage } from "./readdy-llm-usage.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {
   callOpencodeCompletion,
@@ -139,15 +141,15 @@ export function parseJsonResponse(raw: string): unknown {
 export async function callGeminiJson<T = unknown>(
   options: GeminiJsonOptions,
 ): Promise<ContentLlmResult<T>> {
-  const apiKey = (Deno.env.get(ENV_API_KEY) || "").trim();
-  if (!apiKey) {
+  const keys = geminiApiKeys();
+  if (keys.length === 0) {
     throw new ContentLlmError(
       "llm_not_configured",
       `缺少 ${ENV_API_KEY}，無法生成內容`,
     );
   }
 
-  const model = options.model || defaultModel();
+  const model = resolveGeminiModel(options.model || defaultModel());
   const timeoutMs = Math.max(5_000, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -160,26 +162,36 @@ export async function callGeminiJson<T = unknown>(
     parts.push({ inline_data: { mime_type: file.mimeType, data: file.data } });
   }
 
-  let response: Response;
+  const requestBody = JSON.stringify({
+    contents: [{ role: "user", parts }],
+    generationConfig: {
+      temperature: options.temperature ?? 0.7,
+      maxOutputTokens: options.maxOutputTokens ?? 8_192,
+      responseMimeType: "application/json",
+      ...(options.expectArray ? { responseSchema: undefined } : {}),
+    },
+    safetySettings: [],
+  });
+
+  let response: Response | null = null;
   try {
-    response = await fetchWithAiUsage(`${ENDPOINT}/${encodeURIComponent(model)}:generateContent`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts }],
-        generationConfig: {
-          temperature: options.temperature ?? 0.7,
-          maxOutputTokens: options.maxOutputTokens ?? 8_192,
-          responseMimeType: "application/json",
-          ...(options.expectArray ? { responseSchema: undefined } : {}),
+    for (let index = 0; index < keys.length; index += 1) {
+      response = await fetchWithAiUsage(`${ENDPOINT}/${encodeURIComponent(model)}:generateContent`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": keys[index],
         },
-        safetySettings: [],
-      }),
-      signal: controller.signal,
-    }, { feature: "content-automation", operation: "generate_article", provider: "gemini", model });
+        body: requestBody,
+        signal: controller.signal,
+      }, { feature: "content-automation", operation: "generate_article", provider: "gemini", model });
+      if (geminiAuthOrBillingFailure(response.status) && index < keys.length - 1) {
+        console.warn(`[content-llm] Gemini HTTP ${response.status}，改試下一把 API key`);
+        await response.body?.cancel();
+        continue;
+      }
+      break;
+    }
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
       throw new ContentLlmError("timeout", `Gemini 呼叫逾時（${timeoutMs}ms）`, {
@@ -193,6 +205,10 @@ export async function callGeminiJson<T = unknown>(
     );
   } finally {
     clearTimeout(timer);
+  }
+
+  if (!response) {
+    throw new ContentLlmError("llm_not_configured", `缺少 ${ENV_API_KEY}，無法生成內容`);
   }
 
   const payload = (await response.json().catch(() => ({}))) as GeminiResponse;
@@ -231,8 +247,9 @@ export async function callGeminiJson<T = unknown>(
 
   const text = extractText(payload);
   const data = parseJsonResponse(text) as T;
-  const tokensIn = Number(payload.usageMetadata?.promptTokenCount) || 0;
-  const tokensOut = Number(payload.usageMetadata?.candidatesTokenCount) || 0;
+  const usage = extractGeminiUsage(payload);
+  const tokensIn = usage.tokensIn;
+  const tokensOut = usage.tokensOut;
 
   return {
     data,
@@ -269,7 +286,7 @@ async function callGrokJson(
   timeoutMs: number,
 ): Promise<ContentLlmResult<Record<string, unknown>>> {
   const apiKey = grokApiKey();
-  const model = (Deno.env.get("GROK_MODEL") || "").trim() || "grok-4.5";
+  const model = resolveGrokModel((Deno.env.get("GROK_MODEL") || "").trim());
   const startedAt = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -514,7 +531,7 @@ export async function callGrokText(options: TextGenerationOptions): Promise<Text
   if (!apiKey) {
     throw new ContentLlmError("llm_not_configured", "缺少 XAI_API_KEY 或 GROK_API_KEY", { retryable: false });
   }
-  const model = resolveGrokModel(options.model || (Deno.env.get("GROK_MODEL") || "").trim() || "grok-4.5");
+  const model = resolveGrokModel(options.model || (Deno.env.get("GROK_MODEL") || "").trim());
   const timeoutMs = Math.max(5_000, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const startedAt = Date.now();
   const controller = new AbortController();
@@ -599,12 +616,8 @@ export async function callGrokText(options: TextGenerationOptions): Promise<Text
 }
 
 export async function callGeminiText(options: TextGenerationOptions): Promise<TextGenerationResult> {
-  const primaryKey = (Deno.env.get(ENV_API_KEY) || "").trim();
-  const socialKey = (Deno.env.get("GEMINI_SOCIAL_API_KEY") || "").trim();
-  // GEMINI_API_KEY 失效或未設定時，改用系統內已實測可用的社媒 key；
-  // 正常情況仍然優先只用 GEMINI_API_KEY。
-  const apiKey = primaryKey || socialKey;
-  if (!apiKey) {
+  const keys = geminiApiKeys();
+  if (keys.length === 0) {
     throw new ContentLlmError("llm_not_configured", `缺少 ${ENV_API_KEY}`, { retryable: false });
   }
   const model = resolveGeminiModel(options.model || defaultModel());
@@ -638,16 +651,12 @@ export async function callGeminiText(options: TextGenerationOptions): Promise<Te
     model,
   });
   try {
-    let response = await send(apiKey);
-    // GEMINI_API_KEY 失效（401／403）時改用系統內已實測可用的社媒 key，只在這一步補救；
-    // 正常情況仍然只用 GEMINI_API_KEY，不會把一般流量轉去社媒 key。
-    if (response.status === 401 || response.status === 403) {
-      const fallbackKey = socialKey && socialKey !== apiKey ? socialKey : "";
-      if (fallbackKey) {
-        console.warn(`[content-llm] ${ENV_API_KEY} 回 ${response.status}，改用 GEMINI_SOCIAL_API_KEY 重試`);
-        await response.body?.cancel();
-        response = await send(fallbackKey);
-      }
+    let response = await send(keys[0]);
+    for (let index = 1; index < keys.length; index += 1) {
+      if (!geminiAuthOrBillingFailure(response.status)) break;
+      console.warn(`[content-llm] Gemini HTTP ${response.status}，改試下一把 API key`);
+      await response.body?.cancel();
+      response = await send(keys[index]);
     }
     const raw = await response.text().catch(() => "");
     // 402 是預付額度用盡：Google 明確要求不要重試，必須充值或換 key。
@@ -685,8 +694,9 @@ export async function callGeminiText(options: TextGenerationOptions): Promise<Te
     assertNotTruncated(finishReason, options.rejectTruncation);
     const text = extractText(payload);
     if (!text) throw new ContentLlmError("bad_json", "Gemini 回傳空白內容", { retryable: true });
-    const tokensIn = Number(payload.usageMetadata?.promptTokenCount) || 0;
-    const tokensOut = Number(payload.usageMetadata?.candidatesTokenCount) || 0;
+    const counted = extractGeminiUsage(payload);
+    const tokensIn = counted.tokensIn;
+    const tokensOut = counted.tokensOut;
     return {
       rawText: text,
       finishReason,

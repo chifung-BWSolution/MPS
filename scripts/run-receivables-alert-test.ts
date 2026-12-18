@@ -132,7 +132,7 @@ assert.equal(email.summary.outstanding, 12800);
 assert.equal(email.subject, '應收未收日報 2026/10/09 — 未收 3 筆（逾期 1）');
 assert.match(email.html, /lang="zh-Hant"/);
 assert.match(email.html, /應收未收日報/);
-assert.match(email.html, /\$10,000\.00 HKD/);
+assert.match(email.html, /\$10,000 HKD/);
 assert.match(email.html, /逾期 9 日/);
 assert.match(email.html, /新品發佈 &lt;草稿&gt;/);
 assert.match(email.html, /開啟應收未收頁面/);
