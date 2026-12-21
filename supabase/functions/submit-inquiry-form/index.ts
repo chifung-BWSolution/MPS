@@ -6,6 +6,7 @@ import {
   type InquiryEmailAnswer,
 } from "../../../src/lib/inquiryFormEmail.ts";
 import { formatInquiryAsanaTaskName } from "../_shared/inquiry-asana-task-name.ts";
+import { brevoContactFromAnswers, brevoListForBwInquiry } from "../_shared/inquiry-brevo-contact.ts";
 import { defaultFromEmail, sendResendEmail } from "../_shared/resend.ts";
 import { inquiryPublicUrl } from "../../../src/lib/siteUrl.ts";
 
@@ -374,6 +375,51 @@ async function retryInquiryAsana(
     await db.from("asana_mail_jobs").update({ status: "error", error: message }).eq("id", jobId).eq("status", "processing");
     return json(500, { error: message || "重試失敗" });
   }
+}
+
+function brevoApiKey(): string {
+  return Deno.env.get("BREVO_API_KEY")?.trim() || "";
+}
+
+async function addBwInquiryToBrevo(input: {
+  email: string;
+  firstName: string;
+  sms: string;
+  listId: number;
+}): Promise<void> {
+  const key = brevoApiKey();
+  if (!key) throw new Error("未設定 Brevo API key");
+  const attributes: Record<string, string> = {};
+  if (input.firstName) attributes.FIRSTNAME = input.firstName;
+  if (input.sms) {
+    attributes.SMS = input.sms;
+    attributes.WHATSAPP = input.sms;
+  }
+  const body: Record<string, unknown> = {
+    updateEnabled: true,
+    listIds: [input.listId],
+    attributes,
+  };
+  if (input.email) body.email = input.email;
+  const res = await fetch("https://api.brevo.com/v3/contacts", {
+    method: "POST",
+    headers: {
+      "api-key": key,
+      accept: "application/json",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  if (res.ok || res.status === 204) return;
+  const text = await res.text();
+  let message = text.slice(0, 300);
+  try {
+    const payload = JSON.parse(text) as { message?: string };
+    if (payload.message) message = payload.message;
+  } catch {
+    /* keep the raw snippet */
+  }
+  throw new Error(message || "加入 Brevo 失敗");
 }
 
 function asanaToken(): string {
@@ -884,7 +930,28 @@ Deno.serve(async (req: Request) => {
       if (jobError && !asanaError) asanaError = `task 已處理，未能寫入查詢紀錄：${jobError.message}`;
     }
 
-    if (notificationError || autoresponderError || asanaTaskGid || asanaError) {
+    let brevoListCode = "";
+    let brevoError = "";
+    if (department === "BW") {
+      const list = brevoListForBwInquiry(form.name, websiteName);
+      brevoListCode = list.code;
+      const contact = brevoContactFromAnswers(answers.map((answer) => ({
+        label: answer.label,
+        value: answer.value,
+        fieldType: fields.find((field) => field.id === answer.fieldId)?.field_type || "",
+      })));
+      if (!contact.email && !contact.sms) {
+        brevoError = "沒有電郵或電話，未加入 Brevo";
+      } else {
+        try {
+          await addBwInquiryToBrevo({ ...contact, listId: list.listId });
+        } catch (error) {
+          brevoError = error instanceof Error ? error.message : String(error);
+        }
+      }
+    }
+
+    if (notificationError || autoresponderError || asanaTaskGid || asanaError || brevoListCode || brevoError) {
       await db
         .from("inquiry_form_submissions")
         .update({
@@ -892,6 +959,8 @@ Deno.serve(async (req: Request) => {
           autoresponder_error: autoresponderError || null,
           asana_task_gid: asanaTaskGid || null,
           asana_error: asanaError || null,
+          brevo_list_code: brevoListCode || null,
+          brevo_error: brevoError || null,
         })
         .eq("id", submission.id);
     }
