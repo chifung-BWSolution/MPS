@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { PageFilterResultBar, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import {
   Ban,
   CheckCircle2,
@@ -224,7 +225,7 @@ export function PageInventoryPanel({
           </div>
 
           {/* Search + filters stay pinned while the page list scrolls in the rail */}
-          <div className="sticky top-0 z-20 -mx-4 space-y-2 border-b border-slate-200/80 bg-white/95 px-4 pb-3 pt-3.5 backdrop-blur-sm !mt-0">
+          <div className="page-filter-controls sticky top-0 z-20 -mx-4 space-y-2 border-b border-slate-200/80 bg-white/95 px-4 pb-3 pt-3.5 backdrop-blur-sm !mt-0">
             <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/70 focus-within:border-[#0BB59B] focus-within:bg-white transition-colors">
               <Search size={13} className="text-slate-400 shrink-0" />
               <input
@@ -232,31 +233,17 @@ export function PageInventoryPanel({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="搜尋路由 /wedding、標題或檔名…"
-                className="w-full bg-transparent text-[12px] text-[#101B2D] outline-none placeholder:text-slate-400"
+                className="w-full bg-transparent text-[12px] text-[#101B2D] outline-none placeholder:text-[#101B2D]"
               />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch('')}
-                  className="text-[10.5px] text-slate-400 hover:text-slate-700 shrink-0"
-                >
-                  清除
-                </button>
-              )}
             </div>
 
             <div className="space-y-1.5">
               {localeOptions.length > 1 && (
-                <div className="flex items-center gap-1 overflow-x-auto">
+                <PagePillGroup className="overflow-x-auto" aria-label="語系">
                   <button
                     type="button"
                     onClick={() => setLocaleFilter('all')}
-                    className={cn(
-                      'shrink-0 px-2 py-0.5 rounded-md text-[10.5px] font-medium border transition-colors whitespace-nowrap',
-                      localeFilter === 'all'
-                        ? 'bg-[#101B2D] text-white border-[#101B2D]'
-                        : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300',
-                    )}
+                    className={cn(pagePillClass(localeFilter === 'all'), 'shrink-0 whitespace-nowrap')}
                   >
                     全部語系 ({pages.length})
                   </button>
@@ -265,23 +252,18 @@ export function PageInventoryPanel({
                       key={loc}
                       type="button"
                       onClick={() => setLocaleFilter(loc)}
-                      className={cn(
-                        'inline-flex shrink-0 items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-medium border transition-colors whitespace-nowrap',
-                        localeFilter === loc
-                          ? 'bg-[#0BB59B] text-[#081018] border-[#0BB59B] font-semibold'
-                          : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300',
-                      )}
+                      className={cn(pagePillClass(localeFilter === loc, 'bg-[#0BB59B] text-[#081018]'), 'shrink-0 whitespace-nowrap')}
                     >
                       <Globe2 size={10} />
                       <span>{LOCALE_LABELS[loc] || loc}</span>
                       <span className="font-mono opacity-80">{cnt}</span>
                     </button>
                   ))}
-                </div>
+                </PagePillGroup>
               )}
 
               <div className="flex items-center gap-1">
-                <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+                <PagePillGroup className="min-w-0 overflow-x-auto" aria-label="頁面類型">
                   {[
                     { id: 'all', label: '全類型' },
                     { id: 'core', label: '核心頁面' },
@@ -292,17 +274,12 @@ export function PageInventoryPanel({
                       key={tab.id}
                       type="button"
                       onClick={() => setKindFilter(tab.id)}
-                      className={cn(
-                        'shrink-0 px-2 py-0.5 rounded text-[10.5px] font-medium transition-colors whitespace-nowrap',
-                        kindFilter === tab.id
-                          ? 'bg-teal-50 text-[#08967F] border border-teal-200 font-semibold'
-                          : 'text-slate-500 hover:text-[#101B2D] border border-transparent',
-                      )}
+                      className={cn(pagePillClass(kindFilter === tab.id), 'shrink-0 whitespace-nowrap')}
                     >
                       {tab.label}
                     </button>
                   ))}
-                </div>
+                </PagePillGroup>
 
                 <label className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[10.5px] text-slate-500 cursor-pointer select-none">
                   <input
@@ -315,6 +292,16 @@ export function PageInventoryPanel({
                 </label>
               </div>
             </div>
+            <PageFilterResultBar
+              filteredCount={filteredPages.length}
+              totalCount={pages.length}
+              onReset={() => {
+                setSearch('');
+                setLocaleFilter('all');
+                setKindFilter('all');
+                setHideDone(false);
+              }}
+            />
           </div>
 
           {/* Scrollable Page List */}

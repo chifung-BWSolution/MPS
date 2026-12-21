@@ -1,6 +1,5 @@
 import { Suspense, type ComponentType } from 'react';
-import { PageHero } from '@/components/layout/modern/PageHero';
-import { useApp } from '@/context/AppContext';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { lazyNamed } from '@/lib/lazyNamed';
 import { type SettingsCatalogItem } from '@/lib/settingsCatalog';
 
@@ -47,7 +46,6 @@ const FALLBACK = (
  * - 由 `SettingsModule`（`#settings/<id>`）渲染，路由與權限見 `settingsCatalog`。
  */
 export function ModuleSettingPage({ item }: { item: SettingsCatalogItem }) {
-  const { layoutTheme } = useApp();
   const Page = MODULE_SETTING_PAGE_BY_ID[item.id];
   const body = Page ? (
     <Suspense fallback={FALLBACK}>
@@ -64,14 +62,7 @@ export function ModuleSettingPage({ item }: { item: SettingsCatalogItem }) {
 
   return (
     <div className="space-y-6">
-      {layoutTheme === 'modern' ? (
-        <PageHero kicker="系統設定" title={item.label} description={item.description} />
-      ) : (
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">{item.label}</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">{item.description}</p>
-        </div>
-      )}
+      <PageHeader kicker="系統設定" title={item.label} description={item.description} />
       {body}
     </div>
   );

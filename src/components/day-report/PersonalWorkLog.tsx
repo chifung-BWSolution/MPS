@@ -5,7 +5,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageMetricCard, PageMetricGrid, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { supabase } from '@/lib/supabase';
 import { fetchStaffNameMap } from '@/components/day-report/staffNameLookup';
 import { fetchDepartmentMap } from '@/components/day-report/departmentLookup';
@@ -375,41 +376,34 @@ export function PersonalWorkLog() {
   return (
     <div>
       <div className={layoutTheme === 'modern' ? 'mb-5 space-y-3' : 'sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
-        {layoutTheme === 'modern' ? (
-          <PageHero
-            kicker="工作匯報"
-            title="個人工作記錄"
-            description="按人員列出每筆匯報的日期、項目、工作內容與工時，並顯示每人合計工時。可篩選在職狀態、BU、團隊、職位，以及系統、網站、客戶項目、影片頻道、Asana 項目、自訂或異常。"
-          />
-        ) : (
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-[24px] font-bold tracking-tight">個人工作記錄</h1>
-              <p className="text-[13px] text-muted-foreground mt-0.5">
-                按人員列出每筆匯報的日期、項目、工作內容與工時，並顯示每人合計工時。可篩選在職狀態、BU、團隊、職位，以及系統、網站、客戶項目、影片頻道、Asana 項目、自訂或異常。
-              </p>
-            </div>
-          </div>
-        )}
+        <PageHeader
+          kicker="工作匯報"
+          title="個人工作記錄"
+          description="按人員列出每筆匯報的日期、項目、工作內容與工時，並顯示每人合計工時。可篩選在職狀態、BU、團隊、職位，以及系統、網站、客戶項目、影片頻道、Asana 項目、自訂或異常。"
+        />
+
+        {!(loading || !staffFilter.ready) ? (
+          <PageMetricGrid>
+            <PageMetricCard label="投入人員" value={summary.people} />
+            <PageMetricCard label="總工時" value={`${summary.totalHours}h`} valueClassName="text-teal-700" />
+            <PageMetricCard label="參與項目" value={summary.projects} />
+            <PageMetricCard label="工作筆數" value={summary.entryCount} />
+          </PageMetricGrid>
+        ) : null}
 
         <div className={layoutTheme === 'modern' ? 'm-toolbar flex flex-wrap items-center justify-between gap-3' : 'flex flex-wrap items-center justify-between gap-3'}>
-          <div className="inline-flex flex-wrap rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-0.5">
+          <PagePillGroup aria-label="項目類型">
             {REPORT_PROJECT_KIND_OPTIONS.map(({ id, label }) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setTypeFilter(id)}
-                className={cn(
-                  'px-3 py-1 rounded text-[12px] font-medium transition-colors',
-                  typeFilter === id
-                    ? 'bg-teal-600 text-white'
-                    : 'text-muted-foreground hover:text-[#0d1a2d]',
-                )}
+                className={pagePillClass(typeFilter === id)}
               >
                 {label}
               </button>
             ))}
-          </div>
+          </PagePillGroup>
 
           <button
             type="button"
@@ -447,25 +441,6 @@ export function PersonalWorkLog() {
         </div>
       ) : (
       <>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
-        <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm px-4 py-3">
-          <p className="text-[11px] text-muted-foreground">投入人員</p>
-          <p className="text-[20px] font-bold tabular-nums mt-0.5">{summary.people}</p>
-        </div>
-        <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm px-4 py-3">
-          <p className="text-[11px] text-muted-foreground">總工時</p>
-          <p className="text-[20px] font-bold text-teal-700 tabular-nums mt-0.5">{summary.totalHours}h</p>
-        </div>
-        <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm px-4 py-3">
-          <p className="text-[11px] text-muted-foreground">參與項目</p>
-          <p className="text-[20px] font-bold tabular-nums mt-0.5">{summary.projects}</p>
-        </div>
-        <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm px-4 py-3">
-          <p className="text-[11px] text-muted-foreground">工作筆數</p>
-          <p className="text-[20px] font-bold tabular-nums mt-0.5">{summary.entryCount}</p>
-        </div>
-      </div>
-
       {personLogs.length === 0 ? (
         <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm py-16 text-center">
           <p className="text-[14px] text-muted-foreground">此期間暫無符合篩選的工時記錄</p>

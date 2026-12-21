@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import {
   Search, Plus, Star, Link2, Copy, Check, X, Calendar,
   Tag, Users, Camera, FileText, Loader2, ExternalLink, Pencil,
@@ -8,8 +8,8 @@ import { cn } from '@/lib/utils';
 import { CrudModalFooter, ModalFooterProvider, splitModalChrome } from '@/components/ui/modal-layout';
 import { supabase } from '@/lib/supabase';
 import { getSiteOrigin } from '@/lib/siteUrl';
-import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader as AppPageHeader } from '@/components/layout/PageHeader';
+import { PAGE_SELECT_CLASS, PageControlRow, PageFilterResultBar, PageMetricCard, PageMetricGrid, PagePillGroup, PageSearchField, pagePillClass } from '@/components/layout/PageControls';
 import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
 import { TalentApplicationFormV2 } from '@/components/settings/TalentApplicationFormV2';
 import { artistFormDraftName, artistFormDraftPercent, deleteArtistFormDraft, loadArtistApplication, updateArtistApplyV2, type ArtistApplyV2Form } from '@/lib/artist-apply-api';
@@ -22,6 +22,21 @@ import { KolCooperatedModule } from '@/components/talent/KolCooperatedModule';
 import { KolApplyModule } from '@/components/talent/KolApplyModule';
 import { RequiredMark } from '@/components/ui/required-mark';
 import { appAlert, appConfirm } from '@/lib/appDialog';
+import { lazyNamed } from '@/lib/lazyNamed';
+
+const SupplierModule = lazyNamed(
+  () => import('@/components/finance/supplier/SupplierModule'),
+  'SupplierModule',
+);
+
+function SupplierFallback() {
+  return (
+    <div className="flex items-center justify-center gap-2 py-20 text-[13px] text-muted-foreground">
+      <Loader2 className="h-4 w-4 animate-spin" />
+      正在載入供應商頁面…
+    </div>
+  );
+}
 
 // =====================================================================
 // Types
@@ -446,25 +461,13 @@ const legacyTalentFormId = (row: TalentFormRow): string | null => {
 // Shared UI helpers
 // =====================================================================
 function PageHeader({ title, subtitle, action }: { title: string; subtitle: string; action?: React.ReactNode }) {
-  const { layoutTheme } = useApp();
-  if (layoutTheme === 'modern') {
-    return (
-      <PageHero
-        kicker="藝人管理"
-        title={title}
-        description={subtitle}
-        actions={action}
-      />
-    );
-  }
   return (
-    <div className="flex items-start justify-between">
-      <div>
-        <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
-        <p className="text-[14px] text-muted-foreground mt-1">{subtitle}</p>
-      </div>
-      {action}
-    </div>
+    <AppPageHeader
+      kicker="供應商及藝人"
+      title={title}
+      description={subtitle}
+      actions={action}
+    />
   );
 }
 
@@ -499,19 +502,12 @@ function SkillOptionPills({
 }) {
   const checked = checkedIds instanceof Set ? checkedIds : new Set(checkedIds);
   return (
-    <div className="flex flex-wrap gap-1.5" role="group" aria-label="技能">
+    <PagePillGroup aria-label="技能">
       {TALENT_CATEGORIES.map(c => {
         const active = checked.has(c.id);
         const className = cn(
-          'inline-flex items-center rounded-full border px-3 py-1 text-[12px] transition-colors',
-          active
-            ? 'border-purple-400 bg-purple-100 text-purple-800'
-            : 'border-border bg-white text-muted-foreground',
-          readOnly
-            ? 'cursor-default'
-            : active
-              ? 'cursor-pointer hover:bg-purple-200'
-              : 'cursor-pointer hover:border-purple-300',
+          pagePillClass(active, 'bg-purple-100 text-purple-800'),
+          readOnly ? 'cursor-default' : 'cursor-pointer',
         );
         if (readOnly) {
           return (
@@ -532,7 +528,7 @@ function SkillOptionPills({
           </button>
         );
       })}
-    </div>
+    </PagePillGroup>
   );
 }
 
@@ -1368,21 +1364,18 @@ function TalentList() {
       />
 
       {/* Filters */}
-      <div className="m-toolbar space-y-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 px-3 py-1.5 border border-border rounded-md text-sm flex-1 max-w-[260px] bg-white">
-            <Search size={14} className="text-muted-foreground" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜尋姓名 / 藝名..."
-              className="bg-transparent border-none outline-none text-sm w-full placeholder:text-muted-foreground"
-            />
-          </div>
+      <div className="space-y-3">
+        <PageControlRow>
+          <PageSearchField
+            value={search}
+            onChange={setSearch}
+            placeholder="搜尋姓名 / 藝名..."
+          />
           <select
             value={regionFilter}
             onChange={(e) => setRegionFilter(e.target.value as 'all' | Region)}
-            className="px-3 py-1.5 border border-border rounded-md text-[13px] bg-white"
+            className={PAGE_SELECT_CLASS}
+            aria-label="地區"
           >
             <option value="all">所有地區</option>
             {Object.entries(REGION_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -1390,7 +1383,8 @@ function TalentList() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | CooperationStage)}
-            className="px-3 py-1.5 border border-border rounded-md text-[13px] bg-white"
+            className={PAGE_SELECT_CLASS}
+            aria-label="合作狀態"
           >
             <option value="all">所有合作狀態</option>
             {COOPERATION_STAGES.map(stage => (
@@ -1406,19 +1400,29 @@ function TalentList() {
             />
             僅顯示有直播經驗
           </label>
-        </div>
+        </PageControlRow>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="text-[12px] font-medium text-muted-foreground shrink-0">技能</span>
           <SkillOptionPills checkedIds={skillFilters} onToggle={toggleSkillFilter} />
         </div>
-        <div className="text-[12px] text-muted-foreground">
-          顯示 {filtered.length} 位藝人
-          {filtered.length > 0 && `（第 ${pageFrom}–${pageTo} 筆）`}
-          {(confirmedLoading || kolLoading) && '（讀取中…）'}
-          {confirmedError && <span className="text-rose-600 ml-2">已取錄載入失敗：{confirmedError}</span>}
-          {kolError && <span className="text-rose-600 ml-2">KOL 載入失敗：{kolError}</span>}
-          {photoUploadError && <span className="text-rose-600 ml-2">{photoUploadError}</span>}
-        </div>
+        <PageFilterResultBar
+          filteredCount={filtered.length}
+          totalCount={merged.length}
+          onReset={() => {
+            setSearch('');
+            setRegionFilter('all');
+            setStatusFilter('all');
+            setLiveOnly(false);
+            setSkillFilters(new Set());
+          }}
+        />
+        {(confirmedError || kolError || photoUploadError) && (
+          <div className="text-[12px] text-rose-600">
+            {confirmedError ? `已取錄載入失敗：${confirmedError}` : null}
+            {kolError ? ` KOL 載入失敗：${kolError}` : null}
+            {photoUploadError ? ` ${photoUploadError}` : null}
+          </div>
+        )}
       </div>
 
       {filtered.length === 0 ? (
@@ -2178,18 +2182,16 @@ function TalentCategoriesView() {
     <div className="space-y-6">
       <PageHeader title="藝人分類" subtitle="目前分類概覽；新增藝人時可選擇對應分類。" />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <PageMetricGrid>
         {TALENT_CATEGORIES.map(cat => (
-          <div key={cat.id} className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] p-5">
-            <div className="flex items-center gap-2 mb-2">
-              <Tag size={14} className="text-purple-600" />
-              <h3 className="text-[14px] font-bold">{cat.label}</h3>
-            </div>
-            <div className="text-[24px] font-bold text-foreground">{counts[cat.id] || 0}</div>
-            <div className="text-[12px] text-muted-foreground">位藝人</div>
-          </div>
+          <PageMetricCard
+            key={cat.id}
+            label={cat.label}
+            value={counts[cat.id] || 0}
+            foot="位藝人"
+          />
         ))}
-      </div>
+      </PageMetricGrid>
 
       <div className="bg-amber-50 border border-amber-200 rounded-md p-4">
         <p className="text-[12px] text-amber-800">
@@ -2956,21 +2958,11 @@ function TalentInterviews() {
         )}
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-3 gap-4">
-        <div className="bg-amber-50 border border-amber-200 rounded-md p-4 text-center">
-          <div className="text-[22px] font-bold text-amber-700">{notInterviewed.length}</div>
-          <div className="text-[12px] text-amber-600">未見面</div>
-        </div>
-        <div className="bg-blue-50 border border-blue-200 rounded-md p-4 text-center">
-          <div className="text-[22px] font-bold text-blue-700">{scheduledCount}</div>
-          <div className="text-[12px] text-blue-600">已排期</div>
-        </div>
-        <div className="bg-teal-50 border border-teal-200 rounded-md p-4 text-center">
-          <div className="text-[22px] font-bold text-teal-700">{interviewed.length}</div>
-          <div className="text-[12px] text-teal-600">已面試</div>
-        </div>
-      </div>
+      <PageMetricGrid>
+        <PageMetricCard label="未見面" value={notInterviewed.length} valueClassName="text-amber-700" />
+        <PageMetricCard label="已排期" value={scheduledCount} valueClassName="text-blue-700" />
+        <PageMetricCard label="已面試" value={interviewed.length} valueClassName="text-teal-700" />
+      </PageMetricGrid>
 
       {error && (
         <div className="bg-rose-50 border border-rose-200 rounded-md px-4 py-3 text-[12px] text-rose-700">
@@ -3252,15 +3244,17 @@ export function TalentModule({ subModule }: { subModule?: string }) {
       return <KolProfilePage />;
     case 'kol-apply':
       return <KolApplyModule />;
+    case 'suppliers':
+    case 'supplier-types':
+      return (
+        <Suspense fallback={<SupplierFallback />}>
+          <SupplierModule subModule={subModule} />
+        </Suspense>
+      );
     case 'kol-campaigns':
       return (
         <div className="space-y-6">
-          <div>
-            <h1 className="text-[32px] font-bold tracking-tight">KOL活動</h1>
-            <p className="text-[14px] text-muted-foreground mt-1">
-              管理 KOL 活動、公開報名連結與篩選結果。
-            </p>
-          </div>
+          <PageHeader title="KOL活動" subtitle="管理 KOL 活動、公開報名連結與篩選結果。" />
           <VolunteerRecruitmentModule />
         </div>
       );

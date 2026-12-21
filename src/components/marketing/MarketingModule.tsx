@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
 import { GoogleAdsModule } from './GoogleAdsModule';
 import { FacebookAdsModule } from './FacebookAdsModule';
@@ -65,14 +65,7 @@ export function MarketingModule({ subModule }: { subModule?: string }) {
   return (
     <div className="space-y-6">
       {!hidePageHeader && (
-        layoutTheme === 'modern' ? (
-          <PageHero kicker="營銷管理" title={title} description={subtitle} />
-        ) : (
-          <div>
-            <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
-            <p className="text-[14px] text-muted-foreground mt-1">{subtitle}</p>
-          </div>
-        )
+        <PageHeader kicker="營銷管理" title={title} description={subtitle} />
       )}
 
       {activeTab === 'google-ads' && <GoogleAdsModule />}

@@ -180,6 +180,21 @@ const KNOWN_TASKS: Record<string, ScheduledTaskMeta> = {
     description: '續跑 Readdy → Framer 轉換佇列。',
     category: 'content',
   },
+  'dev-skill-sync-weekly': {
+    label: 'GitHub Skill 每週更新',
+    description: '逢星期一 06:00（香港時間）檢查已匯入的 GitHub skills，有改動才重新翻譯。',
+    category: 'system',
+  },
+  'dev-skill-sync-tick': {
+    label: 'GitHub Skill 更新續跑',
+    description: '每 5 分鐘續跑尚未完成的 GitHub skill 更新佇列。',
+    category: 'system',
+  },
+  'cron-history-purge-daily': {
+    label: '定時任務紀錄清理',
+    description: '每天刪除超過 7 日的排程執行紀錄，讓定時任務中心能穩定讀取最近狀態。',
+    category: 'system',
+  },
 };
 
 function humanize(jobname: string): string {

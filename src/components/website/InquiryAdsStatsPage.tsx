@@ -4,6 +4,8 @@ import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageFilterResultBar, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { isSuperAdmin } from '@/lib/permissions';
 
 type StatsRow = {
@@ -297,7 +299,9 @@ export function InquiryAdsStatsPage() {
   }), { form_submits: 0, emailmeform_submits: 0, own_form_submits: 0 }), [visible]);
 
   if (!allowed) {
-    return <p className="text-[14px] text-muted-foreground">此頁面只限 Super Admin 查看。</p>;
+    return (
+      <PageHeader kicker="網站系統" title="查詢統計" description="此頁面只限 Super Admin 查看。" />
+    );
   }
 
   const sortBy = (key: SortKey) => {
@@ -342,7 +346,14 @@ export function InquiryAdsStatsPage() {
 
   return (
     <div className="flex h-[calc(100dvh-var(--app-top-h)-3rem)] flex-col gap-3 overflow-hidden">
-      <div className={`flex shrink-0 flex-wrap gap-1 ${isModern ? 'm-toolbar' : ''}`} role="tablist" aria-label="品牌分類">
+      <div className="shrink-0">
+        <PageHeader
+          kicker="網站系統"
+          title="查詢統計"
+          description="廣告總花費是 Google 加 Meta。每個提交用廣告總花費除以表格提交。FC 是 Food Channels 品牌，WP 是 Wine，其餘歸 BW。"
+        />
+      </div>
+      <PagePillGroup role="tablist" aria-label="品牌分類">
         {(['all', ...INQUIRY_GROUPS] as const).map((group) => {
           const active = departmentFilter === group;
           const activeClass = group === 'FC'
@@ -359,15 +370,15 @@ export function InquiryAdsStatsPage() {
               role="tab"
               aria-selected={active}
               aria-pressed={active}
-              className={isModern ? 'm-chip' : `h-8 rounded-md px-2.5 text-[12px] font-semibold ${active ? activeClass : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}
+              className={pagePillClass(active, activeClass)}
               onClick={() => setDepartmentFilter(group)}
             >
               {group === 'all' ? '全部' : group} {groupCounts[group]}
             </button>
           );
         })}
-      </div>
-      <div className={`flex shrink-0 flex-wrap items-end gap-2 ${isModern ? 'm-toolbar' : ''}`}>
+      </PagePillGroup>
+      <div className={`page-filter-controls flex shrink-0 flex-wrap items-end gap-2 ${isModern ? 'm-toolbar' : ''}`}>
         <label className="text-[12px] font-medium text-slate-800">
           由
           <input
@@ -403,6 +414,16 @@ export function InquiryAdsStatsPage() {
           對上來源{unmatchedVisible.length > 0 ? ` ${unmatchedVisible.length}` : ''}
         </button>
       </div>
+      <PageFilterResultBar
+        filteredCount={visible.length}
+        totalCount={rows.length}
+        onReset={() => {
+          setQuery('');
+          setDepartmentFilter('all');
+          setDateFrom(hongKongDate(-29));
+          setDateTo(hongKongDate(0));
+        }}
+      />
       <div className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-md border border-slate-200 bg-white">
         <table className="min-w-[1120px] w-full border-separate border-spacing-0 text-left">
           <thead className="text-[13px] text-slate-700">

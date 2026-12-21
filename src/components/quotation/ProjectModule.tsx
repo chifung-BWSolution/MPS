@@ -1,8 +1,8 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Search, ArrowLeft } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { toast } from 'sonner';
-import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageControlRow, PageFilterResultBar, PageMetricCard, PageMetricGrid, PageSearchField, PAGE_SELECT_CLASS } from '@/components/layout/PageControls';
 import { useQuotationSection } from '@/context/QuotationSectionContext';
 import { filterBySectionProjectTypes } from '@/lib/quotationSectionScope';
 import { useQuotationClientProjects, type QuotationClientProjectUpdate } from '@/hooks/useQuotationClientProjects';
@@ -108,41 +108,25 @@ function ProjectList({
   const cards = useMemo(() => projectListCardCounts(filtered), [filtered]);
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">Project 總數</span>
-          <span className="m-stat-cell-value block mt-1 text-[22px] font-bold">{cards.total}</span>
-        </div>
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">{clientProjectProgressConfig.pending.label}</span>
-          <span className={`m-stat-cell-value block mt-1 text-[22px] font-bold ${clientProjectProgressConfig.pending.color}`}>{cards.pending}</span>
-        </div>
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">{clientProjectProgressConfig.in_progress.label}</span>
-          <span className={`m-stat-cell-value block mt-1 text-[22px] font-bold ${clientProjectProgressConfig.in_progress.color}`}>{cards.inProgress}</span>
-        </div>
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">{clientProjectProgressConfig.completed.label}</span>
-          <span className={`m-stat-cell-value block mt-1 text-[22px] font-bold ${clientProjectProgressConfig.completed.color}`}>{cards.completed}</span>
-        </div>
-      </div>
+    <div className="space-y-3">
+      <PageMetricGrid>
+        <PageMetricCard label="Project 總數" value={cards.total} />
+        <PageMetricCard label={clientProjectProgressConfig.pending.label} value={cards.pending} valueClassName={clientProjectProgressConfig.pending.color} />
+        <PageMetricCard label={clientProjectProgressConfig.in_progress.label} value={cards.inProgress} valueClassName={clientProjectProgressConfig.in_progress.color} />
+        <PageMetricCard label={clientProjectProgressConfig.completed.label} value={cards.completed} valueClassName={clientProjectProgressConfig.completed.color} />
+      </PageMetricGrid>
 
-      <div className="m-toolbar flex items-center gap-3 flex-wrap">
-        <div className="relative flex-1 min-w-[200px] max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={14} />
-          <input
-            type="text"
-            placeholder="搜尋客戶、顯示名稱、項目類型..."
-            value={searchQuery}
-            onChange={(e) => setQuery({ q: e.target.value })}
-            className="w-full pl-9 pr-4 py-2 text-[13px] border border-border rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
-          />
-        </div>
+      <PageControlRow>
+        <PageSearchField
+          value={searchQuery}
+          onChange={(value) => setQuery({ q: value })}
+          placeholder="搜尋客戶、顯示名稱、項目類型..."
+        />
         <select
           value={projectTypeFilter}
           onChange={(e) => setQuery({ type: e.target.value })}
-          className="text-[13px] border border-border rounded-md px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+          className={PAGE_SELECT_CLASS}
+          aria-label="項目類型"
         >
           <option value="all">全部項目類型</option>
           {typeOptions.map((opt) => (
@@ -155,7 +139,7 @@ function ProjectList({
           value={statusFilter}
           aria-label="項目狀態"
           onChange={(e) => setQuery({ projectState: e.target.value as ProjectPageStatusFilter })}
-          className="text-[13px] border border-border rounded-md px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+          className={PAGE_SELECT_CLASS}
         >
           <option value="all">所有狀態</option>
           <option value="confirmed">已確認</option>
@@ -164,14 +148,19 @@ function ProjectList({
         <select
           value={progressFilter}
           onChange={(e) => setQuery({ progress: e.target.value as ClientProjectProgressFilter })}
-          className="text-[13px] border border-border rounded-md px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+          className={PAGE_SELECT_CLASS}
         >
           <option value="all">全部工程進度</option>
           <option value="pending">{clientProjectProgressConfig.pending.label}</option>
           <option value="in_progress">{clientProjectProgressConfig.in_progress.label}</option>
           <option value="completed">{clientProjectProgressConfig.completed.label}</option>
         </select>
-      </div>
+      </PageControlRow>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={withMoney.length}
+        onReset={() => setQuery({ q: '', type: 'all', projectState: 'all', progress: 'all' })}
+      />
 
       <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card overflow-hidden">
         <div className="overflow-x-auto">
@@ -237,11 +226,9 @@ function ProjectList({
 }
 
 export function ProjectModule() {
-  const { layoutTheme } = useApp();
-  const isModern = layoutTheme === 'modern';
   const { allowedTypes, moduleId } = useQuotationSection();
   const sectionKicker = moduleId === 'system-dev' ? '開發項目' : '市場項目';
-  const { records, loading, error, lastSyncedAt, refresh, updateRecord } = useQuotationClientProjects();
+  const { records, loading, error, refresh, updateRecord } = useQuotationClientProjects();
   const { records: clientListRecords, addClient } = useQuotationClientList();
   const { detailId, openDetail, closeDetail } = useQuotationClientDetailId('projects');
   const selectedRecord = useMemo(
@@ -360,28 +347,11 @@ export function ProjectModule() {
 
   return (
     <div className="space-y-6">
-      {isModern ? (
-        <PageHero
-          kicker={sectionKicker}
-          title="Project"
-          badge={lastSyncedAt ? `最後更新 ${new Date(lastSyncedAt).toLocaleString('zh-HK', { hour12: false })}` : undefined}
-          description="顯示狀態為「已確認」或「已結案」的專案，預設只顯示已確認（與 Pitching 共用 quotation_client_project 資料表）。"
-        />
-      ) : (
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-[22px] font-bold">Project</h1>
-          <p className="text-[13px] text-muted-foreground mt-1">
-            顯示狀態為「已確認」或「已結案」的專案，預設只顯示已確認（與 Pitching 共用 quotation_client_project 資料表）。
-          </p>
-          {lastSyncedAt && (
-            <p className="text-[11px] text-muted-foreground mt-1">
-              最後更新：{new Date(lastSyncedAt).toLocaleString('zh-HK', { hour12: false })}
-            </p>
-          )}
-        </div>
-      </div>
-      )}
+      <PageHeader
+        kicker={sectionKicker}
+        title="Project"
+        description="顯示狀態為「已確認」或「已結案」的專案，預設只顯示已確認（與 Pitching 共用 quotation_client_project 資料表）。"
+      />
 
       {error && (
         <div className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-700">

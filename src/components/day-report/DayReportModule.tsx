@@ -1,8 +1,8 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { AlertTriangle, ChevronLeft, ChevronRight, Users, BarChart3, Calendar, FileText, Bot, Eye, Loader2, Shield } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageMetricCard, PageMetricGrid, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
@@ -314,23 +314,20 @@ function TodayTeamReports() {
   return (
     <div className="space-y-4">
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {[
-          { label: '已完成', value: `${completedCount}/${totalStaff}`, icon: <Users size={14} />, color: completedCount === totalStaff && totalStaff > 0 ? 'text-teal-600' : 'text-amber-600', bgColor: completedCount === totalStaff && totalStaff > 0 ? 'bg-teal-50' : 'bg-amber-50' },
-          { label: '當日總工時', value: `${totalHoursToday}h`, icon: <BarChart3 size={14} />, color: 'text-blue-600', bgColor: 'bg-blue-50' },
-          { label: 'OT 人數', value: `${otCount}`, icon: <AlertTriangle size={14} />, color: otCount > 0 ? 'text-amber-600' : 'text-teal-600', bgColor: otCount > 0 ? 'bg-amber-50' : 'bg-teal-50' },
-          { label: 'AI 使用', value: `${aiUsedCount}人`, icon: <Bot size={14} />, color: 'text-purple-600', bgColor: 'bg-purple-50' },
-        ].map(stat => (
-          <div key={stat.label} className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm px-4 py-3 hover:shadow-md transition-shadow">
-            <div className="flex items-center gap-2 mb-1">
-              <span className={cn('p-1 rounded', stat.bgColor, stat.color)}>{stat.icon}</span>
-              <span className="text-[12px] font-medium text-muted-foreground">{stat.label}</span>
-            </div>
-            <span className={cn('text-[22px] font-bold', stat.color)}>{stat.value}</span>
-          </div>
-        ))}
-      </div>
+      <PageMetricGrid>
+        <PageMetricCard
+          label="已完成"
+          value={`${completedCount}/${totalStaff}`}
+          valueClassName={completedCount === totalStaff && totalStaff > 0 ? 'text-teal-600' : 'text-amber-600'}
+        />
+        <PageMetricCard label="當日總工時" value={`${totalHoursToday}h`} valueClassName="text-blue-600" />
+        <PageMetricCard
+          label="OT 人數"
+          value={otCount}
+          valueClassName={otCount > 0 ? 'text-amber-600' : 'text-teal-600'}
+        />
+        <PageMetricCard label="AI 使用" value={`${aiUsedCount}人`} valueClassName="text-purple-600" />
+      </PageMetricGrid>
 
       {/* Filter Bar */}
       <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm">
@@ -948,18 +945,18 @@ function TeamOverview() {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-        <div className="m-stat-cell bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm p-4"><span className="m-stat-cell-label block text-[12px] text-muted-foreground">團隊人數</span><span className="m-stat-cell-value block mt-1 text-[22px] font-bold">{staffMembersV2.length}</span></div>
-        <div className="m-stat-cell bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm p-4"><span className="m-stat-cell-label block text-[12px] text-muted-foreground">年度總工時</span><span className="m-stat-cell-value block mt-1 text-[22px] font-bold text-teal-600">{totalYearHours}h</span></div>
-        <div className="m-stat-cell bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm p-4"><span className="m-stat-cell-label block text-[12px] text-muted-foreground">部門數</span><span className="m-stat-cell-value block mt-1 text-[22px] font-bold">{departments.length}</span></div>
-        <div className="m-stat-cell bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm p-4"><span className="m-stat-cell-label block text-[12px] text-muted-foreground">平均AI使用率</span><span className="m-stat-cell-value block mt-1 text-[22px] font-bold text-purple-600">{avgAiRate.toFixed(0)}%</span></div>
-      </div>
+      <PageMetricGrid>
+        <PageMetricCard label="團隊人數" value={staffMembersV2.length} />
+        <PageMetricCard label="年度總工時" value={`${totalYearHours}h`} valueClassName="text-teal-600" />
+        <PageMetricCard label="部門數" value={departments.length} />
+        <PageMetricCard label="平均AI使用率" value={`${avgAiRate.toFixed(0)}%`} valueClassName="text-purple-600" />
+      </PageMetricGrid>
 
       <div className="flex items-center justify-end">
-        <div className="flex items-center gap-1 p-0.5 bg-muted rounded-md">
-          <button onClick={() => setViewMode('heatmap')} className={cn('px-3 py-1.5 rounded text-[12px] font-medium transition-colors', viewMode === 'heatmap' ? 'bg-white shadow-sm' : 'text-muted-foreground hover:text-foreground')}>熱力圖</button>
-          <button onClick={() => setViewMode('table')} className={cn('px-3 py-1.5 rounded text-[12px] font-medium transition-colors', viewMode === 'table' ? 'bg-white shadow-sm' : 'text-muted-foreground hover:text-foreground')}>表格</button>
-        </div>
+        <PagePillGroup aria-label="檢視方式">
+          <button onClick={() => setViewMode('heatmap')} className={pagePillClass(viewMode === 'heatmap')}>熱力圖</button>
+          <button onClick={() => setViewMode('table')} className={pagePillClass(viewMode === 'table')}>表格</button>
+        </PagePillGroup>
       </div>
 
       {viewMode === 'heatmap' && (
@@ -1099,7 +1096,6 @@ function MonthlyReport() {
 // Main Module Export
 // ============================
 export function DayReportModule({ subModule }: { subModule?: string }) {
-  const { layoutTheme } = useApp();
   if (subModule === 'overview') return <ModuleWorkspace moduleId="day-report" />;
   const getTitle = () => {
     switch (subModule) {
@@ -1148,16 +1144,7 @@ export function DayReportModule({ subModule }: { subModule?: string }) {
 
   return (
     <div className="space-y-4">
-      {layoutTheme === 'modern' ? (
-        <PageHero kicker="工作匯報" title={title} description={subtitle} />
-      ) : (
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-[24px] font-bold tracking-tight">{title}</h1>
-            <p className="text-[13px] text-muted-foreground mt-0.5">{subtitle}</p>
-          </div>
-        </div>
-      )}
+      <PageHeader kicker="工作匯報" title={title} description={subtitle} />
       {renderContent()}
     </div>
   );

@@ -12,7 +12,8 @@ import {
 } from '@/components/website/WebsiteFormModal';
 import { useWebsiteProfiles } from '@/hooks/useWebsiteProfiles';
 import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageMetricCard, PageMetricGrid, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { useApp } from '@/context/AppContext';
 import { useQuotationClientProjects } from '@/hooks/useQuotationClientProjects';
 import { useCompanies } from '@/hooks/useCompanies';
@@ -429,13 +430,12 @@ function WebsiteDetail({
         </button>
       </div>
 
-      {/* Site Header：現代版面走 PageHero，經典版面保留原本的卡片 */}
-      {isModern && (
-        <PageHero
-          kicker="網站系統 · 網站詳情"
-          title={site.websiteName}
-          badge={site.profileType === 'system' ? '系統' : '網站'}
-          description={
+      <PageHeader
+        kicker="網站系統 · 網站詳情"
+        title={site.websiteName}
+        badge={isModern ? (site.profileType === 'system' ? '系統' : '網站') : undefined}
+        description={
+          isModern ? (
             <>
               <a
                 href={toExternalHref(site.domainUrl)}
@@ -454,8 +454,10 @@ function WebsiteDetail({
                 {displayText(statusConfig[site.status]?.label)}
               </span>
             </>
-          }
-          actions={
+          ) : undefined
+        }
+        actions={
+          isModern ? (
             <button
               type="button"
               onClick={() => setShowEditModal(true)}
@@ -463,15 +465,19 @@ function WebsiteDetail({
             >
               <Pencil size={14} /> 編輯網站
             </button>
-          }
-          stats={[
-            { label: '頁面', value: site.pagesCount, unit: '頁' },
-            { label: '影片', value: site.videosCount, unit: '支' },
-            { label: '關鍵字', value: keywordCount, unit: '個' },
-            { label: '累計工時', value: site.totalHours, unit: 'h' },
-          ]}
-        />
-      )}
+          ) : undefined
+        }
+        stats={
+          isModern
+            ? [
+                { label: '頁面', value: site.pagesCount, unit: '頁' },
+                { label: '影片', value: site.videosCount, unit: '支' },
+                { label: '關鍵字', value: keywordCount, unit: '個' },
+                { label: '累計工時', value: site.totalHours, unit: 'h' },
+              ]
+            : undefined
+        }
+      />
       <div
         className={cn(
           'bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-[0_2px_6px_rgba(0,20,40,0.05)] p-5',
@@ -481,7 +487,6 @@ function WebsiteDetail({
         <div className="flex items-center justify-between flex-wrap gap-4">
           <div>
             <div className="flex items-center gap-3">
-              <h2 className="text-[20px] font-bold">{site.websiteName}</h2>
               <ProfileTypeBadge profileType={site.profileType} />
               <ProjectCategoryBadge category={resolveWebsiteProjectCategory(site).category} size="sm" />
               {/* Level Badge with Dropdown */}
@@ -521,39 +526,34 @@ function WebsiteDetail({
               <StatusFieldBadge config={statusConfig[site.status]} className="text-[10px]" />
             </div>
           </div>
-          <div className="grid grid-cols-4 gap-4 text-center">
-            <div><span className="text-[18px] font-bold block">{site.pagesCount}</span><span className="text-[10px] text-muted-foreground">頁面</span></div>
-            <div><span className="text-[18px] font-bold block">{site.videosCount}</span><span className="text-[10px] text-muted-foreground">影片</span></div>
-            <div><span className="text-[18px] font-bold block">{keywordCount}</span><span className="text-[10px] text-muted-foreground">關鍵字</span></div>
-            <div><span className="text-[18px] font-bold block">{site.totalHours}h</span><span className="text-[10px] text-muted-foreground">工時</span></div>
-          </div>
         </div>
       </div>
 
+      {!isModern ? (
+        <PageMetricGrid>
+          <PageMetricCard label="頁面" value={site.pagesCount} />
+          <PageMetricCard label="影片" value={site.videosCount} />
+          <PageMetricCard label="關鍵字" value={keywordCount} />
+          <PageMetricCard label="工時" value={`${site.totalHours}h`} />
+        </PageMetricGrid>
+      ) : null}
+
       {/* Tabs */}
-      <div className={cn(
-        'flex items-center gap-1 overflow-x-auto border-b border-border pb-0',
-        isModern && 'm-chips gap-1.5 border-b-0 pb-0',
-      )}>
+      <PagePillGroup className="overflow-x-auto" role="tablist" aria-label="網站分頁">
         {tabs.map(tab => {
           const Icon = tab.icon;
           return (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              aria-pressed={isModern ? activeTab === tab.id : undefined}
-              className={cn(
-                isModern
-                  ? 'm-chip'
-                  : 'flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium border-b-2 whitespace-nowrap transition-all',
-                !isModern && (activeTab === tab.id ? 'border-teal-600 text-teal-600' : 'border-transparent text-muted-foreground hover:text-foreground'),
-              )}
+              aria-pressed={activeTab === tab.id}
+              className={cn(pagePillClass(activeTab === tab.id), 'whitespace-nowrap')}
             >
               <Icon size={13} />{tab.label}
             </button>
           );
         })}
-      </div>
+      </PagePillGroup>
 
       {activeTab === 'hours' && <PitchingWorkHoursTab websiteId={site.id} />}
 
@@ -566,20 +566,11 @@ function WebsiteDetail({
         {activeTab === 'overview' && (
           <div className="space-y-6">
             {/* KPI Cards */}
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-              <div className="bg-blue-50 rounded-md p-4 text-center">
-                <span className="text-[24px] font-bold text-blue-700 block">{site.videosCount}</span>
-                <span className="text-[12px] text-blue-600">影片數</span>
-              </div>
-              <div className="bg-teal-50 rounded-md p-4 text-center">
-                <span className="text-[24px] font-bold text-teal-700 block">{keywordCount}</span>
-                <span className="text-[12px] text-teal-600">關鍵字</span>
-              </div>
-              <div className="bg-amber-50 rounded-md p-4 text-center">
-                <span className="text-[24px] font-bold text-amber-700 block">{budgetPercent}%</span>
-                <span className="text-[12px] text-amber-600">預算使用率</span>
-              </div>
-            </div>
+            <PageMetricGrid>
+              <PageMetricCard label="影片數" value={site.videosCount} valueClassName="text-blue-700" />
+              <PageMetricCard label="關鍵字" value={keywordCount} valueClassName="text-teal-700" />
+              <PageMetricCard label="預算使用率" value={`${budgetPercent}%`} valueClassName="text-amber-700" />
+            </PageMetricGrid>
 
             {/* Basic Info */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -1042,17 +1033,12 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
 
   return (
     <div className="space-y-6">
-      {isModern ? (
-        <PageHero kicker="網站系統" title={listTitle} description={listSubtitle} actions={listActions} />
-      ) : (
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">{listTitle}</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">{listSubtitle}</p>
-        </div>
-        {listActions}
-      </div>
-      )}
+      <PageHeader
+        kicker="網站系統"
+        title={listTitle}
+        description={listSubtitle}
+        actions={listActions}
+      />
 
       <div className="m-toolbar">
       <WebsiteListFilterBar
@@ -1071,12 +1057,18 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
         onTypeFilterChange={setTypeFilter}
         levelFilter={levelFilter}
         onLevelFilterChange={setLevelFilter}
+        filteredCount={filtered.length}
+        totalCount={websiteProfiles.length}
+        onReset={() => {
+          setSearchQuery('');
+          setCompanyFilter('all');
+          setBrandFilter('all');
+          setStatusFilter('all');
+          setCategoryFilter('all');
+          setTypeFilter(profileTypeFilter || 'all');
+          setLevelFilter([]);
+        }}
       />
-      </div>
-
-      {/* Results Count */}
-      <div className="text-[12px] text-muted-foreground">
-        {profilesLoading ? '載入中…' : `顯示 ${filtered.length} 個${typeFilter === 'system' ? '系統' : typeFilter === 'website' ? '網站' : '項目'}`}
       </div>
 
       {/* Content - Table Only */}
@@ -1355,24 +1347,19 @@ function FeaturedWebsites({ onSelectSite }: { onSelectSite: (site: WebsiteProfil
 
   return (
     <div className="space-y-6">
-      {isModern ? (
-        <PageHero
-          kicker="網站系統"
-          title="重點網站"
-          description="已上線及重點追蹤的網站，含智能篩選器。"
-          stats={[{ label: '網站', value: String(featured.length), unit: '個' }]}
-        />
-      ) : (
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">重點網站</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">已上線及重點追蹤的網站，含智能篩選器。</p>
-        </div>
-        <div className="text-[13px] text-muted-foreground bg-muted px-3 py-1.5 rounded-md">
-          共 <span className="font-bold text-foreground">{featured.length}</span> 個網站
-        </div>
-      </div>
-      )}
+      <PageHeader
+        kicker="網站系統"
+        title="重點網站"
+        description="已上線及重點追蹤的網站，含智能篩選器。"
+        stats={isModern ? [{ label: '網站', value: String(featured.length), unit: '個' }] : undefined}
+        actions={
+          isModern ? undefined : (
+            <div className="text-[13px] text-muted-foreground bg-muted px-3 py-1.5 rounded-md">
+              共 <span className="font-bold text-foreground">{featured.length}</span> 個網站
+            </div>
+          )
+        }
+      />
 
       {/* Current filter description */}
       {filterDescription && (
@@ -1386,16 +1373,12 @@ function FeaturedWebsites({ onSelectSite }: { onSelectSite: (site: WebsiteProfil
 
       {/* Smart filter buttons */}
       <div className="flex items-center gap-2 flex-wrap">
+        <PagePillGroup aria-label="智能篩選">
         {filters.map(f => (
           <button
             key={f.id}
             onClick={() => setActiveFilter(f.id)}
-            className={cn(
-              'flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium transition-all border',
-              activeFilter === f.id
-                ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
-                : 'bg-white text-muted-foreground border-border hover:border-teal-400 hover:text-teal-700'
-            )}
+            className={pagePillClass(activeFilter === f.id)}
           >
             {f.id === 'level_1_2' && <Star size={11} />}
             {f.id === 'high_articles' && <TrendingUp size={11} />}
@@ -1407,10 +1390,11 @@ function FeaturedWebsites({ onSelectSite }: { onSelectSite: (site: WebsiteProfil
             {f.desc && <span className="text-[10px] opacity-70">({f.desc})</span>}
           </button>
         ))}
+        </PagePillGroup>
         {activeFilter !== 'level_1_2' && (
           <button
             onClick={() => setActiveFilter('level_1_2')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium transition-all border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
+            className={pagePillClass(false, 'bg-rose-50 text-rose-600')}
           >
             ✕ 重置篩選
           </button>

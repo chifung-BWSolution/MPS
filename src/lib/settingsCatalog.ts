@@ -80,7 +80,7 @@ export const SETTINGS_CATALOG: readonly SettingsCatalogItem[] = [
     description:
       '管理匯報工作類別的關聯規則 — 必填、選填或不關聯，並可多選網站或系統、客戶項目、影片頻道、Asana 項目。',
     categoryId: 'master-data',
-    section: '設置',
+    section: '設定',
     legacyRoutes: ['day-report/work-categories'],
   },
   {
@@ -88,7 +88,7 @@ export const SETTINGS_CATALOG: readonly SettingsCatalogItem[] = [
     label: '成果類型',
     description: '管理日報成果類型選項，以及它們在匯報表單中的順序。',
     categoryId: 'master-data',
-    section: '設置',
+    section: '設定',
     legacyRoutes: ['day-report/output-types'],
   },
   {

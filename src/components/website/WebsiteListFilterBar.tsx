@@ -1,10 +1,18 @@
 import type { ReactNode } from 'react';
-import { Globe, Search, Server } from 'lucide-react';
+import { Globe, Server } from 'lucide-react';
 import { useCompanies } from '@/hooks/useCompanies';
 import { useBrands } from '@/hooks/useBrands';
 import type { WebsiteLevel, WebsiteProfileFull } from '@/types/app';
-import { cn } from '@/lib/utils';
 import type { ProjectCategoryType } from '@/components/ui/project-category-badge';
+import {
+  PAGE_SELECT_CLASS,
+  PageControlRow,
+  PageFilterResultBar,
+  PageMoreFilters,
+  PagePillGroup,
+  PageSearchField,
+  pagePillClass,
+} from '@/components/layout/PageControls';
 
 export type WebsiteTypeFilter = 'all' | 'website' | 'system';
 export type WebsiteCategoryFilter = 'all' | 'internal' | 'client';
@@ -92,6 +100,10 @@ export function WebsiteListFilterBar({
   onLevelFilterChange,
   extraFilters,
   searchPlaceholder = '搜尋網站名稱...',
+  filteredCount,
+  totalCount,
+  onReset,
+  extraFilterCount = 0,
 }: {
   profiles: WebsiteProfileFull[];
   searchQuery: string;
@@ -110,6 +122,10 @@ export function WebsiteListFilterBar({
   onLevelFilterChange: (value: number[]) => void;
   extraFilters?: ReactNode;
   searchPlaceholder?: string;
+  filteredCount: number;
+  totalCount: number;
+  onReset: () => void;
+  extraFilterCount?: number;
 }) {
   const { companies } = useCompanies();
   const { brands } = useBrands();
@@ -131,72 +147,21 @@ export function WebsiteListFilterBar({
   };
 
   return (
-    <>
-      <div className="flex items-center gap-1.5">
-        {(['all', 'website', 'system'] as const).map((type) => (
-          <button
-            key={type}
-            type="button"
-            onClick={() => onTypeFilterChange(type)}
-            className={cn(
-              'px-3 py-1.5 rounded text-[12px] font-medium transition-colors duration-200 flex items-center gap-1.5',
-              typeFilter === type
-                ? type === 'system'
-                  ? 'bg-purple-600 text-white'
-                  : 'bg-teal-600 text-white'
-                : 'bg-muted text-muted-foreground hover:bg-muted/80',
-            )}
-          >
-            {type === 'all' && '全部'}
-            {type === 'website' && (
-              <>
-                <Globe size={11} />
-                網站
-              </>
-            )}
-            {type === 'system' && (
-              <>
-                <Server size={11} />
-                系統
-              </>
-            )}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex items-center gap-1.5">
-        {(['all', 'internal', 'client'] as const).map((cat) => (
-          <button
-            key={cat}
-            type="button"
-            onClick={() => onCategoryFilterChange(cat)}
-            className={cn(
-              'px-3 py-1.5 rounded text-[12px] font-medium transition-colors duration-200',
-              categoryFilter === cat ? 'bg-teal-600 text-white' : 'bg-muted text-muted-foreground hover:bg-muted/80',
-            )}
-          >
-            {cat === 'all' ? '全部' : cat === 'internal' ? '內部項目' : '客戶項目'}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex items-center gap-3 flex-wrap">
-        <div className="flex items-center gap-2 px-3 py-1.5 border border-border rounded-md text-sm flex-1 max-w-[260px] bg-white">
-          <Search size={14} className="text-muted-foreground" />
-          <input
-            value={searchQuery}
-            onChange={(e) => onSearchQueryChange(e.target.value)}
-            className="bg-transparent border-none outline-none text-sm w-full placeholder:text-muted-foreground"
-            placeholder={searchPlaceholder}
-          />
-        </div>
+    <div className="space-y-3">
+      <PageControlRow>
+        <PageSearchField
+          value={searchQuery}
+          onChange={onSearchQueryChange}
+          placeholder={searchPlaceholder}
+        />
         <select
           value={companyFilter}
           onChange={(e) => {
             onCompanyFilterChange(e.target.value);
             onBrandFilterChange('all');
           }}
-          className="px-3 py-1.5 border border-border rounded-md text-[13px] bg-white"
+          className={PAGE_SELECT_CLASS}
+          aria-label="公司"
         >
           <option value="all">所有公司</option>
           {Array.from(new Set(profiles.map((p) => p.company || '').filter(Boolean)))
@@ -210,7 +175,8 @@ export function WebsiteListFilterBar({
         <select
           value={brandFilter}
           onChange={(e) => onBrandFilterChange(e.target.value)}
-          className="px-3 py-1.5 border border-border rounded-md text-[13px] bg-white"
+          className={PAGE_SELECT_CLASS}
+          aria-label="品牌"
         >
           <option value="all">所有品牌</option>
           {uniqueBrandCodes.map((b) => (
@@ -222,7 +188,8 @@ export function WebsiteListFilterBar({
         <select
           value={statusFilter}
           onChange={(e) => onStatusFilterChange(e.target.value)}
-          className="px-3 py-1.5 border border-border rounded-md text-[13px] bg-white"
+          className={PAGE_SELECT_CLASS}
+          aria-label="狀態"
         >
           <option value="all">所有狀態</option>
           <option value="live">已上線</option>
@@ -230,40 +197,72 @@ export function WebsiteListFilterBar({
           <option value="maintenance">維護中</option>
           <option value="archived">已封存</option>
         </select>
-        {extraFilters}
+        {extraFilterCount > 0 ? (
+          <PageMoreFilters count={extraFilterCount}>{extraFilters}</PageMoreFilters>
+        ) : extraFilters}
+      </PageControlRow>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <PagePillGroup aria-label="類型">
+          {(['all', 'website', 'system'] as const).map((type) => (
+            <button
+              key={type}
+              type="button"
+              onClick={() => onTypeFilterChange(type)}
+              className={pagePillClass(typeFilter === type, type === 'system' ? 'bg-purple-600 text-white' : undefined)}
+            >
+              {type === 'all' && '全部'}
+              {type === 'website' && (
+                <>
+                  <Globe size={11} />
+                  網站
+                </>
+              )}
+              {type === 'system' && (
+                <>
+                  <Server size={11} />
+                  系統
+                </>
+              )}
+            </button>
+          ))}
+        </PagePillGroup>
+
+        <PagePillGroup aria-label="項目分類">
+          {(['all', 'internal', 'client'] as const).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => onCategoryFilterChange(cat)}
+              className={pagePillClass(categoryFilter === cat)}
+            >
+              {cat === 'all' ? '全部' : cat === 'internal' ? '內部項目' : '客戶項目'}
+            </button>
+          ))}
+        </PagePillGroup>
       </div>
 
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="text-[12px] text-muted-foreground font-medium">Level 篩選：</span>
-        {([1, 2, 3, 4, 5] as WebsiteLevel[]).map((lvl) => {
-          const active = levelFilter.includes(lvl);
-          return (
-            <button
-              key={lvl}
-              type="button"
-              onClick={() => toggleLevelFilter(lvl)}
-              className={cn(
-                'text-[11px] px-2 py-1 rounded-md border font-bold transition-all',
-                active
-                  ? `${levelFilterClass[lvl].className} shadow-sm`
-                  : 'border-border bg-white text-muted-foreground hover:border-slate-400',
-              )}
-            >
-              L{lvl} {levelFilterClass[lvl].label}
-            </button>
-          );
-        })}
-        {levelFilter.length > 0 && (
-          <button
-            type="button"
-            onClick={() => onLevelFilterChange([])}
-            className="text-[11px] text-rose-500 hover:underline ml-1"
-          >
-            清除篩選
-          </button>
-        )}
+        <span className="text-[12px] text-muted-foreground font-medium">Level</span>
+        <PagePillGroup aria-label="Level">
+          {([1, 2, 3, 4, 5] as WebsiteLevel[]).map((lvl) => {
+            const active = levelFilter.includes(lvl);
+            return (
+              <button
+                key={lvl}
+                type="button"
+                onClick={() => toggleLevelFilter(lvl)}
+                className={pagePillClass(active, levelFilterClass[lvl].className)}
+              >
+                L{lvl} {levelFilterClass[lvl].label}
+              </button>
+            );
+          })}
+        </PagePillGroup>
       </div>
-    </>
+
+      <PageFilterResultBar filteredCount={filteredCount} totalCount={totalCount} onReset={onReset} />
+    </div>
   );
 }
 
@@ -280,7 +279,7 @@ export function ConnectionLinkFilterSelect({
     <select
       value={value}
       onChange={(e) => onChange(e.target.value as ConnectionLinkFilter)}
-      className="px-3 py-1.5 border border-border rounded-md text-[13px] bg-white"
+      className={PAGE_SELECT_CLASS}
     >
       <option value="all">{label}：全部</option>
       <option value="connected">已連接</option>

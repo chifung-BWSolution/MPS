@@ -5,12 +5,14 @@ import { appAlert } from '@/lib/appDialog';
 import { formatChannelCodes, formatLinkedLoginMethods } from '@/types/vchannel';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid } from '@/components/layout/PageControls';
 import {
   ACCOUNT_SORT_COLUMNS,
   sortVchannelAccounts,
   type AccountSortDir,
   type AccountSortKey,
 } from '@/lib/vchannelAccountSort';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { useVchannelAccounts } from '@/hooks/useVchannelAccounts';
 import { accountPlatformLabel } from '@/lib/vchannelPlatformStatus';
 import {
@@ -137,27 +139,17 @@ export function VideoAccountsList() {
   return (
     <div className="space-y-0">
       <div className="sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">平台帳號</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">
-            管理 Vchannel 對應的平台帳號（Login），支援 V12/V14 等多頻道共用。
-          </p>
-        </div>
-        <div className="flex items-center gap-4 flex-wrap">
-          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-            <span className="text-[11px] text-muted-foreground">帳號總數</span>
-            <p className="text-[18px] font-bold">{accountMetrics.total}</p>
-          </div>
-          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-            <span className="text-[11px] text-muted-foreground">啟用帳號</span>
-            <p className="text-[18px] font-bold text-teal-600">{accountMetrics.active}</p>
-          </div>
-          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-            <span className="text-[11px] text-muted-foreground">關聯頻道</span>
-            <p className="text-[18px] font-bold">{accountMetrics.channels}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-3 flex-wrap">
+        <PageHeader
+          kicker="影片製作"
+          title="平台帳號"
+          description="管理 Vchannel 對應的平台帳號（Login），支援 V12/V14 等多頻道共用。"
+        />
+        <PageMetricGrid>
+          <PageMetricCard label="帳號總數" value={accountMetrics.total} />
+          <PageMetricCard label="啟用帳號" value={accountMetrics.active} valueClassName="text-teal-600" />
+          <PageMetricCard label="關聯頻道" value={accountMetrics.channels} />
+        </PageMetricGrid>
+        <div className="page-filter-controls flex items-center gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[200px] max-w-[300px]">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <input
@@ -191,6 +183,15 @@ export function VideoAccountsList() {
             <Plus size={12} /> 新增帳號
           </button>
         </div>
+        <PageFilterResultBar
+          filteredCount={filteredAccounts.length}
+          totalCount={accounts.length}
+          onReset={() => {
+            setSearchQuery('');
+            setPlatformFilter('all');
+            setStatusFilter('all');
+          }}
+        />
         {accountsError && (
           <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-800">
             無法載入 Supabase 資料：{accountsError}

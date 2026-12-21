@@ -26,12 +26,11 @@ import { resolveAccessRole } from '@/lib/pagePermissionRoles';
 import { canAccessSettings, isSuperAdmin } from '@/lib/permissions';
 import { applyLocationHash, buildSameOriginHref, installAppNavGestureListener } from '@/lib/appNavigation';
 import { redirectLegacyKolListProfileHash } from '@/lib/kolProfileNavigation';
-import { buildSupplierJumpQuery } from '@/lib/supplierJump';
 
 export interface SubMenuItem {
   id: string;
   label: string;
-  /** 排序用的分組名稱；側欄已改單層，不再渲染成分組標題。 */
+  /** 排序用的分組名稱。側欄一般不渲染標題；工作匯報、市場項目、開發項目、廣告管理的「設定」、供應商及藝人，以及影片製作的「工具中心」與「設定」會顯示成分組。 */
   section?: string;
   /** Keep the route, but omit the item from the sidebar. */
   hidden?: boolean;
@@ -110,11 +109,24 @@ export function resolveRoute(module: string, sub?: string): { module: string; su
   if (module === 'marketing' && sub === 'graphic-design') {
     return { module: 'marketing', subModule: resolveSubModule('marketing') };
   }
-  // 供應管理 retired: both pages moved under 會計財務.
-  if (module === 'supplier') {
+  // 供應商頁面改掛在「供應商及藝人」。舊「供應管理」與會計財務網址都轉過去。
+  if (
+    module === 'supplier' ||
+    (module === 'finance' && (sub === 'suppliers' || sub === 'supplier-types'))
+  ) {
     return {
-      module: 'finance',
+      module: 'talent',
       subModule: sub === 'supplier-types' ? 'supplier-types' : 'suppliers',
+    };
+  }
+  // 市場項目以前的供應商捷徑。
+  if (
+    isQuotationSectionModule(module) &&
+    (sub === 'link-suppliers' || sub === 'link-supplier-types')
+  ) {
+    return {
+      module: 'talent',
+      subModule: sub === 'link-supplier-types' ? 'supplier-types' : 'suppliers',
     };
   }
   // Removed: mock 報表模組. Live analysis lives in 工作匯報 → 匯報統計.
@@ -207,11 +219,17 @@ export function resolveRoute(module: string, sub?: string): { module: string; su
       return { module: 'settings', subModule: legacySettingsSub };
     }
   }
-  // 影片製作的原「AI 創作工具」直達捷徑：舊書籤改落在同一模塊內的原地頁面。
-  if (module === 'video' && (sub === 'link-script-storyboard' || sub === 'link-ai-video-prompt')) {
+  // 影片製作側欄的腳本分鏡／分鏡提示詞改回工具中心；舊的 #video/* 網址一併轉過去。
+  if (
+    module === 'video' &&
+    (sub === 'script-storyboard' ||
+      sub === 'ai-video-prompt' ||
+      sub === 'link-script-storyboard' ||
+      sub === 'link-ai-video-prompt')
+  ) {
     return {
-      module: 'video',
-      subModule: sub === 'link-script-storyboard' ? 'script-storyboard' : 'ai-video-prompt',
+      module: 'tools-center',
+      subModule: sub === 'ai-video-prompt' || sub === 'link-ai-video-prompt' ? 'ai-video-prompt' : 'script-storyboard',
     };
   }
   // Removed: 待跟進項目 was a mock-only website page
@@ -273,9 +291,12 @@ const quotationSectionSubMenus: SubMenuItem[] = [
     linkTo: { module: 'finance', subModule: 'receivables' },
   },
   { id: 'bv-allocation', label: 'BV 分配', section: '報價與財務' },
-  // 經典主題：設置頁留在原模組側欄；現代主題改由左下角「設置」集中。
-  { id: 'doc-types', label: '文件類型', section: '設置', classicOnly: true },
-  { id: 'project-types', label: '項目類型', section: '設置', classicOnly: true },
+];
+
+/** 經典主題：文件類型與項目類型收在側欄「設定」；現代主題改由左下角「設置」集中。 */
+const quotationSettingsSubMenus: SubMenuItem[] = [
+  { id: 'doc-types', label: '文件類型', section: '設定', classicOnly: true },
+  { id: 'project-types', label: '項目類型', section: '設定', classicOnly: true },
 ];
 
 /**
@@ -291,33 +312,6 @@ const moduleSettingsSubMenus: SubMenuItem[] = SETTINGS_CATALOG.map((item) => ({
   adminOnly: item.adminOnly,
 }));
 
-/**
- * 「市場項目」的供應商快速入口：導向會計財務的同一份供應商主檔，
- * 帶 `from=marketing` 讓目標頁顯示「返回市場項目」。
- */
-const marketingSupplierSubMenus: SubMenuItem[] = [
-  {
-    id: 'link-suppliers',
-    label: '供應商管理',
-    section: '供應商',
-    linkTo: {
-      module: 'finance',
-      subModule: 'suppliers',
-      query: buildSupplierJumpQuery({ from: 'marketing' }),
-    },
-  },
-  {
-    id: 'link-supplier-types',
-    label: '供應商類型',
-    section: '供應商',
-    linkTo: {
-      module: 'finance',
-      subModule: 'supplier-types',
-      query: buildSupplierJumpQuery({ from: 'marketing' }),
-    },
-  },
-];
-
 export const mainMenuItems: MainMenuItem[] = [
   {
     id: 'dashboard',
@@ -326,6 +320,7 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'overview', label: '儀表板' },
       { id: 'my-projects', label: '我的項目' },
       { id: 'project-detail', label: '項目詳情', hidden: true },
+      { id: 'layout-lab', label: '版面對齊試作', hidden: true },
     ],
   },
   {
@@ -343,8 +338,8 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'output-efficiency', label: '成果輸出效率', section: '管理分析' },
       { id: 'project-hour-benefit', label: '項目工時效益', section: '管理分析' },
       { id: 'pm-workload', label: '項目經理負載', section: '管理分析' },
-      { id: 'work-categories', label: '工作類型', section: '設置', classicOnly: true },
-      { id: 'output-types', label: '成果類型', section: '設置', classicOnly: true },
+      { id: 'work-categories', label: '工作類型', section: '設定', classicOnly: true },
+      { id: 'output-types', label: '成果類型', section: '設定', classicOnly: true },
     ],
   },
   {
@@ -354,7 +349,7 @@ export const mainMenuItems: MainMenuItem[] = [
     subMenus: [
       { id: 'overview', label: '總覽' },
       ...quotationSectionSubMenus,
-      ...marketingSupplierSubMenus,
+      ...quotationSettingsSubMenus,
     ],
   },
   {
@@ -363,8 +358,9 @@ export const mainMenuItems: MainMenuItem[] = [
     defaultSub: 'overview',
     subMenus: [
       { id: 'overview', label: '總覽' },
-      { id: 'dev-rules', label: '志豐開發規則', section: '開發規範', skipClassicDefault: true },
       ...quotationSectionSubMenus,
+      { id: 'dev-rules', label: '志豐開發規則', section: '開發規範', skipClassicDefault: true },
+      ...quotationSettingsSubMenus,
     ],
   },
   {
@@ -412,14 +408,23 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'review', label: '影片審核', section: '製作流程' },
       { id: 'publish', label: '影片發佈', section: '製作流程' },
       { id: 'bwa-projects', label: 'BWA 項目', section: '製作流程', hidden: true },
-      // 這兩個 AI 工具在影片製作原地打開（同一份元件、同一組 id），
-      // 工具中心仍保留同樣的入口；確認分鏡帶去下一步也留在影片製作內。
-      { id: 'script-storyboard', label: '腳本分鏡生成', section: 'AI 創作工具' },
-      { id: 'ai-video-prompt', label: '分鏡提示詞生成', section: 'AI 創作工具' },
+      // 三個影片 AI 工具都是工具中心捷徑：點入後離開影片製作，側欄另成「工具中心」一組。
+      {
+        id: 'link-script-storyboard',
+        label: '腳本分鏡生成',
+        section: '工具中心',
+        linkTo: { module: 'tools-center', subModule: 'script-storyboard' },
+      },
+      {
+        id: 'link-ai-video-prompt',
+        label: '分鏡提示詞生成',
+        section: '工具中心',
+        linkTo: { module: 'tools-center', subModule: 'ai-video-prompt' },
+      },
       {
         id: 'link-cantonese-vo-prompt',
         label: '聲演提示詞生成',
-        section: 'AI 創作工具',
+        section: '工具中心',
         linkTo: { module: 'tools-center', subModule: 'cantonese-vo-prompt' },
       },
       { id: 'channels', label: '頻道設定', section: '設定', classicOnly: true },
@@ -429,21 +434,23 @@ export const mainMenuItems: MainMenuItem[] = [
   },
   {
     id: 'talent',
-    label: '藝人管理',
+    label: '供應商及藝人',
     defaultSub: 'overview',
     subMenus: [
       { id: 'overview', label: '總覽' },
       { id: 'list', label: '藝人列表', section: '藝人' },
       { id: 'invite', label: '新增與面試', section: '藝人' },
-      { id: 'kol-list', label: '全部KOL', section: 'KOL' },
+      { id: 'kol-list', label: '全部KOL', section: '藝人' },
       { id: 'kol-profile', label: 'KOL 檔案', hidden: true },
       // 現代版面把這三頁併進「全部KOL」的藥丸篩選（類型／來源／狀態），
       // 只保留「全部KOL」一個入口；經典版面仍保留原本的分類頁。
-      { id: 'kol-food', label: '美食KOL', section: 'KOL', classicOnly: true },
-      { id: 'kol-beauty', label: '美容KOL', section: 'KOL', classicOnly: true },
-      { id: 'kol-new-beauty', label: '新美容KOL', section: 'KOL', classicOnly: true },
-      { id: 'kol-cooperated', label: '已合作KOL', section: 'KOL' },
-      { id: 'kol-apply', label: 'KOL申請列表', section: 'KOL' },
+      { id: 'kol-food', label: '美食KOL', section: '藝人', classicOnly: true },
+      { id: 'kol-beauty', label: '美容KOL', section: '藝人', classicOnly: true },
+      { id: 'kol-new-beauty', label: '新美容KOL', section: '藝人', classicOnly: true },
+      { id: 'kol-cooperated', label: '已合作KOL', section: '藝人' },
+      { id: 'kol-apply', label: 'KOL申請列表', section: '藝人' },
+      { id: 'suppliers', label: '供應商管理', section: '供應商' },
+      { id: 'supplier-types', label: '供應商類型', section: '設定' },
     ],
   },
   {
@@ -512,8 +519,6 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'due-soon', label: '即將到期支出', section: '應付與支出' },
       { id: 'payables', label: '應付未付', section: '應付與支出' },
       { id: 'recurring', label: '自動續訂管理', section: '應付與支出' },
-      { id: 'suppliers', label: '供應商管理', section: '供應商' },
-      { id: 'supplier-types', label: '供應商類型', section: '供應商' },
       { id: 'bv-allocation', label: 'BV 分配', section: '業績核算' },
     ],
   },

@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { Plus, Calendar, ChevronLeft, ChevronRight, Edit2, Trash2, MapPin, Tag, Clock, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { getAllVideos } from '@/data/marketingData';
 import { websiteProfiles } from '@/data/websiteData';
 import { RequiredMark } from '@/components/ui/required-mark';
@@ -373,20 +374,20 @@ export function ShootingScheduleModule() {
           )}
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex border border-border rounded overflow-hidden text-[12px]">
+          <PagePillGroup aria-label="檢視方式">
             <button
               onClick={() => setViewMode('calendar')}
-              className={cn('px-3 py-1.5 flex items-center gap-1.5 transition-colors', viewMode === 'calendar' ? 'bg-teal-600 text-white' : 'bg-white hover:bg-muted')}
+              className={pagePillClass(viewMode === 'calendar')}
             >
               <Calendar size={12} /> 日曆
             </button>
             <button
               onClick={() => setViewMode('list')}
-              className={cn('px-3 py-1.5 flex items-center gap-1.5 transition-colors', viewMode === 'list' ? 'bg-teal-600 text-white' : 'bg-white hover:bg-muted')}
+              className={pagePillClass(viewMode === 'list')}
             >
               ≡ 列表
             </button>
-          </div>
+          </PagePillGroup>
           <button
             onClick={() => { setEditItem(null); setShowModal(true); }}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-teal-600 text-white rounded text-[12px] font-medium hover:bg-teal-700 transition-colors duration-200"

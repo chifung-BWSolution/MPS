@@ -1,6 +1,6 @@
 import { Suspense, useState, useEffect, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
-import { Edit, Trash2, Shield, X, Plus, Save, FileText, UserCircle } from 'lucide-react';
+import { Edit, Trash2, Shield, X, Plus, Save, UserCircle } from 'lucide-react';
 import { CompanyManagementSettings } from './CompanyManagementSettings';
 import { BrandManagementSettings } from './BrandManagementSettings';
 import { CreditCardsSettings } from './CreditCardsSettings';
@@ -9,19 +9,19 @@ import { LoginLogsSettings } from './LoginLogsSettings';
 import { SystemFeedbackSettings } from './SystemFeedbackSettings';
 import { AiUsageSettings } from './AiUsageSettings';
 import { TermsConditionsSettings } from './TermsConditionsSettings';
+import { QuotationSettingsPage } from './QuotationSettingsPage';
+import { SystemOptionsSettings } from './SystemOptionsSettings';
 import { StaffDirectory } from './StaffDirectory';
 import { UserManagement } from './UserManagement';
 import { SettingsHub } from './SettingsHub';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { supabase } from '@/lib/supabase';
 import { canAccessSettings } from '@/lib/permissions';
 import { SETTINGS_HOME_ID, settingsCatalogItemById } from '@/lib/settingsCatalog';
 import { isSettingsDomainId } from '@/lib/settingsDomains';
 import { SettingsDomainHub } from './SettingsDomainHub';
-import { useSystemOptions } from '@/hooks/useSystemOptions';
-import { toast } from 'sonner';
 import { appConfirm } from '@/lib/appDialog';
 import { ModuleSettingPage } from './ModuleSettingPage';
 import { lazyNamed } from '@/lib/lazyNamed';
@@ -78,12 +78,7 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
   if (!moduleSetting && activeTab !== 'profile' && !isDomainPage && !canAccessSettings(systemUser?.role)) {
     return (
       <div className="space-y-6">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">系統設定</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">
-            此頁面僅限管理層或以上身份存取。
-          </p>
-        </div>
+        <PageHeader title="系統設定" description="此頁面僅限管理層或以上身份存取。" />
         <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-6 text-[13px] text-muted-foreground">
           你目前的存取等級沒有權限查看此頁面。如需存取，請聯絡系統管理員。
         </div>
@@ -122,8 +117,8 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
       case 'profile': return { title: '個人設定', subtitle: '查看個人資料。資料由 OTC2 同步，無法在此修改。' };
       case 'users': return { title: '用戶管理', subtitle: '從員工列表選擇員工加入系統，支援 Google 電郵登入。' };
       case 'system-notifications': return { title: '系統通知', subtitle: '記錄已設定的系統電郵，並可預覽正式 HTML 範本。' };
-      case 'companies': return { title: '公司管理', subtitle: '管理多間公司資料及銀行帳戶。' };
-      case 'brands': return { title: '品牌管理', subtitle: '管理品牌，每個品牌歸屬於一間公司。' };
+      case 'companies': return { title: '公司管理', subtitle: '管理系統中的所有公司資料、銀行帳號及業務登記資訊。' };
+      case 'brands': return { title: '品牌管理', subtitle: '管理各公司旗下的品牌代碼與顯示名稱。網站請在「網站列表」掛在品牌之下。' };
       case 'options': return { title: '選項設定', subtitle: '管理網站／系統建立表單的開發平台選項。' };
       case 'credit-cards': return { title: '信用卡管理', subtitle: '管理公司付款信用卡。' };
       case 'quotation-settings': return { title: '客戶報價設定', subtitle: '管理報價類型、預設服務項目及付款安排。' };
@@ -141,14 +136,7 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
   return (
     <div className="space-y-6">
       {/* Header */}
-      {layoutTheme === 'modern' ? (
-        <PageHero kicker="系統設定" title={title} description={subtitle} />
-      ) : (
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">{subtitle}</p>
-        </div>
-      )}
+      <PageHeader kicker="系統設定" title={title} description={subtitle} />
 
       {/* Content */}
       {activeTab === 'companies' ? (
@@ -156,9 +144,13 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
       ) : activeTab === 'brands' ? (
         <BrandManagementSettings />
       ) : activeTab === 'quotation-settings' ? (
-        <QuotationSettingsSection />
+        <QuotationSettingsPage />
       ) : activeTab === 'terms-conditions' ? (
         <TermsConditionsSettings />
+      ) : activeTab === 'options' ? (
+        <SystemOptionsSettings />
+      ) : activeTab === 'credit-cards' ? (
+        <CreditCardsSettings />
       ) : activeTab === 'staff-directory' ? (
         <StaffDirectory />
       ) : activeTab === 'users' ? (
@@ -172,8 +164,6 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
           {activeTab === 'profile' && <ProfileSection />}
           {activeTab === 'login-logs' && <LoginLogsSettings />}
           {activeTab === 'system-feedback' && <SystemFeedbackSettings />}
-          {activeTab === 'options' && <OptionsSection />}
-          {activeTab === 'credit-cards' && <CreditCardsSettings />}
         </div>
       )}
     </div>
@@ -583,265 +573,6 @@ function UserModal({ user, onSave, onClose }: { user: UserItem | null; onSave: (
             className="flex items-center gap-1.5 px-4 py-2 bg-teal-600 text-white rounded-md text-[13px] font-medium hover:bg-teal-700 transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Save size={13} /> {user ? '儲存' : '新增'}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function OptionsSection() {
-  const { byCategory, loading, addOption, updateOption, deleteOption } = useSystemOptions();
-  const [newValue, setNewValue] = useState('');
-  const [editing, setEditing] = useState<{ id: string; value: string } | null>(null);
-  const items = byCategory('platform');
-
-  const handleAdd = async () => {
-    if (!newValue.trim()) return;
-    const err = await addOption('platform', newValue);
-    if (err) {
-      toast.error('新增失敗：' + (err as any).message);
-    } else {
-      toast.success('已新增');
-      setNewValue('');
-    }
-  };
-
-  const handleSaveEdit = async () => {
-    if (!editing || !editing.value.trim()) {
-      setEditing(null);
-      return;
-    }
-    const err = await updateOption(editing.id, editing.value);
-    if (err) {
-      toast.error('更新失敗：' + (err as any).message);
-    } else {
-      toast.success('已更新');
-    }
-    setEditing(null);
-  };
-
-  const handleDelete = async (id: string) => {
-    const err = await deleteOption(id);
-    if (err) {
-      toast.error('刪除失敗：' + (err as any).message);
-    } else {
-      toast.success('已刪除');
-    }
-  };
-
-  if (loading) {
-    return <div className="text-[13px] text-muted-foreground">載入中...</div>;
-  }
-
-  return (
-    <div className="space-y-4">
-      <h3 className="text-[18px] font-bold">開發平台選項</h3>
-      <div className="flex flex-wrap gap-2">
-        {items.map((item) => (
-          <div key={item.id} className="flex items-center gap-2 border border-border/50 rounded-md px-3 py-2 group">
-            {editing?.id === item.id ? (
-              <input
-                className="text-[13px] border-b border-teal-600 outline-none w-24"
-                value={editing.value}
-                onChange={(e) => setEditing({ ...editing, value: e.target.value })}
-                onBlur={handleSaveEdit}
-                onKeyDown={(e) => e.key === 'Enter' && handleSaveEdit()}
-                autoFocus
-              />
-            ) : (
-              <>
-                <span className="text-[13px]">{item.value}</span>
-                <button onClick={() => setEditing({ id: item.id, value: item.value })} className="text-muted-foreground hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <Edit size={11} />
-                </button>
-                <button onClick={() => handleDelete(item.id)} className="text-muted-foreground hover:text-rose-500 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <X size={11} />
-                </button>
-              </>
-            )}
-          </div>
-        ))}
-        <div className="flex items-center gap-1 border border-dashed border-teal-300 rounded-md px-3 py-2">
-          <input
-            className="text-[13px] outline-none w-20 placeholder:text-muted-foreground"
-            value={newValue}
-            onChange={(e) => setNewValue(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
-            placeholder="新增..."
-          />
-          <button onClick={handleAdd} className="text-teal-600 hover:text-teal-700">
-            <Plus size={13} />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ===== QUOTATION SETTINGS =====
-interface QuotationType {
-  id: string;
-  name: string;
-  nameEn: string;
-  servicesCount: number;
-  isActive: boolean;
-}
-
-function QuotationSettingsSection() {
-  const [quotationTypes, setQuotationTypes] = useState<QuotationType[]>([
-    { id: 'qt1', name: '網站設計', nameEn: 'Web Design', servicesCount: 6, isActive: true },
-    { id: 'qt2', name: '系統設計', nameEn: 'System Design', servicesCount: 7, isActive: true },
-    { id: 'qt3', name: '平面設計', nameEn: 'Graphic Design', servicesCount: 5, isActive: true },
-    { id: 'qt4', name: '品牌設計', nameEn: 'Branding', servicesCount: 5, isActive: true },
-    { id: 'qt5', name: '影片製作', nameEn: 'Video Production', servicesCount: 5, isActive: true },
-    { id: 'qt6', name: 'SEO升級', nameEn: 'SEO Upgrade', servicesCount: 5, isActive: true },
-    { id: 'qt7', name: '營銷推廣', nameEn: 'Marketing Campaign', servicesCount: 5, isActive: true },
-    { id: 'qt8', name: '活動策劃', nameEn: 'Event Planning', servicesCount: 5, isActive: true },
-  ]);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingType, setEditingType] = useState<QuotationType | null>(null);
-
-  const handleAdd = () => {
-    setEditingType(null);
-    setIsModalOpen(true);
-  };
-
-  const handleEdit = (qt: QuotationType) => {
-    setEditingType(qt);
-    setIsModalOpen(true);
-  };
-
-  const handleSave = (formData: { name: string; nameEn: string }) => {
-    if (editingType) {
-      setQuotationTypes(prev => prev.map(qt =>
-        qt.id === editingType.id ? { ...qt, name: formData.name, nameEn: formData.nameEn } : qt
-      ));
-    } else {
-      const newType: QuotationType = {
-        id: `qt${Date.now()}`,
-        name: formData.name,
-        nameEn: formData.nameEn,
-        servicesCount: 0,
-        isActive: true,
-      };
-      setQuotationTypes(prev => [...prev, newType]);
-    }
-    setIsModalOpen(false);
-    setEditingType(null);
-  };
-
-  const handleToggleActive = (qtId: string) => {
-    setQuotationTypes(prev => prev.map(qt =>
-      qt.id === qtId ? { ...qt, isActive: !qt.isActive } : qt
-    ));
-  };
-
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <p className="text-[14px] text-muted-foreground">管理報價類型及其預設服務項目、T&C、付款安排。</p>
-        <button
-          onClick={handleAdd}
-          className="flex items-center gap-1.5 px-4 py-2 bg-teal-600 text-white rounded-md text-sm font-medium hover:bg-teal-700 transition-colors duration-200 active:scale-[0.97]"
-        >
-          <Plus size={14} />新增報價類型
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {quotationTypes.map(type => (
-          <div key={type.id} className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5 hover:shadow-md transition-all duration-200">
-            <div className="flex items-start justify-between mb-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-teal-50 rounded-md flex items-center justify-center">
-                  <FileText size={18} className="text-teal-600" />
-                </div>
-                <div>
-                  <h4 className="text-[14px] font-bold">{type.name}</h4>
-                  <span className="text-[11px] text-muted-foreground">{type.nameEn}</span>
-                </div>
-              </div>
-              <span
-                onClick={() => handleToggleActive(type.id)}
-                className={cn('text-[10px] font-medium px-1.5 py-0.5 rounded cursor-pointer', type.isActive ? 'bg-teal-50 text-teal-700 hover:bg-teal-100' : 'bg-slate-50 text-slate-600 hover:bg-slate-100')}
-              >
-                {type.isActive ? '啟用' : '停用'}
-              </span>
-            </div>
-            <div className="space-y-1.5 mb-3">
-              <div className="flex items-center justify-between text-[12px]">
-                <span className="text-muted-foreground">預設服務項目</span>
-                <span className="font-medium">{type.servicesCount} 項</span>
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <button
-                onClick={() => handleEdit(type)}
-                className="flex-1 px-3 py-1.5 text-[12px] font-medium border border-border rounded hover:bg-muted transition-colors"
-              >
-                <Edit size={10} className="inline mr-1" />編輯
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Quotation Type Modal */}
-      {isModalOpen && (
-        <QuotationTypeModal
-          editingType={editingType}
-          onSave={handleSave}
-          onClose={() => { setIsModalOpen(false); setEditingType(null); }}
-        />
-      )}
-    </div>
-  );
-}
-
-function QuotationTypeModal({ editingType, onSave, onClose }: {
-  editingType: QuotationType | null;
-  onSave: (data: { name: string; nameEn: string }) => void;
-  onClose: () => void;
-}) {
-  const [name, setName] = useState(editingType?.name || '');
-  const [nameEn, setNameEn] = useState(editingType?.nameEn || '');
-
-  return (
-    <div className="fixed inset-0 m-0 bg-black/40 flex items-center justify-center z-[100]" onClick={onClose}>
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-[420px] max-h-[90vh] overflow-hidden flex flex-col" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border shrink-0">
-          <h3 className="text-[18px] font-bold">{editingType ? '編輯報價類型' : '新增報價類型'}</h3>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground"><X size={18} /></button>
-        </div>
-        <div className="space-y-4 flex-1 min-h-0 overflow-y-auto px-6 py-4">
-          <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">中文名稱<RequiredMark /></label>
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full px-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
-              placeholder="如：網站設計"
-            />
-          </div>
-          <div>
-            <label className="text-[12px] font-medium text-muted-foreground block mb-1.5">英文名稱<RequiredMark /></label>
-            <input
-              value={nameEn}
-              onChange={(e) => setNameEn(e.target.value)}
-              className="w-full px-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
-              placeholder="如：Web Design"
-            />
-          </div>
-        </div>
-        <div className="flex justify-end gap-3 px-6 py-3 border-t border-border/50 shrink-0 bg-white">
-          <button onClick={onClose} className="px-4 py-2 border border-border rounded-md text-[13px] font-medium hover:bg-muted/50 transition-colors">取消</button>
-          <button
-            onClick={() => { if (name.trim() && nameEn.trim()) onSave({ name: name.trim(), nameEn: nameEn.trim() }); }}
-            disabled={!name.trim() || !nameEn.trim()}
-            className="px-4 py-2 bg-teal-600 text-white rounded-md text-[13px] font-medium hover:bg-teal-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {editingType ? '儲存' : '新增'}
           </button>
         </div>
       </div>

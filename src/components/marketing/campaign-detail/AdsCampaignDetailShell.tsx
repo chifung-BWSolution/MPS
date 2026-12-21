@@ -6,6 +6,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { DateRangePreset } from '@/types/googleAds';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { buildWebsiteDetailHref } from '@/lib/websiteNavigation';
 import { useAdsCampaignTagNames } from '@/hooks/useAdsCampaignTagNames';
 import type { AdsAdvisorSnapshot } from '@/types/adsAdvisor';
@@ -132,59 +134,64 @@ export function AdsCampaignDetailShell({
                 Campaign
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-[22px] font-bold tracking-tight truncate">
-                {model.campaignName}
-              </h2>
-              {statusBadge(model.status)}
-              {model.channelOrObjective ? (
-                <span className="text-[11px] px-2 py-0.5 rounded border border-slate-200 bg-white text-muted-foreground">
-                  {model.channelOrObjective}
+            <PageHeader
+              kicker={`營銷管理 · ${model.platformLabel}`}
+              title={
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="truncate">{model.campaignName}</span>
+                  {statusBadge(model.status)}
+                  {model.channelOrObjective ? (
+                    <span className="text-[11px] px-2 py-0.5 rounded border border-slate-200 bg-white font-medium text-muted-foreground">
+                      {model.channelOrObjective}
+                    </span>
+                  ) : null}
+                  {(model.objectives ?? []).map((objective) => (
+                    <span
+                      key={objective}
+                      className="text-[11px] px-2 py-0.5 rounded border border-slate-200 bg-white font-medium text-muted-foreground"
+                    >
+                      {objective}
+                    </span>
+                  ))}
                 </span>
-              ) : null}
-              {(model.objectives ?? []).map((objective) => (
-                <span
-                  key={objective}
-                  className="text-[11px] px-2 py-0.5 rounded border border-slate-200 bg-white text-muted-foreground"
-                >
-                  {objective}
-                </span>
-              ))}
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
-              <span>
-                {model.accountLabel}
-                <span className="ml-1 font-mono text-[11px]">{model.accountId}</span>
-              </span>
-              {model.platform === 'facebook' ? (
-                <>
-                  {model.businessLabel ? <span>{model.businessLabel}</span> : null}
-                  {model.brandLabel ? (
-                    <span className="text-teal-700">{model.brandLabel}</span>
+              }
+              description={
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span>
+                    {model.accountLabel}
+                    <span className="ml-1 font-mono text-[12px]">{model.accountId}</span>
+                  </span>
+                  {model.platform === 'facebook' ? (
+                    <>
+                      {model.businessLabel ? <span>{model.businessLabel}</span> : null}
+                      {model.brandLabel ? (
+                        <span className="text-teal-700">{model.brandLabel}</span>
+                      ) : (
+                        <span>未設定品牌</span>
+                      )}
+                    </>
+                  ) : model.websites.length > 0 ? (
+                    <span className="flex flex-wrap items-center gap-2">
+                      {model.websites.map((w) =>
+                        onOpenWebsite ? (
+                          <a
+                            key={`${w.websiteProfileId}:${w.domain}`}
+                            href={buildWebsiteDetailHref(w.websiteProfileId)}
+                            className="text-teal-700 hover:text-teal-800 hover:underline"
+                          >
+                            {w.domain}
+                          </a>
+                        ) : (
+                          <span key={`${w.websiteProfileId}:${w.domain}`}>{w.domain}</span>
+                        ),
+                      )}
+                    </span>
                   ) : (
-                    <span>未設定品牌</span>
-                  )}
-                </>
-              ) : model.websites.length > 0 ? (
-                <span className="flex flex-wrap items-center gap-2">
-                  {model.websites.map((w) =>
-                    onOpenWebsite ? (
-                      <a
-                        key={`${w.websiteProfileId}:${w.domain}`}
-                        href={buildWebsiteDetailHref(w.websiteProfileId)}
-                        className="text-teal-700 hover:text-teal-800 hover:underline"
-                      >
-                        {w.domain}
-                      </a>
-                    ) : (
-                      <span key={`${w.websiteProfileId}:${w.domain}`}>{w.domain}</span>
-                    ),
+                    <span>未關聯網站</span>
                   )}
                 </span>
-              ) : (
-                <span>未關聯網站</span>
-              )}
-            </div>
+              }
+            />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {headerExtra}
@@ -246,26 +253,19 @@ export function AdsCampaignDetailShell({
         </div>
 
         {detailTabs && detailTabs.length > 0 ? (
-          <div className={cn('flex items-center gap-1', isModern ? '-mb-3.5' : '-mb-3')}>
+          <PagePillGroup className={cn(isModern ? '-mb-3.5' : '-mb-3')} role="tablist" aria-label="Campaign 分頁">
             {detailTabs.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => onDetailTabChange?.(tab.id)}
-                aria-pressed={isModern ? activeDetailTab === tab.id : undefined}
-                className={cn(
-                  isModern
-                    ? 'm-chip'
-                    : 'px-3 py-2 text-[13px] font-medium border-b-2 whitespace-nowrap transition-colors',
-                  !isModern && (activeDetailTab === tab.id
-                    ? 'border-teal-600 text-teal-700'
-                    : 'border-transparent text-muted-foreground hover:text-foreground'),
-                )}
+                aria-pressed={activeDetailTab === tab.id}
+                className={cn(pagePillClass(activeDetailTab === tab.id), 'whitespace-nowrap')}
               >
                 {tab.label}
               </button>
             ))}
-          </div>
+          </PagePillGroup>
         ) : null}
       </div>
 

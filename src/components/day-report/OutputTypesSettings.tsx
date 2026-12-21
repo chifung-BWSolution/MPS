@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { DAY_REPORT_OUTPUT_TYPE_MAX_LENGTH } from '@/lib/dayReportOutput';
 import { useDayReportOutputTypes, type DayReportOutputTypeRow } from '@/hooks/useDayReportOutputTypes';
 import { Button } from '@/components/ui/button';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { CrudModal } from '@/components/ui/crud-modal';
@@ -95,7 +96,7 @@ export function OutputTypesSettings() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="page-filter-controls flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 max-w-[280px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -110,6 +111,11 @@ export function OutputTypesSettings() {
           新增類型
         </Button>
       </div>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={types.length}
+        onReset={() => setSearch('')}
+      />
       {error ? <p className="text-[12px] text-red-600">{error}</p> : null}
       <p className="text-[12px] text-muted-foreground">
         日報的成果類型下拉會依這個順序顯示已啟用的項目。改名會一併更新已儲存的匯報。停用後不再出現在新的選擇，已填過的匯報仍保留原名稱。

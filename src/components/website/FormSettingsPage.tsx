@@ -5,6 +5,9 @@ import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { isInquiryAppHost, normalizeInquiryEmailDomain, normalizeInquiryPublicHost } from '@/lib/siteUrl';
 import { useAuth } from '@/context/AuthContext';
+import { useApp } from '@/context/AppContext';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageFilterResultBar, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { useWebsiteProfiles } from '@/hooks/useWebsiteProfiles';
 import { InquiryFormView } from '@/components/website/InquiryFormView';
 import { SingleLineValue } from '@/components/ui/single-line-value';
@@ -607,7 +610,7 @@ function WebsiteSearch({
       ) : (
         <p className="mb-2 text-[14px] text-slate-600">未選網站</p>
       )}
-      <div className="relative">
+      <div className="page-filter-controls relative">
         <input
           className={inputClass}
           value={query}
@@ -895,6 +898,8 @@ function FieldBuilder({
 
 export function FormSettingsPage() {
   const { systemUser } = useAuth();
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { profiles, loading: sitesLoading } = useWebsiteProfiles();
   const [forms, setForms] = useState<FormDraft[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1409,21 +1414,32 @@ export function FormSettingsPage() {
 
   const selectedForm = forms.find((form) => form.id === selectedId) ?? null;
 
+  const addFormButton = (
+    <button
+      type="button"
+      className={isModern
+        ? 'm-btn m-btn-primary'
+        : 'inline-flex min-h-11 items-center gap-1.5 rounded-md bg-sky-700 px-3 text-[14px] font-medium text-white hover:bg-sky-800'}
+      onClick={() => {
+        const draft = createFormDraft(systemUser?.display_name || '');
+        setForms((current) => [draft, ...current]);
+        setSelectedId(draft.id);
+        setPanels((current) => ({ ...current, [draft.id]: 'build' }));
+      }}
+    >
+      <Plus size={16} /> 新增表格
+    </button>
+  );
+
   return (
     <div className="flex h-[calc(100dvh-var(--app-top-h)-3rem)] flex-col gap-2 overflow-hidden">
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-        <button
-          type="button"
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-md bg-sky-700 px-3 text-[14px] font-medium text-white hover:bg-sky-800"
-          onClick={() => {
-            const draft = createFormDraft(systemUser?.display_name || '');
-            setForms((current) => [draft, ...current]);
-            setSelectedId(draft.id);
-            setPanels((current) => ({ ...current, [draft.id]: 'build' }));
-          }}
-        >
-          <Plus size={16} /> 新增表格
-        </button>
+      <div className="shrink-0">
+        <PageHeader
+          kicker="網站系統"
+          title="表格設定"
+          description="設定查詢表格的欄位、通知、Asana 同發佈連結。"
+          actions={addFormButton}
+        />
       </div>
       {loadError && <p className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-[14px] text-rose-800">{loadError}</p>}
       {selectedForm ? (
@@ -2012,7 +2028,7 @@ export function FormSettingsPage() {
           </div>
           )}
         </section>
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 p-3">
+        <div className="page-filter-controls flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 p-3">
           <input
             className={`${inputClass} min-w-[220px] max-w-sm flex-1`}
             value={query}
@@ -2020,7 +2036,7 @@ export function FormSettingsPage() {
             aria-label="搜尋表格"
             onChange={(event) => setQuery(event.target.value)}
           />
-          <div className="flex flex-wrap gap-1" role="group" aria-label="表格分類">
+          <PagePillGroup aria-label="表格分類">
             {(['all', ...FORM_DEPARTMENTS] as const).map((department) => {
               const count = department === 'all'
                 ? searchedForms.length
@@ -2031,14 +2047,24 @@ export function FormSettingsPage() {
                   key={department}
                   type="button"
                   aria-pressed={active}
-                  className={`inline-flex min-h-11 items-center rounded-md px-2.5 text-[13px] font-medium ${active ? 'bg-sky-700 text-white' : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}
+                  className={pagePillClass(active, 'bg-sky-700 text-white')}
                   onClick={() => setDepartmentFilter(department)}
                 >
                   {department === 'all' ? '全部' : department} {count}
                 </button>
               );
             })}
-          </div>
+          </PagePillGroup>
+        </div>
+        <div className="px-3 py-2">
+          <PageFilterResultBar
+            filteredCount={visibleForms.length}
+            totalCount={forms.length}
+            onReset={() => {
+              setQuery('');
+              setDepartmentFilter('all');
+            }}
+          />
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
           <table className="w-full min-w-[760px] table-fixed border-separate border-spacing-0 text-left">

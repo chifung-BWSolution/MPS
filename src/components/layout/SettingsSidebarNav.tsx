@@ -31,7 +31,7 @@ export function SettingsSidebarNav({
 
   const itemClass = (active: boolean) =>
     cn(
-      'w-full flex items-center gap-2.5 py-2 px-3 rounded-md text-[13px] font-medium transition-all duration-200 no-underline',
+      'w-full flex items-center gap-2.5 py-2 px-3 rounded-md text-[15px] font-medium transition-all duration-200 no-underline',
       active
         ? 'bg-[#e6f6f4] text-teal-700 shadow-[inset_3px_0_0_#0d9488]'
         : 'text-[#0d1a2d]/72 hover:bg-[#f4f8fb] hover:text-[#0d1a2d]',

@@ -13,6 +13,7 @@ import { QuoteProjectPickerDialog } from '@/components/quotation/QuoteProjectPic
 import { QuoteStatusBadge } from '../quote-shared/QuoteStatusBadge';
 import { QuoteConfirmDialog } from '../quote-shared/QuoteConfirmDialog';
 import { QuoteMissingSchema } from '../quote-shared/QuoteMissingSchema';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 
 interface Props {
   quotes: EventQuote[];
@@ -87,7 +88,7 @@ export function EventQuoteList({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="page-filter-controls flex flex-wrap items-center gap-3">
       <div className="relative w-full max-w-sm">
         <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <Input
@@ -101,6 +102,14 @@ export function EventQuoteList({
           {showHistory ? '隱藏已取代版本' : '顯示已取代版本'}
         </button>
       </div>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={quotes.length}
+        onReset={() => {
+          setSearch('');
+          setShowHistory(false);
+        }}
+      />
 
       {error && <p className="text-sm text-destructive">{error}</p>}
 

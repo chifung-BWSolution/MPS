@@ -21,6 +21,7 @@ import { buildWebsiteDetailHref, openWebsiteDetail } from '@/lib/websiteNavigati
 import { groupAnalyticsAccountsByName, type WebsiteToolCell } from '@/lib/analyticsToolConnections';
 import type { WebsiteProfileFull } from '@/types/app';
 import { cn } from '@/lib/utils';
+import { PageHeader } from '@/components/layout/PageHeader';
 
 function ConnectionCell({ cell }: { cell?: WebsiteToolCell }) {
   const groups = groupAnalyticsAccountsByName(cell?.accounts ?? []);
@@ -136,23 +137,22 @@ export function AnalyticsConnectionsModule() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">分析工具連接</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">
-            各網站的 GA4、Search Console、Google Ads、Facebook Ads 連線。已連接時顯示帳戶名稱與識別碼。
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void onRefresh()}
-          disabled={loading || refreshing}
-          className="flex items-center gap-1.5 px-3 py-2 border border-border bg-white text-foreground rounded-md text-sm font-medium hover:bg-muted transition-colors disabled:opacity-50"
-        >
-          <RefreshCw size={14} className={cn((loading || refreshing) && 'animate-spin')} />
-          重新整理
-        </button>
-      </div>
+      <PageHeader
+        kicker="網站系統"
+        title="分析工具連接"
+        description="各網站的 GA4、Search Console、Google Ads、Facebook Ads 連線。已連接時顯示帳戶名稱與識別碼。"
+        actions={
+          <button
+            type="button"
+            onClick={() => void onRefresh()}
+            disabled={loading || refreshing}
+            className="flex items-center gap-1.5 px-3 py-2 border border-border bg-white text-foreground rounded-md text-sm font-medium hover:bg-muted transition-colors disabled:opacity-50"
+          >
+            <RefreshCw size={14} className={cn((loading || refreshing) && 'animate-spin')} />
+            重新整理
+          </button>
+        }
+      />
 
       <WebsiteListFilterBar
         profiles={profiles}
@@ -170,6 +170,22 @@ export function AnalyticsConnectionsModule() {
         onTypeFilterChange={setTypeFilter}
         levelFilter={levelFilter}
         onLevelFilterChange={setLevelFilter}
+        filteredCount={filtered.length}
+        totalCount={profiles.length}
+        onReset={() => {
+          setSearchQuery('');
+          setCompanyFilter('all');
+          setBrandFilter('all');
+          setStatusFilter('all');
+          setCategoryFilter('all');
+          setTypeFilter('all');
+          setLevelFilter([]);
+          setGa4Filter('all');
+          setGscFilter('all');
+          setGoogleAdsFilter('all');
+          setFacebookAdsFilter('all');
+        }}
+        extraFilterCount={4}
         extraFilters={
           <>
             <ConnectionLinkFilterSelect label="GA4" value={ga4Filter} onChange={setGa4Filter} />
@@ -183,10 +199,6 @@ export function AnalyticsConnectionsModule() {
           </>
         }
       />
-
-      <div className="text-[12px] text-muted-foreground">
-        {loading ? '載入中…' : `顯示 ${filtered.length} 個${typeFilter === 'system' ? '系統' : typeFilter === 'website' ? '網站' : '項目'}`}
-      </div>
 
       {error ? <div className="text-[13px] text-rose-600">{error}</div> : null}
 

@@ -20,6 +20,8 @@ export const QUERY_CACHE_KEYS = {
   supplierTypes: 'lookup:supplier_types',
   quotationDocTypes: 'lookup:quotation_doc_types',
   quotationProjectTypes: 'lookup:quotation_project_types',
+  devRules: 'list:dev_rules',
+  devSkills: 'list:dev_skills',
   quotationClientProjects: 'list:quotation_client_project',
   quotationClientList: 'list:quotation_client_list',
   websiteProfiles: 'list:webandsystem_list',

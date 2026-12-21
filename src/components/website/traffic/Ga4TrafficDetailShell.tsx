@@ -1,4 +1,5 @@
 import { ArrowLeft } from 'lucide-react';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -71,37 +72,44 @@ export function Ga4TrafficDetailShell({
                 網站流量
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-[22px] font-bold tracking-tight truncate">{title}</h2>
-              {statusLabel ? (
-                <span className="text-[11px] px-2 py-0.5 rounded border border-slate-200 bg-white text-muted-foreground">
-                  {statusLabel}
+            <PageHeader
+              kicker="網站系統 · Google Analytics 4"
+              title={
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="truncate">{title}</span>
+                  {statusLabel ? (
+                    <span className="text-[11px] px-2 py-0.5 rounded border border-slate-200 bg-white font-medium text-muted-foreground">
+                      {statusLabel}
+                    </span>
+                  ) : null}
                 </span>
-              ) : null}
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
-              <span>
-                {accountLabel}
-                <span className="ml-1 font-mono text-[11px]">{accountId}</span>
-              </span>
-              <span className="font-mono text-[11px]">property {propertyId}</span>
-              {measurementId ? <span className="font-mono text-[11px]">{measurementId}</span> : null}
-              {websiteLabel ? (
-                onOpenWebsite ? (
-                  <button
-                    type="button"
-                    onClick={onOpenWebsite}
-                    className="text-teal-700 hover:text-teal-800 hover:underline"
-                  >
-                    {websiteLabel}
-                  </button>
-                ) : (
-                  <span className="text-teal-700">{websiteLabel}</span>
-                )
-              ) : (
-                <span>未關聯網站</span>
-              )}
-            </div>
+              }
+              description={
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px]">
+                  <span>
+                    {accountLabel}
+                    <span className="ml-1 font-mono text-[12px]">{accountId}</span>
+                  </span>
+                  <span className="font-mono text-[12px]">property {propertyId}</span>
+                  {measurementId ? <span className="font-mono text-[12px]">{measurementId}</span> : null}
+                  {websiteLabel ? (
+                    onOpenWebsite ? (
+                      <button
+                        type="button"
+                        onClick={onOpenWebsite}
+                        className="text-teal-700 hover:text-teal-800 hover:underline"
+                      >
+                        {websiteLabel}
+                      </button>
+                    ) : (
+                      <span className="text-teal-700">{websiteLabel}</span>
+                    )
+                  ) : (
+                    <span>未關聯網站</span>
+                  )}
+                </span>
+              }
+            />
           </div>
         </div>
 

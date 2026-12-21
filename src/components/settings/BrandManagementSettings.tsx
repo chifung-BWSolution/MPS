@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { BrandFieldBadge, MutedFieldBadge } from '@/components/ui/nullable-badge';
@@ -121,16 +122,7 @@ export function BrandManagementSettings() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between">
-        <div>
-          <h2 className="text-[22px] font-bold text-[#0d1a2d]">品牌管理</h2>
-          <p className="text-[13px] text-muted-foreground mt-1">
-            管理各公司旗下的品牌代碼與顯示名稱。網站請在「網站列表」掛在品牌之下。
-          </p>
-        </div>
-      </div>
-
-      <div className="flex items-center justify-between gap-4 flex-wrap">
+      <div className="page-filter-controls flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-3 flex-1">
           <div className="relative flex-1 max-w-[320px]">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -183,6 +175,14 @@ export function BrandManagementSettings() {
           </button>
         </div>
       </div>
+      <PageFilterResultBar
+        filteredCount={filteredBrands.length}
+        totalCount={brandsData.length}
+        onReset={() => {
+          setSearchQuery('');
+          setFilterCompanyId('all');
+        }}
+      />
 
       {viewMode === 'card' ? (
         <BrandCardView

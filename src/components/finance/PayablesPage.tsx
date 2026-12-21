@@ -25,6 +25,7 @@ import {
 } from '@/lib/financeLedgers';
 import {
   payablesReturnTo,
+  DEFAULT_PAYABLES_QUERY,
   readPayablesQuery,
   syncPayablesQueryHash,
   type PayablesQuery,
@@ -48,6 +49,7 @@ import {
   FinanceStatCard,
   financeHeaderClass,
 } from '@/components/finance/FinanceListChrome';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import {
   FinanceSupplierLink,
   FinanceSupplierTypeLink,
@@ -305,7 +307,7 @@ export function PayablesPage() {
         loading={loading}
         sticky
         stats={
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <FinanceStatCard label="未付筆數" value={stats.count} />
             <FinanceStatCard label="應付合計" value={formatFinanceMoney(stats.billed)} />
             <FinanceStatCard label="實付合計" value={formatFinanceMoney(stats.paid)} />
@@ -347,6 +349,20 @@ export function PayablesPage() {
               ))}
             </FinanceFilterSelect>
             <SupplierQuickLinks from="payables" returnTo={returnTo} />
+            <div className="w-full">
+              <PageFilterResultBar
+                filteredCount={filtered.length}
+                totalCount={expenses.length}
+                onReset={() =>
+                  patchQuery({
+                    q: DEFAULT_PAYABLES_QUERY.q,
+                    ptype: DEFAULT_PAYABLES_QUERY.ptype,
+                    status: DEFAULT_PAYABLES_QUERY.status,
+                    due: DEFAULT_PAYABLES_QUERY.due,
+                  })
+                }
+              />
+            </div>
           </div>
         }
       >

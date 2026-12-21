@@ -1,8 +1,8 @@
 import { useState, useMemo } from 'react';
 import { Play, Search } from 'lucide-react';
 import { getAllVideos } from '@/data/marketingData';
-import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
 import { VideoWorkflowProvider } from '@/hooks/useVideoWorkflow';
 import { VideoListModule } from './VideoListModule';
@@ -16,7 +16,6 @@ import { VideoProductionModule } from './workflow/VideoProductionModule';
 import { VideoReviewModule } from './workflow/VideoReviewModule';
 import { VideoPublishModule } from './workflow/VideoPublishModule';
 import { BwaProjectsModule } from './BwaProjectsModule';
-import { FilmPromptToolPage } from '@/components/tools-center/film-prompt/FilmPromptToolPage';
 
 function VideoLibrary() {
   const [searchQuery, setSearchQuery] = useState('');
@@ -31,7 +30,7 @@ function VideoLibrary() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="page-filter-controls flex items-center justify-between">
         <h3 className="text-[18px] font-bold">片庫</h3>
         <div className="relative">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -43,6 +42,11 @@ function VideoLibrary() {
           />
         </div>
       </div>
+      <PageFilterResultBar
+        filteredCount={filteredLib.length}
+        totalCount={completedVideos.length}
+        onReset={() => setSearchQuery('')}
+      />
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
         {filteredLib.map(video => (
           <div key={video.id} className="bg-white rounded-md border overflow-hidden">
@@ -61,19 +65,9 @@ function VideoLibrary() {
 
 function VideoModuleContent({ subModule }: { subModule?: string }) {
   const activeTab = subModule || 'overview';
-  const { layoutTheme } = useApp();
   const resolvedTab = activeTab === 'management' ? 'coordination' : activeTab;
 
   if (resolvedTab === 'overview') return <ModuleWorkspace moduleId="video" />;
-
-  // 腳本分鏡／分鏡提示詞在影片製作原地打開，不再跳去工具中心。
-  // 工具元件與工具中心同一份，差別只在宿主模塊與頁首 kicker。
-  if (resolvedTab === 'script-storyboard') {
-    return <FilmPromptToolPage kind="storyboard" hostModule="video" kicker="影片製作" />;
-  }
-  if (resolvedTab === 'ai-video-prompt') {
-    return <FilmPromptToolPage kind="video" hostModule="video" kicker="影片製作" />;
-  }
 
   const getTitle = () => {
     switch (activeTab) {
@@ -120,16 +114,7 @@ function VideoModuleContent({ subModule }: { subModule?: string }) {
   return (
     <div className={ownsHeader ? '' : 'space-y-6'}>
       {!ownsHeader && (
-        layoutTheme === 'modern' ? (
-          <PageHero kicker="影片製作" title={title} description={subtitle} />
-        ) : (
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
-              <p className="text-[14px] text-muted-foreground mt-1">{subtitle}</p>
-            </div>
-          </div>
-        )
+        <PageHeader kicker="影片製作" title={title} description={subtitle} />
       )}
 
       {resolvedTab === 'schedule' && <VideoScheduleModule />}

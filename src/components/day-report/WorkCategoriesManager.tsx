@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 import { WorkCategory } from '@/data/dayReportDataV2';
 import { useDayReportTypes } from '@/hooks/useDayReportTypes';
 import { RequiredMark } from '@/components/ui/required-mark';
+import { PageMetricCard, PageMetricGrid } from '@/components/layout/PageControls';
 
 export type LinkMode = 'required' | 'optional' | 'none';
 export type LinkProjectType = 'webandsystem' | 'quotation_client' | 'vchannel' | 'asana_task';
@@ -389,25 +390,12 @@ export function WorkCategoriesManager() {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] p-3.5 shadow-sm">
-          <span className="text-[11px] text-muted-foreground font-medium">啟用類別</span>
-          <div className="text-[22px] font-bold text-teal-600 mt-1">{activeCount}</div>
-          <span className="text-[11px] text-muted-foreground">/ {categories.length} 總數</span>
-        </div>
-        <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] p-3.5 shadow-sm">
-          <span className="text-[11px] text-muted-foreground font-medium flex items-center gap-1"><Check size={10} className="text-amber-600" />必填</span>
-          <div className="text-[22px] font-bold text-amber-600 mt-1">{requiredCount}</div>
-        </div>
-        <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] p-3.5 shadow-sm">
-          <span className="text-[11px] text-muted-foreground font-medium flex items-center gap-1"><Tag size={10} className="text-teal-600" />選填</span>
-          <div className="text-[22px] font-bold text-teal-600 mt-1">{optionalCount}</div>
-        </div>
-        <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] p-3.5 shadow-sm">
-          <span className="text-[11px] text-muted-foreground font-medium flex items-center gap-1"><FolderOpen size={10} className="text-gray-500" />不關聯</span>
-          <div className="text-[22px] font-bold text-gray-600 mt-1">{noneCount}</div>
-        </div>
-      </div>
+      <PageMetricGrid>
+        <PageMetricCard label="啟用類別" value={activeCount} valueClassName="text-teal-600" foot={`/ ${categories.length} 總數`} />
+        <PageMetricCard label="必填" value={requiredCount} valueClassName="text-amber-600" />
+        <PageMetricCard label="選填" value={optionalCount} valueClassName="text-teal-600" />
+        <PageMetricCard label="不關聯" value={noneCount} valueClassName="text-gray-600" />
+      </PageMetricGrid>
 
       <div className="bg-gradient-to-r from-teal-50 to-blue-50 rounded-lg border border-teal-100 p-4 flex items-start gap-3">
         <Info size={16} className="text-teal-600 mt-0.5 shrink-0" />

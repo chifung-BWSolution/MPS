@@ -5,7 +5,8 @@ import { cn } from '@/lib/utils';
 import { AppLink } from '@/components/AppLink';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageControlRow, PageFilterResultBar, PageMetricCard, PageMetricGrid, PageSearchField, PAGE_SELECT_CLASS } from '@/components/layout/PageControls';
 import { useQuotationSection } from '@/context/QuotationSectionContext';
 import { filterBySectionProjectTypes } from '@/lib/quotationSectionScope';
 import { useQuotationClientProjects, type QuotationClientProjectUpdate } from '@/hooks/useQuotationClientProjects';
@@ -481,7 +482,7 @@ export function RemainingDaysCell({
 }
 
 const listFilterSelectClass =
-  'text-[13px] border border-border rounded-md px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-teal-500';
+  'text-[13px] text-[#0d1a2d] border border-border rounded-md px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-teal-500';
 
 export function PitchingDealFilterSelect({
   value,
@@ -1123,41 +1124,25 @@ function PitchingList({
   const cards = useMemo(() => pitchingListCardCounts(filtered, listScoped), [filtered, listScoped]);
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">Pitching 總數</span>
-          <span className="m-stat-cell-value block mt-1 text-[22px] font-bold">{cards.total}</span>
-        </div>
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">{pitchingStatusConfig.initial.label}</span>
-          <span className={`m-stat-cell-value block mt-1 text-[22px] font-bold ${pitchingStatusConfig.initial.color}`}>{cards.initial}</span>
-        </div>
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">{pitchingStatusConfig.following_up.label}</span>
-          <span className={`m-stat-cell-value block mt-1 text-[22px] font-bold ${pitchingStatusConfig.following_up.color}`}>{cards.followingUp}</span>
-        </div>
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">{PITCHING_EXPIRED_LABEL}</span>
-          <span className="m-stat-cell-value block mt-1 text-[22px] font-bold text-slate-500">{cards.failed}</span>
-        </div>
-      </div>
+    <div className="space-y-3">
+      <PageMetricGrid>
+        <PageMetricCard label="Pitching 總數" value={cards.total} />
+        <PageMetricCard label={pitchingStatusConfig.initial.label} value={cards.initial} valueClassName={pitchingStatusConfig.initial.color} />
+        <PageMetricCard label={pitchingStatusConfig.following_up.label} value={cards.followingUp} valueClassName={pitchingStatusConfig.following_up.color} />
+        <PageMetricCard label={PITCHING_EXPIRED_LABEL} value={cards.failed} valueClassName="text-slate-500" />
+      </PageMetricGrid>
 
-      <div className="m-toolbar flex items-center gap-3 flex-wrap">
-        <div className="relative flex-1 min-w-[200px] max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={14} />
-          <input
-            type="text"
-            placeholder="搜尋客戶、顯示名稱、項目類型..."
-            value={searchQuery}
-            onChange={(e) => setQuery({ q: e.target.value })}
-            className="w-full pl-9 pr-4 py-2 text-[13px] border border-border rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
-          />
-        </div>
+      <PageControlRow>
+        <PageSearchField
+          value={searchQuery}
+          onChange={(value) => setQuery({ q: value })}
+          placeholder="搜尋客戶、顯示名稱、項目類型..."
+        />
         <select
           value={projectTypeFilter}
           onChange={(e) => setQuery({ type: e.target.value })}
-          className="text-[13px] border border-border rounded-md px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+          className={PAGE_SELECT_CLASS}
+          aria-label="項目類型"
         >
           <option value="all">全部項目類型</option>
           {typeOptions.map((opt) => (
@@ -1174,7 +1159,12 @@ function PitchingList({
           value={dealFilter}
           onChange={(status) => setQuery({ status })}
         />
-      </div>
+      </PageControlRow>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={withMoney.length}
+        onReset={() => setQuery({ q: '', type: 'all', projectStatus: 'all', status: 'all' })}
+      />
 
       <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card overflow-hidden">
         <div className="overflow-x-auto">
@@ -2251,7 +2241,7 @@ export function PitchingModule() {
   const isModern = layoutTheme === 'modern';
   const { allowedTypes, moduleId } = useQuotationSection();
   const sectionKicker = moduleId === 'system-dev' ? '開發項目' : '市場項目';
-  const { records, loading, error, lastSyncedAt, refresh, addRecord, updateRecord } = useQuotationClientProjects();
+  const { records, loading, error, refresh, addRecord, updateRecord } = useQuotationClientProjects();
   const { records: clientListRecords, addClient } = useQuotationClientList();
   const { detailId, openDetail, closeDetail } = useQuotationClientDetailId('pitching');
   const selectedRecord = useMemo(
@@ -2419,45 +2409,32 @@ export function PitchingModule() {
 
   return (
     <div className="space-y-6">
-      {isModern ? (
-        <PageHero
-          kicker={sectionKicker}
-          title="Pitching"
-          description="記錄所有客戶初步查詢及提案，追蹤從查詢到報價的完整歷程。"
-          actions={
+      <PageHeader
+        kicker={sectionKicker}
+        title="Pitching"
+        description="記錄所有客戶初步查詢及提案，追蹤從查詢到報價的完整歷程。"
+        actions={
+          isModern ? (
             <button type="button" className="m-btn m-btn-primary" onClick={openCreateModal}>
               <Plus /> 新增 Pitching
             </button>
-          }
-        />
-      ) : (
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-[24px] font-bold tracking-tight">Pitching</h1>
-          <p className="text-[13px] text-muted-foreground mt-0.5">
-            記錄所有客戶初步查詢及提案，追蹤從查詢到報價的完整歷程。
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={openCreateModal}
-            className="flex items-center gap-1.5 px-4 py-2 bg-teal-600 text-white rounded-md text-[13px] font-medium hover:bg-teal-700 transition-colors duration-200 active:scale-[0.97]"
-          >
-            <Plus size={14} /> 新增 Pitching
-          </button>
-        </div>
-      </div>
-      )}
+          ) : (
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="flex items-center gap-1.5 px-4 py-2 bg-teal-600 text-white rounded-md text-[13px] font-medium hover:bg-teal-700 transition-colors duration-200 active:scale-[0.97]"
+            >
+              <Plus size={14} /> 新增 Pitching
+            </button>
+          )
+        }
+      />
 
       {error && (
         <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-800">
           無法載入 Pitching 資料：{error}（請確認已執行 Supabase migration）
         </div>
       )}
-      {lastSyncedAt && !error && (
-        <p className="text-[12px] text-muted-foreground">最後更新：{lastSyncedAt.slice(0, 19).replace('T', ' ')}</p>
-      )}
-
       {loading ? (
         <div className="text-center py-12 text-[13px] text-muted-foreground">載入 Pitching 資料中…</div>
       ) : (

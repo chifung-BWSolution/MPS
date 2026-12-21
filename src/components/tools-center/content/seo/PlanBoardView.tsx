@@ -19,7 +19,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -600,22 +601,12 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
 
   return (
     <div className="space-y-3">
-      {isModern ? (
-        <PageHero
-          kicker="工具中心"
-          title="站點排程表"
-          description={`一眼看未來 ${dayRange} 天每個站點什麼時候發，以及哪些時段還沒選關鍵字。`}
-        />
-      ) : null}
-      <div className={isModern ? 'm-toolbar flex flex-wrap items-start justify-end gap-2' : 'flex flex-wrap items-start justify-between gap-2'}>
-        {isModern ? null : (
-        <div>
-          <h1 className="text-[17px] font-bold text-[#0d1a2d]">站點排程表</h1>
-          <p className="text-[11.5px] text-muted-foreground">
-            一眼看未來 {dayRange} 天每個站點什麼時候發，以及哪些時段還沒選關鍵字。
-          </p>
-        </div>
-        )}
+      <PageHeader
+        kicker="工具中心"
+        title="站點排程表"
+        description={`一眼看未來 ${dayRange} 天每個站點什麼時候發，以及哪些時段還沒選關鍵字。`}
+      />
+      <div className={isModern ? 'm-toolbar flex flex-wrap items-start justify-end gap-2' : 'flex flex-wrap items-start justify-end gap-2'}>
         <div className="flex flex-wrap items-center gap-1.5">
           <SiteSelect
             value={selectedSiteId}
@@ -625,21 +616,18 @@ export function PlanBoardView({ route, navigate }: ContentViewProps) {
             placeholder="全部啟用站點"
             className="w-[200px]"
           />
-          <div className="inline-flex overflow-hidden rounded-md border border-[rgba(13,26,45,0.12)] bg-white">
+          <PagePillGroup aria-label="天數範圍">
             {DAY_RANGE_OPTIONS.map((option) => (
               <button
                 key={option}
                 type="button"
                 onClick={() => setDayRange(option)}
-                className={cn(
-                  'px-2.5 py-1.5 text-[11.5px] font-medium transition',
-                  dayRange === option ? 'bg-teal-600 text-white' : 'text-slate-600 hover:bg-slate-50',
-                )}
+                className={pagePillClass(dayRange === option)}
               >
                 {option} 天
               </button>
             ))}
-          </div>
+          </PagePillGroup>
           <Button
             size="sm"
             variant="outline"

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { FileText, Images, Plus, Tags } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -117,12 +117,16 @@ function QuoteEventToolContent() {
 
   return (
     <div className="space-y-6">
-      {isModern ? (
-        <PageHero
-          kicker="工具中心"
-          title="活動項目清單生成"
-          description="活動報價單、價目表與附錄圖庫；支援 AI 生成項目及匯入過往報價。"
-          actions={showQuoteActions ? (
+      <PageHeader
+        kicker="工具中心"
+        title="活動項目清單生成"
+        description={
+          isModern
+            ? '活動報價單、價目表與附錄圖庫；支援 AI 生成項目及匯入過往報價。'
+            : '活動報價單、價目表與附錄圖庫；支援匯入過往報價。'
+        }
+        actions={showQuoteActions ? (
+          isModern ? (
             <div className="flex flex-wrap items-center gap-2">
               <EventImportButton onImported={(quote) => setPendingImport(quote)} />
               <button type="button" className="m-btn m-btn-primary" onClick={() => setPickerOpen(true)}>
@@ -130,31 +134,21 @@ function QuoteEventToolContent() {
                 新增報價單
               </button>
             </div>
-          ) : undefined}
-        />
-      ) : (
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight text-[#0d1a2d]">活動項目清單生成</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">
-            活動報價單、價目表與附錄圖庫；支援匯入過往報價。
-          </p>
-        </div>
-        {showQuoteActions && (
-          <div className="flex flex-wrap items-center gap-2">
-            <EventImportButton onImported={(quote) => setPendingImport(quote)} />
-            <Button
-              size="sm"
-              className="h-8 gap-1.5 bg-teal-600 px-3 text-[12px] text-white hover:bg-teal-700"
-              onClick={() => setPickerOpen(true)}
-            >
-              <Plus size={13} />
-              新增報價單
-            </Button>
-          </div>
-        )}
-      </div>
-      )}
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <EventImportButton onImported={(quote) => setPendingImport(quote)} />
+              <Button
+                size="sm"
+                className="h-8 gap-1.5 bg-teal-600 px-3 text-[12px] text-white hover:bg-teal-700"
+                onClick={() => setPickerOpen(true)}
+              >
+                <Plus size={13} />
+                新增報價單
+              </Button>
+            </div>
+          )
+        ) : undefined}
+      />
 
       {activeQuote || editing === 'new' ? (
         <EventQuoteEditor

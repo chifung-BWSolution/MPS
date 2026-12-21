@@ -101,7 +101,7 @@ export function QuotationDocFormDialog({
           <span className="text-[12px] text-muted-foreground block mb-1">文件類型<RequiredMark /></span>
           {types.length === 0 ? (
             <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-              尚未設定可用的文件類型。請到市場項目或開發項目 → 設置 → 文件類型新增。
+              尚未設定可用的文件類型。請到市場項目或開發項目 → 設定 → 文件類型新增。
             </p>
           ) : (
             <select

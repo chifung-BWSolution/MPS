@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { FileText, Images, Plus, Tags } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -137,12 +137,12 @@ function QuoteWebToolContent() {
 
   return (
     <div className="space-y-6">
-      {isModern ? (
-        <PageHero
-          kicker="工具中心"
-          title="開發項目清單生成"
-          description="網站及系統開發報價；支援 AI 按總價拆分項目、匯入過往報價、月費方案與 A4 分頁預覽。"
-          actions={showQuoteActions ? (
+      <PageHeader
+        kicker="工具中心"
+        title="開發項目清單生成"
+        description="網站及系統開發報價；支援 AI 按總價拆分項目、匯入過往報價、月費方案與 A4 分頁預覽。"
+        actions={showQuoteActions ? (
+          isModern ? (
             <div className="flex flex-wrap items-center gap-2">
               <WebImportButton
                 existingNos={state.quotes.map((quote) => quote.no)}
@@ -153,34 +153,24 @@ function QuoteWebToolContent() {
                 新增報價單
               </button>
             </div>
-          ) : undefined}
-        />
-      ) : (
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight text-[#0d1a2d]">開發項目清單生成</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">
-            網站及系統開發報價；支援 AI 按總價拆分項目、匯入過往報價、月費方案與 A4 分頁預覽。
-          </p>
-        </div>
-        {showQuoteActions && (
-          <div className="flex flex-wrap items-center gap-2">
-            <WebImportButton
-              existingNos={state.quotes.map((quote) => quote.no)}
-              onImported={(quote) => setPendingImport(quote)}
-            />
-            <Button
-              size="sm"
-              className="h-8 gap-1.5 bg-teal-600 px-3 text-[12px] text-white hover:bg-teal-700"
-              onClick={() => setPickerOpen(true)}
-            >
-              <Plus size={13} />
-              新增報價單
-            </Button>
-          </div>
-        )}
-      </div>
-      )}
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <WebImportButton
+                existingNos={state.quotes.map((quote) => quote.no)}
+                onImported={(quote) => setPendingImport(quote)}
+              />
+              <Button
+                size="sm"
+                className="h-8 gap-1.5 bg-teal-600 px-3 text-[12px] text-white hover:bg-teal-700"
+                onClick={() => setPickerOpen(true)}
+              >
+                <Plus size={13} />
+                新增報價單
+              </Button>
+            </div>
+          )
+        ) : undefined}
+      />
 
       {activeQuote || editing === 'new' ? (
         <WebQuoteBuilder

@@ -1,5 +1,6 @@
 import { Calendar, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import {
   StaffDirectoryFilterSelects,
   type StaffDirectoryFilterController,
@@ -40,23 +41,18 @@ export function DayReportFilterBar<const T extends string>({
 }: Props<T>) {
   return (
     <div className="flex flex-wrap items-center gap-3 bg-white rounded-lg border border-[rgba(13,26,45,0.08)] px-3 py-2.5 shadow-sm">
-      <div className="inline-flex rounded-md border border-[rgba(13,26,45,0.08)] p-0.5">
+      <PagePillGroup aria-label="統計週期">
         {periods.map(({ id, label: periodLabel }) => (
           <button
             key={id}
             type="button"
             onClick={() => onPeriodChange(id)}
-            className={cn(
-              'px-3 py-1 rounded text-[12px] font-medium transition-colors',
-              period === id
-                ? 'bg-teal-600 text-white'
-                : 'text-muted-foreground hover:text-[#0d1a2d]',
-            )}
+            className={pagePillClass(period === id)}
           >
             {periodLabel}
           </button>
         ))}
-      </div>
+      </PagePillGroup>
 
       <div className="inline-flex items-center gap-1">
         <button

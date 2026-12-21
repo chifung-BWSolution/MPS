@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import type {
   GoogleAdsChangeHistoryCategory,
   GoogleAdsChangeHistorySession,
@@ -95,23 +95,18 @@ export function GoogleAdsChangeHistory({
         ) : null}
         {!detailAvailable ? <span className="ml-1">所選區間沒有落在近 30 日內。</span> : null}
       </div>
-      <div className="flex flex-wrap gap-1.5">
+      <PagePillGroup aria-label="變更分類">
         {FILTERS.map((chip) => (
           <button
             key={chip.id}
             type="button"
             onClick={() => setFilter(chip.id)}
-            className={cn(
-              'px-2.5 py-1 rounded-full border text-[12px]',
-              filter === chip.id
-                ? 'border-teal-600 bg-teal-50 text-teal-800'
-                : 'border-slate-200 bg-white text-muted-foreground hover:text-foreground',
-            )}
+            className={pagePillClass(filter === chip.id)}
           >
             {chip.label}
           </button>
         ))}
-      </div>
+      </PagePillGroup>
       {error ? <div className="text-[12px] text-red-600">{error}</div> : null}
       <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md overflow-hidden">
         <div className="overflow-x-auto">

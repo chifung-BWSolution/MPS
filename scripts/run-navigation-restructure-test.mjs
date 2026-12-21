@@ -45,7 +45,7 @@ const sharedQuotationSections = arrayBody('quotationSectionSubMenus');
 
 /** Top-level module blocks: `  {` + `    id: '...'` */
 const moduleBlocks = menuSource
-  .split(/\n  \{\n/)
+  .split(/\r?\n  \{\r?\n/)
   .slice(1)
   .map((raw) => raw.slice(0, raw.lastIndexOf('\n  },')));
 assert.equal(moduleBlocks.length, 11, '一級菜單必須是 11 個');
@@ -77,7 +77,7 @@ function arrayBody2(block) {
   throw new Error('subMenus array not closed');
 }
 
-// 1. 一級菜單：11 項、全四字、無退役項。
+// 1. 一級菜單：11 項、無退役項。供應商及藝人是六字，其餘維持四字。
 assert.deepEqual(
   modules.map((m) => [m.id, m.label]),
   [
@@ -86,14 +86,14 @@ assert.deepEqual(
     ['quotation', '市場項目'],
     ['system-dev', '開發項目'],
     ['website', '網站系統'],
-    ['marketing', '行銷管理'],
+    ['marketing', '廣告管理'],
     ['video', '影片製作'],
-    ['talent', '藝人管理'],
+    ['talent', '供應商及藝人'],
     ['tools-center', '工具中心'],
     ['finance', '會計財務'],
     ['settings', '系統設定'],
   ],
-  '一級菜單必須維持 11 個且沿用現行四字標籤',
+  '一級菜單必須維持 11 個',
 );
 for (const removed of ['graphic-design', 'supplier', 'project', 'articles', 'report']) {
   assert.ok(!appContext.includes(`    id: '${removed}',`), `${removed} 不可再是一級菜單`);
@@ -124,7 +124,7 @@ assert.match(
 // 3. 其餘舊網址 alias 必達新落點。
 assert.match(
   appContext,
-  /if \(module === 'supplier'\) \{\s*return \{\s*module: 'finance',\s*subModule: sub === 'supplier-types' \? 'supplier-types' : 'suppliers',\s*\};\s*\}/,
+  /module === 'supplier' \|\|[\s\S]{0,120}module === 'finance' && \(sub === 'suppliers' \|\| sub === 'supplier-types'\)[\s\S]{0,160}module: 'talent',\s*subModule: sub === 'supplier-types' \? 'supplier-types' : 'suppliers'/,
 );
 assert.match(appContext, /if \(module === 'report'\) \{\s*return \{ module: 'day-report', subModule: 'team-view' \};/);
 assert.match(appContext, /if \(module === 'articles'\) \{\s*return \{ module: 'tools-center', subModule: 'home' \};/);
@@ -134,8 +134,22 @@ assert.match(
 );
 
 // 4. 落點頁面真的存在。
-assert.ok(submenuIds('finance').includes('suppliers'), '會計財務必須接收供應商管理');
-assert.ok(submenuIds('finance').includes('supplier-types'), '會計財務必須接收供應商類型');
+assert.ok(submenuIds('talent').includes('suppliers'), '供應商及藝人必須接收供應商管理');
+assert.ok(submenuIds('talent').includes('supplier-types'), '供應商及藝人必須接收供應商類型');
+assert.ok(!submenuIds('finance').includes('suppliers'), '會計財務不再放供應商管理');
+assert.ok(!submenuIds('finance').includes('supplier-types'), '會計財務不再放供應商類型');
+assert.match(
+  byId.get('talent').subMenus,
+  /id: 'list', label: '藝人列表', section: '藝人'/,
+);
+assert.match(
+  byId.get('talent').subMenus,
+  /id: 'suppliers', label: '供應商管理', section: '供應商'/,
+);
+assert.match(
+  byId.get('talent').subMenus,
+  /id: 'supplier-types', label: '供應商類型', section: '設定'/,
+);
 assert.ok(submenuIds('dashboard').includes('project-detail'), '工作首頁必須掛上項目詳情');
 assert.match(
   modules.find((m) => m.id === 'dashboard').subMenus,

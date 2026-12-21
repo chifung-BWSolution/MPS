@@ -990,6 +990,25 @@
   box-shadow: var(--m-shadow-1), var(--m-gloss);
 }
 
+/* 篩選未套用時，預設文字跟已有值同一色，不用灰色 placeholder。 */
+.page-filter-controls input::placeholder,
+.page-filter-controls textarea::placeholder,
+.m-toolbar input::placeholder,
+.m-toolbar textarea::placeholder {
+  color: #0d1a2d;
+  opacity: 1;
+}
+.page-filter-controls [data-placeholder],
+.m-toolbar [data-placeholder] {
+  color: #0d1a2d;
+}
+.page-filter-controls input[type='date'],
+.m-toolbar input[type='date'],
+.page-filter-controls input[type='date']::-webkit-datetime-edit,
+.m-toolbar input[type='date']::-webkit-datetime-edit {
+  color: #0d1a2d;
+}
+
 /* 工作區：主欄＝分類入口卡，右側＝最近動態 */
 .m-workspace-body {
   display: grid;

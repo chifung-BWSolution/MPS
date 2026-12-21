@@ -491,6 +491,10 @@ export interface TextGenerationOptions {
   usageFeature: string;
   usageOperation: string;
   rejectTruncation?: boolean;
+  /** 預設要求 JSON。譯文這類長文改回 false，避免模型為了塞進 JSON 而截斷。 */
+  json?: boolean;
+  /** gemini-4-hydrogen 預設會思考；長文翻譯要把預算留給正文。 */
+  thinkingBudget?: number;
 }
 
 export interface TextGenerationResult {
@@ -632,7 +636,10 @@ export async function callGeminiText(options: TextGenerationOptions): Promise<Te
     generationConfig: {
       temperature: options.temperature ?? 0.2,
       maxOutputTokens: options.maxOutputTokens ?? 8_192,
-      responseMimeType: "application/json",
+      ...(options.json === false ? {} : { responseMimeType: "application/json" }),
+      ...(typeof options.thinkingBudget === "number"
+        ? { thinkingConfig: { thinkingBudget: options.thinkingBudget } }
+        : {}),
     },
     safetySettings: [],
   });

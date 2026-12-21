@@ -5,7 +5,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageMetricCard, PageMetricGrid, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { supabase } from '@/lib/supabase';
 import { fetchStaffNameMap } from '@/components/day-report/staffNameLookup';
 import { fetchDepartmentMap } from '@/components/day-report/departmentLookup';
@@ -511,49 +512,37 @@ export function ProjectAnalysis({ mode = 'team' }: { mode?: Mode }) {
   return (
     <div>
       <div className={layoutTheme === 'modern' ? 'mb-5 space-y-3' : 'sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
-        {layoutTheme === 'modern' ? (
-          <PageHero
-            kicker="工作匯報"
-            title={mode === 'team' ? '項目分析' : '工作報表'}
-            description={
-              mode === 'team'
-                ? '按項目統計人員投入工時與占比 — 可按在職狀態、BU、團隊、職位，以及項目類型篩選，支援按天／週／月。'
-                : '按個人統計參與項目的工時與占比 — 依部門分組，可按在職狀態、BU、團隊、職位，以及項目類型篩選。'
-            }
-          />
-        ) : (
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-[24px] font-bold tracking-tight">
-                {mode === 'team' ? '項目分析' : '工作報表'}
-              </h1>
-              <p className="text-[13px] text-muted-foreground mt-0.5">
-                {mode === 'team'
-                  ? '按項目統計人員投入工時與占比 — 可按在職狀態、BU、團隊、職位，以及項目類型篩選，支援按天／週／月。'
-                  : '按個人統計參與項目的工時與占比 — 依部門分組，可按在職狀態、BU、團隊、職位，以及項目類型篩選。'}
-              </p>
-            </div>
-          </div>
-        )}
+        <PageHeader
+          kicker="工作匯報"
+          title={mode === 'team' ? '項目分析' : '工作報表'}
+          description={
+            mode === 'team'
+              ? '按項目統計人員投入工時與占比 — 可按在職狀態、BU、團隊、職位，以及項目類型篩選，支援按天／週／月。'
+              : '按個人統計參與項目的工時與占比 — 依部門分組，可按在職狀態、BU、團隊、職位，以及項目類型篩選。'
+          }
+        />
+
+        {!showLoading ? (
+          <PageMetricGrid>
+            <PageMetricCard label={summary.primaryLabel} value={summary.primaryValue} />
+            <PageMetricCard label="總工時" value={`${summary.totalHours}h`} valueClassName="text-teal-700" />
+            <PageMetricCard label={summary.tertiaryLabel} value={summary.tertiaryValue} />
+          </PageMetricGrid>
+        ) : null}
 
         <div className={layoutTheme === 'modern' ? 'm-toolbar flex flex-wrap items-center justify-between gap-3' : 'flex flex-wrap items-center justify-between gap-3'}>
-          <div className="inline-flex flex-wrap rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-0.5">
+          <PagePillGroup aria-label="項目類型">
             {REPORT_PROJECT_KIND_OPTIONS.map(({ id, label }) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setTypeFilter(id)}
-                className={cn(
-                  'px-3 py-1 rounded text-[12px] font-medium transition-colors',
-                  typeFilter === id
-                    ? 'bg-teal-600 text-white'
-                    : 'text-muted-foreground hover:text-[#0d1a2d]',
-                )}
+                className={pagePillClass(typeFilter === id)}
               >
                 {label}
               </button>
             ))}
-          </div>
+          </PagePillGroup>
 
           <button
             type="button"
@@ -591,21 +580,6 @@ export function ProjectAnalysis({ mode = 'team' }: { mode?: Mode }) {
         </div>
       ) : (
       <>
-      <div className="grid grid-cols-3 gap-3 mb-5">
-        <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm px-4 py-3">
-          <p className="text-[11px] text-muted-foreground">{summary.primaryLabel}</p>
-          <p className="text-[20px] font-bold tabular-nums mt-0.5">{summary.primaryValue}</p>
-        </div>
-        <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm px-4 py-3">
-          <p className="text-[11px] text-muted-foreground">總工時</p>
-          <p className="text-[20px] font-bold text-teal-700 tabular-nums mt-0.5">{summary.totalHours}h</p>
-        </div>
-        <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm px-4 py-3">
-          <p className="text-[11px] text-muted-foreground">{summary.tertiaryLabel}</p>
-          <p className="text-[20px] font-bold tabular-nums mt-0.5">{summary.tertiaryValue}</p>
-        </div>
-      </div>
-
       {empty ? (
         <div className="bg-white rounded-lg border border-[rgba(13,26,45,0.08)] shadow-sm py-16 text-center">
           <p className="text-[14px] text-muted-foreground">此期間暫無符合篩選的工時記錄</p>

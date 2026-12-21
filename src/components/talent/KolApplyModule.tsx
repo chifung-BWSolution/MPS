@@ -3,13 +3,13 @@ import {
   Check,
   Loader2,
   Plus,
-  Search,
   Upload,
   UserRound,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { PAGE_SELECT_TRIGGER_CLASS, PageControlRow, PageFilterResultBar, PageMetricCard, PageMetricGrid, PagePillGroup, PageSearchField, pagePillClass } from '@/components/layout/PageControls';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -30,7 +30,7 @@ import {
 import { supabase } from '@/lib/supabase';
 import { promoteKolApply } from '@/components/talent/kolCooperation';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
 
 // =====================================================================
 // Types
@@ -631,16 +631,10 @@ export function KolApplyModule() {
   return (
     <div className={isModern ? 'space-y-4' : 'space-y-0'}>
       {isModern ? (
-        <PageHero
-          kicker="藝人管理"
+        <PageHeader
+          kicker="供應商及藝人"
           title="KOL申請列表"
           description="管理 KOL 報名申請、審核狀態，並可批准加入 KOL 列表。"
-          search={{
-            value: search,
-            onChange: setSearch,
-            placeholder: '搜尋姓名、IG、電話、電郵...',
-            ariaLabel: '搜尋申請',
-          }}
           actions={
             <>
               <button type="button" className="m-btn m-btn-ghost disabled:cursor-not-allowed disabled:opacity-50" disabled>
@@ -669,53 +663,46 @@ export function KolApplyModule() {
         }
       >
         {!isModern && (
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h1 className="text-[32px] font-bold tracking-tight">KOL申請列表</h1>
-              <p className="text-[14px] text-muted-foreground mt-1">
-                管理 KOL 報名申請、審核狀態，並可批准加入 KOL 列表。
-              </p>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <Button type="button" variant="outline" className="h-10" disabled>
-                <Upload size={16} />
-                匯入
-              </Button>
-              <Button
-                type="button"
-                className="h-10 bg-emerald-600 hover:bg-emerald-700"
-                onClick={openCreate}
-              >
-                <Plus size={16} />
-                新增報名
-              </Button>
-            </div>
-          </div>
+          <PageHeader
+            title="KOL申請列表"
+            description="管理 KOL 報名申請、審核狀態，並可批准加入 KOL 列表。"
+            actions={
+              <>
+                <Button type="button" variant="outline" className="h-10" disabled>
+                  <Upload size={16} />
+                  匯入
+                </Button>
+                <Button
+                  type="button"
+                  className="h-10 bg-emerald-600 hover:bg-emerald-700"
+                  onClick={openCreate}
+                >
+                  <Plus size={16} />
+                  新增報名
+                </Button>
+              </>
+            }
+          />
         )}
 
         {!isModern && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <StatCard label="總報名人數" value={counts.all} />
-            <StatCard label="待處理" value={counts.pending} tone="amber" />
-            <StatCard label="已加入資料庫" value={counts.added_to_db} tone="teal" />
-            <StatCard label="轉化率" value={`${conversionRate}%`} tone="violet" />
-          </div>
+          <PageMetricGrid>
+            <PageMetricCard label="總報名人數" value={counts.all} />
+            <PageMetricCard label="待處理" value={counts.pending} valueClassName="text-amber-700" />
+            <PageMetricCard label="已加入資料庫" value={counts.added_to_db} valueClassName="text-teal-700" />
+            <PageMetricCard label="轉化率" value={`${conversionRate}%`} valueClassName="text-violet-700" />
+          </PageMetricGrid>
         )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          {!isModern && (
-            <div className="relative flex-1 min-w-[200px]">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="搜尋姓名、IG、電話、電郵..."
-                className="pl-9 h-9 bg-white"
-              />
-            </div>
-          )}
+        <PageControlRow>
+          <PageSearchField
+            value={search}
+            onChange={setSearch}
+            placeholder="搜尋姓名、IG、電話、電郵..."
+            ariaLabel="搜尋申請"
+          />
           <Select value={sourceFilter} onValueChange={setSourceFilter}>
-            <SelectTrigger className="h-9 w-[160px] bg-white text-[13px]">
+            <SelectTrigger className={PAGE_SELECT_TRIGGER_CLASS}>
               <SelectValue placeholder="全部來源" />
             </SelectTrigger>
             <SelectContent>
@@ -727,9 +714,9 @@ export function KolApplyModule() {
               ))}
             </SelectContent>
           </Select>
-        </div>
+        </PageControlRow>
 
-        <div className={isModern ? 'm-chips' : 'flex flex-wrap items-center gap-1.5'}>
+        <PagePillGroup aria-label="申請狀態">
           {STATUS_TABS.map((tab) => {
             const count = tab.id === 'all' ? counts.all : counts[tab.id];
             const active = statusTab === tab.id;
@@ -739,30 +726,25 @@ export function KolApplyModule() {
                 type="button"
                 onClick={() => setStatusTab(tab.id)}
                 aria-pressed={active}
-                className={
-                  isModern
-                    ? 'm-chip'
-                    : cn(
-                        'px-3 py-1.5 rounded-full text-[12px] border transition-colors',
-                        active
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
-                      )
-                }
+                className={pagePillClass(active)}
               >
                 {tab.label}
-                <span
-                  className={cn(
-                    isModern ? 'm-chip-count' : 'ml-1',
-                    !isModern && (active ? 'text-slate-300' : 'text-slate-400'),
-                  )}
-                >
+                <span className={cn(active ? 'text-white/80' : 'text-muted-foreground')}>
                   {count}
                 </span>
               </button>
             );
           })}
-        </div>
+        </PagePillGroup>
+        <PageFilterResultBar
+          filteredCount={filtered.length}
+          totalCount={rows.length}
+          onReset={() => {
+            setSearch('');
+            setSourceFilter('all');
+            setStatusTab('all');
+          }}
+        />
       </div>
 
       {loading ? (
@@ -1203,25 +1185,3 @@ export function KolApplyModule() {
   );
 }
 
-function StatCard({
-  label,
-  value,
-  tone = 'slate',
-}: {
-  label: string;
-  value: string | number;
-  tone?: 'slate' | 'amber' | 'teal' | 'violet';
-}) {
-  const tones = {
-    slate: 'text-slate-900',
-    amber: 'text-amber-700',
-    teal: 'text-teal-700',
-    violet: 'text-violet-700',
-  };
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-      <p className="text-[12px] text-slate-500">{label}</p>
-      <p className={cn('text-[28px] font-bold tracking-tight mt-0.5', tones[tone])}>{value}</p>
-    </div>
-  );
-}

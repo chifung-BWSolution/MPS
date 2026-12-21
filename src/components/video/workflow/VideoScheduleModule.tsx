@@ -11,7 +11,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import { useVideoWorkflow } from '@/hooks/useVideoWorkflow';
 import { useVchannels } from '@/hooks/useVchannels';
 import { fetchStaffDirectoryOptions } from '@/services/staffDirectoryService';
@@ -191,32 +192,24 @@ export function VideoScheduleModule() {
   return (
     // 頂欄 48px + AppLayout p-6（上下各 24px）
     <div className="flex flex-col h-[calc(100vh-var(--app-top-h)-3rem)] overflow-hidden gap-3">
-      {isModern ? (
-        <div className="shrink-0">
-        <PageHero
+      <div className="shrink-0">
+        <PageHeader
           kicker="影片製作"
           title="拍攝排期"
           description="日曆與準備工作清單：腳本、Model、場地、攝影師與到場人員。"
           actions={
-            <button type="button" className="m-btn m-btn-primary shrink-0" onClick={openNew}>
-              <Plus /> 新建影片
-            </button>
+            isModern ? (
+              <button type="button" className="m-btn m-btn-primary shrink-0" onClick={openNew}>
+                <Plus /> 新建影片
+              </button>
+            ) : (
+              <Button type="button" className="h-9 bg-teal-600 hover:bg-teal-700 text-white text-[12px] gap-1.5 shrink-0" onClick={openNew}>
+                <Plus size={14} /> 新建影片
+              </Button>
+            )
           }
         />
-        </div>
-      ) : (
-      <div className="shrink-0 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-[32px] font-bold tracking-tight">拍攝排期</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">
-            日曆與準備工作清單：腳本、Model、場地、攝影師與到場人員。
-          </p>
-        </div>
-        <Button type="button" className="h-9 bg-teal-600 hover:bg-teal-700 text-white text-[12px] gap-1.5 shrink-0" onClick={openNew}>
-          <Plus size={14} /> 新建影片
-        </Button>
       </div>
-      )}
 
       <div className="flex-1 min-h-0 flex flex-col xl:flex-row gap-3">
         {/* 左側：篩選與列表同寬，列表右緣與年份下拉右緣對齊 */}
@@ -255,6 +248,15 @@ export function VideoScheduleModule() {
               </SelectContent>
             </Select>
           </div>
+          <PageFilterResultBar
+            filteredCount={filteredVideos.length}
+            totalCount={preReviewVideos.length}
+            onReset={() => {
+              setSearchQuery('');
+              setVchannelFilter('all');
+              setYearFilter(getCurrentProductionYear());
+            }}
+          />
           <p className="text-[12px] text-muted-foreground shrink-0">
             未審核前 {filteredVideos.length} 部（準備中 + 製作中）
           </p>

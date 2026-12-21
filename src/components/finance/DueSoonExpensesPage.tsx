@@ -16,6 +16,7 @@ import {
 } from '@/lib/financeLedgers';
 import {
   dueSoonReturnTo,
+  DEFAULT_DUE_SOON_QUERY,
   readDueSoonQuery,
   syncDueSoonQueryHash,
   type DueSoonQuery,
@@ -33,6 +34,7 @@ import {
   FinanceStatCard,
   financeHeaderClass,
 } from '@/components/finance/FinanceListChrome';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import {
   FinanceSupplierLink,
   FinanceSupplierTypeLink,
@@ -183,7 +185,7 @@ export function DueSoonExpensesPage() {
       loading={loading}
       sticky
       stats={
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           <FinanceStatCard label="已逾期" value={stats.overdue} accent="text-rose-600" />
           <FinanceStatCard label="7 日內到期" value={stats.dueIn7} accent="text-amber-600" />
           <FinanceStatCard label="30 日內到期" value={stats.dueIn30} accent="text-teal-600" />
@@ -213,6 +215,19 @@ export function DueSoonExpensesPage() {
             ))}
           </FinanceFilterSelect>
           <SupplierQuickLinks from="due-soon" returnTo={returnTo} />
+          <div className="w-full">
+            <PageFilterResultBar
+              filteredCount={filtered.length}
+              totalCount={expenses.length}
+              onReset={() =>
+                patchQuery({
+                  q: DEFAULT_DUE_SOON_QUERY.q,
+                  ptype: DEFAULT_DUE_SOON_QUERY.ptype,
+                  window: DEFAULT_DUE_SOON_QUERY.window,
+                })
+              }
+            />
+          </div>
         </div>
       }
     >

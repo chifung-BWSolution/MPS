@@ -4,7 +4,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { supabase } from '@/lib/supabase';
 import { DayReportFilterBar } from '@/components/day-report/DayReportFilterBar';
 import { useStaffDirectoryFilter } from '@/components/day-report/StaffDirectoryFilterSelects';
@@ -538,14 +539,11 @@ export function ProjectHourBenefitPage() {
   return (
     <div>
       <div className={layoutTheme === 'modern' ? 'mb-5 space-y-3' : 'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
-        {layoutTheme === 'modern' ? (
-          <PageHero kicker="工作匯報" title="項目工時效益" description={PAGE_DESCRIPTION} />
-        ) : (
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h1 className="text-[24px] font-bold tracking-tight">項目工時效益</h1>
-              <p className="text-[13px] text-muted-foreground mt-0.5">{PAGE_DESCRIPTION}</p>
-            </div>
+        <PageHeader
+          kicker="工作匯報"
+          title="項目工時效益"
+          description={PAGE_DESCRIPTION}
+          actions={layoutTheme === 'modern' ? undefined : (
             <button
               type="button"
               onClick={() => { setRefreshing(true); void fetchData(); }}
@@ -555,24 +553,21 @@ export function ProjectHourBenefitPage() {
               <RefreshCw size={13} className={cn(refreshing && 'animate-spin')} />
               重新整理
             </button>
-          </div>
-        )}
+          )}
+        />
         <div className={layoutTheme === 'modern' ? 'm-toolbar flex flex-wrap items-center justify-between gap-3' : 'flex flex-wrap items-center justify-between gap-3'}>
-          <div className="inline-flex flex-wrap rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-0.5">
+          <PagePillGroup aria-label="項目類型">
             {REPORT_PROJECT_KIND_OPTIONS.map(({ id, label }) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setTypeFilter(id)}
-                className={cn(
-                  'px-3 py-1 rounded text-[12px] font-medium transition-colors',
-                  typeFilter === id ? 'bg-teal-600 text-white' : 'text-muted-foreground hover:text-[#0d1a2d]',
-                )}
+                className={pagePillClass(typeFilter === id)}
               >
                 {label}
               </button>
             ))}
-          </div>
+          </PagePillGroup>
           {layoutTheme === 'modern' && (
             <button
               type="button"

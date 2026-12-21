@@ -23,6 +23,7 @@ import { can } from '@/lib/contentPermissions.ts';
 import { tabCounts } from '@/lib/contentWorkbench.ts';
 import { buildSeoRadarHash } from '@/lib/seoRadarRoute.ts';
 import { cn } from '@/lib/utils';
+import { PAGE_PILL_GROUP_CLASS, pagePillClass } from '@/components/layout/PageControls';
 import { ContentEmptyState } from './shell/ContentEmptyState';
 import { ContentErrorBoundary } from './shell/ContentErrorBoundary';
 import { SocialSubNav, type ContentOpsNavPage, type SocialTodoBreakdown } from './social/SocialSubNav';
@@ -547,17 +548,17 @@ function ScheduleHub({
             value={view === 'list' ? 'list' : 'calendar'}
             onValueChange={(next) => goView(next === 'list' ? 'list' : 'calendar')}
           >
-            <TabsList className="h-8 gap-1 rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-0.5 shadow-card">
+            <TabsList className={cn(PAGE_PILL_GROUP_CLASS, 'h-auto shadow-none')}>
               <TabsTrigger
                 value="list"
-                className="h-7 gap-1 rounded px-2.5 text-[11.5px] font-semibold text-slate-500 data-[state=active]:bg-[#0d1a2d] data-[state=active]:text-white data-[state=active]:shadow-none"
+                className="h-auto gap-1.5 rounded px-3 py-1.5 text-[12px] font-medium text-muted-foreground shadow-none data-[state=active]:bg-teal-600 data-[state=active]:text-white data-[state=active]:shadow-none"
               >
                 <List size={12} />
                 列表
               </TabsTrigger>
               <TabsTrigger
                 value="calendar"
-                className="h-7 gap-1 rounded px-2.5 text-[11.5px] font-semibold text-slate-500 data-[state=active]:bg-[#0d1a2d] data-[state=active]:text-white data-[state=active]:shadow-none"
+                className="h-auto gap-1.5 rounded px-3 py-1.5 text-[12px] font-medium text-muted-foreground shadow-none data-[state=active]:bg-teal-600 data-[state=active]:text-white data-[state=active]:shadow-none"
               >
                 <CalendarDays size={12} />
                 日曆
@@ -618,16 +619,16 @@ function CalendarShell({
             applyShell({ ...route, view: next === 'plan' ? 'plan' : 'calendar' }, 'push')
           }
         >
-          <TabsList className="h-8 gap-1 rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-0.5 shadow-card">
+          <TabsList className={cn(PAGE_PILL_GROUP_CLASS, 'h-auto shadow-none')}>
             <TabsTrigger
               value="calendar"
-              className="h-7 rounded px-2.5 text-[11.5px] font-semibold text-slate-500 data-[state=active]:bg-[#0d1a2d] data-[state=active]:text-white data-[state=active]:shadow-none"
+              className="h-auto rounded px-3 py-1.5 text-[12px] font-medium text-muted-foreground shadow-none data-[state=active]:bg-teal-600 data-[state=active]:text-white data-[state=active]:shadow-none"
             >
               週日曆
             </TabsTrigger>
             <TabsTrigger
               value="plan"
-              className="h-7 rounded px-2.5 text-[11.5px] font-semibold text-slate-500 data-[state=active]:bg-[#0d1a2d] data-[state=active]:text-white data-[state=active]:shadow-none"
+              className="h-auto rounded px-3 py-1.5 text-[12px] font-medium text-muted-foreground shadow-none data-[state=active]:bg-teal-600 data-[state=active]:text-white data-[state=active]:shadow-none"
             >
               站點排程表
             </TabsTrigger>
@@ -723,7 +724,7 @@ function SettingsTopNav({
 
       <nav
         aria-label="設定選單"
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-1 shadow-card"
+        className={cn(PAGE_PILL_GROUP_CLASS, 'min-w-0 flex-nowrap overflow-x-auto')}
       >
         {groups.map((group, index) => (
           <div key={group} className="flex shrink-0 items-center gap-1">
@@ -736,12 +737,7 @@ function SettingsTopNav({
                   type="button"
                   onClick={() => onSelect(item.id)}
                   aria-current={active ? 'page' : undefined}
-                  className={cn(
-                    'inline-flex shrink-0 items-center rounded-md px-2.5 py-1.5 text-[12.5px] font-semibold transition-colors',
-                    active
-                      ? 'bg-[#0d1a2d] text-white'
-                      : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
-                  )}
+                  className={cn(pagePillClass(active), 'shrink-0')}
                 >
                   {item.label}
                 </button>

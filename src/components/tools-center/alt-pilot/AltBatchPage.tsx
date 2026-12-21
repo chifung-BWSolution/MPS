@@ -22,6 +22,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
@@ -538,47 +539,70 @@ export function AltBatchPage({
             : 'sticky top-[48px] z-30 -mx-6 mb-5 border-b border-[rgba(13,26,45,0.06)] bg-[#f5f8fc]/95 px-6 pb-3 pt-1 backdrop-blur-sm',
         )}
       >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#0D9488]/10 text-[#0D9488]">
-                <Layers size={16} />
-              </span>
-              <h1
-                className={cn(
-                  'font-bold tracking-tight',
-                  inDrawer ? 'text-[17px] leading-tight' : 'text-[32px] leading-none',
-                )}
-              >
-                找全站缺漏頁面
-              </h1>
+        {inDrawer ? (
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#0D9488]/10 text-[#0D9488]">
+                  <Layers size={16} />
+                </span>
+                <h1 className="text-[17px] font-bold leading-tight tracking-tight">
+                  找全站缺漏頁面
+                </h1>
+              </div>
+              <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
+                一次檢查多頁，先找出未寫 ALT、重複與過長的圖片；只讀圖片清單，不生成 ALT。
+              </p>
             </div>
-            <p
-              className={cn(
-                'mt-1 text-muted-foreground',
-                inDrawer ? 'text-[12px] leading-relaxed' : 'text-[14px]',
-              )}
-            >
-              一次檢查多頁，先找出未寫 ALT、重複與過長的圖片；只讀圖片清單，不生成 ALT。
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-200 bg-white px-2.5 py-1 text-[11px] font-medium text-teal-700">
+                <Activity size={12} />
+                今日已分析 {usage ? (usage.analyses ?? usage.today) : '—'}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5 bg-white"
+                onClick={onHistory}
+              >
+                <History size={14} />
+                歷史紀錄
+              </Button>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-200 bg-white px-2.5 py-1 text-[11px] font-medium text-teal-700">
-              <Activity size={12} />
-              今日已分析 {usage ? (usage.analyses ?? usage.today) : '—'}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 gap-1.5 bg-white"
-              onClick={onHistory}
-            >
-              <History size={14} />
-              歷史紀錄
-            </Button>
-          </div>
-        </div>
+        ) : (
+          <PageHeader
+            kicker="工具中心"
+            title={
+              <span className="inline-flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#0D9488]/10 text-[#0D9488]">
+                  <Layers size={16} />
+                </span>
+                找全站缺漏頁面
+              </span>
+            }
+            description="一次檢查多頁，先找出未寫 ALT、重複與過長的圖片；只讀圖片清單，不生成 ALT。"
+            actions={
+              <>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-200 bg-white px-2.5 py-1 text-[11px] font-medium text-teal-700">
+                  <Activity size={12} />
+                  今日已分析 {usage ? (usage.analyses ?? usage.today) : '—'}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 bg-white"
+                  onClick={onHistory}
+                >
+                  <History size={14} />
+                  歷史紀錄
+                </Button>
+              </>
+            }
+          />
+        )}
 
         <div className="grid grid-cols-1 gap-2 md:grid-cols-[minmax(0,220px)_minmax(0,1fr)_auto_auto]">
           <Select

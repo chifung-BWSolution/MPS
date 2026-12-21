@@ -5,13 +5,14 @@ import { shopifyRules } from './shopify';
 import { systemRules } from './system';
 import { toolsRules } from './tools';
 import { trainingRules } from './training';
+import { DEV_RULE_HOW } from './howTo';
 import { DEV_RULE_SCOPES, DEV_RULE_TYPES, type DevRule, type DevRuleScope, type DevRuleType } from './types';
 import { websiteRules } from './website';
 
 export type { DevRule, DevRuleScope, DevRuleType };
 export { DEV_RULE_SCOPES, DEV_RULE_TYPES };
 
-export const DEV_RULES: readonly DevRule[] = [
+const SOURCE_RULES: readonly DevRule[] = [
   ...systemRules,
   ...websiteRules,
   ...shopifyRules,
@@ -22,6 +23,11 @@ export const DEV_RULES: readonly DevRule[] = [
   ...trainingRules,
 ];
 
+export const DEV_RULES: readonly DevRule[] = SOURCE_RULES.map((rule) => ({
+  ...rule,
+  howTo: DEV_RULE_HOW[rule.id] ?? '',
+}));
+
 export function devRuleType(id: string): DevRuleType | undefined {
   return DEV_RULE_TYPES.find((item) => item.id === id);
 }
@@ -31,7 +37,10 @@ export function devRuleScope(id: string): DevRuleScope | undefined {
 }
 
 /** 這個開發類型實際用到的範圍，順序跟範圍表。 */
-export function scopesForType(typeId: string): DevRuleScope[] {
-  const used = new Set(DEV_RULES.filter((rule) => rule.type === typeId).map((rule) => rule.scope));
+export function scopesForType(
+  typeId: string,
+  rules: readonly Pick<DevRule, 'type' | 'scope'>[] = DEV_RULES,
+): DevRuleScope[] {
+  const used = new Set(rules.filter((rule) => rule.type === typeId).map((rule) => rule.scope));
   return DEV_RULE_SCOPES.filter((scope) => used.has(scope.id));
 }

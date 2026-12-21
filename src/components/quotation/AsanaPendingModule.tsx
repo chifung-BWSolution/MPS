@@ -4,7 +4,8 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid, PageMoreFilters } from '@/components/layout/PageControls';
 import { useQuotationSection } from '@/context/QuotationSectionContext';
 import { asanaProjectTypesMatchSection } from '@/lib/quotationSectionScope';
 import { useAsanaSyncedTasks, type AsanaSyncedTask } from '@/hooks/useAsanaSyncedTasks';
@@ -88,7 +89,7 @@ export function AsanaPendingModule() {
     loading,
     syncing,
     error,
-    lastSyncedAt,
+    lastSyncedAt: _lastSyncedAt,
     syncSources,
     refresh,
     syncNow,
@@ -261,13 +262,12 @@ export function AsanaPendingModule() {
 
   return (
     <div className="space-y-6">
-      {isModern ? (
-        <PageHero
-          kicker={sectionKicker}
-          title="Asana 待匯入"
-          badge={lastSyncedAt && !error ? `最後同步 ${lastSyncedAt.slice(0, 19).replace('T', ' ')}` : undefined}
-          description={asanaHeaderDescription}
-          actions={
+      <PageHeader
+        kicker={sectionKicker}
+        title="Asana 待匯入"
+        description={asanaHeaderDescription}
+        actions={
+          isModern ? (
             <button
               type="button"
               onClick={() => void handleSync()}
@@ -277,53 +277,30 @@ export function AsanaPendingModule() {
               <RefreshCw className={cn(syncing && 'animate-spin')} />
               {syncing ? '同步中…' : '同步 Asana'}
             </button>
-          }
-        />
-      ) : (
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div>
-          <h1 className="text-[24px] font-bold tracking-tight">Asana 待匯入</h1>
-          <p className="text-[13px] text-muted-foreground mt-0.5 max-w-3xl">
-            {asanaHeaderDescription}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void handleSync()}
-          disabled={syncing}
-          className="flex items-center gap-1.5 px-4 py-2 bg-teal-600 text-white rounded-md text-[13px] font-medium hover:bg-teal-700 transition-colors duration-200 active:scale-[0.97] disabled:opacity-60"
-        >
-          <RefreshCw size={14} className={cn(syncing && 'animate-spin')} />
-          {syncing ? '同步中…' : '同步 Asana'}
-        </button>
-      </div>
-      )}
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleSync()}
+              disabled={syncing}
+              className="flex items-center gap-1.5 px-4 py-2 bg-teal-600 text-white rounded-md text-[13px] font-medium hover:bg-teal-700 transition-colors duration-200 active:scale-[0.97] disabled:opacity-60"
+            >
+              <RefreshCw size={14} className={cn(syncing && 'animate-spin')} />
+              {syncing ? '同步中…' : '同步 Asana'}
+            </button>
+          )
+        }
+      />
 
       {error && (
         <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-800">
           無法載入 Asana 清單：{error}（請確認已執行 Supabase migration）
         </div>
       )}
-      {!isModern && lastSyncedAt && !error && (
-        <p className="text-[12px] text-muted-foreground">
-          最後同步：{lastSyncedAt.slice(0, 19).replace('T', ' ')}
-        </p>
-      )}
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">待匯入</span>
-          <span className="m-stat-cell-value block mt-1 text-[22px] font-bold text-amber-600">{sectionPendingCount}</span>
-        </div>
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">已匯入</span>
-          <span className="m-stat-cell-value block mt-1 text-[22px] font-bold text-teal-600">{sectionImportedCount}</span>
-        </div>
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">Asana 總數</span>
-          <span className="m-stat-cell-value block mt-1 text-[22px] font-bold">{sectionTasks.length}</span>
-        </div>
-      </div>
+      <PageMetricGrid>
+        <PageMetricCard label="待匯入" value={sectionPendingCount} valueClassName="text-amber-600" />
+        <PageMetricCard label="已匯入" value={sectionImportedCount} valueClassName="text-teal-600" />
+        <PageMetricCard label="Asana 總數" value={sectionTasks.length} />
+      </PageMetricGrid>
 
       <div className="m-toolbar flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 min-w-[200px] max-w-sm">
@@ -366,19 +343,32 @@ export function AsanaPendingModule() {
             </option>
           ))}
         </select>
-        <select
-          value={projectTypeFilter}
-          onChange={(e) => setProjectTypeFilter(e.target.value)}
-          className="text-[13px] border border-border rounded-md px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
-        >
-          <option value="all">全部項目類型</option>
-          {typeOptions.map((opt) => (
-            <option key={opt.id} value={opt.code}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
+        <PageMoreFilters count={1}>
+          <select
+            value={projectTypeFilter}
+            onChange={(e) => setProjectTypeFilter(e.target.value)}
+            className="text-[13px] border border-border rounded-md px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+          >
+            <option value="all">全部項目類型</option>
+            {typeOptions.map((opt) => (
+              <option key={opt.id} value={opt.code}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </PageMoreFilters>
       </div>
+      <PageFilterResultBar
+        filteredCount={visible.length}
+        totalCount={sectionTasks.length}
+        onReset={() => {
+          setSearchQuery('');
+          setImportFilter('pending');
+          setCaseClosedFilter('pending');
+          setAsanaProjectFilter('all');
+          setProjectTypeFilter('all');
+        }}
+      />
 
       {loading ? (
         <div className="text-center py-12 text-[13px] text-muted-foreground">載入 Asana 清單中…</div>

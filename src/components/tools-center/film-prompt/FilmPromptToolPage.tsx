@@ -1,8 +1,7 @@
 import { Suspense, useState, type ReactNode } from 'react';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 
-import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { lazyNamed } from '@/lib/lazyNamed';
 import { useWindowHash } from '@/hooks/useWindowHash';
 import {
@@ -64,10 +63,8 @@ function ToolSuspense({ children }: { children: ReactNode }) {
 /**
  * 分鏡／聲演提示詞工具頁（含頁首與結果頁切換）。
  *
- * 同一個元件同時服務兩個入口：
- * - 工具中心：`hostModule="tools-center"`，頁首 kicker 為「工具中心」
- * - 影片製作：`hostModule="video"`，原地打開，網址是 `#video/<工具>`
- *   （確認分鏡帶去下一步也留在影片製作，不會跳去工具中心）
+ * 預設掛在工具中心：`hostModule="tools-center"`，頁首 kicker 為「工具中心」。
+ * 影片製作側欄只提供捷徑，點入後打開 `#tools-center/<工具>`。
  */
 export function FilmPromptToolPage({
   kind,
@@ -78,7 +75,6 @@ export function FilmPromptToolPage({
   hostModule?: string;
   kicker?: string;
 }) {
-  const { layoutTheme } = useApp();
   const [headerActionsEl, setHeaderActionsEl] = useState<HTMLDivElement | null>(null);
   const hash = useWindowHash();
   const meta = FILM_PROMPT_PAGE_META[kind];
@@ -127,30 +123,18 @@ export function FilmPromptToolPage({
                 className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-3 empty:hidden"
               />
             </div>
-          ) : layoutTheme === 'modern' ? (
-            <PageHero
+          ) : (
+            <PageHeader
               kicker={kicker}
               title={meta.title}
               description={meta.subtitle}
               actions={
                 <div
                   ref={setHeaderActionsEl}
-                  className="flex flex-wrap items-center justify-end gap-2 empty:hidden"
+                  className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-3 empty:hidden"
                 />
               }
             />
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-              <div className="min-w-0">
-                <h1 className="text-[32px] font-bold tracking-tight">{meta.title}</h1>
-                <p className="mt-1 text-[14px] text-muted-foreground">{meta.subtitle}</p>
-              </div>
-              {/* 工具自己的提示文字／模型用量／歷史紀錄按鈕都由 ToolHeaderActions portal 到這裡 */}
-              <div
-                ref={setHeaderActionsEl}
-                className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-3 empty:hidden"
-              />
-            </div>
           )}
           <ToolSuspense>{renderTool()}</ToolSuspense>
         </div>

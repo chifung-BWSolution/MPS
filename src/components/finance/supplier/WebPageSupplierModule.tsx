@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Search, Plus, Edit } from 'lucide-react';
+import { Plus, Edit } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { formatMoney } from '@/lib/currency';
@@ -13,6 +13,7 @@ import { CrudModal } from '@/components/ui/crud-modal';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
+import { PageControlRow, PageFilterResultBar, PageSearchField } from '@/components/layout/PageControls';
 import { Switch } from '@/components/ui/switch';
 import { VchannelLoginMethodPicker } from '@/components/video/VchannelLoginMethodPicker';
 import { useApp } from '@/context/AppContext';
@@ -276,16 +277,12 @@ export function WebPageSupplierModule({ jump = null }: { jump?: SupplierJumpCont
 
   return (
     <div className="space-y-5">
-      <div className="m-toolbar flex items-center gap-3 flex-wrap">
-        <div className="relative flex-1 max-w-[280px]">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="搜尋名稱、公司、聯絡人、網址..."
-            className="w-full pl-9 pr-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
-          />
-        </div>
+      <PageControlRow>
+        <PageSearchField
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="搜尋名稱、公司、聯絡人、網址..."
+        />
         <button
           onClick={() => openCreate(false)}
           className={
@@ -296,7 +293,12 @@ export function WebPageSupplierModule({ jump = null }: { jump?: SupplierJumpCont
         >
           <Plus size={12} /> 新增供應商
         </button>
-      </div>
+      </PageControlRow>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={webPageSuppliers.length}
+        onReset={() => setSearchQuery('')}
+      />
 
       {showNotFound && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12px] text-amber-900">

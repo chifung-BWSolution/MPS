@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import {
   AlertTriangle,
   FileSignature,
@@ -161,13 +162,13 @@ function OnlineQuotesView({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="page-filter-controls flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2 px-3 py-1.5 border border-border rounded-md text-sm flex-1 max-w-[280px] bg-white">
           <Search size={14} className="text-muted-foreground" />
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            className="bg-transparent border-none outline-none text-sm w-full placeholder:text-muted-foreground"
+            className="bg-transparent border-none outline-none text-sm w-full placeholder:text-[#0d1a2d]"
             placeholder="搜尋編號、標題、客戶或項目..."
             aria-label="搜尋線上報價單"
           />
@@ -192,7 +193,6 @@ function OnlineQuotesView({
         >
           {showHistory ? '隱藏已取代版本' : '顯示已取代版本'}
         </button>
-        <span className="text-[12px] text-muted-foreground">共 {visible.length} 張</span>
         <button
           type="button"
           onClick={() => setPickerOpen(true)}
@@ -201,6 +201,15 @@ function OnlineQuotesView({
           <Plus size={14} /> 新增報價單
         </button>
       </div>
+      <PageFilterResultBar
+        filteredCount={visible.length}
+        totalCount={scopedRows.length}
+        onReset={() => {
+          setSearch('');
+          setStatusFilter('all');
+          setShowHistory(false);
+        }}
+      />
 
       {unlinkedCount > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800">

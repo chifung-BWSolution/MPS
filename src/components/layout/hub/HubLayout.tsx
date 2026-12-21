@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { SectionHeader } from '@/components/layout/modern/PageHero';
+import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
+import { cn } from '@/lib/utils';
 
 /**
  * 「系統設定」與「工具中心」共用的 Hub 版面元件（設計書 §2）。
@@ -31,7 +33,7 @@ export function HubPillBar({
   ariaLabel: string;
 }) {
   return (
-    <div className="m-chips" role="group" aria-label={ariaLabel}>
+    <PagePillGroup aria-label={ariaLabel}>
       {pills.map((pill) => {
         const Icon = pill.icon;
         const pressed = value === pill.id;
@@ -39,18 +41,17 @@ export function HubPillBar({
           <button
             key={pill.id}
             type="button"
-            className="m-chip"
+            className={pagePillClass(pressed)}
             aria-pressed={pressed}
             onClick={() => onChange(pill.id)}
-            style={Icon && pill.tone && !pressed ? ({ '--m-chip-tone': pill.tone } as React.CSSProperties) : undefined}
           >
-            {Icon ? <Icon aria-hidden="true" /> : null}
+            {Icon ? <Icon aria-hidden="true" size={14} style={!pressed && pill.tone ? { color: pill.tone } : undefined} /> : null}
             {pill.label}
-            <span className="m-chip-count">{pill.count}</span>
+            <span className={cn(pressed ? 'text-white/80' : 'text-muted-foreground')}>{pill.count}</span>
           </button>
         );
       })}
-    </div>
+    </PagePillGroup>
   );
 }
 

@@ -29,9 +29,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { useAuth } from '@/context/AuthContext';
 import { can } from '@/lib/contentPermissions';
 import { cn } from '@/lib/utils';
+import { PageMetricCard, PageMetricGrid, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { MARKET_OPTIONS, detectMarket } from '@/lib/seoRadarMarket';
 import { buildSeoRadarHash, parseSeoRadarRoute, type SeoRadarTab } from '@/lib/seoRadarRoute';
 import { shouldShowAfterReview, type RadarKeywordEvidence } from '@/lib/seoRadarScope';
@@ -130,30 +132,6 @@ function matchesFilter(idea: SeoRadarIdeaRow, filter: FilterKey): boolean {
   }
 }
 
-function MetricItem({
-  label,
-  value,
-  tone = 'default',
-}: {
-  label: string;
-  value: number;
-  tone?: 'default' | 'teal' | 'emerald' | 'amber';
-}) {
-  return (
-    <div
-      className={cn(
-        'flex min-w-[92px] flex-col rounded-md border px-3 py-2',
-        tone === 'teal' && 'border-teal-200 bg-teal-50/60',
-        tone === 'emerald' && 'border-emerald-200 bg-emerald-50/60',
-        tone === 'amber' && 'border-amber-200 bg-amber-50/60',
-        tone === 'default' && 'border-[rgba(13,26,45,0.08)] bg-white',
-      )}
-    >
-      <span className="text-[11px] text-muted-foreground">{label}</span>
-      <span className="text-[16px] font-semibold tabular-nums">{value.toLocaleString('en-US')}</span>
-    </div>
-  );
-}
 
 export function SeoRadarTool() {
   const { systemUser } = useAuth();
@@ -423,12 +401,11 @@ export function SeoRadarTool() {
   if (missingSchema) {
     return (
       <div className="space-y-5">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">SEO 雷達</h1>
-          <p className="mt-1 text-[14px] text-muted-foreground">
-            每週從搜尋數據找出值得回頭看的現有頁面。同一個網址只列一次，並附上前後兩期的排名、曝光與點擊，方便決定本週先改哪一頁。
-          </p>
-        </div>
+        <PageHeader
+          kicker="工具中心"
+          title="SEO 雷達"
+          description="每週從搜尋數據找出值得回頭看的現有頁面。同一個網址只列一次，並附上前後兩期的排名、曝光與點擊，方便決定本週先改哪一頁。"
+        />
         <SeoRadarTabs
           active={route.tab}
           onChange={switchTab}
@@ -471,13 +448,11 @@ export function SeoRadarTool() {
     <div className="space-y-5">
       {/* 頁首 */}
       <div className="sticky top-[48px] z-30 -mx-6 space-y-3 border-b border-[rgba(13,26,45,0.06)] bg-[#f5f8fc]/95 px-6 pb-3 pt-1 backdrop-blur-sm">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">SEO 雷達</h1>
-          <p className="mt-1 text-[14px] text-muted-foreground">
-            每週從搜尋數據找出值得回頭看的現有頁面。同一個網址只列一次，並附上前後兩期的排名、曝光與點擊，方便決定本週先改哪一頁。
-          </p>
-        </div>
+      <PageHeader
+        kicker="工具中心"
+        title="SEO 雷達"
+        description="每週從搜尋數據找出值得回頭看的現有頁面。同一個網址只列一次，並附上前後兩期的排名、曝光與點擊，方便決定本週先改哪一頁。"
+        actions={
         <div className="flex flex-col items-end gap-1.5">
           <div className="flex items-center gap-2">
             {/* 一次性動作：白底按鈕、不帶播放／暫停圖示 */}
@@ -536,7 +511,8 @@ export function SeoRadarTool() {
             )}
           </div>
         </div>
-      </div>
+        }
+      />
 
       <SeoRadarTabs
         active={route.tab}
@@ -683,12 +659,12 @@ export function SeoRadarTool() {
       </div>
 
       {/* 指標列 */}
-      <div className="flex flex-wrap gap-2">
-        <MetricItem label="優先優化" value={counts.hold} tone="teal" />
-        <MetricItem label="表現下滑" value={counts.recover} tone="amber" />
-        <MetricItem label="表現穩定" value={counts.page1} />
-        <MetricItem label="已採納" value={counts.adopted} tone="emerald" />
-      </div>
+      <PageMetricGrid>
+        <PageMetricCard label="優先優化" value={counts.hold.toLocaleString('en-US')} valueClassName="text-teal-700" />
+        <PageMetricCard label="表現下滑" value={counts.recover.toLocaleString('en-US')} valueClassName="text-amber-700" />
+        <PageMetricCard label="表現穩定" value={counts.page1.toLocaleString('en-US')} />
+        <PageMetricCard label="已採納" value={counts.adopted.toLocaleString('en-US')} valueClassName="text-emerald-700" />
+      </PageMetricGrid>
 
       {/* 警告 / 錯誤 */}
       {scanNotes.length > 0 && (
@@ -725,24 +701,19 @@ export function SeoRadarTool() {
 
       {/* 篩選 + 批次動作 */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <PagePillGroup aria-label="搜尋詞篩選">
           {(Object.keys(FILTER_LABEL) as FilterKey[]).map((key) => (
             <button
               key={key}
               type="button"
               onClick={() => setFilter(key)}
-              className={cn(
-                'rounded-full border px-2.5 py-1 text-[12px] transition-colors',
-                filter === key
-                  ? 'border-teal-600 bg-teal-600 text-white'
-                  : 'border-border bg-white text-muted-foreground hover:text-foreground',
-              )}
+              className={pagePillClass(filter === key)}
             >
               {FILTER_LABEL[key]}
-              <span className="ml-1 tabular-nums opacity-70">{counts[key]}</span>
+              <span className="tabular-nums opacity-70">{counts[key]}</span>
             </button>
           ))}
-        </div>
+        </PagePillGroup>
 
         <div className="flex items-center gap-2">
           {selectedIdeas.length > 0 && (

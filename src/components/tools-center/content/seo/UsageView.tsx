@@ -36,6 +36,7 @@ import {
   YAxis,
 } from 'recharts';
 import { Button } from '@/components/ui/button';
+import { PageMetricCard, PageMetricGrid } from '@/components/layout/PageControls';
 import { Progress } from '@/components/ui/progress';
 import {
   Table,
@@ -105,23 +106,15 @@ function MetricCard({
   tone?: 'default' | 'ok' | 'warn' | 'danger';
 }) {
   return (
-    <div className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-4 py-3 shadow-card">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[12px] font-medium text-muted-foreground">{label}</span>
-        <Icon size={14} strokeWidth={1.9} className="shrink-0 text-teal-600" />
-      </div>
-      <div
-        className={cn(
-          'mt-1.5 text-[22px] font-bold leading-tight tabular-nums text-[#0d1a2d]',
-          tone === 'ok' && 'text-teal-700',
-          tone === 'warn' && 'text-amber-600',
-          tone === 'danger' && 'text-rose-600',
-        )}
-      >
-        {value}
-      </div>
-      {sub && <div className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">{sub}</div>}
-    </div>
+    <PageMetricCard
+      label={label}
+      value={value}
+      icon={<Icon size={14} strokeWidth={1.9} className="shrink-0 text-teal-600" />}
+      foot={sub}
+      valueClassName={
+        tone === 'ok' ? 'text-teal-700' : tone === 'warn' ? 'text-amber-600' : tone === 'danger' ? 'text-rose-600' : undefined
+      }
+    />
   );
 }
 
@@ -310,7 +303,7 @@ export function UsageView({ navigate }: ContentViewProps) {
       ) : (
         <>
           {/* 1. 指標卡 */}
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <PageMetricGrid>
             <MetricCard
               icon={Activity}
               label="今日 LLM 呼叫"
@@ -349,7 +342,7 @@ export function UsageView({ navigate }: ContentViewProps) {
               value={formatUsd(summary.costUsd)}
               sub={`${formatNumber(summary.calls)} 次呼叫，依牌價估算`}
             />
-          </div>
+          </PageMetricGrid>
 
           {!loading && summary.calls === 0 && (
             <div className="flex items-start gap-2 rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-slate-700">

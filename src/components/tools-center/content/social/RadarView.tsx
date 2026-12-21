@@ -9,7 +9,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageFilterResultBar, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { Eye, FileUp, Plus, RefreshCw, Search, Settings2, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -158,12 +159,6 @@ export function RadarView({ navigate }: ContentViewProps) {
     }
     return list;
   }, [filtered, sortBy]);
-
-  const counts = useMemo(() => {
-    const open = events.filter((event) => event.status === 'open').length;
-    const used = events.filter((event) => event.status === 'used').length;
-    return { open, used, total: events.length };
-  }, [events]);
 
   const openStudio = (postId: string) => navigate('social', 'studio', postId);
 
@@ -411,22 +406,12 @@ export function RadarView({ navigate }: ContentViewProps) {
 
   return (
     <div className="space-y-3">
-      {isModern ? (
-        <PageHero
-          kicker="工具中心"
-          title="內容熱點"
-          description="系統每小時自動收集最新話題，也可以手動貼上你想寫的題目。"
-        />
-      ) : null}
-      <div className={isModern ? 'm-toolbar flex flex-wrap items-center justify-end gap-2' : 'flex flex-wrap items-center justify-between gap-2'}>
-        {isModern ? null : (
-        <div>
-          <h1 className="text-[17px] font-bold text-[#0d1a2d]">內容熱點</h1>
-          <p className="text-[11.5px] text-muted-foreground">
-            系統每小時自動收集最新話題，也可以手動貼上你想寫的題目。
-          </p>
-        </div>
-        )}
+      <PageHeader
+        kicker="工具中心"
+        title="內容熱點"
+        description="系統每小時自動收集最新話題，也可以手動貼上你想寫的題目。"
+      />
+      <div className={isModern ? 'm-toolbar flex flex-wrap items-center justify-end gap-2' : 'flex flex-wrap items-center justify-end gap-2'}>
         <div className="flex flex-wrap items-center gap-1.5">
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setSourcesOpen(true)}>
             <Settings2 size={13} /> 來源設定
@@ -450,7 +435,7 @@ export function RadarView({ navigate }: ContentViewProps) {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="page-filter-controls flex flex-wrap items-center gap-2">
         <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
           <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <Input
@@ -460,47 +445,40 @@ export function RadarView({ navigate }: ContentViewProps) {
             className="h-8 bg-white pl-8 text-[12.5px]"
           />
         </div>
-        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-0.5">
+        <PagePillGroup aria-label="狀態">
           {STATUS_FILTERS.map((filter) => (
             <button
               key={filter.id}
               type="button"
               onClick={() => setStatusFilter(filter.id)}
-              className={cn(
-                'rounded px-2 py-1 text-[11.5px] font-semibold transition-colors',
-                statusFilter === filter.id
-                  ? 'bg-[#0d1a2d] text-white'
-                  : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
-              )}
+              className={pagePillClass(statusFilter === filter.id)}
             >
               {filter.label}
             </button>
           ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-0.5">
+        </PagePillGroup>
+        <PagePillGroup aria-label="排序">
           <span className="px-1.5 text-[10.5px] font-semibold text-slate-400">排序</span>
           {SORT_OPTIONS.map((option) => (
             <button
               key={option.id}
               type="button"
               onClick={() => setSortBy(option.id)}
-              className={cn(
-                'rounded px-2 py-1 text-[11.5px] font-semibold transition-colors',
-                sortBy === option.id
-                  ? 'bg-[#0d1a2d] text-white'
-                  : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
-              )}
+              className={pagePillClass(sortBy === option.id)}
             >
               {option.label}
             </button>
           ))}
-        </div>
-        <div className="ml-auto flex flex-wrap items-center gap-x-3 text-[11.5px] text-muted-foreground">
-          <span>共 {counts.total} 則</span>
-          <span className="text-amber-700">還沒寫 {counts.open}</span>
-          <span className="text-teal-700">已寫過 {counts.used}</span>
-        </div>
+        </PagePillGroup>
       </div>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={events.length}
+        onReset={() => {
+          setSearch('');
+          setStatusFilter('all');
+        }}
+      />
 
       {renderBody()}
 

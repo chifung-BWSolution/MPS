@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import { Eye, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-react';
 import {
   AlertDialog,
@@ -87,7 +88,7 @@ export function CrosspostHistoryView({
             最近 50 組生成紀錄；可重開結果、重用 brief{canDelete ? ' 或刪除' : ''}。
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="page-filter-controls flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search
               size={14}
@@ -111,6 +112,11 @@ export function CrosspostHistoryView({
           </button>
         </div>
       </div>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={sets.length}
+        onReset={() => setQuery('')}
+      />
 
       {!available ? (
         <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-[13px] text-amber-800">

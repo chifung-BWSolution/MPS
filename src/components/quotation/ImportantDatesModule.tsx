@@ -1,17 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle,
   CalendarDays,
   CalendarRange,
   ChevronLeft,
   ChevronRight,
-  FolderKanban,
   LayoutList,
-  DollarSign,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { useQuotationSection } from '@/context/QuotationSectionContext';
 import { useImportantDates } from '@/hooks/useImportantDates';
 import { applyLocationHash, buildSameOriginHref, handleAppHrefClick } from '@/lib/appNavigation';
@@ -161,37 +159,6 @@ function ListEventRow({ event }: { event: ImportantDateEvent }) {
   );
 }
 
-function StatCard({
-  icon: Icon,
-  value,
-  label,
-  tone,
-}: {
-  icon: typeof CalendarDays;
-  value: number;
-  label: string;
-  tone?: 'rose';
-}) {
-  return (
-    <div className="rounded-xl border border-border bg-white px-4 py-3">
-      <div className="flex items-center gap-3">
-        <span
-          className={cn(
-            'flex h-9 w-9 items-center justify-center rounded-full',
-            tone === 'rose' ? 'bg-rose-50 text-rose-600' : 'bg-muted text-muted-foreground',
-          )}
-        >
-          <Icon size={16} />
-        </span>
-        <div>
-          <div className="text-[22px] font-semibold leading-none tracking-tight">{value.toLocaleString()}</div>
-          <div className="mt-1 text-[12px] text-muted-foreground">{label}</div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function ImportantDatesModule() {
   const { layoutTheme } = useApp();
   const isModern = layoutTheme === 'modern';
@@ -252,45 +219,38 @@ export function ImportantDatesModule() {
 
   return (
     <div className="space-y-5">
-      <div className={isModern ? 'space-y-4' : 'flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between'}>
-        {isModern ? (
-          <div className="min-w-0 flex-1">
-            <PageHero kicker={sectionKicker} title="重要日子" description={subtitle} />
-          </div>
-        ) : (
-        <div className="flex items-start gap-3">
-          <span className="mt-1 flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
-            <CalendarDays size={20} />
-          </span>
-          <div>
-            <h1 className="text-[32px] font-bold tracking-tight">重要日子</h1>
-            <p className="mt-1 text-[14px] text-muted-foreground">{subtitle}</p>
-          </div>
-        </div>
-        )}
-        <div className={isModern ? 'm-toolbar flex flex-wrap items-center gap-3' : 'flex flex-wrap items-center gap-3'}>
+      <PageHeader kicker={sectionKicker} title="重要日子" description={subtitle} />
+
+      <PageMetricGrid className="xl:grid-cols-5">
+        <PageMetricCard label="事項總數" value={stats.total.toLocaleString()} />
+        <PageMetricCard label={periodCountLabel} value={stats.periodCount.toLocaleString()} />
+        <PageMetricCard label="涉及項目" value={stats.projectCount.toLocaleString()} />
+        <PageMetricCard label="收款到期" value={stats.incomeCount.toLocaleString()} />
+        <PageMetricCard
+          label="逾期收款"
+          value={stats.overdueIncomeCount.toLocaleString()}
+          valueClassName="text-rose-600"
+        />
+      </PageMetricGrid>
+
+      <div className={isModern ? 'page-filter-controls m-toolbar flex flex-wrap items-center gap-3' : 'page-filter-controls flex flex-wrap items-center gap-3'}>
           <div className="flex items-center gap-2 text-[12px] text-muted-foreground">
             <span>數據來源</span>
+            <PagePillGroup aria-label="數據來源">
             {IMPORTANT_DATE_BRANDS.map((brand) => (
               <button
                 key={brand}
                 type="button"
                 onClick={() => toggleBrand(brand)}
-                aria-pressed={isModern ? brands[brand] : undefined}
-                className={cn(
-                  isModern
-                    ? 'm-chip'
-                    : 'rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors',
-                  !isModern && (brands[brand]
-                    ? 'border-teal-600 bg-teal-600 text-white'
-                    : 'border-border bg-white text-muted-foreground hover:bg-muted'),
-                )}
+                aria-pressed={brands[brand]}
+                className={pagePillClass(brands[brand])}
               >
                 {brand}
               </button>
             ))}
+            </PagePillGroup>
           </div>
-          <div className={isModern ? 'm-chips' : 'flex overflow-hidden rounded-md border border-border bg-white'}>
+          <PagePillGroup aria-label="檢視方式">
             {VIEW_OPTIONS.map((option) => {
               const Icon = option.icon;
               const active = view === option.id;
@@ -299,12 +259,7 @@ export function ImportantDatesModule() {
                   key={option.id}
                   type="button"
                   onClick={() => setView(option.id)}
-                  className={cn(
-                    isModern
-                      ? 'm-chip'
-                      : 'flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium transition-colors',
-                    !isModern && (active ? 'bg-teal-600 text-white' : 'text-muted-foreground hover:bg-muted'),
-                  )}
+                  className={pagePillClass(active)}
                   aria-pressed={active}
                 >
                   <Icon size={14} />
@@ -312,16 +267,7 @@ export function ImportantDatesModule() {
                 </button>
               );
             })}
-          </div>
-        </div>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        <StatCard icon={CalendarDays} value={stats.total} label="事項總數" />
-        <StatCard icon={CalendarRange} value={stats.periodCount} label={periodCountLabel} />
-        <StatCard icon={FolderKanban} value={stats.projectCount} label="涉及項目" />
-        <StatCard icon={DollarSign} value={stats.incomeCount} label="收款到期" />
-        <StatCard icon={AlertCircle} value={stats.overdueIncomeCount} label="逾期收款" tone="rose" />
+          </PagePillGroup>
       </div>
 
       <div className="flex flex-col gap-3 rounded-xl border border-border bg-white px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
@@ -351,14 +297,11 @@ export function ImportantDatesModule() {
           </button>
           <span className="px-2 text-[16px] font-semibold">{periodTitle(cursor, view)}</span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <PagePillGroup aria-label="事項類型">
           <button
             type="button"
             onClick={() => toggleKind('all')}
-            className={cn(
-              'rounded-full px-3 py-1 text-[12px] font-medium',
-              allKindsOn ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground hover:bg-muted/80',
-            )}
+            className={pagePillClass(allKindsOn)}
           >
             全部
           </button>
@@ -367,18 +310,21 @@ export function ImportantDatesModule() {
               key={kind}
               type="button"
               onClick={() => toggleKind(kind)}
-              className={cn(
-                'rounded-full px-3 py-1 text-[12px] font-medium',
-                kinds[kind] && !allKindsOn
-                  ? 'bg-foreground text-background'
-                  : 'bg-muted text-muted-foreground hover:bg-muted/80',
-              )}
+              className={pagePillClass(Boolean(kinds[kind] && !allKindsOn))}
             >
               {IMPORTANT_DATE_KIND_LABELS[kind]}
             </button>
           ))}
-        </div>
+        </PagePillGroup>
       </div>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={events.length}
+        onReset={() => {
+          setBrands(defaultBrandFilters(moduleId));
+          setKinds(defaultKindFilters());
+        }}
+      />
 
       {error && (
         <div className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-800">

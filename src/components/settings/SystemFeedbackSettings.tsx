@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { mainMenuItems } from '@/context/AppContext';
 import { Button } from '@/components/ui/button';
+import { PageMetricCard, PageMetricGrid } from '@/components/layout/PageControls';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
@@ -109,24 +110,28 @@ export function SystemFeedbackSettings() {
       {error ? <p role="alert" className="text-sm text-rose-700">{error}</p> : null}
       {truncated ? <p className="text-sm text-amber-800">這個時間範圍只統計最新 5000 筆。</p> : null}
 
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <Kpi title="待處理反饋" value={`${summary.pending} 則`} detail={summary.urgent > 0 ? `含 ${summary.urgent} 緊急` : '沒有緊急項目'} />
-        <Kpi
-          title="工具整體平均評分"
+      <PageMetricGrid>
+        <PageMetricCard
+          label="待處理反饋"
+          value={`${summary.pending} 則`}
+          foot={summary.urgent > 0 ? `含 ${summary.urgent} 緊急` : '沒有緊急項目'}
+        />
+        <PageMetricCard
+          label="工具整體平均評分"
           value={summary.averageRating == null ? '—' : `★ ${formatAverageRating(summary.averageRating)} / 5.0`}
-          detail={`共 ${summary.ratingCount} 筆星級評價`}
+          foot={`共 ${summary.ratingCount} 筆星級評價`}
         />
-        <Kpi
-          title="AI 產出 👍 滿意率"
+        <PageMetricCard
+          label="AI 產出 👍 滿意率"
           value={summary.satisfaction == null ? '—' : `${summary.satisfaction}%`}
-          detail={summary.up + summary.down > 0 ? `👍 ${summary.up} / 👎 ${summary.down}` : '這個範圍還沒有微反饋'}
+          foot={summary.up + summary.down > 0 ? `👍 ${summary.up} / 👎 ${summary.down}` : '這個範圍還沒有微反饋'}
         />
-        <Kpi
-          title="已解決閉環數"
+        <PageMetricCard
+          label="已解決閉環數"
           value={`${summary.resolved} 則`}
-          detail={summary.replyRate == null ? '尚未有需要回覆的反饋' : `平均回覆率 ${summary.replyRate}%`}
+          foot={summary.replyRate == null ? '尚未有需要回覆的反饋' : `平均回覆率 ${summary.replyRate}%`}
         />
-      </div>
+      </PageMetricGrid>
 
       <section className="overflow-hidden rounded-md border border-border/50">
         <div className="border-b bg-muted/40 px-4 py-2 text-sm font-medium">各工具健康度一覽（點擊任一列可快速篩選下方明細）</div>
@@ -297,16 +302,6 @@ function Filter({
         {children}
       </select>
     </label>
-  );
-}
-
-function Kpi({ title, value, detail }: { title: string; value: string; detail: string }) {
-  return (
-    <section className="rounded-md border border-border/60 bg-white px-4 py-3">
-      <p className="text-xs text-muted-foreground">{title}</p>
-      <p className="mt-1 text-xl font-semibold text-[#0d1a2d]">{value}</p>
-      <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
-    </section>
   );
 }
 

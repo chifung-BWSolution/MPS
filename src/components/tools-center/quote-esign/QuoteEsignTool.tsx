@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { Files, Inbox as InboxIcon, RefreshCw, Settings2 } from 'lucide-react';
 import { useQuoteInbox } from '@/hooks/useQuoteInbox';
 import { QuoteMissingSchema } from '../quote-shared/QuoteMissingSchema';
@@ -111,13 +111,17 @@ export function QuoteEsignTool() {
 
   return (
     <div className="space-y-6">
-      {isModern ? (
-        <PageHero
-          kicker="工具中心"
-          title="報價簽署台"
-          badge={state.lastLoadedAt ? `更新於 ${new Date(state.lastLoadedAt).toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit' })}` : undefined}
-          description="集中處理已發出報價的待辦：補章、作廢、新版本、關聯專案與轉發票；開單仍在原報價工具。"
-          actions={
+      <PageHeader
+        kicker="工具中心"
+        title="報價簽署台"
+        badge={
+          isModern && state.lastLoadedAt
+            ? `更新於 ${new Date(state.lastLoadedAt).toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit' })}`
+            : undefined
+        }
+        description="集中處理已發出報價的待辦：補章、作廢、新版本、關聯專案與轉發票；開單仍在原報價工具。"
+        actions={
+          isModern ? (
             <button
               type="button"
               onClick={() => void state.reload()}
@@ -127,38 +131,30 @@ export function QuoteEsignTool() {
               <RefreshCw className={state.loading ? 'animate-spin' : undefined} />
               重新整理
             </button>
-          }
-        />
-      ) : (
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight text-[#0d1a2d]">報價簽署台</h1>
-          <p className="mt-1 text-[14px] text-muted-foreground">
-            集中處理已發出報價的待辦：補章、作廢、新版本、關聯專案與轉發票；開單仍在原報價工具。
-          </p>
-        </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {state.lastLoadedAt && (
-            <span className="text-[11px] text-slate-400">
-              更新於{' '}
-              {new Date(state.lastLoadedAt).toLocaleTimeString('zh-HK', {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => void state.reload()}
-            disabled={state.loading}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2.5 text-[12px] font-medium text-[#0d1a2d] transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700 disabled:opacity-50"
-          >
-            <RefreshCw size={13} className={state.loading ? 'animate-spin' : undefined} />
-            重新整理
-          </button>
-        </div>
-      </div>
-      )}
+          ) : (
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              {state.lastLoadedAt && (
+                <span className="text-[11px] text-slate-400">
+                  更新於{' '}
+                  {new Date(state.lastLoadedAt).toLocaleTimeString('zh-HK', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => void state.reload()}
+                disabled={state.loading}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2.5 text-[12px] font-medium text-[#0d1a2d] transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700 disabled:opacity-50"
+              >
+                <RefreshCw size={13} className={state.loading ? 'animate-spin' : undefined} />
+                重新整理
+              </button>
+            </div>
+          )
+        }
+      />
 
       {state.missingSchema ? (
         <QuoteMissingSchema message="簽署功能尚未啟用：請先執行 supabase/migrations/20261209153000_quote_esign_v2.sql，建立生命週期欄位與簽署相關資料表。" />

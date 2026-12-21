@@ -6,7 +6,7 @@ import { Check, Search, Sparkles } from 'lucide-react';
  *
  * 對應 designs/modern-redesign/design-spec-modern.md §4：
  * kicker → H1 + 圓點 + 徽章 → 說明 →（右側）搜尋／CTA → 四格數據 tile。
- * 只在 `.theme-modern` 之下使用；classic 頁面繼續用原本的 h1 區塊。
+ * 只在 `.theme-modern` 之下使用；classic 頁面由 `PageHeader` 輸出 32px 標題與 14px 說明。
  */
 
 export interface HeroStat {

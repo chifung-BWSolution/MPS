@@ -11,12 +11,16 @@ import {
   Timer,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { useApp } from '@/context/AppContext';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { useScheduledTasks, type ScheduledTask } from '@/hooks/useScheduledTasks';
+import { CRON_FREQUENCY_LABELS, type CronFrequencyBand } from '@/lib/cronFrequency';
 import { SCHEDULED_TASK_CATEGORY_LABELS } from '@/lib/scheduledTaskMeta';
 import { cn } from '@/lib/utils';
 
 type StatusFilter = 'all' | 'active' | 'inactive' | 'failing';
+type FrequencyFilter = 'all' | CronFrequencyBand;
 
 function formatDateTime(value: string | null): string {
   if (!value) return '—';
@@ -53,9 +57,12 @@ function StatusPill({ task }: { task: ScheduledTask }) {
 }
 
 export function ScheduledTasksPage() {
+  const { layoutTheme } = useApp();
+  const isModern = layoutTheme === 'modern';
   const { tasks, loading, error, refresh, setTaskActive } = useScheduledTasks();
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [frequencyFilter, setFrequencyFilter] = useState<FrequencyFilter>('all');
   const [selectedJob, setSelectedJob] = useState<string | null>(null);
   const [updatingJob, setUpdatingJob] = useState<number | null>(null);
 
@@ -65,12 +72,13 @@ export function ScheduledTasksPage() {
       if (statusFilter === 'active' && !task.active) return false;
       if (statusFilter === 'inactive' && task.active) return false;
       if (statusFilter === 'failing' && !task.failing) return false;
+      if (frequencyFilter !== 'all' && task.frequencyBand !== frequencyFilter) return false;
       if (!needle) return true;
-      return `${task.label} ${task.jobname} ${task.description} ${task.scheduleLabel}`
+      return `${task.label} ${task.jobname} ${task.description} ${task.scheduleLabel} ${task.frequencyLabel}`
         .toLowerCase()
         .includes(needle);
     });
-  }, [query, statusFilter, tasks]);
+  }, [frequencyFilter, query, statusFilter, tasks]);
 
   const selected = filtered.find((task) => task.jobname === selectedJob) ?? filtered[0] ?? null;
   const failingCount = tasks.filter((task) => task.failing).length;
@@ -88,10 +96,24 @@ export function ScheduledTasksPage() {
   };
   const activeCount = tasks.filter((task) => task.active).length;
   const runs24h = tasks.reduce((total, task) => total + task.run_count_24h, 0);
+  const frequencyCounts = {
+    under_1d: tasks.filter((task) => task.frequencyBand === 'under_1d').length,
+    '1_to_7d': tasks.filter((task) => task.frequencyBand === '1_to_7d').length,
+    over_7d: tasks.filter((task) => task.frequencyBand === 'over_7d').length,
+    unknown: tasks.filter((task) => task.frequencyBand === 'unknown').length,
+  };
 
   return (
-    <div className="space-y-5">
-      <PageHero
+    <div
+      className={cn(
+        'flex flex-col',
+        isModern
+          ? 'xl:-mx-[26px] xl:-mt-5 xl:-mb-11 xl:h-[calc(100dvh-var(--app-top-h))] xl:overflow-hidden xl:px-[26px] xl:pb-4 xl:pt-5'
+          : 'xl:-mx-6 xl:-mt-6 xl:-mb-6 xl:h-[calc(100dvh-var(--app-top-h))] xl:overflow-hidden xl:px-6 xl:pb-4 xl:pt-6',
+      )}
+    >
+      <div className="shrink-0 space-y-4">
+      <PageHeader
         kicker="系統設定 · 營運自動化"
         title="定時任務中心"
         badge={`${tasks.length} 個任務 · ${failingCount} 個需注意`}
@@ -145,7 +167,7 @@ export function ScheduledTasksPage() {
         ]}
       />
 
-      <div className="m-chips" role="group" aria-label="篩選任務狀態">
+      <PagePillGroup aria-label="篩選任務狀態">
         {([
           ['all', `全部 (${tasks.length})`],
           ['active', `啟用 (${activeCount})`],
@@ -155,26 +177,56 @@ export function ScheduledTasksPage() {
           <button
             key={value}
             type="button"
-            className="m-chip"
+            className={pagePillClass(statusFilter === value)}
             aria-pressed={statusFilter === value}
             onClick={() => setStatusFilter(value)}
           >
             {label}
           </button>
         ))}
+      </PagePillGroup>
+
+      <div className="space-y-2">
+        <p className="text-[11px] font-bold text-muted-foreground">呼叫頻率</p>
+        <PagePillGroup aria-label="篩選呼叫頻率">
+          {(
+            [
+              ['all', `全部 (${tasks.length})`],
+              ['under_1d', `${CRON_FREQUENCY_LABELS.under_1d} (${frequencyCounts.under_1d})`],
+              ['1_to_7d', `${CRON_FREQUENCY_LABELS['1_to_7d']} (${frequencyCounts['1_to_7d']})`],
+              ['over_7d', `${CRON_FREQUENCY_LABELS.over_7d} (${frequencyCounts.over_7d})`],
+              ...(frequencyCounts.unknown > 0
+                ? ([['unknown', `${CRON_FREQUENCY_LABELS.unknown} (${frequencyCounts.unknown})`]] as Array<
+                    [FrequencyFilter, string]
+                  >)
+                : []),
+            ] as Array<[FrequencyFilter, string]>
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={pagePillClass(frequencyFilter === value)}
+              aria-pressed={frequencyFilter === value}
+              onClick={() => setFrequencyFilter(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </PagePillGroup>
       </div>
 
       {error ? (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[12.5px] leading-6 text-amber-800">
           無法讀取定時任務：{error}
           <br />
-          請確認已套用 <span className="font-mono">20261211120000_modern_settings_expansion.sql</span>，且目前帳戶具備管理層或系統開發權限。
+          請確認已套用 <span className="font-mono">20261221043402_scheduled_tasks_history_retention.sql</span>，且目前帳戶具備管理層或系統開發權限。
         </div>
       ) : null}
+      </div>
 
-      <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
-        <section className="m-card overflow-hidden" aria-label="任務清單">
-          <div className="flex items-center justify-between gap-2 border-b border-[rgba(13,26,45,0.07)] px-4 py-3">
+      <div className="mt-4 grid gap-4 xl:min-h-0 xl:flex-1 xl:grid-cols-[360px_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)]">
+        <section className="m-card flex flex-col overflow-hidden xl:min-h-0 xl:h-full" aria-label="任務清單">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[rgba(13,26,45,0.07)] px-4 py-3">
             <h2 className="text-[12.5px] font-bold">任務清單</h2>
             <span className="m-tag">{filtered.length} / {tasks.length}</span>
           </div>
@@ -184,7 +236,7 @@ export function ScheduledTasksPage() {
           ) : filtered.length === 0 ? (
             <p className="px-4 py-8 text-center text-[12px] text-muted-foreground">找不到符合條件的任務。</p>
           ) : (
-            <div className="max-h-[620px] space-y-1 overflow-y-auto p-2">
+            <div className="max-h-[min(420px,50dvh)] space-y-1 overflow-y-auto overscroll-contain p-2 xl:max-h-none xl:min-h-0 xl:flex-1">
               {filtered.map((task) => {
                 const isActive = selected?.jobname === task.jobname;
                 return (
@@ -215,7 +267,7 @@ export function ScheduledTasksPage() {
                           <StatusPill task={task} />
                         </span>
                         <span className="mt-0.5 block truncate text-[10.5px] font-medium text-teal-700">
-                          {task.scheduleLabel} · {SCHEDULED_TASK_CATEGORY_LABELS[task.category]}
+                          {task.scheduleLabel} · {task.frequencyLabel} · {SCHEDULED_TASK_CATEGORY_LABELS[task.category]}
                         </span>
                       </span>
                     </div>
@@ -230,7 +282,7 @@ export function ScheduledTasksPage() {
           )}
         </section>
 
-        <section className="space-y-4" aria-label="任務詳情">
+        <section className="space-y-4 xl:min-h-0 xl:overflow-y-auto xl:overscroll-contain" aria-label="任務詳情">
           {selected ? (
             <>
               <div className="m-card overflow-hidden">
@@ -238,6 +290,7 @@ export function ScheduledTasksPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-[18px] font-bold tracking-tight">{selected.label}</h2>
                     <StatusPill task={selected} />
+                    <span className="m-tag">{selected.frequencyLabel}</span>
                     <span className="m-tag">{SCHEDULED_TASK_CATEGORY_LABELS[selected.category]}</span>
                   </div>
                   <p className="mt-1.5 text-[12px] leading-6 text-muted-foreground">{selected.description}</p>

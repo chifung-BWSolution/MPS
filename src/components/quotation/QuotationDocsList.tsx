@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react';
 import { ExternalLink, FileSignature, FileText, FolderOpen, Pencil, Plus, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageFilterResultBar, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { AppLink } from '@/components/AppLink';
 import { useQuotationClientProjects } from '@/hooks/useQuotationClientProjects';
 import { useQuotationDocTypes } from '@/hooks/useQuotationDocTypes';
@@ -39,8 +39,7 @@ function expiryBadge(status: ReturnType<typeof quotationDocExpiryStatus>) {
 }
 
 export function QuotationDocsList() {
-  const { layoutTheme } = useApp();
-  const { allowedTypes, moduleId } = useQuotationSection();
+  const { moduleId, allowedTypes } = useQuotationSection();
   const { rows, loading, error, addDoc, updateDoc } = useQuotationDocsList();
   const { types } = useQuotationDocTypes();
   const { records: projects, loading: projectsLoading, updateRecord } = useQuotationClientProjects();
@@ -228,31 +227,19 @@ export function QuotationDocsList() {
 
   return (
     <div className="space-y-6">
-      {layoutTheme === 'modern' ? (
-        <PageHero
-          kicker={moduleId === 'system-dev' ? '開發項目 · 報價與財務' : '市場項目 · 報價與財務'}
-          title="報價單列表"
-          description="管理線上報價單與已上傳的報價單文件，全部連結到客戶項目。"
-        />
-      ) : (
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">報價單列表</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">
-            管理線上報價單與已上傳的報價單文件，全部連結到客戶項目。
-          </p>
-        </div>
-      )}
+      <PageHeader
+        kicker={moduleId === 'system-dev' ? '開發項目 · 報價與財務' : '市場項目 · 報價與財務'}
+        title="報價單列表"
+        description="管理線上報價單與已上傳的報價單文件，全部連結到客戶項目。"
+      />
 
-      <div role="tablist" aria-label="報價單類型分頁" className="inline-flex w-fit items-center gap-1 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-1 shadow-card">
+      <PagePillGroup role="tablist" aria-label="報價單類型分頁" className="w-fit">
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === 'online'}
           onClick={() => setActiveTab('online')}
-          className={cn(
-            'inline-flex items-center gap-2 rounded-md px-3.5 py-2 text-[13px] font-semibold transition-colors',
-            activeTab === 'online' ? 'bg-[#0d1a2d] text-white' : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
-          )}
+          className={pagePillClass(activeTab === 'online')}
         >
           線上報價單
           <span className={cn('inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold leading-4 tabular-nums', activeTab === 'online' ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-600')}>
@@ -264,29 +251,26 @@ export function QuotationDocsList() {
           role="tab"
           aria-selected={activeTab === 'docs'}
           onClick={() => setActiveTab('docs')}
-          className={cn(
-            'inline-flex items-center gap-2 rounded-md px-3.5 py-2 text-[13px] font-semibold transition-colors',
-            activeTab === 'docs' ? 'bg-[#0d1a2d] text-white' : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
-          )}
+          className={pagePillClass(activeTab === 'docs')}
         >
           已上傳文件
           <span className={cn('inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold leading-4 tabular-nums', activeTab === 'docs' ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-600')}>
             {docsCount}
           </span>
         </button>
-      </div>
+      </PagePillGroup>
 
       {activeTab === 'online' ? (
         <QuotationOnlineQuotesTab moduleId={moduleId} onCountChange={setOnlineCount} />
       ) : (
         <>
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="page-filter-controls flex items-center gap-3 flex-wrap">
         <div className="flex items-center gap-2 px-3 py-1.5 border border-border rounded-md text-sm flex-1 max-w-[280px] bg-white">
           <Search size={14} className="text-muted-foreground" />
           <input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="bg-transparent border-none outline-none text-sm w-full placeholder:text-muted-foreground"
+            className="bg-transparent border-none outline-none text-sm w-full placeholder:text-[#0d1a2d]"
             placeholder="搜尋檔案、項目或客戶..."
             aria-label="搜尋報價單"
           />
@@ -304,7 +288,6 @@ export function QuotationDocsList() {
             </option>
           ))}
         </select>
-        <span className="text-[12px] text-muted-foreground">共 {filtered.length} 份</span>
         <AppLink
           module="tools-center"
           subModule="quote-esign"
@@ -321,6 +304,14 @@ export function QuotationDocsList() {
           <Plus size={14} /> 新增文件
         </button>
       </div>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={docsCount}
+        onReset={() => {
+          setSearchQuery('');
+          setTypeFilter('all');
+        }}
+      />
 
       {error && (
         <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800">

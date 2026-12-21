@@ -166,7 +166,7 @@ function SiteSelectView({
                   </span>
                 </>
               ) : (
-                <span className="block w-max max-w-full truncate text-muted-foreground">{placeholder}</span>
+                <span className="block w-max max-w-full truncate text-[#0d1a2d]">{placeholder}</span>
               )}
             </span>
             <ChevronsUpDown size={14} className="shrink-0 opacity-50" />

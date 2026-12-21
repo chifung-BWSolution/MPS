@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { AppLink } from '@/components/AppLink';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageFilterResultBar, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { useApp } from '@/context/AppContext';
 import { localTodayIso, pitchingStatusConfig } from '@/data/pitchingData';
 import { progressLevelOption, type DayReportProgressLevel } from '@/lib/dayReportWorkload';
@@ -522,6 +523,18 @@ export function PmWorkloadPage() {
     });
   }, [search, snapshot, typeFilter]);
 
+  const unfilteredPeopleCount = useMemo(() => {
+    if (!snapshot) return 0;
+    return buildPmWorkload({
+      projects: snapshot.projects,
+      staff: snapshot.staff,
+      entries: snapshot.entries,
+      asOfDate: snapshot.asOfDate,
+      typeFilter: 'all',
+      search: '',
+    }).people.length;
+  }, [snapshot]);
+
   const stickyClass = layoutTheme === 'modern'
     ? 'mb-5 space-y-3'
     : 'sticky top-[calc(48px+var(--app-banner-h))] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]';
@@ -529,14 +542,11 @@ export function PmWorkloadPage() {
   return (
     <div>
       <div className={stickyClass}>
-        {layoutTheme === 'modern' ? (
-          <PageHero kicker="工作匯報" title="項目經理負載" description={PAGE_DESCRIPTION} />
-        ) : (
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h1 className="text-[24px] font-bold tracking-tight">項目經理負載</h1>
-              <p className="mt-0.5 text-[13px] text-muted-foreground">{PAGE_DESCRIPTION}</p>
-            </div>
+        <PageHeader
+          kicker="工作匯報"
+          title="項目經理負載"
+          description={PAGE_DESCRIPTION}
+          actions={layoutTheme === 'modern' ? undefined : (
             <button
               type="button"
               onClick={() => { setRefreshing(true); void fetchData(); }}
@@ -546,26 +556,23 @@ export function PmWorkloadPage() {
               <RefreshCw size={13} className={cn(refreshing && 'animate-spin')} />
               重新整理
             </button>
-          </div>
-        )}
+          )}
+        />
         <RulesStrip board={board} />
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex flex-wrap rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-0.5">
+          <PagePillGroup aria-label="項目類型">
             {PM_WORKLOAD_TYPE_FILTERS.map(({ id, label }) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setTypeFilter(id)}
-                className={cn(
-                  'rounded px-3 py-1 text-[12px] font-medium transition-colors',
-                  typeFilter === id ? 'bg-teal-600 text-white' : 'text-muted-foreground hover:text-[#0d1a2d]',
-                )}
+                className={pagePillClass(typeFilter === id)}
               >
                 {label}
               </button>
             ))}
-          </div>
-          <div className="flex items-center gap-2">
+          </PagePillGroup>
+          <div className="page-filter-controls flex items-center gap-2">
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -586,6 +593,14 @@ export function PmWorkloadPage() {
             )}
           </div>
         </div>
+        <PageFilterResultBar
+          filteredCount={board?.people.length ?? 0}
+          totalCount={unfilteredPeopleCount}
+          onReset={() => {
+            setSearch('');
+            setTypeFilter('all');
+          }}
+        />
       </div>
 
       {loading && !snapshot ? (

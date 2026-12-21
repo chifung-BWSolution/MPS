@@ -206,3 +206,12 @@ verify_jwt = false
 # 模型鏈 Magnific → Gemini → Grok，金鑰全在 Supabase secrets。
 [functions.video-studio]
 verify_jwt = false
+
+# 志豐開發規則：從 GitHub 匯入 skill 並譯成繁體中文。函式內 requireActor()。
+[functions.dev-skill-import]
+verify_jwt = false
+
+# Weekly GitHub skill refresh. Cron sends the service-role JWT.
+# The function rejects anything that is not service_role.
+[functions.dev-skill-sync]
+verify_jwt = true

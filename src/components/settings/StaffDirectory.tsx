@@ -1,7 +1,8 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
-import { Search, RefreshCw, Users, Phone, Building2, Briefcase, UserCheck, UserX, Tag, ChevronDown, Shield, Ban, CheckSquare, Square, MinusSquare, CloudDownload, CheckCircle2, AlertCircle, Loader2, ArrowUpDown, Database, Save, Chrome, Edit } from 'lucide-react';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid } from '@/components/layout/PageControls';
+import { Search, RefreshCw, Phone, UserCheck, UserX, Tag, ChevronDown, Shield, Ban, CheckSquare, Square, MinusSquare, CloudDownload, CheckCircle2, AlertCircle, Loader2, ArrowUpDown, Database, Save, Chrome, Edit } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { invokeProvisionStaffAuth } from '@/lib/provisionStaffAuthApi';
 import { resolveAccessRole } from '@/lib/pagePermissionRoles';
@@ -569,91 +570,42 @@ export function StaffDirectory() {
   }, [activeStatFilter]);
 
   const statCardClass = (key: StatFilterKey) =>
-    cn(
-      'bg-white border rounded-md p-4 flex items-center gap-3 text-left transition-colors',
-      activeStatFilter === key
-        ? 'border-teal-400 bg-teal-50/60 ring-1 ring-teal-400/40'
-        : 'border-border/50 hover:border-teal-300 hover:bg-teal-50/30 cursor-pointer',
-    );
+    activeStatFilter === key ? 'border-teal-400 bg-teal-50/60 ring-1 ring-teal-400/40' : undefined;
 
   return (
     <div className="space-y-5">
-      {/* Header / Stats — click to filter */}
-      <div className="grid grid-cols-1 sm:grid-cols-5 gap-4">
-        <button
-          type="button"
+      <PageMetricGrid className="xl:grid-cols-5">
+        <PageMetricCard
+          label="總員工數"
+          value={staffList.length}
           onClick={() => handleStatFilterClick('all')}
           className={statCardClass('all')}
-          title="點擊篩選全部員工"
-        >
-          <div className="w-10 h-10 rounded-md bg-teal-50 flex items-center justify-center">
-            <Users size={18} className="text-teal-600" />
-          </div>
-          <div>
-            <p className="text-[11px] text-muted-foreground">總員工數</p>
-            <p className="text-[20px] font-bold">{staffList.length}</p>
-          </div>
-        </button>
-        <button
-          type="button"
+        />
+        <PageMetricCard
+          label="在職員工"
+          value={activeCount}
           onClick={() => handleStatFilterClick('active')}
           className={statCardClass('active')}
-          title="點擊篩選在職員工"
-        >
-          <div className="w-10 h-10 rounded-md bg-green-50 flex items-center justify-center">
-            <Briefcase size={18} className="text-green-600" />
-          </div>
-          <div>
-            <p className="text-[11px] text-muted-foreground">在職員工</p>
-            <p className="text-[20px] font-bold">{activeCount}</p>
-          </div>
-        </button>
-        <button
-          type="button"
+        />
+        <PageMetricCard
+          label="系統使用者"
+          value={systemUserCount}
           onClick={() => handleStatFilterClick('system_user')}
           className={statCardClass('system_user')}
-          title="點擊篩選系統使用者"
-        >
-          <div className="w-10 h-10 rounded-md bg-purple-50 flex items-center justify-center">
-            <UserCheck size={18} className="text-purple-600" />
-          </div>
-          <div>
-            <p className="text-[11px] text-muted-foreground">系統使用者</p>
-            <p className="text-[20px] font-bold">{systemUserCount}</p>
-          </div>
-        </button>
-        <div
-          className={cn(
-            'bg-white border rounded-md p-4 flex items-center gap-3',
-            filterTeam !== 'all'
-              ? 'border-blue-400 bg-blue-50/60 ring-1 ring-blue-400/40'
-              : 'border-border/50',
-          )}
-          title={filterTeam !== 'all' ? `已篩選團隊：${filterTeam}（請用下方下拉選單切換）` : '團隊數量統計'}
-        >
-          <div className="w-10 h-10 rounded-md bg-blue-50 flex items-center justify-center">
-            <Building2 size={18} className="text-blue-600" />
-          </div>
-          <div>
-            <p className="text-[11px] text-muted-foreground">團隊數</p>
-            <p className="text-[20px] font-bold">{teams.length}</p>
-          </div>
-        </div>
-        <button
-          type="button"
+        />
+        <PageMetricCard
+          label="團隊數"
+          value={teams.length}
+          className={filterTeam !== 'all' ? 'border-blue-400 bg-blue-50/60 ring-1 ring-blue-400/40' : undefined}
+          foot={filterTeam !== 'all' ? `已篩選團隊：${filterTeam}` : undefined}
+        />
+        <PageMetricCard
+          label="不能使用系統"
+          value={disabledCount}
           onClick={() => handleStatFilterClick('disabled')}
           className={statCardClass('disabled')}
-          title="點擊篩選不能使用系統名單"
-        >
-          <div className="w-10 h-10 rounded-md bg-rose-50 flex items-center justify-center">
-            <Ban size={18} className="text-rose-500" />
-          </div>
-          <div>
-            <p className="text-[11px] text-muted-foreground">不能使用系統</p>
-            <p className="text-[20px] font-bold">{disabledCount}</p>
-          </div>
-        </button>
-      </div>
+        />
+      </PageMetricGrid>
 
       {/* Info Banner */}
       <div className="bg-blue-50 border border-blue-200 rounded-md p-4 flex items-start gap-3">
@@ -687,7 +639,7 @@ export function StaffDirectory() {
       )}
 
       {/* Toolbar */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 flex-wrap">
+      <div className="page-filter-controls flex flex-col sm:flex-row items-start sm:items-center gap-3 flex-wrap">
         <div className="relative flex-1 w-full sm:max-w-[320px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -800,6 +752,18 @@ export function StaffDirectory() {
           )}
         </button>
       </div>
+      <PageFilterResultBar
+        filteredCount={filteredStaff.length}
+        totalCount={staffList.length}
+        onReset={() => {
+          setSearchTerm('');
+          setFilterClassification('all');
+          setFilterStatus('active');
+          setFilterBu('all');
+          setFilterTeam('all');
+          setFilterPosition('all');
+        }}
+      />
 
       {/* Sync Result Banner */}
       {syncResult && (

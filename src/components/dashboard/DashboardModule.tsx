@@ -6,9 +6,11 @@ import { ProjectProgressPanel } from './ProjectProgressPanel';
 import { QuickActions } from './QuickActions';
 import { RecentActivity } from './RecentActivity';
 import { MyProjects } from './MyProjects';
+import { LayoutChromeLabPage } from './LayoutChromeLabPage';
 import { useApp } from '@/context/AppContext';
 import { AppLink } from '@/components/AppLink';
-import { PageHero, SectionHeader } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { SectionHeader } from '@/components/layout/modern/PageHero';
 import { useDashboardOverviewStats } from '@/hooks/useDashboardOverviewStats';
 import { useProjects, relatedTypeLabels } from '@/hooks/useProjects';
 import { useProjectHours } from '@/hooks/useProjectHours';
@@ -115,7 +117,7 @@ function ModernDashboardOverview() {
 
   return (
     <div>
-      <PageHero
+      <PageHeader
         kicker="工作首頁 · 儀表板"
         title="儀表板"
         badge="MPS · 營銷專案系統"
@@ -329,12 +331,7 @@ function DashboardOverview() {
   return (
     <div className="space-y-6">
       {/* Page Title */}
-      <div>
-        <h1 className="text-[32px] font-bold tracking-tight">儀表板</h1>
-        <p className="text-[14px] text-muted-foreground mt-1">
-          歡迎回來，{user.name}
-        </p>
-      </div>
+      <PageHeader title="儀表板" description={`歡迎回來，${user.name}`} />
 
       {/* KPI Stats */}
       <KPIStatsGrid />
@@ -395,6 +392,8 @@ export function DashboardModule({ subModule }: DashboardModuleProps) {
           <DashboardProjectDetail />
         </Suspense>
       );
+    case 'layout-lab':
+      return <LayoutChromeLabPage />;
     case 'overview':
     default:
       return isModern ? <ModernDashboardOverview /> : <DashboardOverview />;

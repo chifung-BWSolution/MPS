@@ -8,7 +8,8 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { AppLink } from '@/components/AppLink';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { useIntegrationStatus, type IntegrationStatus } from '@/hooks/useIntegrationStatus';
 import { cn } from '@/lib/utils';
 
@@ -82,7 +83,7 @@ export function IntegrationsPage() {
 
   return (
     <div className="space-y-5">
-      <PageHero
+      <PageHeader
         kicker="系統設定 · 連接與存取"
         title="整合連接與憑證"
         badge={`${connectedCount} 個已連接 · ${attentionCount} 個需注意`}
@@ -130,7 +131,7 @@ export function IntegrationsPage() {
         ]}
       />
 
-      <div className="m-chips" role="group" aria-label="篩選連接狀態">
+      <PagePillGroup aria-label="篩選連接狀態">
         {([
           ['all', `全部 (${items.length})`],
           ['connected', `已連接 (${connectedCount})`],
@@ -139,14 +140,14 @@ export function IntegrationsPage() {
           <button
             key={value}
             type="button"
-            className="m-chip"
+            className={pagePillClass(filter === value)}
             aria-pressed={filter === value}
             onClick={() => setFilter(value)}
           >
             {label}
           </button>
         ))}
-      </div>
+      </PagePillGroup>
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {filtered.map((item) => (

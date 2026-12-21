@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CreditCard, Edit, Plus, Save } from 'lucide-react';
+import { Pencil, Plus, Save, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useCompanies } from '@/hooks/useCompanies';
@@ -22,7 +22,9 @@ import {
   type CreditCardInput,
   type CreditCardRecord,
 } from '@/lib/creditCards';
+import { Button } from '@/components/ui/button';
 import { CrudModal, CrudModalFooter } from '@/components/ui/crud-modal';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Switch } from '@/components/ui/switch';
 import type { Brand, Company } from '@/types/app';
@@ -84,20 +86,35 @@ export function CreditCardsSettings() {
   const { cards, loading, error, addCard, updateCard } = useCreditCards();
   const { companies, loading: companiesLoading } = useCompanies();
   const { brands, loading: brandsLoading } = useBrands();
+  const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<CreditCardRecord | null>(null);
   const [saving, setSaving] = useState(false);
 
   const visibleCards = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return cards.filter((card) => {
-      if (statusFilter === 'active') return card.isActive;
-      if (statusFilter === 'inactive') return !card.isActive;
-      return true;
+      if (statusFilter === 'active' && !card.isActive) return false;
+      if (statusFilter === 'inactive' && card.isActive) return false;
+      if (!q) return true;
+      const company = companies.find((item) => companyKey(item) === card.companyListId);
+      const brand = brands.find((item) => item.id === card.brandListId);
+      const haystack = [
+        cardTitle(card),
+        card.lastFour,
+        card.bank,
+        card.purpose,
+        card.holder,
+        card.custodianName,
+        company?.companyCode || card.companyCode,
+        brand?.brandCode || card.brandCode,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
     });
-  }, [cards, statusFilter]);
-
-  const inactiveCount = cards.filter((card) => !card.isActive).length;
+  }, [cards, search, statusFilter, companies, brands]);
 
   const handleAdd = () => {
     setEditingCard(null);
@@ -124,50 +141,63 @@ export function CreditCardsSettings() {
     setEditingCard(null);
   };
 
-  if (loading || companiesLoading || brandsLoading) {
-    return (
-      <div className="flex items-center justify-center py-16 text-[13px] text-muted-foreground gap-2">
-        <span className="animate-spin inline-block w-4 h-4 border-2 border-teal-600 border-t-transparent rounded-full" />
-        從資料庫載入中…
-      </div>
-    );
-  }
+  const handleToggleActive = async (card: CreditCardRecord) => {
+    const result = await updateCard(card.id, {
+      label: card.label,
+      companyListId: card.companyListId,
+      brandListId: card.brandListId,
+      lastFour: card.lastFour,
+      bank: card.bank,
+      purpose: card.purpose,
+      holder: card.holder,
+      custodianId: card.custodianId,
+      expiry: card.expiry,
+      notes: card.notes,
+      isActive: !card.isActive,
+    });
+    if (result.error) {
+      toast.error('更新狀態失敗', { description: result.error.message });
+      return;
+    }
+    toast.success(card.isActive ? '已停用信用卡' : '已啟用信用卡');
+  };
+
+  const loadingAll = loading || companiesLoading || brandsLoading;
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h3 className="text-[18px] font-bold">付款信用卡</h3>
-        <div className="flex items-center gap-2">
-          <div className="flex rounded-md border border-border overflow-hidden text-[12px]">
-            {([
-              { id: 'all', label: `全部 ${cards.length}` },
-              { id: 'active', label: `使用中 ${cards.length - inactiveCount}` },
-              { id: 'inactive', label: `已停用 ${inactiveCount}` },
-            ] as const).map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                onClick={() => setStatusFilter(option.id)}
-                className={cn(
-                  'px-2.5 py-1.5 transition-colors',
-                  statusFilter === option.id
-                    ? 'bg-teal-600 text-white'
-                    : 'bg-white text-muted-foreground hover:bg-muted/50',
-                )}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={handleAdd}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-teal-600 text-white rounded-md text-[12px] font-medium hover:bg-teal-700 transition-colors duration-200"
-          >
-            <Plus size={12} /> 新增信用卡
-          </button>
+      <div className="page-filter-controls flex items-center gap-3 flex-wrap">
+        <div className="relative flex-1 max-w-[280px]">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="搜尋卡片名稱、末四位、銀行…"
+            className="w-full pl-9 pr-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
+          />
         </div>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+          className="h-9 px-3 border border-border rounded-md text-[13px] bg-white focus:outline-none focus:ring-1 focus:ring-teal-600"
+        >
+          <option value="all">全部狀態</option>
+          <option value="active">啟用</option>
+          <option value="inactive">停用</option>
+        </select>
+        <Button size="sm" className="ml-auto bg-teal-600 hover:bg-teal-700 text-white" onClick={handleAdd}>
+          <Plus size={14} className="mr-1.5" />
+          新增信用卡
+        </Button>
       </div>
+      <PageFilterResultBar
+        filteredCount={visibleCards.length}
+        totalCount={cards.length}
+        onReset={() => {
+          setSearch('');
+          setStatusFilter('all');
+        }}
+      />
 
       {error && (
         <p className="text-[12px] text-rose-600 bg-rose-50 border border-rose-200 rounded-md px-3 py-2">
@@ -175,100 +205,90 @@ export function CreditCardsSettings() {
         </p>
       )}
 
-      {visibleCards.length === 0 ? (
-        <div className="border border-dashed border-border rounded-md py-12 text-center text-[13px] text-muted-foreground">
-          {cards.length === 0 ? '尚未新增信用卡' : '沒有符合篩選的信用卡'}
+      <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-[13px]">
+            <thead className="bg-muted/30">
+              <tr>
+                <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">卡片名稱</th>
+                <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">末四位</th>
+                <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">公司</th>
+                <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">品牌</th>
+                <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">銀行</th>
+                <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">到期</th>
+                <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">用途</th>
+                <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">保管人</th>
+                <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">狀態</th>
+                <th className="text-right px-4 py-2.5 font-medium text-muted-foreground">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loadingAll && (
+                <tr>
+                  <td colSpan={10} className="px-4 py-8 text-center text-muted-foreground">
+                    載入中…
+                  </td>
+                </tr>
+              )}
+              {!loadingAll && visibleCards.length === 0 && (
+                <tr>
+                  <td colSpan={10} className="px-4 py-8 text-center text-muted-foreground">
+                    {search.trim() || statusFilter !== 'all'
+                      ? '沒有符合的信用卡'
+                      : '尚未建立信用卡。請按「新增信用卡」。'}
+                  </td>
+                </tr>
+              )}
+              {!loadingAll &&
+                visibleCards.map((card) => {
+                  const company = companies.find((item) => companyKey(item) === card.companyListId);
+                  const brand = brands.find((item) => item.id === card.brandListId);
+                  const companyCode = company?.companyCode || card.companyCode || '—';
+                  const brandCode = brand?.brandCode || card.brandCode || '—';
+                  const expiringSoon = card.isActive && isCardExpiringSoon(card.expiry);
+                  return (
+                    <tr key={card.id} className="border-t border-border/50 hover:bg-muted/10 transition-colors duration-200">
+                      <td className="px-4 py-3 font-medium">{cardTitle(card)}</td>
+                      <td className="px-4 py-3 font-mono text-[12px] text-muted-foreground">•••• {card.lastFour}</td>
+                      <td className="px-4 py-3">{companyCode}</td>
+                      <td className="px-4 py-3">{brandCode}</td>
+                      <td className="px-4 py-3">{card.bank}</td>
+                      <td className={cn('px-4 py-3', expiringSoon && 'text-amber-600 font-medium')}>
+                        {card.expiry}
+                        {expiringSoon ? <span className="ml-1 text-[11px]">即將到期</span> : null}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">{card.purpose || '—'}</td>
+                      <td className="px-4 py-3">{card.custodianName || '—'}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <Switch
+                            checked={card.isActive}
+                            onCheckedChange={() => void handleToggleActive(card)}
+                          />
+                          <span className={cn('text-[12px]', card.isActive ? 'text-teal-700' : 'text-amber-700')}>
+                            {card.isActive ? '啟用' : '已停用'}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleEdit(card)}
+                            className="p-1 hover:bg-muted rounded transition-colors"
+                            title="編輯"
+                          >
+                            <Pencil size={12} className="text-teal-600" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+            </tbody>
+          </table>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {visibleCards.map((card) => {
-            const company = companies.find((c) => companyKey(c) === card.companyListId);
-            const brand = brands.find((b) => b.id === card.brandListId);
-            const companyCode = company?.companyCode || card.companyCode || '—';
-            const brandCode = brand?.brandCode || card.brandCode || '—';
-            const expiringSoon = card.isActive && isCardExpiringSoon(card.expiry);
-            return (
-              <div
-                key={card.id}
-                className={cn(
-                  'border rounded-md p-4 relative group',
-                  !card.isActive
-                    ? 'border-border/40 bg-muted/30 opacity-80'
-                    : expiringSoon
-                      ? 'border-amber-300 bg-amber-50/30'
-                      : 'border-border/50',
-                )}
-              >
-                <div className="absolute top-3 right-3 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <button
-                    type="button"
-                    onClick={() => handleEdit(card)}
-                    className="text-teal-600 hover:text-teal-700 p-1 rounded hover:bg-teal-50"
-                  >
-                    <Edit size={13} />
-                  </button>
-                </div>
-                <div className="flex items-start justify-between mb-3 pr-14">
-                  <div className="flex items-start gap-2 min-w-0">
-                    <CreditCard
-                      size={16}
-                      className={cn('mt-0.5 shrink-0', card.isActive ? 'text-muted-foreground' : 'text-muted-foreground/70')}
-                    />
-                    <div className="min-w-0">
-                      <div className="text-[14px] font-bold truncate">{cardTitle(card)}</div>
-                      <div className="text-[11px] text-muted-foreground mt-0.5">•••• {card.lastFour}</div>
-                    </div>
-                  </div>
-                  <div className="flex flex-col items-end gap-1 shrink-0">
-                    {!card.isActive && (
-                      <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-muted text-muted-foreground">已停用</span>
-                    )}
-                    {expiringSoon && (
-                      <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-amber-100 text-amber-700">即將到期</span>
-                    )}
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2 text-[12px]">
-                  <div>
-                    <span className="text-muted-foreground">公司：</span>
-                    <span>{companyCode}</span>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">品牌：</span>
-                    <span>{brandCode}</span>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">銀行：</span>
-                    <span>{card.bank}</span>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">到期：</span>
-                    <span className={expiringSoon ? 'text-amber-600 font-medium' : ''}>{card.expiry}</span>
-                  </div>
-                  <div className="col-span-2">
-                    <span className="text-muted-foreground">用途：</span>
-                    <span>{card.purpose || '—'}</span>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">卡主：</span>
-                    <span>{card.holder || '—'}</span>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">保管人：</span>
-                    <span>{card.custodianName || '—'}</span>
-                  </div>
-                  {card.notes && (
-                    <div className="col-span-2">
-                      <span className="text-muted-foreground">備註：</span>
-                      <span>{card.notes}</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      </div>
 
       {isModalOpen && (
         <CreditCardFormModal

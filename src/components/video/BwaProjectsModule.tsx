@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { CrudModal } from '@/components/ui/crud-modal';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid } from '@/components/layout/PageControls';
 import { useBwaProjects } from '@/hooks/useBwaProjects';
 import {
   bwaCustomerLabel,
@@ -15,13 +16,7 @@ import {
   parseYoutubeUrlInput,
   type BwaProject,
 } from '@/lib/bwaProjects';
-
-function formatWhen(iso: string | null): string {
-  if (!iso) return '';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleString('zh-HK', { hour12: false });
-}
+import { PageHeader } from '@/components/layout/PageHeader';
 
 function formatProfit(value: number | null): string {
   if (value == null || Number.isNaN(value)) return '—';
@@ -29,7 +24,7 @@ function formatProfit(value: number | null): string {
 }
 
 export function BwaProjectsModule() {
-  const { projects, generatedAt, loading, error, reload, updateYoutube } = useBwaProjects();
+  const { projects, loading, error, reload, updateYoutube } = useBwaProjects();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [editing, setEditing] = useState<BwaProject | null>(null);
@@ -43,8 +38,6 @@ export function BwaProjectsModule() {
     () => filterBwaProjects(projects, { search, status }),
     [projects, search, status],
   );
-  const generatedLabel = formatWhen(generatedAt);
-
   const openEdit = (project: BwaProject) => {
     setEditing(project);
     setYoutubeDraft(project.youtube_url || '');
@@ -74,24 +67,16 @@ export function BwaProjectsModule() {
   return (
     <div className="space-y-0">
       <div className="sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">BWA 項目</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">
-            從 PMS 讀取全部 BWA 項目，並寫回該項目的 YouTube 連結。
-            {generatedLabel ? ` 資料時間 ${generatedLabel}。` : ''}
-          </p>
-        </div>
-        <div className="flex items-center gap-4 flex-wrap">
-          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-            <span className="text-[11px] text-muted-foreground">項目總數</span>
-            <p className="text-[18px] font-bold">{metrics.total}</p>
-          </div>
-          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-            <span className="text-[11px] text-muted-foreground">已有 YouTube</span>
-            <p className="text-[18px] font-bold text-teal-600">{metrics.withYoutube}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-3 flex-wrap">
+        <PageHeader
+          kicker="影片製作"
+          title="BWA 項目"
+          description="從 PMS 讀取全部 BWA 項目，並寫回該項目的 YouTube 連結。"
+        />
+        <PageMetricGrid>
+          <PageMetricCard label="項目總數" value={metrics.total} />
+          <PageMetricCard label="已有 YouTube" value={metrics.withYoutube} valueClassName="text-teal-600" />
+        </PageMetricGrid>
+        <div className="page-filter-controls flex items-center gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[200px] max-w-[320px]">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <input
@@ -122,6 +107,14 @@ export function BwaProjectsModule() {
             重新載入
           </Button>
         </div>
+        <PageFilterResultBar
+          filteredCount={filtered.length}
+          totalCount={projects.length}
+          onReset={() => {
+            setSearch('');
+            setStatus('all');
+          }}
+        />
         {error ? (
           <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-800">
             無法載入 BWA 項目：{error}

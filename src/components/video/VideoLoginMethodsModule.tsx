@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Pencil, Plus, Search } from 'lucide-react';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid } from '@/components/layout/PageControls';
 import { toast } from 'sonner';
 import { useVideoLoginMethods } from '@/hooks/useVideoLoginMethods';
 import {
@@ -20,6 +21,7 @@ import { Switch } from '@/components/ui/switch';
 import { CrudModal } from '@/components/ui/crud-modal';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { VideoLoginMethodFormFields } from './VideoLoginMethodFormFields';
 
 function maskPassword(password: string) {
@@ -93,27 +95,17 @@ export function VideoLoginMethodsModule() {
   return (
     <div className="space-y-0">
       <div className="sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">登入方式</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">
-            管理影片製作相關帳號的登入方式、聯絡資料與雙重驗證。
-          </p>
-        </div>
-        <div className="flex items-center gap-4 flex-wrap">
-          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-            <span className="text-[11px] text-muted-foreground">登入方式總數</span>
-            <p className="text-[18px] font-bold">{loginMethodMetrics.total}</p>
-          </div>
-          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-            <span className="text-[11px] text-muted-foreground">啟用</span>
-            <p className="text-[18px] font-bold text-teal-600">{loginMethodMetrics.active}</p>
-          </div>
-          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-            <span className="text-[11px] text-muted-foreground">雙重驗證</span>
-            <p className="text-[18px] font-bold">{loginMethodMetrics.twoFa}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-3 flex-wrap">
+        <PageHeader
+          kicker="影片製作"
+          title="登入方式"
+          description="管理影片製作相關帳號的登入方式、聯絡資料與雙重驗證。"
+        />
+        <PageMetricGrid>
+          <PageMetricCard label="登入方式總數" value={loginMethodMetrics.total} />
+          <PageMetricCard label="啟用" value={loginMethodMetrics.active} valueClassName="text-teal-600" />
+          <PageMetricCard label="雙重驗證" value={loginMethodMetrics.twoFa} />
+        </PageMetricGrid>
+        <div className="page-filter-controls flex items-center gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[200px] max-w-[300px]">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <input
@@ -145,6 +137,15 @@ export function VideoLoginMethodsModule() {
             新增登入方式
           </Button>
         </div>
+        <PageFilterResultBar
+          filteredCount={filtered.length}
+          totalCount={items.length}
+          onReset={() => {
+            setSearch('');
+            setMethodFilter('all');
+            setStatusFilter('all');
+          }}
+        />
         {error ? (
           <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-800">
             無法載入 Supabase 資料：{error}

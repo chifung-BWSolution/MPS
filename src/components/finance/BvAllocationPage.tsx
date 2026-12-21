@@ -8,6 +8,7 @@ import { COMPANY_BV_RATIO, isBvSourceRelatedType } from '@/lib/quotationBv';
 import { formatFinanceMoney } from '@/lib/financeLedgers';
 import { formatIncomeDate } from '@/lib/quotationIncomes';
 import { QuotationBvBulkPanel } from '@/components/quotation/QuotationBvBulkPanel';
+import { PageMetricCard, PageMetricGrid } from '@/components/layout/PageControls';
 import {
   BV_RATIO_FILTERS,
   BV_RATIO_FILTER_LABELS,
@@ -36,6 +37,7 @@ import {
   FinanceSortableTh,
   financeHeaderClass,
 } from '@/components/finance/FinanceListChrome';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 
 const COLUMN_COUNT = 11;
 
@@ -96,21 +98,15 @@ function BvStatCard({
         : 'border-amber-200 bg-amber-50/70';
 
   return (
-    <button
-      type="button"
+    <PageMetricCard
+      label={label}
+      value={value}
+      icon={icon}
+      foot={hint}
+      valueClassName={ratioTone(tone)}
       onClick={onClick}
-      className={cn(
-        'm-stat-cell text-left bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5 transition-colors',
-        active && ring,
-      )}
-    >
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-[13px] font-medium text-muted-foreground">{label}</span>
-        {icon}
-      </div>
-      <span className={cn('text-[22px] font-bold block mt-1', ratioTone(tone))}>{value}</span>
-      <span className="text-[12px] text-muted-foreground mt-1 block">{hint}</span>
-    </button>
+      className={active ? ring : undefined}
+    />
   );
 }
 
@@ -247,7 +243,7 @@ export function BvAllocationList({
   const chrome = (
     <>
       {header}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <PageMetricGrid>
         <BvStatCard
           label="Ratio = 100%"
           value={stats.equal}
@@ -275,9 +271,9 @@ export function BvAllocationList({
           icon={<AlertTriangle size={18} className="text-rose-500" />}
           onClick={() => toggleRatioFilter('over')}
         />
-      </div>
+      </PageMetricGrid>
 
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="page-filter-controls flex items-center gap-3 flex-wrap">
         <FinanceSearchInput
           value={searchQuery}
           onChange={setSearchQuery}
@@ -319,6 +315,16 @@ export function BvAllocationList({
           ))}
         </FinanceFilterSelect>
       </div>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={groups.length}
+        onReset={() => {
+          setSearchQuery('');
+          setRatioFilter(DEFAULT_BV_RATIO_FILTER);
+          setStaffFilter('all');
+          setProjectType('all');
+        }}
+      />
     </>
   );
 

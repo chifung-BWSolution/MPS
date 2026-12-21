@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { PageMetricCard, PageMetricGrid, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { supabase } from '@/lib/supabase';
 
 interface UsageRow {
@@ -88,18 +89,19 @@ export function AiUsageSettings() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
+        <PagePillGroup aria-label="統計期間">
         {periods.map(period => (
-          <Button
+          <button
             key={period.days}
             type="button"
-            size="sm"
-            variant={days === period.days ? 'default' : 'outline'}
+            className={pagePillClass(days === period.days)}
             aria-pressed={days === period.days}
             onClick={() => setDays(period.days)}
           >
             {period.label}
-          </Button>
+          </button>
         ))}
+        </PagePillGroup>
         <Button type="button" size="sm" variant="ghost" onClick={() => setRevision(value => value + 1)}>
           重新載入
         </Button>
@@ -114,19 +116,12 @@ export function AiUsageSettings() {
       )}
       {rows.length > 0 && (
         <>
-          <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {[
-              ['已記錄調用', count.format(totals.calls)],
-              ['已記錄請求錯誤', count.format(totals.errors)],
-              ['已回報 Token', totals.tokenRecords ? count.format(totals.tokens) : '—'],
-              ['估算成本（USD）', totals.pricedRecords ? usd.format(totals.cost) : '—'],
-            ].map(([label, value]) => (
-              <div key={label} className="rounded-md border bg-white p-4 shadow-card">
-                <dt className="text-sm text-muted-foreground">{label}</dt>
-                <dd className="mt-1 text-xl font-semibold tabular-nums">{value}</dd>
-              </div>
-            ))}
-          </dl>
+          <PageMetricGrid>
+            <PageMetricCard label="已記錄調用" value={count.format(totals.calls)} />
+            <PageMetricCard label="已記錄請求錯誤" value={count.format(totals.errors)} />
+            <PageMetricCard label="已回報 Token" value={totals.tokenRecords ? count.format(totals.tokens) : '—'} />
+            <PageMetricCard label="估算成本（USD）" value={totals.pricedRecords ? usd.format(totals.cost) : '—'} />
+          </PageMetricGrid>
           <p className="text-sm text-muted-foreground">
             {count.format(totals.tokenRecords)} 筆有 Token 資料，{count.format(totals.pricedRecords)} 筆有成本資料。
             {totals.historical > 0 && ` 其中包含 ${count.format(totals.historical)} 筆歷史紀錄，歷史請求錯誤資料不完整。`}

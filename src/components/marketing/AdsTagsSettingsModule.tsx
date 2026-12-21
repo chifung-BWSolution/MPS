@@ -10,6 +10,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import { CrudModal } from '@/components/ui/crud-modal';
 import { cn } from '@/lib/utils';
 import { RequiredMark } from '@/components/ui/required-mark';
@@ -95,7 +96,7 @@ export function AdsTagsSettingsModule() {
   return (
     <div className="space-y-0">
       <div className="sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="page-filter-controls flex flex-wrap items-center justify-between gap-3">
           <div className="relative flex-1 min-w-[180px] max-w-sm">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -110,10 +111,12 @@ export function AdsTagsSettingsModule() {
             新增標籤
           </Button>
         </div>
-        <div className="text-[12px] text-muted-foreground">
-          標籤可供 Google Ads / Facebook Ads Campaign 共用。停用後不會出現在新的標籤選單，已套用的仍會保留。
-          {error ? <span className="text-red-600 ml-2">{error}</span> : null}
-        </div>
+        <PageFilterResultBar
+          filteredCount={filtered.length}
+          totalCount={tags.length}
+          onReset={() => setSearch('')}
+        />
+        {error ? <p className="text-[12px] text-red-600">{error}</p> : null}
       </div>
 
       <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md shadow-card overflow-hidden">

@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useQuotationDocTypes } from '@/hooks/useQuotationDocTypes';
 import type { QuotationDocType } from '@/lib/quotationDocs';
 import { Button } from '@/components/ui/button';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { CrudModal } from '@/components/ui/crud-modal';
@@ -85,7 +86,7 @@ export function QuotationDocTypesSettings() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="page-filter-controls flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 max-w-[280px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -100,6 +101,11 @@ export function QuotationDocTypesSettings() {
           新增類型
         </Button>
       </div>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={types.length}
+        onReset={() => setSearch('')}
+      />
       {error ? <p className="text-[12px] text-red-600">{error}</p> : null}
 
       <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card overflow-hidden">

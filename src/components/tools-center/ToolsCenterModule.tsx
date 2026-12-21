@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings } from '@/lib/permissions';
 import { ArrowLeft, Loader2 } from 'lucide-react';
@@ -67,7 +67,6 @@ function AdminOnlySocialAutomation() {
 }
 
 export function ToolsCenterModule({ subModule }: { subModule?: string }) {
-  const { layoutTheme } = useApp();
   const [headerActionsEl, setHeaderActionsEl] = useState<HTMLDivElement | null>(null);
   const hash = useWindowHash();
   // 分鏡／聲演工具由共用頁面元件負責（工具中心與影片製作同一份實作）。
@@ -224,30 +223,18 @@ export function ToolsCenterModule({ subModule }: { subModule?: string }) {
               className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-3 empty:hidden"
             />
           </div>
-        ) : layoutTheme === 'modern' ? (
-          <PageHero
+        ) : (
+          <PageHeader
             kicker="工具中心"
             title={title}
             description={subtitle}
             actions={
               <div
                 ref={setHeaderActionsEl}
-                className="flex flex-wrap items-center justify-end gap-2 empty:hidden"
+                className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-3 empty:hidden"
               />
             }
           />
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-            <div className="min-w-0">
-              <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
-              <p className="mt-1 text-[14px] text-muted-foreground">{subtitle}</p>
-            </div>
-            {/* 工具自己的提示文字／模型用量／歷史紀錄按鈕都由 ToolHeaderActions portal 到這裡 */}
-            <div
-              ref={setHeaderActionsEl}
-              className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-3 empty:hidden"
-            />
-          </div>
         )}
         <ToolSuspense>{renderContent()}</ToolSuspense>
       </div>

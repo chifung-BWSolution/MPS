@@ -318,7 +318,6 @@ export function StoryboardPromptTool() {
       });
     }
     if (!copied) toast.message('未能自動寫入剪貼簿，已直接為你帶入下一步表單');
-    // 從哪個模塊進來就留在哪裡：工具中心 → 工具中心，影片製作 → 影片製作。
     navigateTo(hostModule, 'ai-video-prompt');
   };
 
