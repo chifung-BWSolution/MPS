@@ -8,6 +8,8 @@ export {
   buildTranslateUserPrompt,
   parseTranslatedFiles,
   parseTranslatedFile,
+  keepOriginalSkillFile,
+  skillFilePath,
   splitSkillText,
   batchSkillPaths,
 } from './translatePrompt';

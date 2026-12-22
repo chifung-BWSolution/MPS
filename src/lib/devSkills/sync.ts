@@ -1,9 +1,9 @@
 /** Pure helpers for the weekly GitHub skill refresh. */
 
-import { parseSkillFrontmatter, restoreSkillName } from './frontmatter';
-import { normalizeSkillName } from './slug';
-import { batchSkillPaths } from './translatePrompt';
-import type { DevSkillFiles } from './types';
+import { parseSkillFrontmatter, restoreSkillName } from './frontmatter.ts';
+import { normalizeSkillName } from './slug.ts';
+import { batchSkillPaths } from './translatePrompt.ts';
+import type { DevSkillFiles } from './types.ts';
 
 export const DEV_SKILL_SYNC_MAX_ATTEMPTS = 3;
 export const DEV_SKILL_SYNC_TIME_BUDGET_MS = 90_000;

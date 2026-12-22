@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import JSZip from 'jszip';
 import { CrudModal, DeleteConfirmModal } from '@/components/ui/crud-modal';
 import { Button } from '@/components/ui/button';
-import { PageFilterResultBar, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
+import { PageFilterResultBar, PagePillGroup, PagePillRow, pagePillClass } from '@/components/layout/PageControls';
 import { Input } from '@/components/ui/input';
 import { RequiredMark } from '@/components/ui/required-mark';
 import { Textarea } from '@/components/ui/textarea';
@@ -102,13 +102,13 @@ function RuleActions({
 
 function RuleDetail({
   rule,
-  searching,
+  showType,
   canWrite,
   onEdit,
   onDelete,
 }: {
   rule: DevRuleRecord;
-  searching: boolean;
+  showType: boolean;
   canWrite: boolean;
   onEdit: () => void;
   onDelete: () => void;
@@ -128,7 +128,7 @@ function RuleDetail({
             選用
           </span>
         )}
-        <span>{searching ? `${typeLabel} · ` : ''}範圍 · {scopeLabel}</span>
+        <span>{showType ? `${typeLabel} · ` : ''}範圍 · {scopeLabel}</span>
       </div>
       <h2 className="text-[18px] font-semibold tracking-tight text-[#0d1a2d]">{rule.title}</h2>
       <p className="mt-3 text-[12px] font-medium text-muted-foreground">要做什麼</p>
@@ -171,7 +171,7 @@ export function DevRulesPage() {
     deleteSkill,
   } = useDevSkills();
   const [listMode, setListMode] = useState<'rules' | 'skills'>('rules');
-  const [typeId, setTypeId] = useState(DEV_RULE_TYPES[0]?.id ?? 'system');
+  const [typeId, setTypeId] = useState('all');
   const [scopeId, setScopeId] = useState('all');
   const [query, setQuery] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -193,22 +193,24 @@ export function DevRulesPage() {
   const [openHowId, setOpenHowId] = useState<string | null>(null);
 
   const showingSkills = listMode === 'skills';
+  const showingAllTypes = typeId === 'all';
   const scopes = useMemo(
     () => scopesForType(typeId, showingSkills ? storedSkills : storedRules),
     [showingSkills, storedRules, storedSkills, typeId],
   );
   const searching = query.trim().length > 0;
+  const showType = searching || showingAllTypes;
   const exportPack = useMemo(
     () => buildDevInstallPack(storedRules, selectedSlugs, storedSkills, selectedSkillSlugs),
     [selectedSkillSlugs, selectedSlugs, storedRules, storedSkills],
   );
   const optionalOfType = useMemo(
-    () => storedRules.filter((rule) => rule.type === typeId && !rule.isRequired),
-    [storedRules, typeId],
+    () => storedRules.filter((rule) => (showingAllTypes || rule.type === typeId) && !rule.isRequired),
+    [showingAllTypes, storedRules, typeId],
   );
   const optionalSkillsOfType = useMemo(
-    () => storedSkills.filter((skill) => skill.type === typeId && !skill.isRequired),
-    [storedSkills, typeId],
+    () => storedSkills.filter((skill) => (showingAllTypes || skill.type === typeId) && !skill.isRequired),
+    [showingAllTypes, storedSkills, typeId],
   );
   const allTypeSelected = optionalOfType.length > 0 && optionalOfType.every((rule) => selectedSlugs.includes(rule.slug));
   const allSkillTypeSelected = optionalSkillsOfType.length > 0
@@ -240,11 +242,11 @@ export function DevRulesPage() {
       });
     }
     return storedRules.filter((rule) => {
-      if (rule.type !== typeId) return false;
+      if (!showingAllTypes && rule.type !== typeId) return false;
       if (scopeId !== 'all' && rule.scope !== scopeId) return false;
       return true;
     });
-  }, [query, scopeId, storedRules, typeId]);
+  }, [query, scopeId, showingAllTypes, storedRules, typeId]);
 
   const visibleSkills = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -258,11 +260,11 @@ export function DevRulesPage() {
       });
     }
     return storedSkills.filter((skill) => {
-      if (skill.type !== typeId) return false;
+      if (!showingAllTypes && skill.type !== typeId) return false;
       if (scopeId !== 'all' && skill.scope !== scopeId) return false;
       return true;
     });
-  }, [query, scopeId, storedSkills, typeId]);
+  }, [query, scopeId, showingAllTypes, storedSkills, typeId]);
   const activeType = devRuleType(typeId);
   const activeRule = rules.find((rule) => rule.id === activeId) ?? rules[0] ?? null;
   const activeSkill = visibleSkills.find((skill) => skill.id === activeSkillId) ?? visibleSkills[0] ?? null;
@@ -293,7 +295,7 @@ export function DevRulesPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm(emptyDraft(typeId, scopeId === 'all' ? scopes[0]?.id ?? 'process' : scopeId));
+    setForm(emptyDraft(showingAllTypes ? DEV_RULE_TYPES[0]?.id ?? 'system' : typeId, scopeId === 'all' ? scopes[0]?.id ?? 'process' : scopeId));
     setModalOpen(true);
   };
 
@@ -495,52 +497,68 @@ export function DevRulesPage() {
           totalCount={showingSkills ? storedSkills.length : storedRules.length}
           onReset={() => {
             setQuery('');
+            setTypeId('all');
             setScopeId('all');
           }}
         />
 
-        <PagePillGroup role="tablist" aria-label="規則與 Skills">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={!showingSkills}
-            onClick={() => setListMode('rules')}
-            className={chipClass(!showingSkills)}
-          >
-            規則
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={showingSkills}
-            onClick={() => {
-              setListMode('skills');
-              setQuery('');
-            }}
-            className={chipClass(showingSkills)}
-          >
-            Skills
-          </button>
-        </PagePillGroup>
-
-        <PagePillGroup role="tablist" aria-label="開發類型">
-          {DEV_RULE_TYPES.map((type) => (
+        <PagePillRow>
+          <PagePillGroup role="tablist" aria-label="規則與 Skills">
             <button
-              key={type.id}
               type="button"
               role="tab"
-              aria-selected={!searching && type.id === typeId}
+              aria-selected={!showingSkills}
+              onClick={() => setListMode('rules')}
+              className={chipClass(!showingSkills)}
+            >
+              規則
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={showingSkills}
               onClick={() => {
-                setTypeId(type.id);
+                setListMode('skills');
+                setQuery('');
+              }}
+              className={chipClass(showingSkills)}
+            >
+              Skills
+            </button>
+          </PagePillGroup>
+
+          <PagePillGroup role="tablist" aria-label="開發類型">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!searching && showingAllTypes}
+              onClick={() => {
+                setTypeId('all');
                 setQuery('');
                 setScopeId('all');
               }}
-              className={chipClass(!searching && type.id === typeId)}
+              className={chipClass(!searching && showingAllTypes)}
             >
-              {type.label}
+              全部
             </button>
-          ))}
-        </PagePillGroup>
+            {DEV_RULE_TYPES.map((type) => (
+              <button
+                key={type.id}
+                type="button"
+                role="tab"
+                aria-selected={!searching && type.id === typeId}
+                onClick={() => {
+                  setTypeId(type.id);
+                  setQuery('');
+                  setScopeId('all');
+                }}
+                className={chipClass(!searching && type.id === typeId)}
+              >
+                {type.label}
+              </button>
+            ))}
+          </PagePillGroup>
+        </PagePillRow>
 
         {!searching && (
           <div className="flex flex-wrap items-center gap-2">
@@ -553,7 +571,7 @@ export function DevRulesPage() {
                   onClick={toggleSkillTypeSelection}
                   className={chipClass(allSkillTypeSelected)}
                 >
-                  {allSkillTypeSelected ? '取消此類型' : '選此類型'}
+                  {allSkillTypeSelected ? (showingAllTypes ? '取消全部' : '取消此類型') : (showingAllTypes ? '選全部' : '選此類型')}
                 </button>
               ) : null
             ) : optionalOfType.length > 0 ? (
@@ -562,7 +580,7 @@ export function DevRulesPage() {
                 onClick={toggleTypeSelection}
                 className={chipClass(allTypeSelected)}
               >
-                {allTypeSelected ? '取消此類型' : '選此類型'}
+                {allTypeSelected ? (showingAllTypes ? '取消全部' : '取消此類型') : (showingAllTypes ? '選全部' : '選此類型')}
               </button>
             ) : null}
             <button
@@ -609,7 +627,7 @@ export function DevRulesPage() {
         ) : null}
       </div>
 
-      {!searching && !showingSkills && activeType && (
+      {!searching && !showingSkills && !showingAllTypes && activeType && (
         <p className="mb-3 shrink-0 max-w-[720px] text-[13px] leading-5 text-muted-foreground">{activeType.summary}</p>
       )}
 
@@ -674,7 +692,7 @@ export function DevRulesPage() {
                       >
                         <span className="block text-[14px] font-semibold leading-5 text-[#0d1a2d]">{skill.title}</span>
                         <span className="mt-0.5 block text-[12px] text-muted-foreground">
-                          {searching ? `${devRuleType(skill.type)?.label ?? skill.type} · ` : ''}範圍 · {devRuleScope(skill.scope)?.label ?? skill.scope}
+                          {showType ? `${devRuleType(skill.type)?.label ?? skill.type} · ` : ''}範圍 · {devRuleScope(skill.scope)?.label ?? skill.scope}
                         </span>
                       </button>
                     </div>
@@ -712,7 +730,7 @@ export function DevRulesPage() {
                       選用
                     </span>
                   )}
-                  <span>{searching ? `${devRuleType(activeSkill.type)?.label ?? activeSkill.type} · ` : ''}範圍 · {devRuleScope(activeSkill.scope)?.label ?? activeSkill.scope}</span>
+                  <span>{showType ? `${devRuleType(activeSkill.type)?.label ?? activeSkill.type} · ` : ''}範圍 · {devRuleScope(activeSkill.scope)?.label ?? activeSkill.scope}</span>
                 </div>
                 <h2 className="text-[18px] font-semibold tracking-tight text-[#0d1a2d]">{activeSkill.title}</h2>
                 <p className="mt-3 whitespace-pre-wrap text-[14px] leading-6 text-[#0d1a2d]">{activeSkill.description}</p>
@@ -807,7 +825,7 @@ export function DevRulesPage() {
                     >
                       <span className="block text-[14px] font-semibold leading-5 text-[#0d1a2d]">{rule.title}</span>
                       <span className="mt-0.5 block text-[12px] text-muted-foreground">
-                        {searching ? `${typeLabel} · ` : ''}範圍 · {scopeLabel}
+                        {showType ? `${typeLabel} · ` : ''}範圍 · {scopeLabel}
                       </span>
                     </button>
                   </div>
@@ -848,7 +866,7 @@ export function DevRulesPage() {
             <aside className="hidden min-h-0 overflow-y-auto rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-5 py-4 lg:block">
               <RuleDetail
                 rule={activeRule}
-                searching={searching}
+                showType={showType}
                 canWrite={canWrite}
                 onEdit={() => openEdit(activeRule)}
                 onDelete={() => setPendingDelete(activeRule)}
@@ -1047,7 +1065,7 @@ export function DevRulesPage() {
         open={importOpen}
         onClose={() => setImportOpen(false)}
         onSave={saveImported}
-        defaultType={typeId}
+        defaultType={showingAllTypes ? DEV_RULE_TYPES[0]?.id ?? 'system' : typeId}
         defaultScope={scopeId === 'all' ? (scopes[0]?.id ?? 'process') : scopeId}
       />
     </div>

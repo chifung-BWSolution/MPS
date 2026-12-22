@@ -4,6 +4,7 @@ import { callGeminiText, callGrokText, ContentLlmError } from "./contentLlm.ts";
 import { LATEST_GEMINI_MODEL, LATEST_GROK_MODEL } from "../../../src/lib/llmProviderOrder.ts";
 import {
   buildTranslateUserPrompt,
+  keepOriginalSkillFile,
   parseTranslatedFile,
   splitSkillText,
   TRANSLATE_SYSTEM_PROMPT,
@@ -66,6 +67,7 @@ async function translateOne(
   contents: string,
   usageFeature: string,
 ): Promise<string> {
+  if (keepOriginalSkillFile(path)) return contents;
   const parts = splitSkillText(contents);
   if (parts.length === 1) return translateChunk(path, parts[0], usageFeature);
   const translated: string[] = new Array(parts.length);

@@ -20,6 +20,16 @@ function stripFence(raw: string): string {
   return raw.trim().replace(/^```(?:json|markdown|md)?\s*/i, '').replace(/\s*```$/, '');
 }
 
+/** Chunk paths look like `report-schema.json#2`; keep the real file name. */
+export function skillFilePath(path: string): string {
+  return String(path || '').replace(/#\d+$/, '');
+}
+
+/** JSON schemas and ledgers stay machine-readable, so they are not sent through the translator. */
+export function keepOriginalSkillFile(path: string): boolean {
+  return /\.json$/i.test(skillFilePath(path));
+}
+
 export function parseTranslatedFiles(raw: string, expectedPaths: readonly string[]): Record<string, string> | null {
   const trimmed = stripFence(raw);
   try {
@@ -39,12 +49,21 @@ export function parseTranslatedFiles(raw: string, expectedPaths: readonly string
   }
 }
 
-/** Accept a plain translated file, or the older JSON envelope. */
+/** Accept a plain translated file, a JSON skill file, or the older JSON envelope. */
 export function parseTranslatedFile(raw: string, path: string): string | null {
   const fromJson = parseTranslatedFiles(raw, [path]);
   if (fromJson?.[path]) return fromJson[path];
   const text = stripFence(raw);
-  if (!text || text.startsWith('{')) return null;
+  if (!text) return null;
+  if (keepOriginalSkillFile(path)) {
+    try {
+      JSON.parse(text);
+      return text;
+    } catch {
+      return null;
+    }
+  }
+  if (text.startsWith('{')) return null;
   return text;
 }
 

@@ -3,8 +3,8 @@
  * 執行：npx tsx scripts/run-page-controls-test.ts
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,6 +24,8 @@ assert.match(controls, /page-filter-controls/);
 assert.match(controls, /placeholder:text-\[#0d1a2d\]/);
 assert.match(controls, /data-\[placeholder\]:text-\[#0d1a2d\]/);
 assert.match(controls, /PAGE_PILL_GROUP_CLASS/);
+assert.match(controls, /PAGE_PILL_ROW_CLASS/);
+assert.match(controls, /flex flex-wrap items-center gap-2/);
 assert.match(controls, /inline-flex w-fit max-w-full/);
 assert.match(controls, /bg-white p-1/);
 assert.match(controls, /px-3 py-1.5 text-\[12px\]/);
@@ -44,6 +46,16 @@ assert.match(
   read('src/components/website/WebsiteListFilterBar.tsx'),
   /flex flex-wrap items-center gap-2[\s\S]*aria-label="類型"[\s\S]*aria-label="項目分類"/,
   '網站列表類型與項目分類兩組藥丸之間要有間距',
+);
+assert.match(
+  read('src/components/quotation/DevRulesPage.tsx'),
+  /<PagePillRow>[\s\S]*aria-label="規則與 Skills"[\s\S]*aria-label="開發類型"[\s\S]*<\/PagePillRow>/,
+  '志豐開發規則的規則／Skills 與開發類型兩組藥丸之間要有間距',
+);
+assert.match(
+  read('src/components/day-report/SearchableProjectSelect.tsx'),
+  /<PagePillRow[\s\S]*aria-label="項目類型"[\s\S]*aria-label="Asana 項目"/,
+  '項目選擇下拉裡多組藥丸之間要有間距',
 );
 assert.match(read('src/components/talent/KolListModule.tsx'), /PagePillGroup/);
 assert.match(read('src/components/talent/TalentModule.tsx'), /bg-purple-100 text-purple-800/);
@@ -101,6 +113,31 @@ const lastUpdatePages = [
 for (const rel of lastUpdatePages) {
   const src = read(rel);
   assert.doesNotMatch(src, /最後更新/, `${rel} 不應再顯示最後更新`);
+}
+
+function walkTsx(dir: string, files: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) walkTsx(full, files);
+    else if (name.endsWith('.tsx')) files.push(full);
+  }
+  return files;
+}
+
+const consecutivePillGroups = /<\/PagePillGroup>\s*<PagePillGroup\b/g;
+for (const full of walkTsx(join(root, 'src'))) {
+  const src = readFileSync(full, 'utf8');
+  consecutivePillGroups.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = consecutivePillGroups.exec(src))) {
+    const firstGroupStart = src.lastIndexOf('<PagePillGroup', match.index);
+    const before = src.slice(Math.max(0, firstGroupStart - 1200), firstGroupStart);
+    const wrapped = /PagePillRow|gap-2|gap-3|gap-x-/.test(before);
+    assert.ok(
+      wrapped,
+      `${full.slice(root.length + 1).replaceAll('\\', '/')} 同一列的多組選項藥丸之間要有間距`,
+    );
+  }
 }
 
 console.log('page controls checks passed');

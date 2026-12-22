@@ -17,7 +17,7 @@ const { parseGitHubSkillUrl } = await import('../src/lib/devSkills/githubUrl.ts'
 const { discoverSkillsFromTree } = await import('../src/lib/devSkills/discover.ts');
 const { parseSkillFrontmatter, restoreSkillName } = await import('../src/lib/devSkills/frontmatter.ts');
 const { buildDevInstallPack } = await import('../src/lib/devSkills/exportPack.ts');
-const { batchSkillPaths, parseTranslatedFile, parseTranslatedFiles, splitSkillText } = await import('../src/lib/devSkills/translatePrompt.ts');
+const { batchSkillPaths, keepOriginalSkillFile, parseTranslatedFile, parseTranslatedFiles, splitSkillText } = await import('../src/lib/devSkills/translatePrompt.ts');
 const {
   finalizeTranslatedSkillPack,
   nextSkillSyncBatch,
@@ -42,6 +42,11 @@ for (const type of DEV_RULE_TYPES) {
   assert.ok(rules.length > 0, `${type.label} 至少要有一條規則`);
   assert.ok(scopesForType(type.id).length > 0, `${type.label} 至少要有一個範圍`);
 }
+assert.deepEqual(
+  scopesForType('all').map((scope) => scope.id),
+  DEV_RULE_SCOPES.filter((scope) => DEV_RULES.some((rule) => rule.scope === scope.id)).map((scope) => scope.id),
+  '全部類型要列出所有用到的範圍',
+);
 
 for (const rule of DEV_RULES) {
   assert.ok(typeIds.has(rule.type), `${rule.id} 的開發類型不存在`);
@@ -105,7 +110,21 @@ assert.match(pageSource, /canWrite/);
 assert.match(pageSource, /複製安裝提示/);
 assert.match(pageSource, /下載安裝檔/);
 assert.match(pageSource, /Skills/);
+assert.match(pageSource, /PagePillRow/);
+assert.match(
+  pageSource,
+  /<PagePillRow>[\s\S]*aria-label="規則與 Skills"[\s\S]*aria-label="開發類型"[\s\S]*<\/PagePillRow>/,
+  '規則／Skills 與開發類型兩組藥丸之間要有間距',
+);
+assert.match(
+  pageSource,
+  /aria-label="開發類型"[\s\S]*?>\s*全部\s*<\/button>[\s\S]*DEV_RULE_TYPES\.map/,
+  '開發類型最前要有全部',
+);
+assert.match(pageSource, /useState\('all'\)/);
+assert.match(pageSource, /showingAllTypes/);
 assert.match(pageSource, /選此類型/);
+assert.match(pageSource, /選全部/);
 assert.match(pageSource, /怎樣使用/);
 assert.match(pageSource, /guideOpen/);
 assert.match(pageSource, /lg:grid-cols-/);
@@ -277,6 +296,14 @@ assert.deepEqual(
   { 'SKILL.md': '---\nname: supabase\n---\n# 測試' },
 );
 assert.equal(parseTranslatedFile('---\nname: supabase\n---\n# 測試', 'SKILL.md'), '---\nname: supabase\n---\n# 測試');
+const reviewSchema = '{\n  "$schema": "http://json-schema.org/draft-07/schema#",\n  "title": "Diff review result"\n}';
+assert.equal(keepOriginalSkillFile('diff-review/review-schema.json'), true);
+assert.equal(keepOriginalSkillFile('report-schema.json#2'), true);
+assert.equal(keepOriginalSkillFile('SKILL.md'), false);
+assert.equal(parseTranslatedFile(reviewSchema, 'diff-review/review-schema.json'), reviewSchema);
+assert.equal(parseTranslatedFile(`\`\`\`json\n${reviewSchema}\n\`\`\``, 'diff-review/review-schema.json'), reviewSchema);
+assert.equal(parseTranslatedFile(reviewSchema, 'SKILL.md'), null);
+assert.equal(parseTranslatedFile('{not json', 'diff-review/review-schema.json'), null);
 assert.ok(splitSkillText(`${'前言\n\n'}${'## 一段標題\n這是一段較長的說明文字，用來確認長檔會被切開。\n'.repeat(220)}`).length > 1);
 
 const installPack = buildDevInstallPack(sampleRules, ['shopify-which-tool'], [
@@ -307,6 +334,7 @@ assert.match(translateSource, /TEXT_LLM_ORDER|TRANSLATE_LLM_ORDER/);
 assert.match(translateSource, /thinkingBudget/);
 assert.match(functionSource, /filePaths/);
 assert.match(translateSource, /TRANSLATE_CONCURRENCY/);
+assert.match(translateSource, /keepOriginalSkillFile/);
 const batches = batchSkillPaths(['references/a.md', 'SKILL.md', 'references/b.md', 'references/c.md', 'references/d.md']);
 assert.deepEqual(batches[0], ['SKILL.md']);
 assert.ok(batches.every((batch) => batch.length <= 4));

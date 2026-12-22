@@ -157,6 +157,9 @@ export function PageFilterResultBar({
   );
 }
 
+/** 同一列出現多組選項藥丸時，組與組之間用這個間距。 */
+export const PAGE_PILL_ROW_CLASS = 'flex flex-wrap items-center gap-2';
+
 /** 控制區選項藥丸的白卡外框，對齊 #marketing/ads-click-trend。 */
 export const PAGE_PILL_GROUP_CLASS =
   'inline-flex w-fit max-w-full flex-wrap gap-1 rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-1';
@@ -164,6 +167,16 @@ export const PAGE_PILL_GROUP_CLASS =
 /** 控制區選項藥丸本體：px-3 py-1.5、12px、rounded。 */
 export const PAGE_PILL_CLASS =
   'inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-[12px] font-medium transition-colors';
+
+export function PagePillRow({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return <div className={cn(PAGE_PILL_ROW_CLASS, className)}>{children}</div>;
+}
 
 export function PagePillGroup({
   children,

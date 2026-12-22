@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Search, X, ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
+import { PagePillGroup, PagePillRow, pagePillClass } from '@/components/layout/PageControls';
 import { SingleLineValue } from '@/components/ui/single-line-value';
 import type { AsanaCaseClosedFilter, AsanaImportFilter } from '@/lib/asanaPendingFilters';
 import {
@@ -195,77 +195,78 @@ export function SearchableProjectSelect({
                 </button>
               )}
             </div>
-            {showTypeFilters && (
-              <PagePillGroup
-                className="mt-2"
-                aria-label="項目類型"
-                onMouseDown={(event) => event.preventDefault()}
-              >
-                {(['all', ...typeOptions] as const).map((type) => (
-                  <button
-                    key={type}
-                    type="button"
-                    aria-pressed={kindFilter === type}
-                    onClick={() => {
-                      setKindFilter(type);
-                      setAsanaProjectFilter('all');
-                    }}
-                    className={pagePillClass(kindFilter === type)}
+            {(showTypeFilters || showAsanaProjectFilters || kindFilter === 'asana_task') && (
+              <PagePillRow className="mt-2">
+                {showTypeFilters && (
+                  <PagePillGroup
+                    aria-label="項目類型"
+                    onMouseDown={(event) => event.preventDefault()}
                   >
-                    {projectSelectKindLabel(type)}
-                  </button>
-                ))}
-              </PagePillGroup>
-            )}
-            {showAsanaProjectFilters && (
-              <PagePillGroup
-                className="mt-1.5"
-                aria-label="Asana 項目"
-                onMouseDown={(event) => event.preventDefault()}
-              >
-                {[{ id: 'all', name: '全部' }, ...asanaProjectOptions].map((project) => (
-                  <button
-                    key={project.id}
-                    type="button"
-                    aria-pressed={asanaProjectFilter === project.id}
-                    onClick={() => setAsanaProjectFilter(project.id)}
-                    className={pagePillClass(asanaProjectFilter === project.id, 'bg-orange-600 text-white')}
+                    {(['all', ...typeOptions] as const).map((type) => (
+                      <button
+                        key={type}
+                        type="button"
+                        aria-pressed={kindFilter === type}
+                        onClick={() => {
+                          setKindFilter(type);
+                          setAsanaProjectFilter('all');
+                        }}
+                        className={pagePillClass(kindFilter === type)}
+                      >
+                        {projectSelectKindLabel(type)}
+                      </button>
+                    ))}
+                  </PagePillGroup>
+                )}
+                {showAsanaProjectFilters && (
+                  <PagePillGroup
+                    aria-label="Asana 項目"
+                    onMouseDown={(event) => event.preventDefault()}
                   >
-                    {project.name}
-                  </button>
-                ))}
-              </PagePillGroup>
-            )}
-            {kindFilter === 'asana_task' && (
-              <PagePillGroup
-                className="mt-1.5"
-                aria-label="Asana 狀態"
-                onMouseDown={(event) => event.preventDefault()}
-              >
-                {ASANA_IMPORT_OPTIONS.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    aria-pressed={asanaImportFilter === option.id}
-                    onClick={() => setAsanaImportFilter(option.id)}
-                    className={pagePillClass(asanaImportFilter === option.id)}
+                    {[{ id: 'all', name: '全部' }, ...asanaProjectOptions].map((project) => (
+                      <button
+                        key={project.id}
+                        type="button"
+                        aria-pressed={asanaProjectFilter === project.id}
+                        onClick={() => setAsanaProjectFilter(project.id)}
+                        className={pagePillClass(asanaProjectFilter === project.id, 'bg-orange-600 text-white')}
+                      >
+                        {project.name}
+                      </button>
+                    ))}
+                  </PagePillGroup>
+                )}
+                {kindFilter === 'asana_task' && (
+                  <PagePillGroup
+                    aria-label="Asana 狀態"
+                    onMouseDown={(event) => event.preventDefault()}
                   >
-                    {option.label}
-                  </button>
-                ))}
-                <span className="mx-0.5 w-px self-stretch bg-border/80" />
-                {ASANA_CASE_CLOSED_OPTIONS.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    aria-pressed={asanaCaseClosedFilter === option.id}
-                    onClick={() => setAsanaCaseClosedFilter(option.id)}
-                    className={pagePillClass(asanaCaseClosedFilter === option.id)}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </PagePillGroup>
+                    {ASANA_IMPORT_OPTIONS.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={asanaImportFilter === option.id}
+                        onClick={() => setAsanaImportFilter(option.id)}
+                        className={pagePillClass(asanaImportFilter === option.id)}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                    <span className="mx-0.5 w-px self-stretch bg-border/80" />
+                    {ASANA_CASE_CLOSED_OPTIONS.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={asanaCaseClosedFilter === option.id}
+                        onClick={() => setAsanaCaseClosedFilter(option.id)}
+                        className={pagePillClass(asanaCaseClosedFilter === option.id)}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </PagePillGroup>
+                )}
+              </PagePillRow>
             )}
           </div>
 
