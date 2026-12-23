@@ -35,7 +35,7 @@ function skillFiles(skill: ExportableDevSkill): ExportedRuleFile[] {
 
 function installPrompt(ruleFiles: string[], skillFolders: string[]): string {
   const lines = [
-    '這些檔案是志豐開發規則和 GitHub Skills 的繁體中文安裝包。',
+    '這些檔案是志豐開發規則和 Skills 的繁體中文安裝包。',
     '',
   ];
   if (ruleFiles.length > 0) {

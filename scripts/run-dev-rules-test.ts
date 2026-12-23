@@ -16,6 +16,8 @@ const { buildDevRuleExportPack } = await import('../src/lib/devRules/exportPack.
 const { parseGitHubSkillUrl } = await import('../src/lib/devSkills/githubUrl.ts');
 const { discoverSkillsFromTree } = await import('../src/lib/devSkills/discover.ts');
 const { parseSkillFrontmatter, restoreSkillName } = await import('../src/lib/devSkills/frontmatter.ts');
+const { newInternalDevSkillSlug } = await import('../src/lib/devSkills/slug.ts');
+const { validateInternalSkillDraft, filesFromInternalDraft } = await import('../src/lib/devSkills/internal.ts');
 const { buildDevInstallPack } = await import('../src/lib/devSkills/exportPack.ts');
 const { batchSkillPaths, keepOriginalSkillFile, parseTranslatedFile, parseTranslatedFiles, splitSkillText } = await import('../src/lib/devSkills/translatePrompt.ts');
 const {
@@ -97,6 +99,10 @@ assert.match(pageSource, /useDevRules/);
 assert.match(pageSource, /useDevSkills/);
 assert.match(pageSource, /新增規則/);
 assert.match(pageSource, /從 GitHub 加入/);
+assert.match(pageSource, /新增 Skill/);
+assert.match(pageSource, /人手新增內部 Skill/);
+assert.match(pageSource, /activeSkill\.sourceKind === 'internal'/);
+assert.match(pageSource, /還沒有 Skill/);
 assert.match(pageSource, /編輯規則/);
 assert.match(pageSource, /DeleteConfirmModal/);
 assert.match(pageSource, /DevSkillImportDialog/);
@@ -244,8 +250,47 @@ assert.match(skillClassMigration, /ADD COLUMN IF NOT EXISTS type text/);
 assert.match(skillClassMigration, /ADD COLUMN IF NOT EXISTS scope text/);
 assert.match(skillClassMigration, /dev_skills_type_known/);
 assert.match(skillClassMigration, /dev_skills_scope_known/);
+const skillInternalMigration = read('supabase/migrations/20261223144500_dev_skills_internal.sql');
+assert.match(skillInternalMigration, /ADD COLUMN IF NOT EXISTS source_kind text/);
+assert.match(skillInternalMigration, /source_kind IN \('github', 'internal'\)/);
+assert.match(skillInternalMigration, /dev_skills_github_source_unique/);
+assert.match(skillInternalMigration, /WHERE source_kind = 'github'/);
+assert.match(skillInternalMigration, /adversarial-security-verification/);
+assert.match(skillInternalMigration, /志豐內部/);
+assert.match(skillInternalMigration, /source_url IS NULL/);
+assert.doesNotMatch(skillInternalMigration, /github_owner = 'internal'/);
+assert.match(read('.cursor/skills/adversarial-security-verification/SKILL.md'), /name: adversarial-security-verification/);
+assert.match(read('.cursor/skills/adversarial-security-verification/SKILL.md'), /強制安全護欄/);
+assert.equal(newInternalDevSkillSlug('adversarial-security-verification'), 'adversarial-security-verification');
+assert.equal(
+  validateInternalSkillDraft({
+    skillName: 'demo-skill',
+    title: '示範',
+    description: '說明',
+    type: 'security',
+    scope: 'security',
+    skillMarkdown: '---\nname: demo-skill\ndescription: 示範用。\n---\n\n# 示範\n',
+    extraFiles: [],
+  }),
+  null,
+);
+assert.equal(
+  filesFromInternalDraft({
+    skillName: 'demo-skill',
+    title: '示範',
+    description: '說明',
+    type: 'security',
+    scope: 'security',
+    skillMarkdown: '---\nname: demo-skill\ndescription: 示範用。\n---\n\n# 示範\n',
+    extraFiles: [{ path: 'reference.md', contents: '補充' }],
+  })['reference.md'],
+  '補充',
+);
 assert.match(read('src/hooks/useDevSkills.ts'), /type, scope/);
+assert.match(read('src/hooks/useDevSkills.ts'), /source_kind/);
+assert.match(read('src/hooks/useDevSkills.ts'), /saveInternal/);
 assert.match(read('src/components/quotation/DevSkillImportDialog.tsx'), /開發類型/);
+assert.match(read('src/components/quotation/DevSkillEditorDialog.tsx'), /內部 skill 不連 GitHub/);
 assert.match(read('src/components/quotation/DevRulesPage.tsx'), /編輯 Skill/);
 
 assert.equal(parseGitHubSkillUrl('https://github.com/supabase/agent-skills')?.owner, 'supabase');
@@ -392,6 +437,8 @@ assert.doesNotMatch(syncMigration, /GRANT INSERT|GRANT UPDATE|GRANT DELETE/);
 
 const syncSource = read('supabase/functions/dev-skill-sync/index.ts');
 assert.match(syncSource, /requireServiceRole/);
+assert.match(syncSource, /source_kind/);
+assert.match(syncSource, /\.eq\("source_kind", "github"\)/);
 assert.match(syncSource, /originalSkillFilesChanged/);
 assert.match(syncSource, /skillSyncUpdatePayload/);
 assert.match(syncSource, /nextSkillSyncBatch/);

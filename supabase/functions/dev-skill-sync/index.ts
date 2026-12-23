@@ -42,11 +42,12 @@ type Db = ReturnType<typeof serviceClient>;
 interface SkillRow {
   id: string;
   skill_name: string;
-  github_owner: string;
-  github_repo: string;
-  github_path: string;
-  github_ref: string;
-  github_sha: string;
+  source_kind: string;
+  github_owner: string | null;
+  github_repo: string | null;
+  github_path: string | null;
+  github_ref: string | null;
+  github_sha: string | null;
   original_files: unknown;
 }
 
@@ -79,7 +80,7 @@ async function enqueueCurrentWeek(db: Db, weekKey: string): Promise<number> {
   if (countError) throw new Error(countError.message);
   if ((count ?? 0) > 0) return 0;
 
-  const { data: skills, error: skillError } = await db.from("dev_skills").select("id");
+  const { data: skills, error: skillError } = await db.from("dev_skills").select("id").eq("source_kind", "github");
   if (skillError) throw new Error(skillError.message);
   const rows = (skills ?? []).map((skill) => ({
     skill_id: skill.id as string,
@@ -129,7 +130,7 @@ async function claimNextJob(db: Db): Promise<JobRow | null> {
 async function loadSkill(db: Db, skillId: string): Promise<SkillRow> {
   const { data, error } = await db
     .from("dev_skills")
-    .select("id, skill_name, github_owner, github_repo, github_path, github_ref, github_sha, original_files")
+    .select("id, skill_name, source_kind, github_owner, github_repo, github_path, github_ref, github_sha, original_files")
     .eq("id", skillId)
     .maybeSingle();
   if (error) throw new Error(error.message);
@@ -184,26 +185,37 @@ async function retryOrFail(db: Db, job: JobRow, skillId: string, message: string
   if (error) throw new Error(error.message);
 }
 
+function githubCoords(skill: SkillRow): { owner: string; repo: string; path: string; ref: string } {
+  const owner = String(skill.github_owner || "").trim();
+  const repo = String(skill.github_repo || "").trim();
+  const path = String(skill.github_path || "").trim();
+  const ref = String(skill.github_ref || "").trim();
+  if (!owner || !repo || !ref) throw new Error("這個 GitHub skill 缺少來源資料");
+  return { owner, repo, path, ref };
+}
+
 async function fetchImportedSkillFiles(skill: SkillRow, sha: string, token: string): Promise<DevSkillFiles> {
-  const tree = await fetchRepoTree(skill.github_owner, skill.github_repo, sha, token);
+  const coords = githubCoords(skill);
+  const tree = await fetchRepoTree(coords.owner, coords.repo, sha, token);
   const discovered = discoverSkillsFromTree(tree, {
-    repo: skill.github_repo,
-    pathHint: skill.github_path,
+    repo: coords.repo,
+    pathHint: coords.path,
   });
-  const match = discovered.find((item) => item.skillPath === skill.github_path);
+  const match = discovered.find((item) => item.skillPath === coords.path);
   if (!match) throw new Error("GitHub 已找不到這個 skill");
 
   const files: DevSkillFiles = {};
   for (const path of relativeSkillFiles(match)) {
     const fullPath = match.skillPath ? `${match.skillPath}/${path}` : path;
-    files[path] = await fetchRepoFile(skill.github_owner, skill.github_repo, fullPath, sha, token);
+    files[path] = await fetchRepoFile(coords.owner, coords.repo, fullPath, sha, token);
   }
   if (!files["SKILL.md"]) throw new Error("GitHub 已找不到這個 skill 的 SKILL.md");
   return files;
 }
 
 async function checkJob(db: Db, job: JobRow, skill: SkillRow, token: string): Promise<"skipped" | "translating"> {
-  const { sha } = await resolveRepoRef(skill.github_owner, skill.github_repo, skill.github_ref, token);
+  const coords = githubCoords(skill);
+  const { sha } = await resolveRepoRef(coords.owner, coords.repo, coords.ref, token);
   if (skill.github_sha && skill.github_sha === sha) {
     await markSkillChecked(db, skill.id, null, sha);
     await finishJob(db, job.id, "skipped", null);
@@ -278,10 +290,11 @@ async function commitTranslatedSkill(
   const finalized = finalizeTranslatedSkillPack(originalFiles, translatedFiles, skill.skill_name);
   if (!finalized.ok) throw new Error(finalized.error);
 
+  const coords = githubCoords(skill);
   const sourceUrl = githubSkillSourceUrl(
-    { owner: skill.github_owner, repo: skill.github_repo, ref: skill.github_ref, path: skill.github_path },
-    skill.github_path,
-    skill.github_ref,
+    { owner: coords.owner, repo: coords.repo, ref: coords.ref, path: coords.path },
+    coords.path,
+    coords.ref,
   );
   const payload = skillSyncUpdatePayload({
     skillName: finalized.skillName,
@@ -322,6 +335,11 @@ Deno.serve(async (req) => {
       let skill: SkillRow | null = null;
       try {
         skill = await loadSkill(db, job.skill_id);
+        if (skill.source_kind !== "github") {
+          await finishJob(db, job.id, "skipped", null);
+          skipped += 1;
+          continue;
+        }
         if (job.status !== "translating") {
           const result = await checkJob(db, job, skill, token);
           processed += 1;

@@ -1,6 +1,7 @@
-/** A GitHub skill stored in `dev_skills`. Files are Traditional Chinese. */
+/** A skill stored in `dev_skills`. Files are Traditional Chinese. */
 
 export type DevSkillFiles = Record<string, string>;
+export type DevSkillSourceKind = 'github' | 'internal';
 
 export interface DevSkillRecord {
   id: string;
@@ -8,6 +9,7 @@ export interface DevSkillRecord {
   skillName: string;
   title: string;
   description: string;
+  sourceKind: DevSkillSourceKind;
   sourceName: string;
   sourceUrl: string;
   githubOwner: string;
@@ -55,4 +57,8 @@ export function asSkillFiles(value: unknown): DevSkillFiles {
     if (typeof contents === 'string' && path.trim()) files[path] = contents;
   }
   return files;
+}
+
+export function asSkillSourceKind(value: unknown): DevSkillSourceKind {
+  return value === 'internal' ? 'internal' : 'github';
 }

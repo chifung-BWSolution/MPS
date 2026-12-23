@@ -372,6 +372,7 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'list', label: '網站列表', section: '站點與數據' },
       { id: 'traffic', label: '網站流量', section: '站點與數據' },
       { id: 'gsc', label: 'Search Console', section: '站點與數據' },
+      { id: 'usage', label: '用量管理', section: '站點與數據' },
       { id: 'form-settings', label: '表格設定', section: '查詢與表單' },
       { id: 'asana-inquiries', label: 'Asana 查詢', section: '查詢與表單', superAdminOnly: true },
       { id: 'inquiry-stats', label: '查詢統計', section: '查詢與表單', superAdminOnly: true },

@@ -8,6 +8,7 @@ import {
   websiteFormDataToProfile,
   type WebsiteFormData,
 } from '@/components/website/WebsiteFormModal';
+import { saveWebsiteHostingLinks } from '@/lib/hostingUsageApi';
 import { useBrands } from '@/hooks/useBrands';
 import { useCompanies } from '@/hooks/useCompanies';
 import { useWebsiteProfiles } from '@/hooks/useWebsiteProfiles';
@@ -74,6 +75,11 @@ export function ClientWebsiteSelectField({
     if (err) {
       toast.error('新增失敗', { description: err.message });
       return;
+    }
+    try {
+      await saveWebsiteHostingLinks(site.id, data.hostingProjectIds || []);
+    } catch (cause) {
+      toast.error('網站已新增，但託管專案連結失敗', { description: cause instanceof Error ? cause.message : '無法儲存託管專案' });
     }
     toast.success(data.profileType === 'system' ? '系統已新增' : '網站已新增');
     onChange(site.id);

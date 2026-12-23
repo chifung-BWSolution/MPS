@@ -26,6 +26,7 @@ export const QUERY_CACHE_KEYS = {
   quotationClientList: 'list:quotation_client_list',
   websiteProfiles: 'list:webandsystem_list',
   ga4WebsiteListTraffic: 'list:ga4_website_list_traffic',
+  hostingWebsiteListCost: 'list:hosting_website_list_cost',
 } as const;
 
 export function isAbortError(error: unknown): boolean {

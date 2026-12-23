@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
-import { Banknote, Clock, Globe, Plus, ExternalLink, Video, TrendingUp, Link2, Calendar, X, Check, LayoutGrid, ArrowLeft, Megaphone, Star, ChevronDown, Pencil, Monitor, Server, MapPin, RefreshCw, BarChart3, Search } from 'lucide-react';
+import { Banknote, Clock, Globe, Plus, ExternalLink, Video, TrendingUp, Link2, Calendar, X, Check, LayoutGrid, ArrowLeft, Megaphone, Star, ChevronDown, Pencil, Monitor, Server, MapPin, RefreshCw, BarChart3, Search, Gauge } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { WebsiteProfileFull, WebsiteLevel, ProfileType, SystemType } from '@/types/app';
 import {
@@ -36,6 +36,10 @@ import {
 } from '@/components/website/WebsiteListFilterBar';
 import { useGa4WebsiteListTraffic } from '@/hooks/useGa4WebsiteListTraffic';
 import { Ga4RecentTrafficCell, Ga4TrafficTrendCell } from '@/components/website/Ga4WebsiteListTrafficCells';
+import { useHostingWebsiteListCost } from '@/hooks/useHostingWebsiteListCost';
+import { WebsiteUsageTab } from '@/components/website/WebsiteUsageTab';
+import { saveWebsiteHostingLinks } from '@/lib/hostingUsageApi';
+import { convertUsd } from '@/lib/usageDashboard';
 import type { AdsDiscoveredDomain } from '@/types/adsWebsiteLink';
 import {
   adsPlatformSourceLabel,
@@ -68,6 +72,7 @@ import { WebsiteGscTab } from './gsc/WebsiteGscTab';
 import { AnalyticsConnectionsModule } from './AnalyticsConnectionsModule';
 import { AsanaInquiryPage } from './AsanaInquiryPage';
 import { InquiryAdsStatsPage } from './InquiryAdsStatsPage';
+import { UsageManagementPage } from './UsageManagementPage';
 import { FormSettingsPage } from './FormSettingsPage';
 
 const statusConfig = {
@@ -262,6 +267,7 @@ function getEditFormData(site: WebsiteProfileFull): WebsiteFormData {
     profileType: site.profileType || 'website',
     projectCategory: site.projectCategory === 'client' ? 'client' : 'internal',
     systemType: site.systemType,
+    hostingProjectIds: [],
   };
 }
 
@@ -383,6 +389,7 @@ function WebsiteDetail({
     { id: 'seo', label: 'SEO 關鍵字', icon: TrendingUp },
     { id: 'gsc', label: 'Search Console', icon: Search },
     { id: 'traffic', label: '網站流量', icon: BarChart3 },
+    { id: 'usage', label: '用量', icon: Gauge },
     { id: 'expense', label: '工具支出', icon: Banknote },
     { id: 'backlink', label: '反向連結', icon: Link2 },
     { id: 'google-business', label: 'Google Business', icon: MapPin },
@@ -406,6 +413,11 @@ function WebsiteDetail({
     });
     if (linkErr.error) {
       toast.error('網站已更新，但客戶項目連結失敗', { description: linkErr.error.message });
+    }
+    try {
+      await saveWebsiteHostingLinks(site.id, data.hostingProjectIds || []);
+    } catch (cause) {
+      toast.error('網站已更新，但託管專案連結失敗', { description: cause instanceof Error ? cause.message : '無法儲存託管專案' });
     }
     onSitePatch?.(updates);
     if (updates.level != null) setCurrentLevel(updates.level);
@@ -657,6 +669,7 @@ function WebsiteDetail({
         {activeTab === 'seo' && <WebsiteSeoTab site={site} onKeywordsCount={setKeywordCount} />}
         {activeTab === 'gsc' && <WebsiteGscTab site={site} />}
         {activeTab === 'traffic' && <WebsiteTrafficTab site={site} />}
+        {activeTab === 'usage' && <WebsiteUsageTab websiteId={site.id} />}
         {activeTab === 'expense' && <WebsiteToolExpenseTab websiteId={site.id} />}
         {activeTab === 'backlink' && <WebsiteBacklinkTab site={site} />}
         {activeTab === 'google-business' && <WebsiteGoogleBusinessTab site={site} />}
@@ -852,6 +865,29 @@ function UnmatchedAdsDomainsModal({
   );
 }
 
+const hostingCostFormat = new Intl.NumberFormat('en-HK', { style: 'currency', currency: 'HKD' });
+
+function HostingCostCell({
+  summary,
+  loading,
+}: {
+  summary?: { costUsd: number; linkedCount: number; shared: boolean };
+  loading?: boolean;
+}) {
+  if (loading && !summary) {
+    return <span className="text-[12px] text-muted-foreground">…</span>;
+  }
+  if (!summary || summary.linkedCount === 0) return <EmptyDash />;
+  return (
+    <span
+      className="text-[13px] font-medium tabular-nums whitespace-nowrap"
+      title={summary.shared ? '含共用託管專案的全部費用，未按網站拆分' : '已連結託管專案近 30 天費用'}
+    >
+      {hostingCostFormat.format(convertUsd(summary.costUsd, 'HKD'))}
+    </span>
+  );
+}
+
 // ===== Website List =====
 function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site: WebsiteProfileFull) => void; profileTypeFilter?: 'all' | 'website' | 'system' }) {
   const { layoutTheme } = useApp();
@@ -867,6 +903,7 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
   } = useAdsWebsiteLinks();
   const { refresh: refreshConnectionStatus } = useWebsiteConnectionStatus();
   const { byWebsiteId: ga4TrafficByWebsiteId, loading: ga4TrafficLoading } = useGa4WebsiteListTraffic();
+  const { byWebsiteId: hostingCostByWebsiteId, loading: hostingCostLoading } = useHostingWebsiteListCost();
   const { companies } = useCompanies();
   const { brands } = useBrands();
   const [searchQuery, setSearchQuery] = useState('');
@@ -903,6 +940,11 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
       toast.error('網站已新增，但客戶項目連結失敗', { description: linkErr.error.message });
     } else {
       toast.success(data.profileType === 'system' ? '系統已新增' : '網站已新增');
+    }
+    try {
+      await saveWebsiteHostingLinks(newSite.id, data.hostingProjectIds || []);
+    } catch (cause) {
+      toast.error('網站已新增，但託管專案連結失敗', { description: cause instanceof Error ? cause.message : '無法儲存託管專案' });
     }
     setShowAddModal(false);
     setPendingCreateDomain(null);
@@ -978,6 +1020,11 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
     });
     if (linkErr.error) {
       toast.error('網站已更新，但客戶項目連結失敗', { description: linkErr.error.message });
+    }
+    try {
+      await saveWebsiteHostingLinks(editingSite.id, data.hostingProjectIds || []);
+    } catch (cause) {
+      toast.error('網站已更新，但託管專案連結失敗', { description: cause instanceof Error ? cause.message : '無法儲存託管專案' });
     }
     setEditingSite(null);
   };
@@ -1095,6 +1142,7 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
               <th className="text-left text-[12px] font-medium text-muted-foreground uppercase tracking-wider px-4 py-3">狀態</th>
               <th className="text-left text-[12px] font-medium text-muted-foreground tracking-wider px-4 py-3">最近14天流量</th>
               <th className="text-left text-[12px] font-medium text-muted-foreground tracking-wider px-4 py-3">最近14天流量趨勢</th>
+              <th className="text-left text-[12px] font-medium text-muted-foreground tracking-wider px-4 py-3">近30天費用</th>
               <th className="text-left text-[12px] font-medium text-muted-foreground uppercase tracking-wider px-4 py-3">工時</th>
               <th className="text-left text-[12px] font-medium text-muted-foreground uppercase tracking-wider px-4 py-3">操作</th>
             </tr>
@@ -1136,6 +1184,12 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
                     <Ga4TrafficTrendCell
                       summary={ga4TrafficByWebsiteId.get(site.id)}
                       loading={ga4TrafficLoading}
+                    />
+                  </td>
+                  <td className="px-4 py-3">
+                    <HostingCostCell
+                      summary={hostingCostByWebsiteId.get(site.id)}
+                      loading={hostingCostLoading}
                     />
                   </td>
                   <td className="px-4 py-3 text-[13px] font-medium">{site.totalHours}h</td>
@@ -1424,7 +1478,7 @@ function websiteListPageOf(subModule?: string): WebsiteListPage {
 }
 
 function isWebsiteStandalonePage(subModule?: string): boolean {
-  return subModule === 'traffic' || subModule === 'gsc' || subModule === 'analytics-connections' || subModule === 'asana-inquiries' || subModule === 'inquiry-stats' || subModule === 'form-settings';
+  return subModule === 'traffic' || subModule === 'gsc' || subModule === 'analytics-connections' || subModule === 'asana-inquiries' || subModule === 'inquiry-stats' || subModule === 'form-settings' || subModule === 'usage';
 }
 
 // ===== Main Export =====
@@ -1494,6 +1548,10 @@ export function WebsiteModule({ subModule }: { subModule?: string }) {
 
   if (subModule === 'inquiry-stats') {
     return <InquiryAdsStatsPage />;
+  }
+
+  if (subModule === 'usage') {
+    return <UsageManagementPage />;
   }
 
   if (subModule === 'form-settings') {

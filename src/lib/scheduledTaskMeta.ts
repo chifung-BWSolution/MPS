@@ -65,6 +65,11 @@ const KNOWN_TASKS: Record<string, ScheduledTaskMeta> = {
     description: '同步 Pitching 任務、附件與完成狀態。',
     category: 'ads',
   },
+  'hosting-usage-daily': {
+    label: '託管用量每日同步',
+    description: '每天 05:15（香港時間）同步 Vercel 帳單與 Supabase Compute 估算到用量倉。',
+    category: 'analytics',
+  },
   'receivables-alert-daily': {
     label: '應收預警電郵',
     description: '每週寄出應收逾期摘要給財務與 PM。',

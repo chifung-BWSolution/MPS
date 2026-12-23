@@ -23,12 +23,14 @@ import { type DevRuleDraft, type DevRuleRecord } from '@/lib/devRules/edit';
 import { buildDevInstallPack } from '@/lib/devSkills/exportPack';
 import { type DevSkillRecord } from '@/lib/devSkills/types';
 import { DevSkillImportDialog } from '@/components/quotation/DevSkillImportDialog';
+import { DevSkillEditorDialog } from '@/components/quotation/DevSkillEditorDialog';
 
 function chipClass(active: boolean) {
   return pagePillClass(active);
 }
 
 function skillSyncNote(skill: DevSkillRecord): string | null {
+  if (skill.sourceKind === 'internal') return null;
   if (skill.lastGithubSyncError) {
     const checked = skill.lastGithubCheckedAt
       ? `（${new Date(skill.lastGithubCheckedAt).toLocaleString('zh-HK')}）`
@@ -167,6 +169,7 @@ export function DevRulesPage() {
     error: skillsError,
     canWrite: canWriteSkills,
     saveImported,
+    saveInternal,
     updateSkill,
     deleteSkill,
   } = useDevSkills();
@@ -176,6 +179,8 @@ export function DevRulesPage() {
   const [query, setQuery] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [skillEditorOpen, setSkillEditorOpen] = useState(false);
+  const [editingInternalSkill, setEditingInternalSkill] = useState<DevSkillRecord | null>(null);
   const [editing, setEditing] = useState<DevRuleRecord | null>(null);
   const [form, setForm] = useState<DevRuleDraft>(() => emptyDraft(DEV_RULE_TYPES[0]?.id ?? 'system', 'process'));
   const [saving, setSaving] = useState(false);
@@ -367,6 +372,11 @@ export function DevRulesPage() {
   };
 
   const openSkillEdit = (skill: DevSkillRecord) => {
+    if (skill.sourceKind === 'internal') {
+      setEditingInternalSkill(skill);
+      setSkillEditorOpen(true);
+      return;
+    }
     setEditingSkill(skill);
     setSkillForm({ type: skill.type, scope: skill.scope });
   };
@@ -463,7 +473,20 @@ export function DevRulesPage() {
                 從 GitHub 加入
               </button>
             ) : null}
-            {canWrite ? (
+            {canWriteSkills && showingSkills ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingInternalSkill(null);
+                  setSkillEditorOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#0d1a2d] px-3 py-1.5 text-[13px] font-medium text-white hover:bg-[#1a2d4a]"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                新增 Skill
+              </button>
+            ) : null}
+            {canWrite && !showingSkills ? (
               <button
                 type="button"
                 onClick={openCreate}
@@ -633,7 +656,7 @@ export function DevRulesPage() {
 
       {showingSkills && !searching ? (
         <p className="mb-3 shrink-0 max-w-[720px] text-[13px] leading-5 text-muted-foreground">
-          從 GitHub 加入的 Agent Skills。頁面和下載檔都是繁體中文，安裝到專案的 `.cursor/skills/`。
+          可從 GitHub 加入，也可人手新增內部 Skill。頁面和下載檔都是繁體中文，安裝到專案的 `.cursor/skills/`。
         </p>
       ) : null}
 
@@ -651,7 +674,7 @@ export function DevRulesPage() {
           <p className="text-[14px] text-muted-foreground">載入中…</p>
         ) : visibleSkills.length === 0 ? (
           <p className="text-[14px] text-muted-foreground">
-            {searching ? '沒有符合的 skill。' : storedSkills.length === 0 ? '還沒有加入 GitHub Skill。' : '這個範圍還沒有 skill。'}
+            {searching ? '沒有符合的 skill。' : storedSkills.length === 0 ? '還沒有 Skill。' : '這個範圍還沒有 skill。'}
           </p>
         ) : (
           <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(260px,340px)_minmax(0,1fr)]">
@@ -743,14 +766,20 @@ export function DevRulesPage() {
                   {activeSkill.files['SKILL.md'] || ''}
                 </pre>
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <a
-                    href={activeSkill.sourceUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-block text-[12.5px] text-[#1d4ed8] underline-offset-2 hover:underline"
-                  >
-                    來源：{activeSkill.sourceName}
-                  </a>
+                  {activeSkill.sourceKind === 'internal' || !activeSkill.sourceUrl ? (
+                    <span className="inline-block text-[12.5px] text-muted-foreground">
+                      來源：{activeSkill.sourceName}
+                    </span>
+                  ) : (
+                    <a
+                      href={activeSkill.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-block text-[12.5px] text-[#1d4ed8] underline-offset-2 hover:underline"
+                    >
+                      來源：{activeSkill.sourceName}
+                    </a>
+                  )}
                   {canWriteSkills ? (
                     <div className="flex items-center gap-1">
                       <button
@@ -1067,6 +1096,17 @@ export function DevRulesPage() {
         onSave={saveImported}
         defaultType={showingAllTypes ? DEV_RULE_TYPES[0]?.id ?? 'system' : typeId}
         defaultScope={scopeId === 'all' ? (scopes[0]?.id ?? 'process') : scopeId}
+      />
+      <DevSkillEditorDialog
+        open={skillEditorOpen}
+        skill={editingInternalSkill}
+        defaultType={showingAllTypes ? 'security' : typeId}
+        defaultScope={scopeId === 'all' ? 'security' : scopeId}
+        onClose={() => {
+          setSkillEditorOpen(false);
+          setEditingInternalSkill(null);
+        }}
+        onSave={saveInternal}
       />
     </div>
   );

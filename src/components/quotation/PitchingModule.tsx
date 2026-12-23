@@ -1,5 +1,5 @@
 import { Suspense, useState, useMemo, useEffect, useRef, type ReactNode } from 'react';
-import { Search, Plus, FileText, MessageSquare, ArrowLeft, Link2, Save, X, DollarSign, User, Pencil, Clock, FolderOpen, Wallet, Banknote, PieChart, CalendarDays, ShieldCheck, Loader2, FileSignature, Sparkles, ExternalLink } from 'lucide-react';
+import { Search, Plus, FileText, MessageSquare, ArrowLeft, Link2, Save, X, DollarSign, User, Pencil, Clock, FolderOpen, Wallet, Banknote, PieChart, CalendarDays, ShieldCheck, Loader2, FileSignature, Sparkles, ExternalLink, Gauge } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { AppLink } from '@/components/AppLink';
@@ -35,6 +35,7 @@ import {
 import { lazyNamed } from '@/lib/lazyNamed';
 import { ClientFormModal } from '@/components/crm/ClientFormModal';
 import { ClientWebsiteSelectField } from '@/components/quotation/ClientWebsiteSelectField';
+import { fetchWebsiteHostingLinks } from '@/lib/hostingUsageApi';
 import { MediaPublicationsField } from '@/components/quotation/MediaPublicationsField';
 import { CrudModal } from '@/components/ui/crud-modal';
 import { Button } from '@/components/ui/button';
@@ -124,6 +125,7 @@ import { RequiredMark } from '@/components/ui/required-mark';
 
 const InvoiceEditor = lazyNamed(() => import('@/components/quotation/InvoiceEditor'), 'InvoiceEditor');
 const ReceiptEditor = lazyNamed(() => import('@/components/quotation/ReceiptEditor'), 'ReceiptEditor');
+const WebsiteUsageTab = lazyNamed(() => import('@/components/website/WebsiteUsageTab'), 'WebsiteUsageTab');
 
 export type PitchingFormValues = {
   clientId: string;
@@ -1321,6 +1323,7 @@ export function PitchingDetail({
     | 'expense'
     | 'cost'
     | 'sla'
+    | 'usage'
   >('info');
   const [draft, setDraft] = useState<DetailDraft>(() => draftFromRecord(record, clientOptions));
   const [saving, setSaving] = useState(false);
@@ -1330,6 +1333,7 @@ export function PitchingDetail({
   const [quoteDrawerAutoCreate, setQuoteDrawerAutoCreate] = useState(false);
   const [aiPanelOpen, setAiPanelOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [hostingLinked, setHostingLinked] = useState(false);
   /** AI 套用前的欄位快照，供 Toast 的「復原上次 AI 變更」使用。 */
   const aiUndoRef = useRef<QuotationClientProjectUpdate | null>(null);
   const tabListRef = useRef<HTMLDivElement>(null);
@@ -1378,6 +1382,29 @@ export function PitchingDetail({
       setActiveTab('info');
     }
   }, [draft.status, activeTab]);
+
+  useEffect(() => {
+    const websiteId = draft.webandsystemListId.trim();
+    if (!websiteId) {
+      setHostingLinked(false);
+      return;
+    }
+    let cancelled = false;
+    fetchWebsiteHostingLinks(websiteId)
+      .then((links) => {
+        if (!cancelled) setHostingLinked(links.length > 0);
+      })
+      .catch(() => {
+        if (!cancelled) setHostingLinked(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [draft.webandsystemListId]);
+
+  useEffect(() => {
+    if (!hostingLinked && activeTab === 'usage') setActiveTab('info');
+  }, [hostingLinked, activeTab]);
 
   useEffect(() => {
     const el = tabListRef.current;
@@ -1762,8 +1789,9 @@ export function PitchingDetail({
       { id: 'income', label: '收入', icon: Wallet },
       { id: 'expense', label: '支出', icon: Banknote },
       { id: 'cost', label: '成本分析', icon: PieChart },
+      { id: 'usage', label: '用量', icon: Gauge },
     ] as const
-  ).filter((tab) => tab.id !== 'sla' || showSlaTab);
+  ).filter((tab) => (tab.id !== 'sla' || showSlaTab) && (tab.id !== 'usage' || hostingLinked));
 
   return (
     <div className="space-y-6">
@@ -2171,6 +2199,12 @@ export function PitchingDetail({
           estimatedExpenses={record.estimatedExpenses ?? []}
         />
       )}
+
+      {hostingLinked && activeTab === 'usage' && draft.webandsystemListId.trim() ? (
+        <Suspense fallback={<p className="text-[13px] text-muted-foreground">載入用量…</p>}>
+          <WebsiteUsageTab websiteId={draft.webandsystemListId.trim()} />
+        </Suspense>
+      ) : null}
 
       {activeTab === 'budget' && (
         <PitchingBudgetTab

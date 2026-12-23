@@ -6,6 +6,8 @@ import { useBrands } from '@/hooks/useBrands';
 import { useSystemOptions } from '@/hooks/useSystemOptions';
 import { useQuotationClientProjects } from '@/hooks/useQuotationClientProjects';
 import { WebsiteClientProjectSelectField } from '@/components/website/WebsiteClientProjectSelectField';
+import { HostingProjectMultiSelect } from '@/components/website/HostingProjectMultiSelect';
+import { fetchWebsiteHostingLinks } from '@/lib/hostingUsageApi';
 import { linkedClientProjectId } from '@/lib/websiteClientProjectLink';
 import { canonicalizeDomainUrl, findWebsiteByCanonicalUrl } from '@/lib/canonicalDomainUrl';
 import { buildWebsiteDetailHref } from '@/lib/websiteNavigation';
@@ -31,6 +33,8 @@ export interface WebsiteFormData {
   systemType?: SystemType;
   /** Optional quotation_client_project.id when projectCategory is client. */
   quotationClientProjectId?: string;
+  /** Linked Vercel / Supabase hosting_projects.id values. */
+  hostingProjectIds?: string[];
 }
 
 export const emptyFormData: WebsiteFormData = {
@@ -49,6 +53,7 @@ export const emptyFormData: WebsiteFormData = {
   projectCategory: 'internal',
   systemType: undefined,
   quotationClientProjectId: '',
+  hostingProjectIds: [],
 };
 
 export function websiteFormDataToProfile(
@@ -160,6 +165,25 @@ export function WebsiteFormModal({
       quotationClientProjectId: prev.quotationClientProjectId || linkedId,
     }));
   }, [websiteId, clientProjects]);
+
+  useEffect(() => {
+    if (!websiteId) return;
+    let cancelled = false;
+    fetchWebsiteHostingLinks(websiteId)
+      .then((links) => {
+        if (cancelled) return;
+        setForm((prev) => ({
+          ...prev,
+          hostingProjectIds: links.map((row) => row.hosting_project_id),
+        }));
+      })
+      .catch(() => {
+        // The multi-select shows its own catalog error; missing links stay empty.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [websiteId]);
 
   const handleChange = (field: keyof WebsiteFormData, value: WebsiteFormData[keyof WebsiteFormData]) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -523,6 +547,17 @@ export function WebsiteFormModal({
               </div>
             </div>
           )}
+
+          <div>
+            <label className="text-[12px] font-medium text-muted-foreground block mb-1">託管專案</label>
+            <HostingProjectMultiSelect
+              value={form.hostingProjectIds || []}
+              onChange={(hostingProjectIds) => handleChange('hostingProjectIds', hostingProjectIds)}
+            />
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              可選多個 Vercel 或 Supabase 專案。同一個託管專案也可以連到其他網站或系統。
+            </p>
+          </div>
 
           <div>
             <label className="text-[12px] font-medium text-muted-foreground block mb-1">備註</label>

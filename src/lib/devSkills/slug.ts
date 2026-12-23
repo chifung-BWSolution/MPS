@@ -31,3 +31,12 @@ export function newDevSkillSlug(owner: string, repo: string, skillName: string):
   if (!SLUG_PATTERN.test(clipped)) return `skill-${hash}`;
   return clipped;
 }
+
+/** Internal skills are not tied to a GitHub owner/repo, so the slug follows the skill folder name. */
+export function newInternalDevSkillSlug(skillName: string): string {
+  const name = slugify(skillName);
+  if (SLUG_PATTERN.test(name) && name.length <= 81) return name;
+  const prefixed = `internal-${name}`.replace(/-+$/g, '').slice(0, 81).replace(/-+$/g, '');
+  if (SLUG_PATTERN.test(prefixed)) return prefixed;
+  return `internal-${shortHash(skillName || 'skill')}`;
+}

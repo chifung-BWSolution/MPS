@@ -211,6 +211,14 @@ verify_jwt = false
 [functions.dev-skill-import]
 verify_jwt = false
 
+# 用量管理：登入 token 是 ES256。函式內 requireActor()，拒絕 anon key。
+[functions.usage-dashboard]
+verify_jwt = false
+
+# 託管用量同步：cron 用 service_role；手動與過期重同步接受已登入使用者。
+[functions.sync-hosting-usage]
+verify_jwt = false
+
 # Weekly GitHub skill refresh. Cron sends the service-role JWT.
 # The function rejects anything that is not service_role.
 [functions.dev-skill-sync]
