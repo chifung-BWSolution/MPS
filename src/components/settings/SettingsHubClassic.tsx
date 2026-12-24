@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, Clock3, Plug, Search, Settings2, Shield, X } from 'lucide-react';
 import { AppLink } from '@/components/AppLink';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings } from '@/lib/permissions';
 import { SETTINGS_CATALOG, type SettingsCatalogItem } from '@/lib/settingsCatalog';
@@ -82,18 +84,20 @@ export function SettingsHubClassic() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-[32px] font-bold tracking-tight">設置</h1>
-          <p className="mt-1 text-[14px] text-muted-foreground">
-            各模組的設定集中在這裡：工作類型、文件與項目類型、影片頻道與帳號、廣告同步與標籤、網站表單與分析連接。
-          </p>
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-            <span>{groups.length} 個分類</span>
-            <span className="h-2.5 w-px bg-border" />
-            <span>{visibleCount} 項設定</span>
-          </div>
+          <PageHeader
+            title="設置"
+            description="各模組的設定集中在這裡：工作類型、文件與項目類型、影片頻道與帳號、廣告同步與標籤、網站表單與分析連接。"
+            footnote={
+              <span className="flex flex-wrap items-center gap-2">
+                <span>{groups.length} 個分類</span>
+                <span className="h-2.5 w-px bg-border" />
+                <span>{visibleCount} 項設定</span>
+              </span>
+            }
+          />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 lg:pt-3">
+        <div className="page-filter-controls flex flex-wrap items-center gap-2 lg:pt-3">
           <label className="flex h-[34px] w-full items-center gap-2 rounded-md border border-[rgba(13,26,45,0.14)] bg-white px-2.5 transition-colors focus-within:border-teal-400 focus-within:ring-2 focus-within:ring-teal-400/20 sm:w-[286px]">
             <Search size={14} className="shrink-0 text-muted-foreground" />
             <input
@@ -102,7 +106,7 @@ export function SettingsHubClassic() {
               type="text"
               aria-label="搜尋設定"
               placeholder="搜尋設定項目…"
-              className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] text-[#0d1a2d] outline-none placeholder:text-muted-foreground"
+              className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] text-[#0d1a2d] outline-none placeholder:text-[#0d1a2d]"
             />
             {query && (
               <button
@@ -117,6 +121,11 @@ export function SettingsHubClassic() {
           </label>
         </div>
       </div>
+      <PageFilterResultBar
+        filteredCount={visibleCount + operationsPages.length}
+        totalCount={entries.length + (canSeeAdmin ? OPERATIONS_PAGES.length : 0)}
+        onReset={() => setQuery('')}
+      />
 
       <div className="space-y-7">
         {operationsPages.length > 0 ? (

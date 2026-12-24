@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { cn } from '@/lib/utils';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid } from '@/components/layout/PageControls';
 import { supabase } from '@/lib/supabase';
 import {
-  Search, Edit, Shield, Users, UserPlus, UserCheck, UserX,
+  Search, Edit, Shield, Users, UserPlus, UserX,
   X, Save, RefreshCw, Chrome, CheckCircle2, Clock,
   AlertTriangle
 } from 'lucide-react';
@@ -284,36 +285,11 @@ export function UserManagement() {
 
   return (
     <div className="space-y-5">
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border border-border/50 rounded-md p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-md bg-teal-50 flex items-center justify-center">
-            <Users size={18} className="text-teal-600" />
-          </div>
-          <div>
-            <p className="text-[11px] text-muted-foreground">總使用者</p>
-            <p className="text-[20px] font-bold">{systemUsers.length}</p>
-          </div>
-        </div>
-        <div className="bg-white border border-border/50 rounded-md p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-md bg-green-50 flex items-center justify-center">
-            <UserCheck size={18} className="text-green-600" />
-          </div>
-          <div>
-            <p className="text-[11px] text-muted-foreground">可登入</p>
-            <p className="text-[20px] font-bold">{systemUsers.length}</p>
-          </div>
-        </div>
-        <div className="bg-white border border-border/50 rounded-md p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-md bg-blue-50 flex items-center justify-center">
-            <Chrome size={18} className="text-blue-600" />
-          </div>
-          <div>
-            <p className="text-[11px] text-muted-foreground">已設登入電郵</p>
-            <p className="text-[20px] font-bold">{systemUsers.filter(u => u.email).length}</p>
-          </div>
-        </div>
-      </div>
+      <PageMetricGrid>
+        <PageMetricCard label="總使用者" value={systemUsers.length} />
+        <PageMetricCard label="可登入" value={systemUsers.length} />
+        <PageMetricCard label="已設登入電郵" value={systemUsers.filter(u => u.email).length} />
+      </PageMetricGrid>
 
       {/* Info Banner */}
       <div className="bg-blue-50 border border-blue-200 rounded-md p-4 flex items-start gap-3">
@@ -329,7 +305,7 @@ export function UserManagement() {
       </div>
 
       {/* Toolbar */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 flex-wrap">
+      <div className="page-filter-controls flex flex-col sm:flex-row items-start sm:items-center gap-3 flex-wrap">
         <div className="relative flex-1 w-full sm:max-w-[300px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -365,6 +341,14 @@ export function UserManagement() {
           </button>
         </div>
       </div>
+      <PageFilterResultBar
+        filteredCount={filteredUsers.length}
+        totalCount={systemUsers.length}
+        onReset={() => {
+          setSearchTerm('');
+          setFilterRole('all');
+        }}
+      />
 
       {/* Users Table */}
       <div className="bg-white border border-border/50 rounded-md overflow-hidden">

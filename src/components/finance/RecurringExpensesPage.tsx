@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid } from '@/components/layout/PageControls';
 import { ArrowDown, ArrowUp, ArrowUpDown, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useRecurringExpenses } from '@/hooks/useRecurringExpenses';
@@ -185,24 +185,12 @@ function RecurringExpenseList({ records }: { records: RecurringExpenseListRow[] 
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">自動續訂總數</span>
-          <span className="m-stat-cell-value block mt-1 text-[22px] font-bold">{stats.total}</span>
-        </div>
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">進行中</span>
-          <span className="m-stat-cell-value block mt-1 text-[22px] font-bold text-teal-600">{stats.active}</span>
-        </div>
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">已暫停</span>
-          <span className="m-stat-cell-value block mt-1 text-[22px] font-bold text-slate-600">{stats.paused}</span>
-        </div>
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5">
-          <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">7 日內到期</span>
-          <span className="m-stat-cell-value block mt-1 text-[22px] font-bold text-amber-600">{stats.dueSoon}</span>
-        </div>
-      </div>
+      <PageMetricGrid>
+        <PageMetricCard label="自動續訂總數" value={stats.total} />
+        <PageMetricCard label="進行中" value={stats.active} valueClassName="text-teal-600" />
+        <PageMetricCard label="已暫停" value={stats.paused} valueClassName="text-slate-600" />
+        <PageMetricCard label="7 日內到期" value={stats.dueSoon} valueClassName="text-amber-600" />
+      </PageMetricGrid>
 
       <div className="m-toolbar flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 min-w-[200px] max-w-sm">
@@ -238,6 +226,16 @@ function RecurringExpenseList({ records }: { records: RecurringExpenseListRow[] 
           ))}
         </select>
       </div>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={records.length}
+        onReset={() => {
+          setSearchQuery('');
+          setStatusFilter('all');
+          setFrequencyFilter('all');
+          setProjectType('all');
+        }}
+      />
 
       <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card overflow-hidden">
         <div className="overflow-x-auto">
@@ -296,35 +294,15 @@ function RecurringExpenseList({ records }: { records: RecurringExpenseListRow[] 
 }
 
 export function RecurringExpensesPage() {
-  const { layoutTheme } = useApp();
-  const isModern = layoutTheme === 'modern';
-  const { rows, loading, error, lastSyncedAt } = useRecurringExpenses();
-  const syncedLabel = lastSyncedAt
-    ? `最後更新 ${new Date(lastSyncedAt).toLocaleString('zh-HK', { hour12: false })}`
-    : undefined;
+  const { rows, loading, error } = useRecurringExpenses();
 
   return (
     <div className="space-y-6">
-      {isModern ? (
-        <PageHero
-          kicker="會計財務"
-          title="自動續訂管理"
-          badge={syncedLabel}
-          description="列出所有信用卡自動續訂支出，預設依下次扣款日由舊到新排序。"
-        />
-      ) : (
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-[22px] font-bold">自動續訂管理</h1>
-          <p className="text-[13px] text-muted-foreground mt-1">
-            列出所有信用卡自動續訂支出，預設依下次扣款日由舊到新排序。
-          </p>
-          {syncedLabel ? (
-            <p className="text-[11px] text-muted-foreground mt-1">{syncedLabel}</p>
-          ) : null}
-        </div>
-      </div>
-      )}
+      <PageHeader
+        kicker="會計財務"
+        title="自動續訂管理"
+        description="列出所有信用卡自動續訂支出，預設依下次扣款日由舊到新排序。"
+      />
 
       {error && (
         <div className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-700">

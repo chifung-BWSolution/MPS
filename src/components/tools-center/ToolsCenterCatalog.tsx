@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
   ArrowRight,
-  Search,
   Star,
 } from 'lucide-react';
 import { AppLink } from '@/components/AppLink';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { canAccessSettings } from '@/lib/permissions';
-import { PageHero, SectionHeader as ModernSectionHeader } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { SectionHeader as ModernSectionHeader } from '@/components/layout/modern/PageHero';
 import {
   TOOLS_CENTER_CATEGORIES,
   type ToolsCenterCategory,
@@ -396,27 +396,25 @@ export function ToolsCenterCatalog({
     />
   );
 
+  const header = (
+    <PageHeader
+      kicker={kicker}
+      title={title}
+      description={description}
+      search={{
+        value: queryInput,
+        onChange: setQueryInput,
+        placeholder: isModern ? '搜尋工具名稱、業務場景或用途…' : '搜尋工具名稱或功能…',
+        ariaLabel: '搜尋工具',
+      }}
+    />
+  );
+
   if (!isModern) {
-    // 經典版面：保留原本的兩欄頁頭與卡片牆；已下架工具留一張灰卡，不進計數。
+    // 經典版面：保留原本的卡片牆；已下架工具留一張灰卡，不進計數。
     return (
       <div className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="text-[32px] font-bold tracking-tight">{title}</h1>
-            <p className="mt-1 text-[14px] text-muted-foreground">{description}</p>
-          </div>
-          <label className="flex h-[34px] w-full items-center gap-2 rounded-md border border-[rgba(13,26,45,0.14)] bg-white px-2.5 sm:w-[286px]">
-            <Search size={14} className="shrink-0 text-muted-foreground" />
-            <input
-              value={queryInput}
-              onChange={(event) => setQueryInput(event.target.value)}
-              type="text"
-              aria-label="搜尋工具"
-              placeholder="搜尋工具名稱或功能…"
-              className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] text-[#0d1a2d] outline-none placeholder:text-muted-foreground"
-            />
-          </label>
-        </div>
+        {header}
 
         <div className="space-y-7">
           {filteredCategories.length > 0 ? (
@@ -440,17 +438,7 @@ export function ToolsCenterCatalog({
 
   return (
     <div className="space-y-4">
-      <PageHero
-        kicker={kicker}
-        title={title}
-        description={description}
-        search={{
-          value: queryInput,
-          onChange: setQueryInput,
-          placeholder: '搜尋工具名稱、業務場景或用途…',
-          ariaLabel: '搜尋工具',
-        }}
-      />
+      {header}
 
       {hasQuery ? (
         <div className="m-result-line" role="status" aria-live="polite">

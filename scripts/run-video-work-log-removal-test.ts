@@ -71,4 +71,10 @@ assert.doesNotMatch(publishSrc, /工時（小時）/);
 const migrationSrc = read('supabase/migrations/20260917042136_drop_video_output_work_logs.sql');
 assert.match(migrationSrc, /DROP TABLE IF EXISTS public\.video_output_work_logs/);
 
+const liveDropSrc = read('supabase/migrations/20261223022625_drop_video_output_work_logs_live.sql');
+assert.match(liveDropSrc, /DROP TABLE IF EXISTS public\.video_output_work_logs/);
+assert.match(liveDropSrc, /CREATE OR REPLACE FUNCTION public\.reattribute_staff_owned_rows/);
+assert.doesNotMatch(liveDropSrc, /UPDATE public\.video_output_work_logs/);
+assert.doesNotMatch(liveDropSrc, /UPDATE public\.pending_report_items/);
+
 console.log('video work-log removal checks passed');

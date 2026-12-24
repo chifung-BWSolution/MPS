@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { Plus, Search, ExternalLink, X, Edit, Trash2, Globe, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid } from '@/components/layout/PageControls';
 import { getAllVideos } from '@/data/marketingData';
 import { Button } from '@/components/ui/button';
 import { RequiredMark } from '@/components/ui/required-mark';
@@ -170,28 +171,15 @@ export function DistributionTrackingModule() {
 
   return (
     <div className="space-y-5">
-      {/* Stats */}
-      <div className="flex items-center gap-3 flex-wrap">
-        <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-          <span className="text-[11px] text-muted-foreground">影片數</span>
-          <p className="text-[18px] font-bold">{allGroups.length}</p>
-        </div>
-        <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-          <span className="text-[11px] text-muted-foreground">發佈記錄</span>
-          <p className="text-[18px] font-bold">{allPlatformRows.length}</p>
-        </div>
-        <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-          <span className="text-[11px] text-muted-foreground">已上傳</span>
-          <p className="text-[18px] font-bold text-teal-600">{uploadedCount}</p>
-        </div>
-        <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-          <span className="text-[11px] text-muted-foreground">待上傳</span>
-          <p className="text-[18px] font-bold text-amber-600">{pendingCount}</p>
-        </div>
-      </div>
+      <PageMetricGrid>
+        <PageMetricCard label="影片數" value={allGroups.length} />
+        <PageMetricCard label="發佈記錄" value={allPlatformRows.length} />
+        <PageMetricCard label="已上傳" value={uploadedCount} valueClassName="text-teal-600" />
+        <PageMetricCard label="待上傳" value={pendingCount} valueClassName="text-amber-600" />
+      </PageMetricGrid>
 
       {/* Filters */}
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="page-filter-controls flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 max-w-[220px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -216,6 +204,14 @@ export function DistributionTrackingModule() {
           <Plus size={12} /> 新增發佈記錄
         </button>
       </div>
+      <PageFilterResultBar
+        filteredCount={filteredGroups.length}
+        totalCount={allGroups.length}
+        onReset={() => {
+          setSearchQuery('');
+          setFilterPlatform('all');
+        }}
+      />
 
       {/* Video Groups */}
       <div className="space-y-3">

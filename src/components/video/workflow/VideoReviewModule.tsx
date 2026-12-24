@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
+import { getCurrentProductionYear } from '@/lib/videoOutputUtils';
 import { useAuth } from '@/context/AuthContext';
 import { useVideoWorkflow } from '@/hooks/useVideoWorkflow';
 import { useVideoWorkflowListFilter } from '@/hooks/useVideoWorkflowListFilter';
@@ -204,6 +206,16 @@ export function VideoReviewModule() {
         yearFilter={yearFilter}
         onYearFilterChange={setYearFilter}
         yearOptions={yearOptions}
+      />
+      <PageFilterResultBar
+        filteredCount={filteredVideos.length}
+        totalCount={scopeVideos.length}
+        onReset={() => {
+          setSearchQuery('');
+          setVchannelFilter('all');
+          setYearFilter(getCurrentProductionYear());
+          setStatusFilter('pending');
+        }}
       />
 
       {filteredVideos.length === 0 ? (

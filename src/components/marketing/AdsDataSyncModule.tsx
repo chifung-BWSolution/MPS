@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/layout/PageHeader';
 import { useGoogleAdsBackfill } from '@/hooks/useGoogleAdsBackfill';
 import { useFacebookAdsBackfill } from '@/hooks/useFacebookAdsBackfill';
 import { useGa4Backfill } from '@/hooks/useGa4Backfill';
@@ -12,12 +13,11 @@ export function AdsDataSyncModule() {
   return (
     <div className="space-y-8">
       <div className="sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">廣告數據同步</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">
-            觸發並監控 Google Ads、Facebook Ads、GA4 與 Search Console 同步。日常增量由每日 cron 與各報表頁「Refresh recent」處理。
-          </p>
-        </div>
+        <PageHeader
+          kicker="營銷管理"
+          title="廣告數據同步"
+          description="觸發並監控 Google Ads、Facebook Ads、GA4 與 Search Console 同步。日常增量由每日 cron 與各報表頁「Refresh recent」處理。"
+        />
       </div>
 
       <GscOAuthPanel />

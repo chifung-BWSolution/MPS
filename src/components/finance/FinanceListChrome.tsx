@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageMetricCard } from '@/components/layout/PageControls';
 import { applyLocationHash, appHrefClickProps } from '@/lib/appNavigation';
 import { FINANCE_PROJECT_TYPE_OPTIONS } from '@/lib/financeProjectType';
 import { financeRowHref } from '@/lib/financeLedgers';
@@ -38,39 +39,32 @@ export function FinancePageFrame({
 }) {
   const { layoutTheme } = useApp();
   const isModern = layoutTheme === 'modern';
-  const syncedLabel = lastSyncedAt
-    ? `最後更新 ${new Date(lastSyncedAt).toLocaleString('zh-HK', { hour12: false })}`
-    : undefined;
+  void lastSyncedAt;
+
+  const titleBlock = (
+    <PageHeader
+      kicker="會計財務"
+      title={title}
+      description={description}
+    />
+  );
 
   const header = (
     <>
-      <div>
-        <h1 className="text-[22px] font-bold">{title}</h1>
-        <p className="text-[13px] text-muted-foreground mt-1">{description}</p>
-        {lastSyncedAt && (
-          <p className="text-[11px] text-muted-foreground mt-1">
-            最後更新：{new Date(lastSyncedAt).toLocaleString('zh-HK', { hour12: false })}
-          </p>
-        )}
-      </div>
+      {titleBlock}
       {stats}
-      {toolbar}
+      {toolbar ? <div className="page-filter-controls">{toolbar}</div> : null}
     </>
   );
 
   return (
     <div className="space-y-6">
       {isModern ? (
-        <>
-          <PageHero
-            kicker="會計財務"
-            title={title}
-            badge={syncedLabel}
-            description={description}
-          />
-          {stats ? <div className="mt-4">{stats}</div> : null}
-          {toolbar ? <div className="m-toolbar mt-3">{toolbar}</div> : null}
-        </>
+        <div className="space-y-6">
+          {titleBlock}
+          {stats}
+          {toolbar ? <div className="page-filter-controls m-toolbar">{toolbar}</div> : null}
+        </div>
       ) : sticky ? (
         <div className="sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
           {header}
@@ -103,12 +97,7 @@ export function FinanceStatCard({
   value: string | number;
   accent?: string;
 }) {
-  return (
-    <div className="m-stat-cell rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-5 shadow-card">
-      <span className="m-stat-cell-label block text-[13px] font-medium text-muted-foreground">{label}</span>
-      <span className={cn('m-stat-cell-value mt-1 block text-[22px] font-bold', accent)}>{value}</span>
-    </div>
-  );
+  return <PageMetricCard label={label} value={value} valueClassName={accent} />;
 }
 
 export function FinanceSearchInput({
@@ -128,7 +117,7 @@ export function FinanceSearchInput({
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full pl-9 pr-4 py-2 text-[13px] border border-border rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+        className="w-full pl-9 pr-4 py-2 text-[13px] text-[#0d1a2d] border border-border rounded-md bg-white placeholder:text-[#0d1a2d] focus:outline-none focus:ring-1 focus:ring-teal-500"
       />
     </div>
   );
@@ -150,7 +139,7 @@ export function FinanceFilterSelect({
       value={value}
       onChange={(e) => onChange(e.target.value)}
       aria-label={ariaLabel}
-      className="text-[13px] border border-border rounded-md px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+      className="text-[13px] text-[#0d1a2d] border border-border rounded-md px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
     >
       {children}
     </select>

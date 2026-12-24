@@ -1,13 +1,13 @@
 import { useState, useMemo } from 'react';
 import { Play, Plus, Search, ExternalLink, X, ArrowLeft, Link2, Edit, Trash2, Globe, Film, Youtube, Instagram, Facebook, Send, CheckCircle2, Clock3, CalendarDays, Eye } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { getAllVideos } from '@/data/marketingData';
 import { websiteProfiles } from '@/data/websiteData';
 import { projects as allProjectsData } from '@/data/mockData';
 import { ProjectCategoryBadge, getProjectCategory } from '@/components/ui/project-category-badge';
 import { MutedFieldBadge, StatusFieldBadge, displayText } from '@/components/ui/nullable-badge';
 import { Button } from '@/components/ui/button';
-import { useApp } from '@/context/AppContext';
 import { Video } from '@/types/app';
 import { RequiredMark } from '@/components/ui/required-mark';
 
@@ -33,8 +33,6 @@ function getVideoProjectCategory(websiteName: string) {
 }
 
 function VideoDetail({ video, onBack }: { video: any; onBack: () => void }) {
-  const { layoutTheme } = useApp();
-  const isModern = layoutTheme === 'modern';
   const [activeTab, setActiveTab] = useState<'info' | 'websites' | 'projects' | 'distribution'>('info');
   const [linkedWebsites, setLinkedWebsites] = useState<string[]>(
     video.websiteName ? [video.websiteName] : []
@@ -125,25 +123,18 @@ function VideoDetail({ video, onBack }: { video: any; onBack: () => void }) {
       </div>
 
       {/* Tabs */}
-      <div className={cn('flex items-center gap-0 border-b border-border', isModern && 'm-chips gap-1.5 border-b-0')}>
+      <PagePillGroup role="tablist" aria-label="影片分頁">
         {tabs.map(tab => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
-            aria-pressed={isModern ? activeTab === tab.id : undefined}
-            className={cn(
-              isModern
-                ? 'm-chip'
-                : 'px-4 py-2.5 text-[13px] font-medium transition-colors border-b-2 -mb-[1px]',
-              !isModern && (activeTab === tab.id
-                ? 'text-teal-600 border-teal-600'
-                : 'text-muted-foreground border-transparent hover:text-foreground'),
-            )}
+            aria-pressed={activeTab === tab.id}
+            className={pagePillClass(activeTab === tab.id)}
           >
             {tab.label}
           </button>
         ))}
-      </div>
+      </PagePillGroup>
 
       {/* Tab 1: Basic Info */}
       {activeTab === 'info' && (
@@ -775,40 +766,27 @@ export function VideoListModule() {
 
   return (
     <div className="space-y-5">
-      {/* Stats */}
-      <div className="flex items-center gap-4 flex-wrap">
-        <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-          <span className="text-[11px] text-muted-foreground">影片總數</span>
-          <p className="text-[18px] font-bold">{allVideos.length}</p>
-        </div>
-        <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-          <span className="text-[11px] text-muted-foreground">剪輯總工時</span>
-          <p className="text-[18px] font-bold">{totalHours}h</p>
-        </div>
-        <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-          <span className="text-[11px] text-muted-foreground">已發佈</span>
-          <p className="text-[18px] font-bold text-teal-600">{publishedCount}</p>
-        </div>
-      </div>
+      <PageMetricGrid>
+        <PageMetricCard label="影片總數" value={allVideos.length} />
+        <PageMetricCard label="剪輯總工時" value={`${totalHours}h`} />
+        <PageMetricCard label="已發佈" value={publishedCount} valueClassName="text-teal-600" />
+      </PageMetricGrid>
 
       {/* Category Quick Switch */}
-      <div className="flex items-center gap-1.5">
+      <PagePillGroup aria-label="項目分類">
         {(['all', 'internal', 'client'] as const).map(cat => (
           <button
             key={cat}
             onClick={() => setCategoryFilter(cat)}
-            className={cn(
-              'px-3 py-1.5 rounded text-[12px] font-medium transition-colors duration-200',
-              categoryFilter === cat ? 'bg-teal-600 text-white' : 'bg-muted text-muted-foreground hover:bg-muted/80'
-            )}
+            className={pagePillClass(categoryFilter === cat)}
           >
             {cat === 'all' ? '全部' : cat === 'internal' ? '內部項目' : '客戶項目'}
           </button>
         ))}
-      </div>
+      </PagePillGroup>
 
       {/* Filters */}
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="page-filter-controls flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 max-w-[220px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="搜尋影片..." className="w-full pl-9 pr-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white" />
@@ -817,12 +795,12 @@ export function VideoListModule() {
           <option value="all">全部公司</option>
           {companies.map(c => <option key={c} value={c}>{c}</option>)}
         </select>
-        <div className="flex items-center gap-1.5">
-          <button onClick={() => setFilterStatus('all')} className={cn('px-2.5 py-1.5 rounded text-[12px] font-medium transition-colors duration-200', filterStatus === 'all' ? 'bg-teal-600 text-white' : 'bg-muted text-muted-foreground hover:bg-muted/80')}>全部</button>
+        <PagePillGroup aria-label="影片狀態">
+          <button onClick={() => setFilterStatus('all')} className={pagePillClass(filterStatus === 'all')}>全部</button>
           {Object.entries(statusConfig).map(([key, config]) => (
-            <button key={key} onClick={() => setFilterStatus(key)} className={cn('px-2.5 py-1.5 rounded text-[12px] font-medium transition-colors duration-200', filterStatus === key ? 'bg-teal-600 text-white' : 'bg-muted text-muted-foreground hover:bg-muted/80')}>{config.label}</button>
+            <button key={key} onClick={() => setFilterStatus(key)} className={pagePillClass(filterStatus === key)}>{config.label}</button>
           ))}
-        </div>
+        </PagePillGroup>
         <button
           onClick={() => setShowAddModal(true)}
           className="ml-auto flex items-center gap-1.5 px-3 py-1.5 bg-teal-600 text-white rounded text-[12px] font-medium hover:bg-teal-700 transition-colors duration-200"
@@ -830,6 +808,16 @@ export function VideoListModule() {
           <Plus size={12} /> 新增影片
         </button>
       </div>
+      <PageFilterResultBar
+        filteredCount={filteredVideos.length}
+        totalCount={allVideos.length}
+        onReset={() => {
+          setSearchQuery('');
+          setFilterCompany('all');
+          setFilterStatus('all');
+          setCategoryFilter('all');
+        }}
+      />
 
       {/* Video List */}
       <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card overflow-hidden">

@@ -9,8 +9,7 @@
  *   #tools-center/script-storyboard                   → 輸入表單
  *   #tools-center/script-storyboard?result=<runId>    → 獨立結果頁
  *
- * 同一批工具也可以掛在影片製作（`#video/...`）原地打開；
- * 路由前綴由呼叫端傳入，預設仍是工具中心。
+ * 路由前綴由呼叫端傳入，預設是工具中心。影片製作側欄只連到這些工具中心網址。
  *
  * 結果只存在目前分頁的 sessionStorage；`runId` 用來找回同一份結果。
  * 解析與組裝沿用共用的 toolResultRoute。

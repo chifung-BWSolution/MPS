@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Clock, Users, FileText } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { supabase } from '@/lib/supabase';
-import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { useProjects, relatedTypeLabels } from '@/hooks/useProjects';
 import { useProjectOrgLabels } from '@/hooks/useProjectOrgLabels';
 import { fetchStaffNameMap } from '@/components/day-report/staffNameLookup';
@@ -28,8 +26,6 @@ type TeamMemberAgg = {
 };
 
 export function ProjectDetail({ projectId, onBack }: { projectId?: string; onBack?: () => void }) {
-  const { layoutTheme } = useApp();
-  const isModern = layoutTheme === 'modern';
   const { getById, loading: projectsLoading } = useProjects();
   const { orgLine } = useProjectOrgLabels();
   const project = getById(projectId);
@@ -138,60 +134,17 @@ export function ProjectDetail({ projectId, onBack }: { projectId?: string; onBac
 
   return (
     <div className="space-y-5">
-      {isModern ? (
-        <div className="space-y-3">
-          <button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-teal-700 hover:text-teal-800">
-            <ArrowLeft size={14} /> 返回列表
-          </button>
-          <PageHero
-            kicker="工作首頁"
-            title={project.name}
-            description={detailDescription}
-            stats={detailStats}
-          />
-        </div>
-      ) : (
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <Button variant="ghost" size="sm" onClick={onBack} className="gap-1.5 -ml-2 mb-2">
-            <ArrowLeft size={14} /> 返回列表
-          </Button>
-          <h1 className="text-[28px] font-bold tracking-tight">{project.name}</h1>
-          <div className="flex items-center gap-2 mt-2 flex-wrap text-[12px] text-muted-foreground">
-            <span className={cn(
-              'text-[11px] font-bold px-2 py-0.5 rounded',
-              project.relatedType === 'quotation_client' ? 'bg-amber-100 text-amber-700'
-                : project.relatedType === 'vchannel' ? 'bg-purple-100 text-purple-700'
-                : 'bg-blue-100 text-blue-700',
-            )}>
-              {relatedTypeLabels[project.relatedType]}
-            </span>
-            <span>{orgLine(project.companyListId, project.brandListId) || '—'}</span>
-            {project.clientName && <span>客戶：{project.clientName}</span>}
-            <span className={cn(
-              'px-2 py-0.5 rounded font-medium',
-              project.isActive ? 'bg-teal-50 text-teal-700' : 'bg-slate-100 text-slate-600',
-            )}>
-              {project.status || (project.isActive ? 'active' : 'inactive')}
-            </span>
-          </div>
-        </div>
-        <div className="flex gap-2.5">
-          <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] px-4 py-3 text-right">
-            <span className="m-stat-cell-label block text-[11px] text-muted-foreground">總工時</span>
-            <span className="m-stat-cell-value block mt-1 text-[20px] font-bold text-teal-600">{Math.round(totalHours)}h</span>
-          </div>
-          <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] px-4 py-3 text-right">
-            <span className="m-stat-cell-label block text-[11px] text-muted-foreground">團隊人數</span>
-            <span className="m-stat-cell-value block mt-1 text-[20px] font-bold">{team.length}</span>
-          </div>
-          <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] px-4 py-3 text-right">
-            <span className="m-stat-cell-label block text-[11px] text-muted-foreground">匯報筆數</span>
-            <span className="m-stat-cell-value block mt-1 text-[20px] font-bold">{activities.length}</span>
-          </div>
-        </div>
+      <div className="space-y-3">
+        <button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-teal-700 hover:text-teal-800">
+          <ArrowLeft size={14} /> 返回列表
+        </button>
+        <PageHeader
+          kicker="工作首頁"
+          title={project.name}
+          description={detailDescription}
+          stats={detailStats}
+        />
       </div>
-      )}
 
       <Tabs defaultValue="activity">
         <TabsList>

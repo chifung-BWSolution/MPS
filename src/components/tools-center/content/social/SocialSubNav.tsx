@@ -1,5 +1,6 @@
 import { Images, LayoutDashboard, Settings2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import type { ContentShellPage } from '@/lib/contentShell.ts';
 import type { WorkbenchCounts } from '@/lib/contentWorkbench.ts';
 import { useContentWorkbench } from '@/hooks/useContentWorkbench';
@@ -106,9 +107,10 @@ function NavShell({
   ];
 
   return (
-    <nav
+    <PagePillGroup
+      role="navigation"
       aria-label="社媒自動化營運"
-      className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-1 shadow-card"
+      className="min-w-0 flex-nowrap"
     >
       <TooltipProvider delayDuration={200}>
         {items
@@ -135,12 +137,7 @@ function NavShell({
                     type="button"
                     onClick={() => onNavigate(item.page)}
                     aria-current={active ? 'page' : undefined}
-                    className={cn(
-                      'relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12.5px] font-semibold transition-colors',
-                      active
-                        ? 'bg-[#0d1a2d] text-white'
-                        : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
-                    )}
+                    className={cn(pagePillClass(active), 'relative')}
                   >
                     <Icon
                       size={13}
@@ -170,7 +167,7 @@ function NavShell({
             );
           })}
       </TooltipProvider>
-    </nav>
+    </PagePillGroup>
   );
 }
 

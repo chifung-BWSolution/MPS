@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '@/context/AppContext';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid } from '@/components/layout/PageControls';
 import { Plus, Search, ArrowLeft, Eye, Edit, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { useBacklinkPurchases } from '@/hooks/useBacklinkPurchases';
@@ -524,26 +525,12 @@ export function BacklinkModule() {
   return (
     <div className="space-y-0">
       <div className={isModern ? 'mb-5 space-y-3' : 'sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-1 min-w-[280px]">
-            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <span className="text-[11px] text-muted-foreground">購買筆數</span>
-              <p className="text-[18px] font-bold">{stats.count}</p>
-            </div>
-            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <span className="text-[11px] text-muted-foreground">總連結數</span>
-              <p className="text-[18px] font-bold">{stats.totalQty}</p>
-            </div>
-            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <span className="text-[11px] text-muted-foreground">費用合計 (USD)</span>
-              <p className="text-[18px] font-bold">USD ${stats.usd.toLocaleString()}</p>
-            </div>
-            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <span className="text-[11px] text-muted-foreground">費用合計 (HKD)</span>
-              <p className="text-[18px] font-bold">HKD ${stats.hkd.toLocaleString()}</p>
-            </div>
-          </div>
-        </div>
+        <PageMetricGrid>
+          <PageMetricCard label="購買筆數" value={stats.count} />
+          <PageMetricCard label="總連結數" value={stats.totalQty} />
+          <PageMetricCard label="費用合計 (USD)" value={`USD $${stats.usd.toLocaleString()}`} />
+          <PageMetricCard label="費用合計 (HKD)" value={`HKD $${stats.hkd.toLocaleString()}`} />
+        </PageMetricGrid>
 
         <div className="m-toolbar flex flex-wrap items-center gap-2">
           <Select value={yearFilter} onValueChange={setYearFilter}>
@@ -622,6 +609,19 @@ export function BacklinkModule() {
             <Plus size={12} /> 新增購買
           </button>
         </div>
+        <PageFilterResultBar
+          filteredCount={filtered.length}
+          totalCount={enriched.length}
+          onReset={() => {
+            setSearchQuery('');
+            setCompanyFilter('all');
+            setBrandFilter('all');
+            setStatusFilter('all');
+            setYearFilter('all');
+            setDateFrom('');
+            setDateTo('');
+          }}
+        />
 
         {unmatchedDomains.length > 0 && (
           <div className="rounded-md border border-amber-200 bg-amber-50/80 px-3 py-2.5">

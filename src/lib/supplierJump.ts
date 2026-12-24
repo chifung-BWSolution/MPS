@@ -1,5 +1,5 @@
 /**
- * 供應商快速跳轉：市場項目入口、支出頁表格／工具列 → 供應商管理或供應商類型。
+ * 供應商快速跳轉：支出頁表格／工具列 → 供應商及藝人裡的供應商管理或供應商類型。
  *
  * 由「即將到期支出」「應付未付」跳到供應商頁時，會用 hash query 帶上：
  * - `name` / `type`：要定位的供應商名稱／供應商類型名稱。
@@ -47,6 +47,8 @@ export const SUPPLIER_JUMP_FALLBACK_RETURN_TO = '#finance/due-soon';
 const RETURN_PATH_LABELS: Record<string, string> = {
   'finance/due-soon': '即將到期支出',
   'finance/payables': '應付未付',
+  'talent/suppliers': '供應商管理',
+  'talent/supplier-types': '供應商類型',
   'finance/suppliers': '供應商管理',
   'finance/supplier-types': '供應商類型',
   'quotation/pitching': '市場項目',
@@ -156,7 +158,10 @@ export function buildSupplierJumpQuery(input: {
   return params.toString();
 }
 
-/** 供應商頁 hash，例如 `finance/suppliers?name=...&from=due-soon&returnTo=%23finance%2Fdue-soon`。 */
+/** 供應商頁所在模組。舊書籤 `#finance/suppliers` 會由路由轉到這裡。 */
+const SUPPLIER_PAGE_MODULE = 'talent';
+
+/** 供應商頁 hash，例如 `talent/suppliers?name=...&from=due-soon&returnTo=%23finance%2Fdue-soon`。 */
 export function buildSupplierJumpHash(
   input: {
     name?: string | null;
@@ -166,20 +171,29 @@ export function buildSupplierJumpHash(
   } & { target: SupplierJumpTarget },
 ): string {
   const query = buildSupplierJumpQuery(input);
-  const path = `finance/${input.target}`;
+  const path = `${SUPPLIER_PAGE_MODULE}/${input.target}`;
   return query ? `${path}?${query}` : path;
+}
+
+function isSupplierPagePath(path: string): boolean {
+  return (
+    path === 'talent/suppliers' ||
+    path === 'talent/supplier-types' ||
+    path === 'finance/suppliers' ||
+    path === 'finance/supplier-types'
+  );
 }
 
 /**
  * 讀取供應商頁面上的跳轉上下文。
- * 只有在 `#finance/suppliers`、`#finance/supplier-types` 且帶有任一相關參數時才回傳，
- * 一般進入供應商頁面不會出現返回列。
+ * 在 `#talent/suppliers`、`#talent/supplier-types`（以及轉址前的舊會計財務網址）
+ * 且帶有任一相關參數時才回傳。一般進入供應商頁面不會出現返回列。
  */
 export function parseSupplierJumpContext(
   hash: string = globalThis.window?.location?.hash ?? '',
 ): SupplierJumpContext | null {
   const { path, params } = splitAppHash(hash);
-  if (path !== 'finance/suppliers' && path !== 'finance/supplier-types') return null;
+  if (!isSupplierPagePath(path)) return null;
 
   const name = text(params.get('name'));
   const type = text(params.get('type'));

@@ -9,7 +9,8 @@
 
 import { useMemo, useRef, useState } from 'react';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageFilterResultBar, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import {
   ChevronDown,
   ChevronUp,
@@ -372,22 +373,12 @@ export function LibraryView({}: ContentViewProps) {
         if (event.dataTransfer.files.length > 0) void handleFiles(event.dataTransfer.files);
       }}
     >
-      {isModern ? (
-        <PageHero
-          kicker="工具中心"
-          title="素材庫"
-          description={`共 ${assets.length} 張 · 拖放圖片到頁面任何位置就能上傳，文章封面與導流圖都從這裡挑。`}
-        />
-      ) : null}
-      <div className={isModern ? 'm-toolbar flex flex-wrap items-center justify-end gap-2' : 'flex flex-wrap items-center justify-between gap-2'}>
-        {isModern ? null : (
-        <div>
-          <h1 className="text-[17px] font-bold text-[#0d1a2d]">素材庫</h1>
-          <p className="text-[11.5px] text-muted-foreground">
-            共 {assets.length} 張 · 拖放圖片到頁面任何位置就能上傳，文章封面與導流圖都從這裡挑。
-          </p>
-        </div>
-        )}
+      <PageHeader
+        kicker="工具中心"
+        title="素材庫"
+        description={`共 ${assets.length} 張 · 拖放圖片到頁面任何位置就能上傳，文章封面與導流圖都從這裡挑。`}
+      />
+      <div className={isModern ? 'm-toolbar flex flex-wrap items-center justify-end gap-2' : 'flex flex-wrap items-center justify-end gap-2'}>
         <div className="flex flex-wrap items-center gap-1.5">
           <Button size="sm" className="gap-1.5" onClick={() => inputRef.current?.click()} disabled={acting === 'upload'}>
             {acting === 'upload' ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}
@@ -412,7 +403,7 @@ export function LibraryView({}: ContentViewProps) {
         }}
       />
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="page-filter-controls flex flex-wrap items-center gap-2">
         <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
           <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <Input
@@ -433,7 +424,7 @@ export function LibraryView({}: ContentViewProps) {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-0.5">
+        <PagePillGroup aria-label="素材來源">
           {([
             { id: 'all' as const, label: '全部' },
             { id: 'upload' as const, label: '手動上傳' },
@@ -443,20 +434,15 @@ export function LibraryView({}: ContentViewProps) {
               key={item.id}
               type="button"
               onClick={() => setSourceFilter(item.id)}
-              className={cn(
-                'rounded px-2 py-1 text-[11.5px] font-semibold transition-colors',
-                sourceFilter === item.id
-                  ? 'bg-[#0d1a2d] text-white'
-                  : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
-              )}
+              className={pagePillClass(sourceFilter === item.id)}
             >
               {item.label}
             </button>
           ))}
-        </div>
+        </PagePillGroup>
 
         {allTags.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1">
+          <PagePillGroup aria-label="標籤">
             {visibleTags.map((tag) => {
               const active = activeTags.includes(tag);
               return (
@@ -468,12 +454,7 @@ export function LibraryView({}: ContentViewProps) {
                       previous.includes(tag) ? previous.filter((item) => item !== tag) : [...previous, tag],
                     )
                   }
-                  className={cn(
-                    'rounded-md border px-2 py-1 text-[11px] font-medium transition-colors',
-                    active
-                      ? 'border-teal-600 bg-teal-600 text-white'
-                      : 'border-[rgba(13,26,45,0.12)] bg-white text-slate-600 hover:border-teal-300',
-                  )}
+                  className={pagePillClass(active)}
                 >
                   {tag}
                 </button>
@@ -496,9 +477,18 @@ export function LibraryView({}: ContentViewProps) {
                 )}
               </button>
             )}
-          </div>
+          </PagePillGroup>
         )}
       </div>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={assets.length}
+        onReset={() => {
+          setSearch('');
+          setSourceFilter('all');
+          setActiveTags([]);
+        }}
+      />
 
       {dragging && (
         <div className="rounded-lg border-2 border-dashed border-teal-400 bg-teal-50/60 px-4 py-6 text-center text-[12px] font-semibold text-teal-700">

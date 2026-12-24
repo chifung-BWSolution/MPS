@@ -1,5 +1,6 @@
 import { TrendingUp, TrendingDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { PageMetricCard, PageMetricGrid } from '@/components/layout/PageControls';
 import { useDashboardOverviewStats } from '@/hooks/useDashboardOverviewStats';
 
 interface StatCardProps {
@@ -19,24 +20,24 @@ function StatCard({ label, value, change, changeLabel }: StatCardProps) {
   const showChange = change != null;
   const isPositive = (change ?? 0) >= 0;
   return (
-    <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5 transition-all duration-200 hover:shadow-card-hover">
-      <span className="text-[13px] font-medium text-muted-foreground tracking-wide uppercase">
-        {label}
-      </span>
-      <div className="mt-2 flex items-end justify-between">
-        <span className="text-[32px] font-bold leading-none text-foreground">{value}</span>
-        {showChange && (
-          <div className={cn(
-            'flex items-center gap-1 text-[13px] font-medium',
-            isPositive ? 'text-teal-600' : 'text-rose-500'
-          )}>
-            {isPositive ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
-            <span>{isPositive ? '+' : ''}{change}%</span>
-          </div>
-        )}
-      </div>
-      <span className="text-[12px] text-muted-foreground mt-1 block">{changeLabel}</span>
-    </div>
+    <PageMetricCard
+      label={label}
+      value={value}
+      foot={
+        <span className="flex items-center justify-between gap-2">
+          <span>{changeLabel}</span>
+          {showChange ? (
+            <span className={cn(
+              'flex items-center gap-1 font-medium',
+              isPositive ? 'text-teal-600' : 'text-rose-500'
+            )}>
+              {isPositive ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+              <span>{isPositive ? '+' : ''}{change}%</span>
+            </span>
+          ) : null}
+        </span>
+      }
+    />
   );
 }
 
@@ -52,14 +53,14 @@ export function KPIStatsGrid() {
 
   if (loading) {
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <PageMetricGrid>
         {[0, 1, 2].map((i) => (
           <div
             key={i}
-            className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-5 h-[120px] animate-pulse"
+            className="m-stat-cell h-[88px] animate-pulse rounded-md border border-[rgba(13,26,45,0.08)] bg-white px-4 py-3 shadow-card"
           />
         ))}
-      </div>
+      </PageMetricGrid>
     );
   }
 
@@ -85,10 +86,10 @@ export function KPIStatsGrid() {
   ];
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    <PageMetricGrid>
       {stats.map((stat) => (
         <StatCard key={stat.label} {...stat} />
       ))}
-    </div>
+    </PageMetricGrid>
   );
 }

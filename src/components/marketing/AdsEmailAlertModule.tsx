@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Mail, Search } from 'lucide-react';
 import { useBrands } from '@/hooks/useBrands';
 import { useAdsCostTrend } from '@/hooks/useAdsCostTrend';
@@ -301,70 +303,51 @@ export function AdsEmailAlertModule() {
   return (
     <div className="space-y-0">
       <div className="sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-[32px] font-bold tracking-tight">電郵預警通知</h1>
-            <p className="text-[14px] text-muted-foreground mt-1">
-              以品牌檢視 Google Ads / Facebook Ads 相對上一期的變化。主要數字為百分比，下方為當期 Impr. / Clicks / Conv. / CPC / CPA。可把 CPC 或 CPA 上升超過 {ADS_EMAIL_ALERT_THRESHOLD}% 的品牌電郵預警寄給同事。
-            </p>
-          </div>
-          <Button size="sm" onClick={() => setDialogOpen(true)} disabled={loading}>
-            <Mail size={14} />
-            發送電郵預警
-          </Button>
-        </div>
+        <PageHeader
+          kicker="營銷管理"
+          title="電郵預警通知"
+          description={`以品牌檢視 Google Ads / Facebook Ads 相對上一期的變化。主要數字為百分比，下方為當期 Impr. / Clicks / Conv. / CPC / CPA。可把 CPC 或 CPA 上升超過 ${ADS_EMAIL_ALERT_THRESHOLD}% 的品牌電郵預警寄給同事。`}
+          actions={
+            <Button size="sm" onClick={() => setDialogOpen(true)} disabled={loading}>
+              <Mail size={14} />
+              發送電郵預警
+            </Button>
+          }
+        />
 
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-1 min-w-[280px]">
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">品牌</div>
-              <div className="text-[18px] font-bold">{brandRows.length}</div>
-            </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Campaigns</div>
-              <div className="text-[18px] font-bold">{totals.campaigns.length}</div>
-            </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">CPC/CPA 上升 &gt;{ADS_EMAIL_ALERT_THRESHOLD}%</div>
-              <div className={cn('text-[18px] font-bold', flagged.length > 0 ? 'text-red-600' : 'text-foreground')}>
-                {flagged.length}
-              </div>
-            </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">比較期間</div>
-              <div className="text-[13px] font-bold leading-tight mt-1">
-                {period.current} vs {period.previous}
-              </div>
-            </div>
-          </div>
+        <PageMetricGrid>
+          <PageMetricCard label="品牌" value={brandRows.length} />
+          <PageMetricCard label="Campaigns" value={totals.campaigns.length} />
+          <PageMetricCard
+            label={`CPC/CPA 上升 >${ADS_EMAIL_ALERT_THRESHOLD}%`}
+            value={flagged.length}
+            valueClassName={flagged.length > 0 ? 'text-red-600' : undefined}
+          />
+          <PageMetricCard label="比較期間" value={`${period.current} vs ${period.previous}`} />
+        </PageMetricGrid>
+        <div className="flex justify-end">
           <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>
             重新載入
           </Button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-1 bg-white rounded-md p-1 border border-[rgba(13,26,45,0.08)]">
+        <div className="page-filter-controls flex flex-wrap items-center gap-2">
+          <PagePillGroup>
             <button
               type="button"
               onClick={() => setPeriodMode('rolling30')}
-              className={cn(
-                'px-3 py-1.5 rounded text-[12px] font-medium transition-colors',
-                periodMode === 'rolling30' ? 'bg-teal-600 text-white' : 'text-muted-foreground hover:bg-muted',
-              )}
+              className={pagePillClass(periodMode === 'rolling30')}
             >
               30 日區間
             </button>
             <button
               type="button"
               onClick={() => setPeriodMode('monthly')}
-              className={cn(
-                'px-3 py-1.5 rounded text-[12px] font-medium transition-colors',
-                periodMode === 'monthly' ? 'bg-teal-600 text-white' : 'text-muted-foreground hover:bg-muted',
-              )}
+              className={pagePillClass(periodMode === 'monthly')}
             >
               按月
             </button>
-          </div>
+          </PagePillGroup>
           {periodMode === 'monthly' && (
             <>
               <Input
@@ -437,10 +420,18 @@ export function AdsEmailAlertModule() {
           </div>
         </div>
 
-        <div className="text-[12px] text-muted-foreground">
-          基準日 {asOf} · {periodMode === 'monthly' ? `顯示 ${periodLabel}` : '僅顯示近 180 日有成本的品牌'} · 品牌列主要數字為相對上一期變化，描述為當期成效
-          {error ? <span className="text-red-600 ml-2">{error}</span> : null}
-        </div>
+        <PageFilterResultBar
+          filteredCount={filteredCampaigns.length}
+          totalCount={campaigns.length}
+          onReset={() => {
+            setSearch('');
+            setPeriodMode('rolling30');
+            setPlatform('all');
+            setObjective('all');
+            setTagFilter('all');
+          }}
+        />
+        {error ? <p className="text-[12px] text-red-600">{error}</p> : null}
       </div>
 
       <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md shadow-card overflow-hidden">

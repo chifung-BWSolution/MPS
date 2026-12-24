@@ -189,17 +189,44 @@ export type TopDeveloper = {
   hours: number;
 };
 
+/** Current developer team on staffs.team_name. */
+export const DEVELOPER_TEAM_NAME = 'BWT OB System 商業系統';
+
+export type DeveloperStaffProfile = {
+  position?: string | null;
+  teamName?: string | null;
+};
+
+/**
+ * Developer staff: BWT OB System team, or a developer / IT system position.
+ * Marketing, PM, and design staff are excluded even when they logged hours.
+ */
+export function isDeveloperStaff(staff: DeveloperStaffProfile | null | undefined): boolean {
+  if (!staff) return false;
+  if ((staff.teamName || '').trim() === DEVELOPER_TEAM_NAME) return true;
+  return /IT\s*System\s*Officer|技術系統|程式編寫|\bProgrammer\b|\bdeveloper\b|IT Executive|電商開發/i.test(
+    staff.position || '',
+  );
+}
+
 /**
  * Staff with the most day-report hours on each client project.
  * An entry counts when its related id is the projects hub, and that hub
  * points at the client project. Entries stored on the client project id count too.
  * Equal hours keep the staff id that sorts first.
+ * When allowedStaffIds is set, only those staff can win.
  */
 export function topDeveloperByClientProject(
   entries: DeveloperHourEntry[],
   links: QuotationClientProjectLink[],
   clientProjectIds: string[] = [],
+  allowedStaffIds?: ReadonlySet<string> | readonly string[],
 ): Map<string, TopDeveloper> {
+  const allowed = allowedStaffIds
+    ? allowedStaffIds instanceof Set
+      ? allowedStaffIds
+      : new Set([...allowedStaffIds].map((id) => id.trim()).filter(Boolean))
+    : null;
   const owners = new Map<string, string>();
   for (const clientProjectId of clientProjectIds) {
     const id = clientProjectId.trim();
@@ -219,6 +246,7 @@ export function topDeveloperByClientProject(
     const staffId = entry.staffId?.trim() || '';
     const clientProjectId = owners.get(relatedId);
     if (!relatedId || !staffId || !clientProjectId) continue;
+    if (allowed && !allowed.has(staffId)) continue;
     const hours = toHours(entry.hours);
     if (hours <= 0) continue;
     const staffHours = byProject.get(clientProjectId) ?? new Map<string, number>();

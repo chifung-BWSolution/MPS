@@ -11,7 +11,8 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageFilterResultBar, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import {
   AlertTriangle,
   Archive,
@@ -836,16 +837,8 @@ export function SocialAccountsView({
 
   const header = (
     <>
-      {isModern ? (
-        <PageHero kicker="工具中心" title={accountsTitle} description={accountsDescription} />
-      ) : null}
-      <div className={isModern ? 'm-toolbar flex flex-wrap items-start justify-end gap-2' : 'flex flex-wrap items-start justify-between gap-2'}>
-        {isModern ? null : (
-        <div>
-          <h1 className="text-[17px] font-bold text-[#0d1a2d]">{accountsTitle}</h1>
-          <p className="text-[11.5px] text-muted-foreground">{accountsDescription}</p>
-        </div>
-        )}
+      <PageHeader kicker="工具中心" title={accountsTitle} description={accountsDescription} />
+      <div className={isModern ? 'm-toolbar flex flex-wrap items-start justify-end gap-2' : 'flex flex-wrap items-start justify-end gap-2'}>
       <div className="flex flex-wrap items-center gap-1.5">
         <Button
           variant="outline"
@@ -991,7 +984,7 @@ export function SocialAccountsView({
 
         {/* 搜尋與篩選 */}
         {activeAccounts.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2">
+          <div className="page-filter-controls flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2">
             <div className="relative min-w-[180px] flex-1 sm:max-w-xs">
               <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
               <Input
@@ -1001,16 +994,11 @@ export function SocialAccountsView({
                 className="h-7 bg-white pl-7 text-[11.5px]"
               />
             </div>
-            <div className="flex flex-wrap items-center gap-1">
+            <PagePillGroup aria-label="平台">
               <button
                 type="button"
                 onClick={() => setPlatformFilter('all')}
-                className={cn(
-                  'rounded px-2 py-1 text-[11px] font-semibold transition-colors',
-                  platformFilter === 'all'
-                    ? 'bg-[#0d1a2d] text-white'
-                    : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
-                )}
+                className={pagePillClass(platformFilter === 'all')}
               >
                 全部平台
               </button>
@@ -1019,30 +1007,35 @@ export function SocialAccountsView({
                   key={platform}
                   type="button"
                   onClick={() => setPlatformFilter(platform)}
-                  className={cn(
-                    'rounded px-2 py-1 text-[11px] font-semibold transition-colors',
-                    platformFilter === platform
-                      ? 'bg-[#0d1a2d] text-white'
-                      : 'text-slate-500 hover:bg-slate-50 hover:text-[#0d1a2d]',
-                  )}
+                  className={pagePillClass(platformFilter === platform)}
                 >
                   {socialPlatformLabel(platform)}
                 </button>
               ))}
-            </div>
+            </PagePillGroup>
+            <PagePillGroup aria-label="授權狀態">
             <button
               type="button"
               onClick={() => setNeedsActionOnly((current) => !current)}
-              className={cn(
-                'inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-semibold transition-colors',
-                needsActionOnly
-                  ? 'border-rose-300 bg-rose-50 text-rose-700'
-                  : 'border-slate-200 bg-white text-slate-500 hover:border-rose-200 hover:text-rose-600',
-              )}
+              className={pagePillClass(needsActionOnly, 'bg-rose-50 text-rose-700')}
             >
               <AlertTriangle size={10} />
               只看需處理授權（{credentialSummary.needsAction}）
             </button>
+            </PagePillGroup>
+          </div>
+        )}
+        {activeAccounts.length > 0 && (
+          <div className="px-4 py-2">
+            <PageFilterResultBar
+              filteredCount={filteredAccounts.length}
+              totalCount={activeAccounts.length}
+              onReset={() => {
+                setAccountSearch('');
+                setPlatformFilter('all');
+                setNeedsActionOnly(false);
+              }}
+            />
           </div>
         )}
 

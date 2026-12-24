@@ -17,7 +17,7 @@ import { supabase } from '@/lib/supabase';
 import { isAbortError } from '@/lib/queryCache';
 import { useWindowHash } from '@/hooks/useWindowHash';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { useAuth } from '@/context/AuthContext';
 import {
   formatInstagramDisplay,
@@ -489,8 +489,8 @@ export function KolProfilePage() {
             <ArrowLeft size={14} />
             {back.label}
           </button>
-          <PageHero
-            kicker="藝人管理"
+          <PageHeader
+            kicker="供應商及藝人"
             title={loading ? '載入中…' : profile?.name || '（未填姓名）'}
             description={
               profile && !loading
@@ -524,21 +524,16 @@ export function KolProfilePage() {
           <ArrowLeft size={14} />
           {back.label}
         </button>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[12px] font-medium text-slate-400">KOL 檔案</p>
-            <h1 className="text-[28px] font-bold tracking-tight truncate">
-              {loading ? '載入中…' : profile?.name || '（未填姓名）'}
-            </h1>
-            {profile && !loading && (
-              <p className="text-[13px] text-slate-500 mt-1">
-                {categoryLabel(profile)} · {lifecycleLabel(profile)} · 收錄 {entryDate(profile)}
-              </p>
-            )}
-          </div>
-          {profile && !loading && (
-            <div className="flex flex-wrap items-center gap-2">
-              {editing ? (
+        <PageHeader
+          title={<span className="block truncate">{loading ? '載入中…' : profile?.name || '（未填姓名）'}</span>}
+          description={
+            profile && !loading
+              ? `${categoryLabel(profile)} · ${lifecycleLabel(profile)} · 收錄 ${entryDate(profile)}`
+              : undefined
+          }
+          actions={
+            profile && !loading ? (
+              editing ? (
                 <>
                   <Button
                     type="button"
@@ -571,10 +566,10 @@ export function KolProfilePage() {
                     編輯
                   </Button>
                 </>
-              )}
-            </div>
-          )}
-        </div>
+              )
+            ) : undefined
+          }
+        />
       </div>
       )}
 

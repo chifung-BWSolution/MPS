@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pencil, Plus, Search } from 'lucide-react';
+import { Pencil, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { applyLocationHash } from '@/lib/appNavigation';
 import type { SupplierJumpContext } from '@/lib/supplierJump';
 import { useSupplierTypes } from '@/hooks/useSupplierTypes';
 import { SUPPLIER_TYPE_CATEGORIES, type SupplierType, type SupplierTypeCategory } from '@/types/marketingOps';
 import { Button } from '@/components/ui/button';
+import { PageControlRow, PageFilterResultBar, PageSearchField } from '@/components/layout/PageControls';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { CrudModal } from '@/components/ui/crud-modal';
@@ -115,16 +116,12 @@ export function SupplierTypesSettings({ jump = null }: { jump?: SupplierJumpCont
 
   return (
     <div className="space-y-5">
-      <div className="m-toolbar flex items-center gap-3 flex-wrap">
-        <div className="relative flex-1 max-w-[280px]">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="搜尋分類、顯示名稱…"
-            className="w-full pl-9 pr-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
-          />
-        </div>
+      <PageControlRow>
+        <PageSearchField
+          value={search}
+          onChange={setSearch}
+          placeholder="搜尋分類、顯示名稱…"
+        />
         {isModern ? (
           <button type="button" className="m-btn m-btn-primary ml-auto" onClick={() => openCreate(false)}>
             <Plus />
@@ -136,7 +133,12 @@ export function SupplierTypesSettings({ jump = null }: { jump?: SupplierJumpCont
             新增類型
           </Button>
         )}
-      </div>
+      </PageControlRow>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={types.length}
+        onReset={() => setSearch('')}
+      />
       {error ? <p className="text-[12px] text-red-600">{error}</p> : null}
 
       {showNotFound && (

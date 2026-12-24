@@ -54,8 +54,9 @@ for (const [name, src, title] of [
   ['accounts', accountsSrc, '平台帳號'],
   ['login-methods', loginSrc, '登入方式'],
 ]) {
-  assert.ok(src.includes(`<h1 className="text-[32px] font-bold tracking-tight">${title}</h1>`), `${name} has page title`);
-  assert.ok(src.includes('sticky top-[48px]'), `${name} uses sticky title header`);
+  assert.ok(src.includes('PageHeader'), `${name} uses shared page header`);
+  assert.ok(src.includes(`title="${title}"`) || src.includes(`title={'${title}'}`), `${name} has page title`);
+  assert.ok(src.includes('sticky top-[var(--app-top-h)]'), `${name} uses sticky title header`);
   assert.ok(src.includes('shadow-card px-4 py-3'), `${name} has metrics cards`);
   assert.ok(src.includes('placeholder="搜尋'), `${name} has search bar`);
   assert.ok(src.includes('全部'), `${name} has filter dropdowns`);

@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { isSuperAdmin } from '@/lib/permissions';
 import { BwAsanaMailSettings } from '@/components/settings/BwAsanaMailSettings';
 import { FccAsanaMailSettings } from '@/components/settings/FccAsanaMailSettings';
@@ -510,13 +511,22 @@ export function AsanaInquiryPage() {
   const [section, setSection] = useState<Section>('records');
 
   if (!isSuperAdmin(systemUser?.role)) {
-    return <p className="text-[14px] text-muted-foreground">此頁面只限 Super Admin 查看。</p>;
+    return (
+      <PageHeader kicker="網站系統" title="Asana 查詢" description="此頁面只限 Super Admin 查看。" />
+    );
   }
 
   const sections = (dept === 'wp' ? SECTIONS.filter((item) => item.id === 'records' || item.id === 'notify') : SECTIONS);
 
   return (
     <div className="flex h-[calc(100dvh-var(--app-top-h)-3rem)] flex-col gap-3 overflow-hidden">
+      <div className="shrink-0">
+        <PageHeader
+          kicker="網站系統"
+          title="Asana 查詢"
+          description="檢視各部門查詢記錄、規則與通知設定。"
+        />
+      </div>
       <div className={`flex shrink-0 flex-wrap items-center gap-2 ${isModern ? 'm-toolbar' : ''}`}>
         {section !== 'notify' && (
           <div className="flex flex-wrap gap-1" role="tablist" aria-label="部門">

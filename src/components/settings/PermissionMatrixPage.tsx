@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Check, RefreshCw, Save, Search, Shield } from 'lucide-react';
 import { toast } from 'sonner';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { mainMenuItems, useApp } from '@/context/AppContext';
 import { usePagePermissions } from '@/hooks/usePagePermissions';
 import { PAGE_PERMISSION_ROLES, pagePermissionRoleLabel, type AccessRole } from '@/lib/pagePermissionRoles';
@@ -108,7 +109,7 @@ export function PermissionMatrixPage() {
 
   return (
     <div className="space-y-5">
-      <PageHero
+      <PageHeader
         kicker="系統設定 · 連接與存取"
         title="權限矩陣"
         badge={`${PAGE_PERMISSION_ROLES.length} 個角色`}
@@ -168,19 +169,19 @@ export function PermissionMatrixPage() {
         </div>
       ) : null}
 
-      <div className="m-chips" role="group" aria-label="選擇角色">
+      <PagePillGroup aria-label="選擇角色">
         {PAGE_PERMISSION_ROLES.map((item) => (
           <button
             key={item.value}
             type="button"
-            className="m-chip"
+            className={pagePillClass(role === item.value)}
             aria-pressed={role === item.value}
             onClick={() => selectRole(item.value)}
           >
             {item.label}
           </button>
         ))}
-      </div>
+      </PagePillGroup>
 
       <div className="m-card overflow-hidden">
         <div className="flex items-center justify-between gap-2 border-b border-[rgba(13,26,45,0.07)] px-4 py-3">

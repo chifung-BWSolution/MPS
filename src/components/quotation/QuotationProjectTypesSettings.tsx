@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Pencil, Plus, Search } from 'lucide-react';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import { toast } from 'sonner';
 import { useQuotationProjectTypes } from '@/hooks/useQuotationProjectTypes';
 import {
@@ -130,7 +131,7 @@ export function QuotationProjectTypesSettings({ moduleScope }: { moduleScope?: s
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="page-filter-controls flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 max-w-[280px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -145,6 +146,11 @@ export function QuotationProjectTypesSettings({ moduleScope }: { moduleScope?: s
           新增類型
         </Button>
       </div>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={scopedSection ? types.filter((type) => type.section === scopedSection).length : types.length}
+        onReset={() => setSearch('')}
+      />
       {scopedSection ? (
         <p className="flex flex-wrap items-center gap-2 rounded-md border border-teal-100 bg-teal-50/60 px-3 py-2 text-[12px] text-teal-800">
           <span className="font-medium">目前範圍：{QUOTATION_PROJECT_TYPE_SECTION_LABELS[scopedSection]}</span>

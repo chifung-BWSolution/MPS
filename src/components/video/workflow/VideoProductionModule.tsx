@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Edit2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
+import { getCurrentProductionYear } from '@/lib/videoOutputUtils';
 import { useVideoWorkflow } from '@/hooks/useVideoWorkflow';
 import { useVideoWorkflowListFilter } from '@/hooks/useVideoWorkflowListFilter';
 import type { ProductionProgress, VideoWorkflowMock } from '@/types/videoWorkflow';
@@ -161,8 +163,15 @@ export function VideoProductionModule() {
         onYearFilterChange={setYearFilter}
         yearOptions={yearOptions}
       />
-
-      <p className="text-[12px] text-muted-foreground">{filteredVideos.length} 部製作中</p>
+      <PageFilterResultBar
+        filteredCount={filteredVideos.length}
+        totalCount={productionVideos.length}
+        onReset={() => {
+          setSearchQuery('');
+          setVchannelFilter('all');
+          setYearFilter(getCurrentProductionYear());
+        }}
+      />
 
       {filteredVideos.length === 0 ? (
         <div className="text-center py-16 text-[13px] text-muted-foreground bg-white rounded-md border">

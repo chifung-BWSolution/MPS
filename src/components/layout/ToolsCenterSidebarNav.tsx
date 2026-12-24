@@ -123,7 +123,7 @@ export function ToolsCenterSidebarNav({
               subModule={view.id}
               aria-current={view.active ? 'page' : undefined}
               className={cn(
-                'flex min-h-[40px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] no-underline transition-colors',
+                'flex min-h-[40px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-[16px] no-underline transition-colors',
                 view.active
                   ? 'bg-[#e7f6f4] font-semibold text-teal-700'
                   : 'font-medium text-[#0d1a2d]/72 hover:bg-[#f4f8fb] hover:text-[#0d1a2d]',
@@ -131,7 +131,7 @@ export function ToolsCenterSidebarNav({
             >
               <Icon size={16} className="shrink-0 opacity-85" aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate">{view.label}</span>
-              <span className="text-[10.5px] font-bold tabular-nums text-[#8095a8]">{view.count}</span>
+              <span className="text-[12.5px] font-bold tabular-nums text-[#8095a8]">{view.count}</span>
             </AppLink>
           );
         })}
@@ -162,7 +162,7 @@ export function ToolsCenterSidebarNav({
     <nav className="pb-2">
       {stages.map((stage) => (
         <div key={stage.label}>
-          <div className="mx-3 mb-1 mt-3 text-[11px] font-bold text-[#8095a8]">{stage.label}</div>
+          <div className="mx-3 mb-1 mt-3 text-[13px] font-bold text-[#8095a8]">{stage.label}</div>
           {stage.tools.map((tool) => {
             const Icon = tool.meta.icon;
             const active = activeTool === tool.id;
@@ -174,7 +174,7 @@ export function ToolsCenterSidebarNav({
                 aria-current={active ? 'page' : undefined}
                 title={tool.label}
                 className={cn(
-                  'flex min-h-[40px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] no-underline transition-colors',
+                  'flex min-h-[40px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-[16px] no-underline transition-colors',
                   active
                     ? 'bg-[#e7f6f4] font-semibold text-teal-700'
                     : 'font-medium text-[#0d1a2d]/72 hover:bg-[#f4f8fb] hover:text-[#0d1a2d]',
@@ -192,7 +192,7 @@ export function ToolsCenterSidebarNav({
           })}
         </div>
       ))}
-      <div className="mx-3 mt-4 border-t border-[rgba(13,26,45,0.06)] pt-2.5 text-[10.5px] text-[#8095a8]">
+      <div className="mx-3 mt-4 border-t border-[rgba(13,26,45,0.06)] pt-2.5 text-[12.5px] text-[#8095a8]">
         {categoryTools.length} 個工具在這個場景
       </div>
     </nav>

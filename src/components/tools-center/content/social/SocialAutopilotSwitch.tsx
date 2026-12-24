@@ -3,6 +3,7 @@ import { Loader2, Power } from 'lucide-react';
 import { toast } from 'sonner';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
+import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { useAuth } from '@/context/AuthContext';
 import { can } from '@/lib/contentPermissions.ts';
 import { useSocialAutopilot } from '@/hooks/useSocialAutopilot.ts';
@@ -78,10 +79,10 @@ export function SocialAutopilotSwitch({ className }: { className?: string }) {
             )}
           </div>
           {canManage && (
-            <div className="mt-2 flex gap-1">
-              <button type="button" className={cn('rounded px-2 py-1 text-[11px] font-semibold', mode === 'shadow' ? 'bg-[#0d1a2d] text-white' : 'bg-slate-100')} onClick={() => void setMode('shadow')}>影子</button>
-              <button type="button" className={cn('rounded px-2 py-1 text-[11px] font-semibold', mode === 'live' ? 'bg-[#0d1a2d] text-white' : 'bg-slate-100')} onClick={() => void setMode('live')}>正式生成</button>
-            </div>
+            <PagePillGroup className="mt-2" aria-label="自動營運模式">
+              <button type="button" className={pagePillClass(mode === 'shadow')} onClick={() => void setMode('shadow')}>影子</button>
+              <button type="button" className={pagePillClass(mode === 'live')} onClick={() => void setMode('live')}>正式生成</button>
+            </PagePillGroup>
           )}
         </div>
       )}

@@ -88,24 +88,39 @@ assert.match(appContext, /applyLocationHash/);
 const videoBlock = appContext.slice(appContext.indexOf("id: 'video'"), appContext.indexOf("id: 'talent'"));
 const videoIds = [...videoBlock.matchAll(/id: '([^']+)'/g)].map((match) => match[1]);
 assert.equal(new Set(videoIds).size, videoIds.length, '影片製作側欄 id 不可重複');
-// 腳本分鏡／分鏡提示詞在影片製作原地打開（不再掛 linkTo），聲演提示詞仍是工具中心捷徑。
-for (const id of ['script-storyboard', 'ai-video-prompt', 'link-cantonese-vo-prompt']) {
+// 三個影片 AI 工具都是工具中心捷徑，側欄另成「工具中心」一組。
+for (const id of ['link-script-storyboard', 'link-ai-video-prompt', 'link-cantonese-vo-prompt']) {
   assert.ok(videoIds.includes(id), id);
 }
-assert.match(videoBlock, /section: 'AI 創作工具'/);
-assert.doesNotMatch(videoBlock, /linkTo: \{ module: 'tools-center', subModule: 'script-storyboard' \}/);
-assert.doesNotMatch(videoBlock, /linkTo: \{ module: 'tools-center', subModule: 'ai-video-prompt' \}/);
+assert.match(videoBlock, /section: '工具中心'/);
+assert.match(videoBlock, /linkTo: \{ module: 'tools-center', subModule: 'script-storyboard' \}/);
+assert.match(videoBlock, /linkTo: \{ module: 'tools-center', subModule: 'ai-video-prompt' \}/);
 assert.match(videoBlock, /linkTo: \{ module: 'tools-center', subModule: 'cantonese-vo-prompt' \}/);
+assert.match(appContext, /module: 'tools-center',\s*subModule: sub === 'ai-video-prompt' \|\| sub === 'link-ai-video-prompt'/);
 
-// 影片製作要把這兩個工具渲染成原地頁面，而且宿主模塊是 video。
+assert.match(sidebar, /currentModule === 'video'/);
+assert.match(sidebar, /工具中心/);
+assert.match(sidebar, /renderSection\('設定'/);
+assert.match(videoBlock, /id: 'channels', label: '頻道設定', section: '設定'/);
+assert.match(videoBlock, /id: 'accounts', label: '平台帳號', section: '設定'/);
+assert.match(videoBlock, /id: 'login-methods', label: '登入方式', section: '設定'/);
+
+const marketingBlock = appContext.slice(appContext.indexOf("id: 'marketing'"), appContext.indexOf("id: 'video'"));
+assert.match(sidebar, /currentModule === 'marketing'/);
+assert.match(sidebar, /SettingsGroupedSidebarNav/);
+assert.match(marketingBlock, /id: 'ads-data-sync', label: '廣告數據同步', section: '設定'/);
+assert.match(marketingBlock, /id: 'ads-tags', label: '廣告標籤', section: '設定'/);
+assert.match(marketingBlock, /id: 'ads-email-alert', label: '電郵預警通知', section: '設定'/);
+
+// 影片製作不再原地打開這兩個工具。
 const videoModule = read('src/components/video/VideoModule.tsx');
-assert.match(videoModule, /<FilmPromptToolPage kind="storyboard" hostModule="video"/);
-assert.match(videoModule, /<FilmPromptToolPage kind="video" hostModule="video"/);
+assert.doesNotMatch(videoModule, /FilmPromptToolPage/);
+assert.doesNotMatch(videoModule, /hostModule="video"/);
 
 const toolsBlock = appContext.slice(appContext.indexOf("id: 'tools-center'"), appContext.indexOf("id: 'finance'"));
 const toolIds = [...toolsBlock.matchAll(/id: '([^']+)'/g)].map((match) => match[1]);
 assert.equal(new Set(toolIds).size, toolIds.length, '工具中心 id 不可重複');
-assert.match(toolsBlock, /id: 'script-storyboard', label: '腳本分鏡生成', section: '影片製作'/);
+assert.match(toolsBlock, /id: 'script-storyboard', label: '腳本分鏡生成', section: '媒體製作'/);
 assert.ok(toolsBlock.indexOf("id: 'script-storyboard'") < toolsBlock.indexOf("id: 'ai-video-prompt'"));
 assert.ok(toolsBlock.indexOf("id: 'ai-video-prompt'") < toolsBlock.indexOf("id: 'cantonese-vo-prompt'"));
 

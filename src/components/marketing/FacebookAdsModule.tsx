@@ -8,6 +8,7 @@ import type { DateRangePreset, FacebookAdsCampaign } from '@/types/facebookAds';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid, PageMoreFilters } from '@/components/layout/PageControls';
 import { CrudModal } from '@/components/ui/crud-modal';
 import { formatBidStrategy } from '@/lib/adsBidStrategy';
 import { downloadXlsx, microsToAmount } from '@/lib/downloadXlsx';
@@ -430,32 +431,17 @@ export function FacebookAdsModule() {
   return (
     <div className="space-y-0">
       <div className={isModern ? 'mb-5 space-y-3' : 'sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 flex-1 min-w-[280px]">
-            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Business</div>
-              <div className="text-[18px] font-bold">{businesses.length}</div>
-            </div>
-            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">帳戶</div>
-              <div className="text-[18px] font-bold">{filteredAccounts.length}</div>
-            </div>
-            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Campaigns</div>
-              <div className="text-[18px] font-bold">{filtered.length}</div>
-            </div>
-            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Spend</div>
-              <div className="text-[18px] font-bold">{formatMoneyFromMicros(totals.spendMicros)}</div>
-            </div>
-            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Clicks / Conv</div>
-              <div className="text-[18px] font-bold">
-                {totals.clicks.toLocaleString()} /{' '}
-                {totals.conversions.toLocaleString(undefined, { maximumFractionDigits: 1 })}
-              </div>
-            </div>
-          </div>
+        <PageMetricGrid className="xl:grid-cols-5">
+          <PageMetricCard label="Business" value={businesses.length} />
+          <PageMetricCard label="帳戶" value={filteredAccounts.length} />
+          <PageMetricCard label="Campaigns" value={filtered.length} />
+          <PageMetricCard label="Spend" value={formatMoneyFromMicros(totals.spendMicros)} />
+          <PageMetricCard
+            label="Clicks / Conv"
+            value={`${totals.clicks.toLocaleString()} / ${totals.conversions.toLocaleString(undefined, { maximumFractionDigits: 1 })}`}
+          />
+        </PageMetricGrid>
+        <div className="flex flex-wrap items-end justify-end gap-3">
           <div className="flex items-center gap-2">
             <Button
               variant="outline"
@@ -562,6 +548,7 @@ export function FacebookAdsModule() {
               ))}
             </SelectContent>
           </Select>
+          <PageMoreFilters count={2}>
           <Select value={statusFilter} onValueChange={setStatusFilter}>
             <SelectTrigger className="w-[130px] h-9 text-[13px] bg-white">
               <SelectValue placeholder="狀態" />
@@ -587,22 +574,23 @@ export function FacebookAdsModule() {
               ))}
             </SelectContent>
           </Select>
+          </PageMoreFilters>
         </div>
 
-        <div className="text-[12px] text-muted-foreground">
-          Meta Marketing API · {businesses.length || lastSync?.credentialsCount || '—'} Business 憑證
-          {businesses.length
-            ? `（${businesses.map((b) => b.name).join('、')}）`
-            : ''}
-          {' · '}報表由每日指標彙總 · 點擊列可開啟 Campaign 詳情
-          {dataMinDate && dataMaxDate
-            ? ` · 已同步資料 ${dataMinDate} ~ ${dataMaxDate}`
-            : ' · 尚無每日指標（請至「廣告數據同步」執行歷史回填）'}
-          {lastSync?.finishedAt
-            ? ` · 最近增量 ${new Date(lastSync.finishedAt).toLocaleString()} (${lastSync.status})`
-            : ''}
-          {error ? <span className="text-red-600 ml-2">{error}</span> : null}
-        </div>
+        <PageFilterResultBar
+          filteredCount={filtered.length}
+          totalCount={campaigns.length}
+          onReset={() => {
+            setSearch('');
+            setPreset('30d');
+            setBrandFilter('all');
+            setBusinessFilter('all');
+            setAccountFilter('all');
+            setStatusFilter('all');
+            setTagFilter('all');
+          }}
+        />
+        {error ? <p className="text-[12px] text-red-600">{error}</p> : null}
       </div>
 
       <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md shadow-card overflow-hidden">

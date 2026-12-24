@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { useBrands } from '@/hooks/useBrands';
 import { useAdsCostTrend } from '@/hooks/useAdsCostTrend';
@@ -294,68 +295,41 @@ export function AdsClickTrendModule() {
   return (
     <div className="space-y-0">
       <div className={isModern ? 'mb-5 space-y-3' : 'sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
-        {isModern ? (
-          <PageHero
-            kicker="行銷管理"
-            title="廣告點擊趨勢"
-            description="以品牌檢視 Google Ads / Facebook Ads 曝光、點擊、轉換與 CPC/CPA。預設為 30 日區間，可切換按月檢視（最多選 6 個月）。點擊品牌列展開 Campaign，再點擊 Campaign 開啟詳情。"
-          />
-        ) : (
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">廣告點擊趨勢</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">
-            以品牌檢視 Google Ads / Facebook Ads 曝光、點擊、轉換與 CPC/CPA。預設為 30 日區間，可切換按月檢視（最多選 6 個月）。點擊品牌列展開 Campaign，再點擊 Campaign 開啟詳情。
-          </p>
-        </div>
-        )}
+        <PageHeader
+          kicker="行銷管理"
+          title="廣告點擊趨勢"
+          description="以品牌檢視 Google Ads / Facebook Ads 曝光、點擊、轉換與 CPC/CPA。預設為 30 日區間，可切換按月檢視（最多選 6 個月）。點擊品牌列展開 Campaign，再點擊 Campaign 開啟詳情。"
+        />
 
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-1 min-w-[280px]">
-            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">品牌</div>
-              <div className="text-[18px] font-bold">{brandRows.length}</div>
-            </div>
-            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Campaigns</div>
-              <div className="text-[18px] font-bold">{totals.campaigns.length}</div>
-            </div>
-            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">{latestMetricLabel}</div>
-              <div className="text-[18px] font-bold">{formatClickTrendValue(latestValue, metric)}</div>
-            </div>
-            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">{totalMetricLabel}</div>
-              <div className="text-[18px] font-bold">{formatClickTrendValue(totalValue, metric)}</div>
-            </div>
-          </div>
+        <PageMetricGrid>
+          <PageMetricCard label="品牌" value={brandRows.length} />
+          <PageMetricCard label="Campaigns" value={totals.campaigns.length} />
+          <PageMetricCard label={latestMetricLabel} value={formatClickTrendValue(latestValue, metric)} />
+          <PageMetricCard label={totalMetricLabel} value={formatClickTrendValue(totalValue, metric)} />
+        </PageMetricGrid>
+        <div className="flex justify-end">
           <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>
             重新載入
           </Button>
         </div>
 
         <div className="m-toolbar flex flex-wrap items-center gap-2">
-          <div className="flex gap-1 bg-white rounded-md p-1 border border-[rgba(13,26,45,0.08)]">
+          <PagePillGroup>
             <button
               type="button"
               onClick={() => setPeriodMode('rolling30')}
-              className={cn(
-                'px-3 py-1.5 rounded text-[12px] font-medium transition-colors',
-                periodMode === 'rolling30' ? 'bg-teal-600 text-white' : 'text-muted-foreground hover:bg-muted',
-              )}
+              className={pagePillClass(periodMode === 'rolling30')}
             >
               30 日區間
             </button>
             <button
               type="button"
               onClick={() => setPeriodMode('monthly')}
-              className={cn(
-                'px-3 py-1.5 rounded text-[12px] font-medium transition-colors',
-                periodMode === 'monthly' ? 'bg-teal-600 text-white' : 'text-muted-foreground hover:bg-muted',
-              )}
+              className={pagePillClass(periodMode === 'monthly')}
             >
               按月
             </button>
-          </div>
+          </PagePillGroup>
           {periodMode === 'monthly' && (
             <>
               <Input
@@ -378,21 +352,18 @@ export function AdsClickTrendModule() {
               <span className="text-[12px] text-muted-foreground">最多 {ADS_COST_TREND_MAX_MONTHS} 個月</span>
             </>
           )}
-          <div className="flex gap-1 bg-white rounded-md p-1 border border-[rgba(13,26,45,0.08)]" role="group" aria-label="成效指標">
+          <PagePillGroup aria-label="成效指標">
             {ADS_CLICK_TREND_METRIC_OPTIONS.map((option) => (
               <button
                 key={option.id}
                 type="button"
                 onClick={() => setMetric(option.id)}
-                className={cn(
-                  'px-3 py-1.5 rounded text-[12px] font-medium transition-colors',
-                  metric === option.id ? 'bg-teal-600 text-white' : 'text-muted-foreground hover:bg-muted',
-                )}
+                className={pagePillClass(metric === option.id)}
               >
                 {option.label}
               </button>
             ))}
-          </div>
+          </PagePillGroup>
           <Select value={platform} onValueChange={(value) => onPlatformChange(value as AdsCostTrendPlatformFilter)}>
             <SelectTrigger className="w-[170px] h-9 text-[13px] bg-white">
               <SelectValue placeholder="廣告平台" />
@@ -443,10 +414,18 @@ export function AdsClickTrendModule() {
           </div>
         </div>
 
-        <div className="text-[12px] text-muted-foreground">
-          基準日 {asOf} · {periodMode === 'monthly' ? `顯示 ${periodLabel}` : '僅顯示近 180 日有成本的品牌'} · 點擊品牌列展開 Campaign
-          {error ? <span className="text-red-600 ml-2">{error}</span> : null}
-        </div>
+        <PageFilterResultBar
+          filteredCount={filteredCampaigns.length}
+          totalCount={campaigns.length}
+          onReset={() => {
+            setSearch('');
+            setPeriodMode('rolling30');
+            setPlatform('all');
+            setObjective('all');
+            setTagFilter('all');
+          }}
+        />
+        {error ? <p className="text-[12px] text-red-600">{error}</p> : null}
       </div>
 
       <div className="space-y-4">

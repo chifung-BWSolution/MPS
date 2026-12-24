@@ -68,6 +68,7 @@ export function suggestedClientWebsiteFormDefaults(input: {
     projectCategory: 'client',
     systemType: profileType === 'system' ? 'client_system' : undefined,
     quotationClientProjectId: '',
+    hostingProjectIds: [],
   };
 }
 

@@ -7,17 +7,18 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
 
 const menu = read('src/context/AppContext.tsx');
-// 供應管理已撤出一級菜單，兩頁併入「會計財務 > 供應商」。
+// 供應管理已撤出一級菜單。供應商管理留在「供應商」，供應商類型改掛「設定」。
 assert.doesNotMatch(menu, /id: 'supplier',\s*\n\s*label: '供應管理'/);
 assert.match(menu, /id: 'suppliers', label: '供應商管理', section: '供應商'/);
-assert.match(menu, /id: 'supplier-types', label: '供應商類型', section: '供應商'/);
-assert.match(menu, /if \(module === 'supplier'\)/);
+assert.match(menu, /id: 'supplier-types', label: '供應商類型', section: '設定'/);
+assert.match(menu, /module === 'supplier'/);
 assert.match(menu, /sub === 'supplier-types' \? 'supplier-types' : 'suppliers'/);
 
-const financeModule = read('src/components/finance/FinanceModule.tsx');
-assert.match(financeModule, /case 'suppliers'/);
-assert.match(financeModule, /case 'supplier-types'/);
-assert.match(financeModule, /SupplierModule/);
+const talentModule = read('src/components/talent/TalentModule.tsx');
+assert.match(talentModule, /case 'suppliers'/);
+assert.match(talentModule, /case 'supplier-types'/);
+assert.match(talentModule, /SupplierModule/);
+assert.doesNotMatch(read('src/components/finance/FinanceModule.tsx'), /case 'suppliers'/);
 
 const module = read('src/components/finance/supplier/SupplierModule.tsx');
 assert.match(module, /title: '供應商管理'/);

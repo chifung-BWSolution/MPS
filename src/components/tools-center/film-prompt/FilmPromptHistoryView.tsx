@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import { Eye, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-react';
 import {
   AlertDialog,
@@ -70,7 +71,7 @@ export function FilmPromptHistoryView({
             最近 50 次生成；可重開結果、重用輸入{canDelete ? '或刪除' : ''}。
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="page-filter-controls flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <input
@@ -91,6 +92,11 @@ export function FilmPromptHistoryView({
           </button>
         </div>
       </div>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={records.length}
+        onReset={() => setQuery('')}
+      />
 
       {!available ? (
         <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-[13px] text-amber-800">

@@ -65,7 +65,7 @@ import { NewlyApprovedKolPanel } from '@/components/workspace/NewlyApprovedKolPa
  * 模組工作區（modern 主題）。
  *
  * 每個模組的第一頁＝工作區：一張 30px 大圓角 hero（標題、說明、搜尋、主 CTA）
- * 加上依側欄分組的入口卡，右側放全站最近動態。藝人管理改放新加入KOL。
+ * 加上依側欄分組的入口卡，右側放全站最近動態。供應商及藝人改放新加入KOL。
  * 入口卡直接由 `mainMenuItems` 推導，所以新增／下架頁面時工作區會自動跟上，
  * 不會有第二份選單。
  *
@@ -92,7 +92,7 @@ const MODULE_WORKSPACE_COPY: Record<string, WorkspaceCopy> = {
   },
   website: {
     kicker: '網站系統 · 工作區',
-    description: '站點清單、流量與 Search Console，加上查詢表單與分析工具連接。',
+    description: '站點清單、流量、Search Console 與用量管理，加上查詢表單與分析工具連接。',
   },
   marketing: {
     kicker: '營銷管理 · 工作區',
@@ -100,15 +100,15 @@ const MODULE_WORKSPACE_COPY: Record<string, WorkspaceCopy> = {
   },
   video: {
     kicker: '影片製作 · 工作區',
-    description: '拍攝排期、製作、審核、發佈，加上腳本分鏡與提示詞的 AI 創作工具。',
+    description: '拍攝排期、製作、審核、發佈，加上工具中心的腳本分鏡與提示詞捷徑。',
   },
   talent: {
-    kicker: '藝人管理 · 工作區',
-    description: '藝人與 KOL 的清單、面試安排與申請審核，集中在同一個入口。',
+    kicker: '供應商及藝人 · 工作區',
+    description: '藝人與 KOL 的清單、面試與申請，加上供應商主檔與類型，集中在同一個入口。',
   },
   finance: {
     kicker: '會計財務 · 工作區',
-    description: '應收、應付、供應商與 BV 分配 — 財務的四條線各自有入口。',
+    description: '應收、應付、續訂與 BV 分配 — 財務的每條線各自有入口。',
   },
 };
 
@@ -135,8 +135,6 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
   'quotation/list': '所有報價單與版本，含簽署狀態。',
   'quotation/bv-allocation': '把項目收入分配到 BV 與業績。',
   'quotation/project-ar': '項目應收與收款進度（連到會計財務）。',
-  'quotation/link-suppliers': '供應商主檔，與會計財務共用同一份。',
-  'quotation/link-supplier-types': '供應商分類與預設條件。',
 
   'system-dev/asana-pending': '把 Asana 上的新任務匯入成 Pitching 或 Project。',
   'system-dev/pitching': '未成交前的提案與跟進，記錄客戶、金額與狀態。',
@@ -145,11 +143,12 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
   'system-dev/important-dates': '專案與客戶的關鍵日期提醒。',
   'system-dev/list': '所有報價單與版本，含簽署狀態。',
   'system-dev/bv-allocation': '把項目收入分配到 BV 與業績。',
-  'system-dev/dev-rules': '公司的開發類型與範圍規則，給同事和 AI 一起讀。',
+  'system-dev/dev-rules': '公司的開發規則，以及 GitHub 或內部新增的 Skills。同事可以新增、修改和刪除。',
 
   'website/list': '所有網站與系統的站點清單、層級與狀態。',
   'website/traffic': 'GA4 流量：工作階段、使用者與來源。',
   'website/gsc': 'Search Console 曝光、點擊與平均排名。',
+  'website/usage': '已同步的 Vercel 實際費用，以及 Supabase Compute 與 API 用量。',
   'website/form-settings': '設定查詢表格的欄位、通知、Asana 同發佈連結。',
   'website/asana-inquiries': '從 Asana 進來的查詢與指派。',
   'website/inquiry-stats': '查詢表單的來源與轉換統計。',
@@ -167,8 +166,8 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
   'video/production': '素材與剪輯執行，完成後提交審核。',
   'video/review': '審核 Demo 成品，通過或退件並填寫理由。',
   'video/publish': '多平台發佈與發佈日期管理。',
-  'video/script-storyboard': '用 AI 把腳本拆成分鏡表。',
-  'video/ai-video-prompt': '把分鏡轉成可直接用的生成提示詞。',
+  'video/link-script-storyboard': '用 AI 把腳本拆成分鏡表。',
+  'video/link-ai-video-prompt': '把分鏡轉成可直接用的生成提示詞。',
   'video/link-cantonese-vo-prompt': '粵語聲演的語氣、節奏與停頓提示。',
 
   'talent/list': '藝人主檔：資料、分類與合作階段。',
@@ -176,6 +175,8 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
   'talent/kol-list': '全部 KOL，可用類型／來源／狀態篩選。點一位 KOL 會打開個人檔案。',
   'talent/kol-cooperated': '已合作過的 KOL 與歷史紀錄。',
   'talent/kol-apply': 'KOL 申請表單的審核佇列。',
+  'talent/suppliers': '供應商主檔與聯絡方式。',
+  'talent/supplier-types': '供應商分類與預設條件。',
 
   'finance/receivables': '已開票未收款的項目與到期日。',
   'finance/annual-fees': '年度收費項目的排程與收款。',
@@ -183,8 +184,6 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
   'finance/due-soon': '即將到期的應付支出。',
   'finance/payables': '已收到請款但未付款的帳。',
   'finance/recurring': '自動續訂的訂閱與到期提醒。',
-  'finance/suppliers': '供應商主檔與聯絡方式。',
-  'finance/supplier-types': '供應商分類與預設條件。',
   'finance/bv-allocation': '客戶項目收入分配到 BV。',
 };
 
@@ -197,8 +196,6 @@ const ICONS: Record<string, ElementType> = {
   'important-dates': CalendarDays,
   list: FileText,
   'bv-allocation': PieChart,
-  'link-suppliers': Truck,
-  'link-supplier-types': Tags,
   'project-ar': Wallet,
   submit: ClipboardList,
   'today-team': Users,
@@ -212,6 +209,7 @@ const ICONS: Record<string, ElementType> = {
   'work-categories': NotebookPen,
   traffic: LineChart,
   gsc: Search,
+  usage: Gauge,
   'form-settings': ClipboardList,
   'asana-inquiries': MessagesSquare,
   'inquiry-stats': PieChart,
@@ -227,8 +225,8 @@ const ICONS: Record<string, ElementType> = {
   production: Clapperboard,
   review: ShieldCheck,
   publish: Upload,
-  'script-storyboard': PenTool,
-  'ai-video-prompt': Sparkles,
+  'link-script-storyboard': PenTool,
+  'link-ai-video-prompt': Sparkles,
   'link-cantonese-vo-prompt': Mic,
   invite: UserPlus,
   'kol-list': Star,

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Loader2, Pencil, Plus, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { useVideoOutput } from '@/hooks/useVideoOutput';
 import { useVideoWorkflow } from '@/hooks/useVideoWorkflow';
 import { useVchannels } from '@/hooks/useVchannels';
@@ -30,7 +31,7 @@ import {
 } from '@/lib/videoOutputUtils';
 import type { VideoWorkflowMock } from '@/types/videoWorkflow';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { PlatformPublishModal } from '@/components/video/PlatformPublishModal';
@@ -430,7 +431,7 @@ export function VideoManagementModule() {
   return (
     <div>
       {isModern && (
-        <PageHero
+        <PageHeader
           kicker="影片製作"
           title="影片統籌"
           badge={`${yearFilter} 年 · ${contextVideos.length} 部`}
@@ -442,27 +443,10 @@ export function VideoManagementModule() {
             ariaLabel: '搜尋主題或 Video Code',
           }}
           actions={(
-            <div className="flex w-full flex-wrap items-center justify-between gap-2">
-              <div className="m-chips" role="tablist" aria-label="視圖切換">
-                {COORDINATION_VIEWS.map(tab => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={view === tab.id}
-                    aria-pressed={view === tab.id}
-                    onClick={() => setView(tab.id)}
-                    className="m-chip"
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-              <button type="button" className="m-btn m-btn-primary" onClick={openCreate}>
-                <Plus aria-hidden="true" />
-                新建影片
-              </button>
-            </div>
+            <button type="button" className="m-btn m-btn-primary" onClick={openCreate}>
+              <Plus aria-hidden="true" />
+              新建影片
+            </button>
           )}
           stats={[
             { label: '待製作', value: statusCounts.pending, unit: '部', foot: <span>尚未開拍</span> },
@@ -476,42 +460,38 @@ export function VideoManagementModule() {
         ? 'mt-5 mb-4'
         : 'sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-4 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
         {!isModern && (
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2">
-              <h1 className="text-[32px] font-bold tracking-tight">影片統籌</h1>
-              <div
-                className="flex items-center gap-2 text-[14px]"
-                role="tablist"
-                aria-label="視圖切換"
-              >
-                {COORDINATION_VIEWS.map((tab, index) => (
-                  <span key={tab.id} className="contents">
-                    {index > 0 && <span className="text-muted-foreground/50 select-none">|</span>}
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={view === tab.id}
-                      onClick={() => setView(tab.id)}
-                      className={cn(
-                        'pb-0.5 font-medium transition-colors',
-                        view === tab.id
-                          ? 'text-teal-700 border-b-2 border-teal-600'
-                          : 'text-muted-foreground hover:text-foreground',
-                      )}
-                    >
-                      {tab.label}
-                    </button>
-                  </span>
-                ))}
-              </div>
-            </div>
-            <p className="text-[14px] text-muted-foreground mt-1">
-              全局影片產出時間軸，查看所有狀態的影片記錄。
-            </p>
-          </div>
+          <PageHeader
+            title="影片統籌"
+            description="全局影片產出時間軸，查看所有狀態的影片記錄。"
+          />
         )}
 
-        <div className={cn('flex items-center gap-3 flex-wrap', isModern && 'm-toolbar')}>
+        {!isModern && (
+          <PageMetricGrid>
+            <PageMetricCard label="待製作" value={statusCounts.pending} foot="尚未開拍" />
+            <PageMetricCard label="製作中" value={statusCounts.in_production} foot="進行中" />
+            <PageMetricCard label="待發佈" value={statusCounts.pending_publish} foot="等待上架" />
+            <PageMetricCard label="已發佈" value={statusCounts.published} foot="已上架" />
+          </PageMetricGrid>
+        )}
+
+        <PagePillGroup role="tablist" aria-label="視圖切換">
+          {COORDINATION_VIEWS.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={view === tab.id}
+              aria-pressed={view === tab.id}
+              onClick={() => setView(tab.id)}
+              className={pagePillClass(view === tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </PagePillGroup>
+
+        <div className={cn('page-filter-controls flex items-center gap-3 flex-wrap', isModern && 'm-toolbar')}>
           <Select value={String(yearFilter)} onValueChange={value => setYearFilter(Number(value))}>
             <SelectTrigger className="w-[100px] h-9 text-[12px]">
               <SelectValue placeholder="年份" />
@@ -551,24 +531,19 @@ export function VideoManagementModule() {
             </div>
           )}
 
-          <div className={isModern ? 'm-chips' : 'flex items-center gap-1.5'}>
+          <PagePillGroup aria-label="項目分類">
             {(['all', 'internal', 'client'] as const).map(cat => (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setCategoryFilter(cat)}
-                aria-pressed={isModern ? categoryFilter === cat : undefined}
-                className={cn(
-                  isModern
-                    ? 'm-chip'
-                    : 'px-3 py-1.5 rounded text-[12px] font-medium transition-colors duration-200',
-                  !isModern && (categoryFilter === cat ? 'bg-teal-600 text-white' : 'bg-muted text-muted-foreground hover:bg-muted/80'),
-                )}
+                aria-pressed={categoryFilter === cat}
+                className={pagePillClass(categoryFilter === cat)}
               >
                 {cat === 'all' ? '全部' : cat === 'internal' ? '內部項目' : '客戶項目'}
               </button>
             ))}
-          </div>
+          </PagePillGroup>
 
           {!isModern && (
             <Button
@@ -582,6 +557,17 @@ export function VideoManagementModule() {
             </Button>
           )}
         </div>
+        <PageFilterResultBar
+          filteredCount={filteredVideos.length}
+          totalCount={videos.length}
+          onReset={() => {
+            setSearchQuery('');
+            setYearFilter(getCurrentProductionYear());
+            setVchannelFilter('all');
+            setCategoryFilter('all');
+            setStatusFilter('all');
+          }}
+        />
       </div>
 
       {view === 'list' && (

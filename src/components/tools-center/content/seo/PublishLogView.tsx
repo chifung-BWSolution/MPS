@@ -14,7 +14,8 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -438,7 +439,7 @@ export function PublishLogView({
 
     return (
       <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="page-filter-controls flex flex-wrap items-center gap-2">
           <SiteSelect
             value={selectedSiteId}
             onChange={setSelectedSiteId}
@@ -478,13 +479,22 @@ export function PublishLogView({
             </Select>
           )}
           <span className="text-[11.5px] text-muted-foreground">
-            共 {filteredLogs.length} 筆 · 第 {currentPage}／{totalPages} 頁
+            第 {currentPage}／{totalPages} 頁
           </span>
           <Button size="sm" variant="ghost" className="ml-auto h-8 gap-1 text-[11.5px]" onClick={() => void refresh()}>
             <RefreshCw size={12} />
             重新整理
           </Button>
         </div>
+        <PageFilterResultBar
+          filteredCount={filteredLogs.length}
+          totalCount={logs.length}
+          onReset={() => {
+            setSelectedSiteId(null);
+            setActionFilter('all');
+            setResultFilter('all');
+          }}
+        />
 
         <div className="overflow-hidden rounded-lg border border-[rgba(13,26,45,0.08)] bg-white shadow-card">
           <div className="overflow-x-auto">
@@ -799,22 +809,12 @@ export function PublishLogView({
 
   return (
     <div className="space-y-3">
-      {isModern ? (
-        <PageHero
-          kicker="工具中心"
-          title="發佈紀錄"
-          description="每一篇文章什麼時候發、發到哪裡、成功還是失敗，都在這裡。"
-        />
-      ) : null}
-      <div className={isModern ? 'm-toolbar flex flex-wrap items-start justify-end gap-2' : 'flex flex-wrap items-start justify-between gap-2'}>
-        {isModern ? null : (
-        <div>
-          <h1 className="text-[17px] font-bold text-[#0d1a2d]">發佈紀錄</h1>
-          <p className="text-[11.5px] text-muted-foreground">
-            每一篇文章什麼時候發、發到哪裡、成功還是失敗，都在這裡。
-          </p>
-        </div>
-        )}
+      <PageHeader
+        kicker="工具中心"
+        title="發佈紀錄"
+        description="每一篇文章什麼時候發、發到哪裡、成功還是失敗，都在這裡。"
+      />
+      <div className={isModern ? 'm-toolbar flex flex-wrap items-start justify-end gap-2' : 'flex flex-wrap items-start justify-end gap-2'}>
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[11.5px] text-muted-foreground">
             符合 {filteredLogs.length} 筆 · 近 24 小時成功 {success24h}

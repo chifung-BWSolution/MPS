@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Plus, ExternalLink, Youtube, Globe, Trash2, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { PageMetricCard, PageMetricGrid, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import type { ElementType } from 'react';
 
 interface PlatformEntry {
@@ -138,45 +139,35 @@ export function VideoDistribution() {
 
   return (
     <div className="space-y-5">
-      {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5">
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-4">
-          <span className="m-stat-cell-label block text-[11px] text-muted-foreground">已上載</span>
-          <p className="m-stat-cell-value mt-1 text-[22px] font-bold text-teal-600">{uploadedCount}</p>
-        </div>
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-4">
-          <span className="m-stat-cell-label block text-[11px] text-muted-foreground">待上載</span>
-          <p className="m-stat-cell-value mt-1 text-[22px] font-bold text-amber-600">{pendingCount}</p>
-        </div>
-        <div className="m-stat-cell bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-4">
-          <span className="m-stat-cell-label block text-[11px] text-muted-foreground">影片數</span>
-          <p className="m-stat-cell-value mt-1 text-[22px] font-bold">{records.length}</p>
-        </div>
-      </div>
+      <PageMetricGrid>
+        <PageMetricCard label="已上載" value={uploadedCount} valueClassName="text-teal-600" />
+        <PageMetricCard label="待上載" value={pendingCount} valueClassName="text-amber-600" />
+        <PageMetricCard label="影片數" value={records.length} />
+      </PageMetricGrid>
 
       {/* Filters + Action */}
       <div className="m-toolbar flex items-center gap-3 flex-wrap">
-        <div className="flex items-center gap-1 flex-wrap">
+        <PagePillGroup aria-label="平台">
           {['all', 'youtube', 'facebook', 'instagram', 'xiaohongshu', 'tiktok'].map((p) => {
             const pc = platformConfig[p];
             return (
               <button
                 key={p}
                 onClick={() => setFilterPlatform(p)}
-                className={cn('px-2.5 py-1.5 rounded text-[12px] font-medium transition-colors duration-200', filterPlatform === p ? 'bg-teal-600 text-white' : 'bg-muted text-muted-foreground hover:bg-muted/80')}
+                className={pagePillClass(filterPlatform === p)}
               >
                 {p === 'all' ? '全部平台' : pc?.label || p}
               </button>
             );
           })}
-        </div>
-        <div className="flex items-center gap-1">
+        </PagePillGroup>
+        <PagePillGroup aria-label="狀態">
           {(['all', 'pending', 'uploaded', 'scheduled'] as const).map((s) => (
-            <button key={s} onClick={() => setFilterStatus(s)} className={cn('px-2.5 py-1.5 rounded text-[12px] font-medium transition-colors duration-200', filterStatus === s ? 'bg-teal-600 text-white' : 'bg-muted text-muted-foreground hover:bg-muted/80')}>
+            <button key={s} onClick={() => setFilterStatus(s)} className={pagePillClass(filterStatus === s)}>
               {s === 'all' ? '全部狀態' : statusLabels[s].label}
             </button>
           ))}
-        </div>
+        </PagePillGroup>
         <button
           onClick={() => setShowNewForm(!showNewForm)}
           className="ml-auto flex items-center gap-1.5 px-3 py-1.5 bg-teal-600 text-white rounded text-[12px] font-medium hover:bg-teal-700 transition-colors duration-200"

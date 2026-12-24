@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { RequiredMark } from '@/components/ui/required-mark';
@@ -103,16 +104,7 @@ export function CompanyManagementSettings() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between">
-        <div>
-          <h2 className="text-[22px] font-bold text-[#0d1a2d]">公司管理</h2>
-          <p className="text-[13px] text-muted-foreground mt-1">
-            管理系統中的所有公司資料、銀行帳號及業務登記資訊。
-          </p>
-        </div>
-      </div>
-
-      <div className="flex items-center justify-between gap-4 flex-wrap">
+      <div className="page-filter-controls flex items-center justify-between gap-4 flex-wrap">
         <div className="relative flex-1 max-w-[360px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -149,6 +141,11 @@ export function CompanyManagementSettings() {
           </button>
         </div>
       </div>
+      <PageFilterResultBar
+        filteredCount={filteredCompanies.length}
+        totalCount={companiesData.length}
+        onReset={() => setSearchQuery('')}
+      />
 
       {viewMode === 'card' ? (
         <CardView

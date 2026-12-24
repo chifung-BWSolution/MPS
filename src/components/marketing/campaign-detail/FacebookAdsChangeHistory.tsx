@@ -4,7 +4,7 @@ import { fetchUserStaffIds } from '@/components/day-report/userStaffLookup';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useActiveStaffOptions } from '@/hooks/useActiveStaffOptions';
 import { useFacebookAdsChangeHistoryStaff } from '@/hooks/useFacebookAdsChangeHistoryStaff';
-import { cn } from '@/lib/utils';
+import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import type {
   FacebookAdsChangeHistoryCategory,
   FacebookAdsChangeHistorySession,
@@ -107,23 +107,18 @@ export function FacebookAdsChangeHistory({
           </span>
         ) : null}
       </div>
-      <div className="flex flex-wrap gap-1.5">
+      <PagePillGroup aria-label="變更分類">
         {FILTERS.map((chip) => (
           <button
             key={chip.id}
             type="button"
             onClick={() => setFilter(chip.id)}
-            className={cn(
-              'px-2.5 py-1 rounded-full border text-[12px]',
-              filter === chip.id
-                ? 'border-teal-600 bg-teal-50 text-teal-800'
-                : 'border-slate-200 bg-white text-muted-foreground hover:text-foreground',
-            )}
+            className={pagePillClass(filter === chip.id)}
           >
             {chip.label}
           </button>
         ))}
-      </div>
+      </PagePillGroup>
       {error ? <div className="text-[12px] text-red-600">{error}</div> : null}
       {staffAssignments.error ? (
         <div className="text-[12px] text-red-600">{staffAssignments.error}</div>

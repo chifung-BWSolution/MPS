@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { PageFilterResultBar, PageMetricGrid } from '@/components/layout/PageControls';
 import { useFinanceLedgers } from '@/hooks/useFinanceLedgers';
 import {
   BAD_DEBT_KIND_LABELS,
@@ -73,12 +74,12 @@ function BadDebtList({ records }: { records: FinanceBadDebtRow[] }) {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+      <PageMetricGrid>
         <FinanceStatCard label="壞帳筆數" value={stats.count} />
         <FinanceStatCard label="收入壞帳" value={formatFinanceMoney(stats.income)} accent="text-amber-700" />
         <FinanceStatCard label="支出壞帳" value={formatFinanceMoney(stats.expense)} accent="text-sky-700" />
         <FinanceStatCard label="壞帳合計" value={formatFinanceMoney(stats.total)} accent="text-rose-600" />
-      </div>
+      </PageMetricGrid>
 
       <div className="flex items-center gap-3 flex-wrap">
         <FinanceSearchInput
@@ -97,6 +98,15 @@ function BadDebtList({ records }: { records: FinanceBadDebtRow[] }) {
           <option value="expense">支出</option>
         </FinanceFilterSelect>
       </div>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={records.length}
+        onReset={() => {
+          setSearchQuery('');
+          setKindFilter('all');
+          setProjectType('all');
+        }}
+      />
 
       <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card overflow-hidden">
         <div className="overflow-x-auto">

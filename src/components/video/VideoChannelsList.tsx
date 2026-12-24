@@ -8,6 +8,7 @@ import { useVchannels } from '@/hooks/useVchannels';
 import { useVchannelAccounts } from '@/hooks/useVchannelAccounts';
 import { useBrands } from '@/hooks/useBrands';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid } from '@/components/layout/PageControls';
 import {
   CHANNEL_LIST_ACCOUNT_COLUMNS,
   PLATFORM_KEYS,
@@ -18,6 +19,7 @@ import {
   accountPlatformLabel,
   platformStatusSummary,
 } from '@/lib/vchannelPlatformStatus';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { useVideoWorkflow } from '@/hooks/useVideoWorkflow';
 import { sumProductionProgressHours } from '@/lib/videoWorkflowUtils';
 import {
@@ -175,32 +177,22 @@ export function VideoChannelsList() {
   return (
     <div className="space-y-0">
       <div className="sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">頻道設定</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">
-            管理 Vchannel 基本資訊及相應平台資訊。
-          </p>
-        </div>
+        <PageHeader
+          kicker="影片製作"
+          title="頻道設定"
+          description="管理 Vchannel 基本資訊及相應平台資訊。"
+        />
         {(error || accountsError) && (
           <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-800">
             無法載入 Supabase 資料：{error || accountsError}
           </div>
         )}
-        <div className="flex items-center gap-4 flex-wrap">
-          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-            <span className="text-[11px] text-muted-foreground">頻道總數</span>
-            <p className="text-[18px] font-bold">{channels.length}</p>
-          </div>
-          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-            <span className="text-[11px] text-muted-foreground">活躍頻道</span>
-            <p className="text-[18px] font-bold text-teal-600">{channels.filter(c => c.status === 'active').length}</p>
-          </div>
-          <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card px-4 py-3">
-            <span className="text-[11px] text-muted-foreground">平台帳號</span>
-            <p className="text-[18px] font-bold">{accounts.length}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-3 flex-wrap">
+        <PageMetricGrid>
+          <PageMetricCard label="頻道總數" value={channels.length} />
+          <PageMetricCard label="活躍頻道" value={channels.filter(c => c.status === 'active').length} valueClassName="text-teal-600" />
+          <PageMetricCard label="平台帳號" value={accounts.length} />
+        </PageMetricGrid>
+        <div className="page-filter-controls flex items-center gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[200px] max-w-[300px]">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <input
@@ -231,6 +223,15 @@ export function VideoChannelsList() {
             <Plus size={12} /> 新增頻道
           </button>
         </div>
+        <PageFilterResultBar
+          filteredCount={filteredChannels.length}
+          totalCount={channels.length}
+          onReset={() => {
+            setSearchQuery('');
+            setImportanceFilter('all');
+            setBrandFilter('all');
+          }}
+        />
       </div>
 
       {loading && channels.length === 0 ? (

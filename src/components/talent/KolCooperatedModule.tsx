@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Search, X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { appConfirm } from '@/lib/appDialog';
 import { Button } from '@/components/ui/button';
@@ -12,9 +12,10 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { supabase } from '@/lib/supabase';
+import { PAGE_SELECT_TRIGGER_CLASS, PageControlRow, PageFilterResultBar, PageSearchField } from '@/components/layout/PageControls';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
 import {
   CooperationRecordList,
   KolCooperationForm,
@@ -118,52 +119,40 @@ export function KolCooperatedModule() {
 
   return (
     <div className="space-y-5">
-      {isModern ? (
-        <PageHero
-          kicker="藝人管理"
-          title="已合作 KOL"
-          description={`記錄與 KOL 的合作項目、內容、平台與日期 · 共 ${filtered.length} 筆記錄`}
-          actions={
+      <PageHeader
+        kicker="供應商及藝人"
+        title="已合作 KOL"
+        description={`記錄與 KOL 的合作項目、內容、平台與日期 · 共 ${filtered.length} 筆記錄`}
+        actions={
+          isModern ? (
             <button type="button" className="m-btn m-btn-primary" onClick={() => setShowForm(true)}>
               <Plus />
               新增合作記錄
             </button>
-          }
-        />
-      ) : (
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">已合作 KOL</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">
-            記錄與 KOL 的合作項目、內容、平台與日期 · 共 {filtered.length} 筆記錄
-          </p>
-        </div>
-        <Button
-          type="button"
-          className="h-10 bg-emerald-600 hover:bg-emerald-700"
-          onClick={() => setShowForm(true)}
-        >
-          <Plus size={16} />
-          新增合作記錄
-        </Button>
-      </div>
-      )}
+          ) : (
+            <Button
+              type="button"
+              className="h-10 bg-emerald-600 hover:bg-emerald-700"
+              onClick={() => setShowForm(true)}
+            >
+              <Plus size={16} />
+              新增合作記錄
+            </Button>
+          )
+        }
+      />
 
-      <div className="m-toolbar flex flex-wrap gap-2 items-center">
-        <div className="relative min-w-[200px] flex-1 max-w-sm">
-          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="搜尋姓名、IG、電話"
-            className="pl-8 h-9 text-[13px]"
-          />
-        </div>
+      <PageControlRow>
+        <PageSearchField
+          value={search}
+          onChange={setSearch}
+          placeholder="搜尋姓名、IG、電話"
+        />
         <Input
           type="date"
           value={dateFrom}
           onChange={(e) => setDateFrom(e.target.value)}
-          className="h-9 w-[150px] text-[13px]"
+          className="h-9 w-[150px] shrink-0 text-[13px]"
           title="合作日期（起）"
           aria-label="合作日期（起）"
         />
@@ -172,29 +161,15 @@ export function KolCooperatedModule() {
           type="date"
           value={dateTo}
           onChange={(e) => setDateTo(e.target.value)}
-          className="h-9 w-[150px] text-[13px]"
+          className="h-9 w-[150px] shrink-0 text-[13px]"
           title="合作日期（迄）"
           aria-label="合作日期（迄）"
         />
-        {(dateFrom || dateTo) && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-9 text-[12px] text-slate-500"
-            onClick={() => {
-              setDateFrom('');
-              setDateTo('');
-            }}
-          >
-            清除日期
-          </Button>
-        )}
         <Select
           value={platformFilter || '__all__'}
           onValueChange={(v) => setPlatformFilter(v === '__all__' ? '' : v)}
         >
-          <SelectTrigger className="h-9 w-[160px] text-[13px]">
+          <SelectTrigger className={PAGE_SELECT_TRIGGER_CLASS}>
             <SelectValue placeholder="平台篩選" />
           </SelectTrigger>
           <SelectContent>
@@ -206,7 +181,17 @@ export function KolCooperatedModule() {
             ))}
           </SelectContent>
         </Select>
-      </div>
+      </PageControlRow>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={rows.length}
+        onReset={() => {
+          setSearch('');
+          setPlatformFilter('');
+          setDateFrom('');
+          setDateTo('');
+        }}
+      />
 
       <CooperationRecordList
         rows={filtered}

@@ -28,6 +28,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { useAuth } from '@/context/AuthContext';
 import { can } from '@/lib/contentPermissions';
 import { sanitizeHotspotFilters } from '@/lib/hotspotFeed';
@@ -299,12 +300,11 @@ export function HotspotRadarTool() {
   if (missingSchema) {
     return (
       <div className="space-y-5">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">熱點雷達</h1>
-          <p className="mt-1 text-[14px] text-muted-foreground">
-            按領域整理有原帖、有事實、可直接動筆的選題。
-          </p>
-        </div>
+        <PageHeader
+          kicker="工具中心"
+          title="熱點雷達"
+          description="按領域整理有原帖、有事實、可直接動筆的選題。"
+        />
         <HotspotEmptyState
           tone="warning"
           title="功能尚未啟用"
@@ -323,9 +323,10 @@ export function HotspotRadarTool() {
   return (
     <div className="space-y-4">
       {/* 頁首 */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-[32px] font-bold tracking-tight">
+      <PageHeader
+        kicker="工具中心"
+        title={
+          <span className="inline-flex items-center gap-2">
             熱點雷達
             {demoMode && (
               <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
@@ -333,12 +334,10 @@ export function HotspotRadarTool() {
                 示範
               </span>
             )}
-          </h1>
-          <p className="mt-1 max-w-[720px] text-[14px] leading-relaxed text-muted-foreground">
-            今日選題只收錄有原帖、可開稿，而且最近 24 小時錄得升溫的內容。
-          </p>
-        </div>
-
+          </span>
+        }
+        description="今日選題只收錄有原帖、可開稿，而且最近 24 小時錄得升溫的內容。"
+        actions={
         <div className="flex flex-col items-end gap-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -410,7 +409,8 @@ export function HotspotRadarTool() {
             </div>
           </div>
         </div>
-      </div>
+        }
+      />
 
       {legacyNote && (
         <div className="flex items-start gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-[12px] leading-relaxed text-sky-800">

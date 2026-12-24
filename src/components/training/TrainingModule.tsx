@@ -2,6 +2,7 @@ import { Star, ExternalLink, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { MutedFieldBadge } from '@/components/ui/nullable-badge';
 import { useState } from 'react';
+import { PageFilterResultBar, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 
 const categories = ['全部', 'Shopify', 'Figma', 'WordPress', 'Google Ads', 'SEO Tools', 'Social Media', 'Video Editing'];
 
@@ -69,7 +70,7 @@ export function TrainingModule({ subModule }: { subModule?: string }) {
       )}
 
       {/* Filters */}
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="page-filter-controls flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 max-w-[250px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -79,21 +80,26 @@ export function TrainingModule({ subModule }: { subModule?: string }) {
             className="w-full pl-9 pr-3 py-2 border border-border rounded-md text-[13px] focus:outline-none focus:ring-1 focus:ring-teal-600 bg-white"
           />
         </div>
-        <div className="flex items-center gap-1.5 overflow-x-auto">
+        <PagePillGroup aria-label="資源分類" className="overflow-x-auto">
           {categories.map((cat) => (
             <button
               key={cat}
               onClick={() => setActiveCategory(cat)}
-              className={cn(
-                'px-2.5 py-1.5 rounded text-[12px] font-medium transition-colors duration-200 shrink-0',
-                activeCategory === cat ? 'bg-teal-600 text-white' : 'bg-muted text-muted-foreground hover:bg-muted/80'
-              )}
+              className={cn(pagePillClass(activeCategory === cat), 'shrink-0')}
             >
               {cat}
             </button>
           ))}
-        </div>
+        </PagePillGroup>
       </div>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={resources.length}
+        onReset={() => {
+          setSearchQuery('');
+          setActiveCategory('全部');
+        }}
+      />
 
       {/* Resources Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

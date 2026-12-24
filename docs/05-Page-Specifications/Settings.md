@@ -35,10 +35,10 @@
 | `#settings/staff-directory` | 員工列表 | 查看員工及職位等資料，按介面權限管理用戶身份標籤 |
 | `#settings/companies` | 公司管理 | 管理公司資料及銀行帳戶 |
 | `#settings/brands` | 品牌管理 | 管理品牌與所屬公司 |
-| `#settings/options` | 選項設定 | 管理網站與系統表單的開發平台選項 |
-| `#settings/credit-cards` | 信用卡管理 | 管理公司付款信用卡資料 |
-| `#settings/quotation-settings` | 客戶報價設定 | 查閱及配置報價類型頁面中的選項；此頁目前以本次會話的資料呈現 |
-| `#settings/terms-conditions` | 條款及細則管理 | 管理對應報價類型的條款範本 |
+| `#settings/options` | 選項設定 | 以列表管理網站與系統表單的開發平台選項；可拖曳調整排序，並按編輯圖示開啟彈窗修改名稱與排序數字 |
+| `#settings/credit-cards` | 信用卡管理 | 以列表管理公司付款信用卡；可切換啟用／停用，並按編輯圖示開啟彈窗修改 |
+| `#settings/quotation-settings` | 客戶報價設定 | 以列表查閱及配置報價類型；可切換啟用／停用。此頁目前以本次會話的資料呈現 |
+| `#settings/terms-conditions` | 條款及細則管理 | 以列表管理對應報價類型的條款範本；按編輯圖示開啟彈窗修改 |
 | `#settings/users` | 用戶管理 | 由員工列表選擇用戶並管理登入資料 |
 | `#settings/system-notifications` | 系統通知 | 查看已設定的系統電郵及其預覽 |
 | `#settings/login-logs` | 登入紀錄 | 查看用戶登入記錄 |
@@ -66,6 +66,8 @@
 
 | 日期 | 摘要 |
 |---|---|
+| 2026-12-21 | `#settings/options` 可拖曳調整開發平台選項排序；編輯彈窗可修改排序數字。 |
+| 2026-12-21 | `#settings` 選項設定四頁（信用卡管理、客戶報價設定、條款及細則管理、選項設定）改為與文件類型／項目類型相同的列表版面：欄位列表、搜尋、編輯圖示彈窗；有啟用狀態的項目以開關切換。 |
 | 2026-12-16 | 移除 `#settings/development-cost`。時薪版本、成本匯總與 Excel 匯出一併撤下；舊網址回到系統設定首頁。 |
 | 2026-12-16 | 移除 `#settings/prd`。頁面規格與歷史開發需求改由 [PRD 功能描述](./PRD-功能描述.md) 索引；舊網址回到系統設定首頁。 |
 | 2026-12-16 | 移除 `#settings/roles`。身份標籤在員工列表或用戶管理指派，頁面進出在權限矩陣設定；舊網址轉到 `#settings/permissions-matrix`。 |

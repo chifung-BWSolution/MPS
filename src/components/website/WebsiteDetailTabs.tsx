@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, X, ExternalLink, Video, Megaphone, TrendingUp, Link2, ChevronLeft, ChevronRight, Sparkles, Loader2, Unlink, Search, Edit, Trash2, MapPin, RefreshCw, ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { formatMoneyFromMicros } from '@/lib/formatMoney';
 import { cn } from '@/lib/utils';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { appConfirm } from '@/lib/appDialog';
 import { BrandFieldBadge, MutedFieldBadge, NullableBadge, StatusFieldBadge } from '@/components/ui/nullable-badge';
 import { WebsiteProfileFull } from '@/types/app';
@@ -383,7 +384,7 @@ export function WebsiteVideosTab({
             </div>
 
             <div className="px-6 py-3 border-b border-border shrink-0">
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="page-filter-controls flex items-center gap-2 flex-wrap">
                 <Select value={String(yearFilter)} onValueChange={value => setYearFilter(Number(value))}>
                   <SelectTrigger className="w-[100px] h-9 text-[12px]">
                     <SelectValue placeholder="年份" />
@@ -422,6 +423,15 @@ export function WebsiteVideosTab({
                 </div>
               </div>
             </div>
+            <PageFilterResultBar
+              filteredCount={filteredLinkable.length}
+              totalCount={linkable.length}
+              onReset={() => {
+                setSearchQuery('');
+                setVchannelFilter('all');
+                setYearFilter(getCurrentProductionYear());
+              }}
+            />
 
             <div className="flex-1 min-h-0 overflow-y-auto px-6 py-3 min-h-[200px]">
               {loadingLinkable ? (
@@ -576,23 +586,18 @@ export function WebsiteAdsTab({ site }: { site: WebsiteProfileFull }) {
             Google Ads 依網域自動關聯；Facebook Ads 依網站品牌對應。點擊活動列可開啟詳情。無法手動新增或編輯。
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <PagePillGroup aria-label="廣告日期區間">
           {ADS_DATE_PRESETS.map((p) => (
             <button
               key={p.value}
               type="button"
               onClick={() => setPreset(p.value)}
-              className={cn(
-                'px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors',
-                preset === p.value
-                  ? 'bg-teal-600 text-white border-teal-600'
-                  : 'bg-white text-muted-foreground border-border hover:bg-muted/40',
-              )}
+              className={pagePillClass(preset === p.value)}
             >
               {p.label}
             </button>
           ))}
-        </div>
+        </PagePillGroup>
       </div>
 
       {error && (
@@ -616,32 +621,16 @@ export function WebsiteAdsTab({ site }: { site: WebsiteProfileFull }) {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className="bg-amber-50 rounded-md p-3 text-center">
-              <span className="text-[16px] font-bold text-amber-700 block">
-                {formatMoneyFromMicros(totalSpendMicros)}
-              </span>
-              <span className="text-[10px] text-amber-600">花費</span>
-            </div>
-            <div className="bg-blue-50 rounded-md p-3 text-center">
-              <span className="text-[16px] font-bold text-blue-700 block">
-                {totalImpressions.toLocaleString()}
-              </span>
-              <span className="text-[10px] text-blue-600">曝光</span>
-            </div>
-            <div className="bg-purple-50 rounded-md p-3 text-center">
-              <span className="text-[16px] font-bold text-purple-700 block">
-                {totalClicks.toLocaleString()}
-              </span>
-              <span className="text-[10px] text-purple-600">點擊</span>
-            </div>
-            <div className="bg-green-50 rounded-md p-3 text-center">
-              <span className="text-[16px] font-bold text-green-700 block">
-                {totalConversions.toLocaleString(undefined, { maximumFractionDigits: 2 })}
-              </span>
-              <span className="text-[10px] text-green-600">轉換</span>
-            </div>
-          </div>
+          <PageMetricGrid>
+            <PageMetricCard label="花費" value={formatMoneyFromMicros(totalSpendMicros)} valueClassName="text-amber-700" />
+            <PageMetricCard label="曝光" value={totalImpressions.toLocaleString()} valueClassName="text-blue-700" />
+            <PageMetricCard label="點擊" value={totalClicks.toLocaleString()} valueClassName="text-purple-700" />
+            <PageMetricCard
+              label="轉換"
+              value={totalConversions.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+              valueClassName="text-green-700"
+            />
+          </PageMetricGrid>
 
                           {googleCampaigns.length > 0 && (
             <div className="space-y-2">
@@ -1221,10 +1210,10 @@ export function WebsiteCalendarTab({ site }: { site: WebsiteProfileFull }) {
           <p className="text-[12px] text-muted-foreground mt-0.5">查看影片發佈與拍攝計劃</p>
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex items-center border border-border rounded-md overflow-hidden">
-            <button onClick={() => setViewMode('month')} className={cn('px-3 py-1.5 text-[12px] font-medium', viewMode === 'month' ? 'bg-teal-600 text-white' : 'text-muted-foreground hover:bg-muted')}>月</button>
-            <button onClick={() => setViewMode('week')} className={cn('px-3 py-1.5 text-[12px] font-medium', viewMode === 'week' ? 'bg-teal-600 text-white' : 'text-muted-foreground hover:bg-muted')}>週</button>
-          </div>
+          <PagePillGroup aria-label="日曆檢視">
+            <button onClick={() => setViewMode('month')} className={pagePillClass(viewMode === 'month')}>月</button>
+            <button onClick={() => setViewMode('week')} className={pagePillClass(viewMode === 'week')}>週</button>
+          </PagePillGroup>
         </div>
       </div>
 

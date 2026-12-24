@@ -12,9 +12,10 @@ import type { Ga4Property } from '@/types/ga4';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid } from '@/components/layout/PageControls';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { Ga4TrafficDetail } from './Ga4TrafficDetail';
 
 type SortKey =
@@ -261,7 +262,7 @@ export function Ga4TrafficModule() {
   return (
     <div className="space-y-0">
       {isModern && (
-        <PageHero
+        <PageHeader
           kicker="網站系統 · 網站流量"
           title="網站流量"
           badge="GA4 · 每日指標彙總"
@@ -293,35 +294,21 @@ export function Ga4TrafficModule() {
         />
       )}
       <div className={isModern ? 'mt-5 mb-4 space-y-3 border-b border-[rgba(13,26,45,0.06)] pb-3' : 'sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
+        {!isModern && (
+          <PageHeader
+            title="網站流量"
+            description="依日期區間檢視各網站 GA4 成效（每日指標彙總）。點擊列開啟詳情。"
+          />
+        )}
+        {!isModern && (
+          <PageMetricGrid>
+            <PageMetricCard label="Properties" value={filtered.length} />
+            <PageMetricCard label="Users" value={totals.users.toLocaleString()} />
+            <PageMetricCard label="Sessions" value={totals.sessions.toLocaleString()} />
+            <PageMetricCard label="Pageviews" value={totals.pageviews.toLocaleString()} />
+          </PageMetricGrid>
+        )}
         <div className="flex flex-wrap items-end justify-between gap-3">
-          {!isModern && (
-            <div>
-              <h1 className="text-[32px] font-bold tracking-tight">網站流量</h1>
-              <p className="text-[14px] text-muted-foreground mt-1">
-                依日期區間檢視各網站 GA4 成效（每日指標彙總）。點擊列開啟詳情。
-              </p>
-            </div>
-          )}
-          {!isModern && (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-1 min-w-[280px] max-w-3xl">
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Properties</div>
-              <div className="text-[18px] font-bold">{filtered.length}</div>
-            </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Users</div>
-              <div className="text-[18px] font-bold">{totals.users.toLocaleString()}</div>
-            </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Sessions</div>
-              <div className="text-[18px] font-bold">{totals.sessions.toLocaleString()}</div>
-            </div>
-            <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Pageviews</div>
-              <div className="text-[18px] font-bold">{totals.pageviews.toLocaleString()}</div>
-            </div>
-          </div>
-          )}
           <div className={`flex items-center gap-2 ${isModern ? 'ml-auto' : ''}`}>
             <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>
               重新載入
@@ -333,7 +320,7 @@ export function Ga4TrafficModule() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="page-filter-controls flex flex-wrap items-center gap-2">
           <Select value={preset} onValueChange={(v) => setPreset(v as DateRangePreset)}>
             <SelectTrigger className="w-[140px] h-9 text-[13px] bg-white">
               <SelectValue placeholder="期間" />
@@ -409,16 +396,17 @@ export function Ga4TrafficModule() {
           </Select>
         </div>
 
-        <div className="text-[12px] text-muted-foreground">
-          授權帳號 chifung.login@gmail.com · 報表由每日指標彙總 · 點擊列可開啟流量詳情
-          {dataMinDate && dataMaxDate
-            ? ` · 已同步資料 ${dataMinDate} ~ ${dataMaxDate}`
-            : ' · 尚無每日指標（請用 Google Ads OAuth + Playground 設好 token，見 docs/ga4-setup.md）'}
-          {lastSync?.finishedAt
-            ? ` · 最近同步 ${new Date(lastSync.finishedAt).toLocaleString()} (${lastSync.status})`
-            : ''}
-          {error ? <span className="text-red-600 ml-2">{error}</span> : null}
-        </div>
+        <PageFilterResultBar
+          filteredCount={filtered.length}
+          totalCount={properties.length}
+          onReset={() => {
+            setSearch('');
+            setPreset('30d');
+            setAccountFilter('all');
+            setWebsiteFilter('all');
+          }}
+        />
+        {error ? <p className="text-[12px] text-red-600">{error}</p> : null}
       </div>
 
       <div className="bg-white border border-[rgba(13,26,45,0.08)] rounded-md shadow-card overflow-hidden">

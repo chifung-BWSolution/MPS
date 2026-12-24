@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { inquiryOriginClass, inquiryOriginLabel } from '@/lib/asanaInquiryOrigin';
 import { SingleLineValue } from '@/components/ui/single-line-value';
+import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 
 type Settings = {
   code: string;
@@ -752,6 +753,7 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
         tone="slate"
       >
         <div className="mb-4 flex flex-wrap items-center gap-2">
+          <PagePillGroup aria-label="查詢填寫狀態">
           {([
             ['all', `全部 ${routes.length}`],
             ['blank', `未填完 ${blankCount}`],
@@ -762,11 +764,12 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
               type="button"
               aria-pressed={routeFilter === id}
               onClick={() => setRouteFilter(id)}
-              className={`min-h-11 rounded-md border px-3 text-[14px] font-medium ${routeFilter === id ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white text-slate-800'}`}
+              className={pagePillClass(routeFilter === id)}
             >
               {label}
             </button>
           ))}
+          </PagePillGroup>
           <label className="relative min-w-[220px] flex-1">
             <span className="sr-only">搜尋關鍵字、電郵或專案</span>
             <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />

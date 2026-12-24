@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import {
+  classifyCronFrequency,
+  CRON_FREQUENCY_LABELS,
+  type CronFrequencyBand,
+} from '@/lib/cronFrequency';
 import { describeCronSchedule } from '@/lib/describeCronSchedule';
 import {
   scheduledTaskMeta,
@@ -25,6 +30,8 @@ export interface ScheduledTask extends ScheduledTaskRow, ScheduledTaskMeta {
   failing: boolean;
   /** 給一般使用者看的香港時間說明，例如「每 2 分鐘」「每天凌晨 12:10」。 */
   scheduleLabel: string;
+  frequencyBand: CronFrequencyBand;
+  frequencyLabel: string;
 }
 
 function asNumber(value: unknown): number {
@@ -35,7 +42,7 @@ function asNumber(value: unknown): number {
 /**
  * 定時任務中心資料：呼叫 `scheduled_tasks_overview()` RPC（security definer，
  * 只回任務名稱／排程／最近狀態，不回 cron command）。
- * SQL 沿 runid 主鍵讀最近 60 日，避免每支任務各掃一次全表而觸發 statement timeout。
+ * SQL 沿 runid 主鍵讀最近 7 日，避免每支任務各掃一次全表而觸發 statement timeout。
  */
 export function useScheduledTasks() {
   const [rows, setRows] = useState<ScheduledTaskRow[]>([]);
@@ -83,12 +90,15 @@ export function useScheduledTasks() {
           row.last_start_time && row.last_end_time
             ? Math.max(0, new Date(row.last_end_time).getTime() - new Date(row.last_start_time).getTime())
             : null;
+        const frequencyBand = classifyCronFrequency(row.schedule);
         return {
           ...row,
           ...meta,
           durationMs,
           failing: row.last_status !== null && row.last_status !== 'succeeded',
           scheduleLabel: describeCronSchedule(row.schedule),
+          frequencyBand,
+          frequencyLabel: CRON_FREQUENCY_LABELS[frequencyBand],
         };
       }),
     [rows],

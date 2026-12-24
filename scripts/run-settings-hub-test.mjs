@@ -400,6 +400,11 @@ for (const name of [
   assert.ok(settingsModuleSource.includes(name), `SettingsModule 缺少 ${name} 路由`);
 }
 assert.match(settingsModuleSource, /activeTab === 'scheduled-tasks'/, 'SettingsModule 要渲染定時任務中心');
+const scheduledTasksPage = read('src/components/settings/ScheduledTasksPage.tsx');
+assert.match(scheduledTasksPage, /呼叫頻率/, '定時任務中心要有呼叫頻率篩選');
+assert.match(scheduledTasksPage, /under_1d/, '呼叫頻率要能篩選不足 1 天的任務');
+assert.match(scheduledTasksPage, /1_to_7d/, '呼叫頻率要能篩選 1 至 7 天的任務');
+assert.match(scheduledTasksPage, /over_7d/, '呼叫頻率要能篩選超過 7 天的任務');
 assert.match(settingsModuleSource, /activeTab === 'permissions-matrix'/, 'SettingsModule 要渲染權限矩陣');
 
 const migration = read('supabase/migrations/20261211120000_modern_settings_expansion.sql');
@@ -424,6 +429,12 @@ assert.match(migration, /60 days/, '定時任務總覽只讀最近 60 日執行�
 const overviewPerf = read('supabase/migrations/20261216180200_scheduled_tasks_overview_perf.sql');
 assert.match(overviewPerf, /scheduled_tasks_overview/, '要有定時任務查詢修正 migration');
 assert.doesNotMatch(overviewPerf, /LEFT JOIN LATERAL/, '修正後的函式不能恢復逐任務全表掃描');
+const overviewRetention = read('supabase/migrations/20261221043402_scheduled_tasks_history_retention.sql');
+assert.match(overviewRetention, /purge_cron_job_run_details/, '要有 7 日執行紀錄清理函式');
+assert.match(overviewRetention, /7 days/, '定時任務總覽只讀最近 7 日執行紀錄');
+assert.match(overviewRetention, /cron-history-purge-daily/, '要每日清理超過 7 日的 cron 執行紀錄');
+assert.doesNotMatch(overviewRetention, /LEFT JOIN LATERAL/, '7 日總覽不能恢復逐任務全表掃描');
+assert.doesNotMatch(overviewRetention, /GRANT EXECUTE ON FUNCTION public\.purge_cron_job_run_details/, '清理函式不能開放給一般登入帳戶');
 const actionMigration = read('supabase/migrations/20261211130000_modern_settings_actions.sql');
 assert.match(actionMigration, /set_scheduled_task_active/, 'migration 要有任務啟停 RPC');
 assert.match(actionMigration, /is_mps_settings_admin/, '任務啟停要檢查管理員');

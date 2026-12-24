@@ -3,7 +3,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Folder, Clock, Loader2 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { AppLink } from '@/components/AppLink';
-import { PageHero, SectionHeader } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageMetricCard, PageMetricGrid, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
+import { SectionHeader } from '@/components/layout/modern/PageHero';
 import { isModifiedClick } from '@/lib/appNavigation';
 import {
   buildDashboardProjectHref,
@@ -140,7 +142,7 @@ function ModernMyProjects() {
 
   return (
     <div>
-      <PageHero
+      <PageHeader
         kicker="工作首頁 · 我的項目"
         title="我的項目"
         description="依日報工時顯示您參與的項目，並對比個人與項目總工時。"
@@ -159,19 +161,19 @@ function ModernMyProjects() {
           count={displayProjects.length}
           description="點擊卡片查看該項目的日報工時與團隊貢獻。"
         />
-        <div className="m-chips" style={{ marginBottom: 10 }}>
+        <PagePillGroup className="mb-2.5" aria-label="項目類型">
           {types.map((category) => (
             <button
               key={category}
               type="button"
-              className="m-chip"
+              className={pagePillClass(typeFilter === category)}
               aria-pressed={typeFilter === category}
               onClick={() => setTypeFilter(category)}
             >
               {category === 'all' ? '全部' : relatedTypeLabels[category]}
             </button>
           ))}
-        </div>
+        </PagePillGroup>
 
         {loading ? (
           <div className="m-empty">載入我的項目工時中…</div>
@@ -267,65 +269,31 @@ function ClassicMyProjects() {
   return (
     <div className="space-y-5">
       <div className="sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-1 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">我的項目</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">
-            依日報工時顯示您參與的項目，並對比個人與項目總工時
-          </p>
-        </div>
+        <PageHeader
+          title="我的項目"
+          description="依日報工時顯示您參與的項目，並對比個人與項目總工時"
+        />
 
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <PageMetricGrid>
+          <PageMetricCard label="參與項目" value={stats.projectCount} valueClassName="text-teal-600" />
+          <PageMetricCard label="我的總工時" value={`${stats.myTotalHours}h`} />
+          <PageMetricCard label="項目總工時" value={`${stats.teamTotalHours}h`} />
+          <PageMetricCard label="近 30 天我的工時" value={`${stats.myRecentHours}h`} valueClassName="text-teal-700" />
+        </PageMetricGrid>
+
+        <PagePillGroup aria-label="項目類型">
           {(['all', 'webandsystem', 'quotation_client', 'vchannel'] as const).map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => setTypeFilter(cat)}
-              className={cn(
-                'px-3 py-1.5 rounded text-[12px] font-medium transition-colors',
-                typeFilter === cat
-                  ? 'bg-teal-600 text-white'
-                  : 'bg-muted text-muted-foreground hover:bg-muted/80',
-              )}
+              className={pagePillClass(typeFilter === cat)}
             >
               {cat === 'all' ? '全部' : relatedTypeLabels[cat]}
             </button>
           ))}
-        </div>
+        </PagePillGroup>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <Card>
-            <CardContent className="p-3">
-              <div className="text-[12px] text-muted-foreground">參與項目</div>
-              <div className="text-[24px] font-bold text-teal-600 mt-0.5 tabular-nums">
-                {stats.projectCount}
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-3">
-              <div className="text-[12px] text-muted-foreground">我的總工時</div>
-              <div className="text-[24px] font-bold text-foreground mt-0.5 tabular-nums">
-                {stats.myTotalHours}h
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-3">
-              <div className="text-[12px] text-muted-foreground">項目總工時</div>
-              <div className="text-[24px] font-bold text-foreground mt-0.5 tabular-nums">
-                {stats.teamTotalHours}h
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-3">
-              <div className="text-[12px] text-muted-foreground">近 30 天我的工時</div>
-              <div className="text-[24px] font-bold text-teal-700 mt-0.5 tabular-nums">
-                {stats.myRecentHours}h
-              </div>
-            </CardContent>
-          </Card>
-        </div>
       </div>
 
       {loading ? (

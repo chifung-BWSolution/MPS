@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import { Loader2 } from 'lucide-react';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { QuotationSectionProvider } from '@/context/QuotationSectionContext';
 import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
 import { lazyNamed } from '@/lib/lazyNamed';
@@ -58,12 +59,7 @@ function QuotationSectionPages({
   if (subModule === 'doc-types') {
     return (
       <div className="space-y-6">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">文件類型</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">
-            管理項目文件可選用的類型。
-          </p>
-        </div>
+        <PageHeader title="文件類型" description="管理項目文件可選用的類型。" />
         <QuotationDocTypesSettings />
       </div>
     );
@@ -72,12 +68,7 @@ function QuotationSectionPages({
   if (subModule === 'project-types') {
     return (
       <div className="space-y-6">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">項目類型</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">
-            管理項目可選用的類型，以及 Pitching 編號前綴。
-          </p>
-        </div>
+        <PageHeader title="項目類型" description="管理項目可選用的類型，以及 Pitching 編號前綴。" />
         <QuotationProjectTypesSettings />
       </div>
     );

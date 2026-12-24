@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2, Search, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import { QUOTE_STATUSES, QUOTE_STATUS_LABEL } from '@/lib/quoteEsign';
 import {
   filterInboxRows,
@@ -90,9 +91,6 @@ export function QuoteEsignList({
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const visible = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-  const hasFilter =
-    Boolean(search.trim()) || kind !== 'all' || status !== 'all' || project !== 'all' || Boolean(from) || Boolean(to);
-
   useEffect(() => {
     setPage(1);
   }, [search, kind, status, project, from, to, sort, projectFilter]);
@@ -108,7 +106,7 @@ export function QuoteEsignList({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="page-filter-controls flex flex-wrap items-center gap-2">
         <div className="relative w-full max-w-xs">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <Input
@@ -158,12 +156,12 @@ export function QuoteEsignList({
             className="bg-transparent text-[12px] outline-none"
           />
         </label>
-        {hasFilter && (
-          <button type="button" onClick={reset} className="h-9 text-[12px] text-slate-500 underline hover:text-[#0d1a2d]">
-            清除篩選
-          </button>
-        )}
       </div>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={scopedRows.length}
+        onReset={reset}
+      />
 
       {loading ? (
         <div className="flex justify-center rounded-xl border border-[rgba(13,26,45,0.08)] bg-white py-20">

@@ -10,11 +10,11 @@ import { useAdsCampaignTags } from '@/hooks/useAdsTags';
 import { useActiveStaffOptions } from '@/hooks/useActiveStaffOptions';
 import { useFacebookAdsChangeHistoryStaff } from '@/hooks/useFacebookAdsChangeHistoryStaff';
 import { Button } from '@/components/ui/button';
+import { PageFilterResultBar, PageMetricCard, PageMetricGrid, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { invokeFacebookAdsCampaignChangeHistory } from '@/lib/facebookAdsApi';
 import { invokeGoogleAdsCampaignChangeHistory } from '@/lib/googleAdsApi';
-import { cn } from '@/lib/utils';
 import type { Brand } from '@/types/app';
 import type { AdsTag } from '@/types/adsTags';
 import type { FacebookAdsAccount, FacebookAdsCampaign } from '@/types/facebookAds';
@@ -468,25 +468,13 @@ export function AdsChangeHistoryModule() {
   return (
     <div className="space-y-0">
       <div className={isModern ? 'mb-5 space-y-3' : 'sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-1 min-w-[280px]">
-            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">變更記錄</div>
-              <div className="text-[18px] font-bold">{visible.length}</div>
-            </div>
-            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Campaigns</div>
-              <div className="text-[18px] font-bold">{filteredCampaigns.length}</div>
-            </div>
-            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Google Ads</div>
-              <div className="text-[18px] font-bold">{googleChangeCount}</div>
-            </div>
-            <div className="m-stat-cell bg-white border border-[rgba(13,26,45,0.08)] rounded-md px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Facebook Ads</div>
-              <div className="text-[18px] font-bold">{facebookChangeCount}</div>
-            </div>
-          </div>
+        <PageMetricGrid>
+          <PageMetricCard label="變更記錄" value={visible.length} />
+          <PageMetricCard label="Campaigns" value={filteredCampaigns.length} />
+          <PageMetricCard label="Google Ads" value={googleChangeCount} />
+          <PageMetricCard label="Facebook Ads" value={facebookChangeCount} />
+        </PageMetricGrid>
+        <div className="flex justify-end">
           <Button
             type="button"
             variant="outline"
@@ -587,36 +575,41 @@ export function AdsChangeHistoryModule() {
           </Select>
         </div>
 
-        <div className="text-[12px] text-muted-foreground">
-          變更記錄與 Campaign 詳情同一來源。Google Ads 欄位明細只保留近 30 日，Facebook Ads 活動近 90 日。
-          {dataMinDate && dataMaxDate ? ` 已同步資料 ${dataMinDate} ~ ${dataMaxDate}。` : ''}
-          {historyLoading && progress.total > 0 ? (
-            <span className="ml-1 tabular-nums">
-              載入中 {progress.done}/{progress.total} 個 Campaign
-            </span>
-          ) : null}
-          {listError ? <span className="text-red-600 ml-2">{listError}</span> : null}
-        </div>
+        <PageFilterResultBar
+          filteredCount={filteredCampaigns.length}
+          totalCount={campaigns.length}
+          onReset={() => {
+            setSearch('');
+            setPreset('30d');
+            setPlatformFilter('all');
+            setBrandFilter('all');
+            setAccountFilter('all');
+            setStatusFilter('all');
+            setTagFilter('all');
+            setCategoryFilter('all');
+          }}
+        />
+        {historyLoading && progress.total > 0 ? (
+          <p className="text-[12px] tabular-nums text-muted-foreground">
+            載入中 {progress.done}/{progress.total} 個 Campaign
+          </p>
+        ) : null}
+        {listError ? <p className="text-[12px] text-red-600">{listError}</p> : null}
       </div>
 
       <div className="space-y-3">
-        <div className="flex flex-wrap gap-1.5">
+        <PagePillGroup aria-label="變更分類">
           {FILTERS.map((chip) => (
             <button
               key={chip.id}
               type="button"
               onClick={() => setCategoryFilter(chip.id)}
-              className={cn(
-                'px-2.5 py-1 rounded-full border text-[12px]',
-                categoryFilter === chip.id
-                  ? 'border-teal-600 bg-teal-50 text-teal-800'
-                  : 'border-slate-200 bg-white text-muted-foreground hover:text-foreground',
-              )}
+              className={pagePillClass(categoryFilter === chip.id)}
             >
               {chip.label}
             </button>
           ))}
-        </div>
+        </PagePillGroup>
         {historyErrors.length > 0 ? (
           <div className="text-[12px] text-red-600 space-y-1">
             {historyErrors.slice(0, 3).map((message) => (

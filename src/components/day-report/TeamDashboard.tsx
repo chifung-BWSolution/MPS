@@ -5,7 +5,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { categoryConfig } from '@/data/dayReportDataV2';
@@ -771,31 +772,18 @@ export function TeamDashboard() {
     <div>
       {/* Sticky: title + 工作檢查|工時分析 */}
       <div className={layoutTheme === 'modern' ? 'mb-5 space-y-3' : 'sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 mb-5 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]'}>
-        {layoutTheme === 'modern' ? (
-          <PageHero
-            kicker="工作匯報"
-            title="匯報統計"
-            description={
-              viewTab === 'inspection'
-                ? '按團隊查看每人匯報填寫情況 — 支援周報／月報、人名，以及在職狀態、BU、團隊與職位篩選。'
-                : '按週／月統計工作類別工時與占比 — 可按在職狀態、BU、團隊與職位篩選 · 點擊日期查看當日匯報。'
-            }
-          />
-        ) : (
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-[24px] font-bold tracking-tight">匯報統計</h1>
-              <p className="text-[13px] text-muted-foreground mt-0.5">
-                {viewTab === 'inspection'
-                  ? '按團隊查看每人匯報填寫情況 — 支援周報／月報、人名，以及在職狀態、BU、團隊與職位篩選。'
-                  : '按週／月統計工作類別工時與占比 — 可按在職狀態、BU、團隊與職位篩選 · 點擊日期查看當日匯報。'}
-              </p>
-            </div>
-          </div>
-        )}
+        <PageHeader
+          kicker="工作匯報"
+          title="匯報統計"
+          description={
+            viewTab === 'inspection'
+              ? '按團隊查看每人匯報填寫情況 — 支援周報／月報、人名，以及在職狀態、BU、團隊與職位篩選。'
+              : '按週／月統計工作類別工時與占比 — 可按在職狀態、BU、團隊與職位篩選 · 點擊日期查看當日匯報。'
+          }
+        />
 
         <div className={layoutTheme === 'modern' ? 'm-toolbar flex flex-wrap items-center justify-between gap-3' : 'flex flex-wrap items-center justify-between gap-3'}>
-          <div className="inline-flex rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-0.5">
+          <PagePillGroup aria-label="團隊檢視">
             {([
               { id: 'inspection' as const, label: '工作檢查', icon: ClipboardCheck },
               { id: 'analysis' as const, label: '工時分析', icon: BarChart3 },
@@ -807,23 +795,18 @@ export function TeamDashboard() {
                   setViewTab(id);
                   if (id !== 'analysis') closeStaffDetail();
                 }}
-                className={cn(
-                  'inline-flex items-center gap-1.5 px-4 py-1.5 rounded-md text-[13px] font-medium transition-colors',
-                  viewTab === id
-                    ? 'bg-teal-50 text-teal-700 border border-teal-100'
-                    : 'text-muted-foreground hover:text-[#0d1a2d]',
-                )}
+                className={pagePillClass(viewTab === id)}
               >
                 <Icon size={14} />
                 {label}
               </button>
             ))}
-          </div>
+          </PagePillGroup>
         </div>
 
         {viewTab === 'analysis' && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-lg border border-[rgba(13,26,45,0.08)] bg-white p-0.5">
+          <PagePillGroup aria-label="分析範圍">
             {([
               { id: 'team' as const, label: '團隊', icon: Users },
               { id: 'personal' as const, label: '個人', icon: User },
@@ -835,18 +818,13 @@ export function TeamDashboard() {
                   setMode(id);
                   closeStaffDetail();
                 }}
-                className={cn(
-                  'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-[13px] font-medium transition-colors',
-                  mode === id
-                    ? 'bg-teal-50 text-teal-700 border border-teal-100'
-                    : 'text-muted-foreground hover:text-[#0d1a2d]',
-                )}
+                className={pagePillClass(mode === id)}
               >
                 <Icon size={14} />
                 {label}
               </button>
             ))}
-          </div>
+          </PagePillGroup>
 
           <div className="flex flex-wrap items-center gap-2">
             {mode === 'personal' && (

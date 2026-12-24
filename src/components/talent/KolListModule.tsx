@@ -8,7 +8,6 @@ import {
   Instagram,
   Loader2,
   Plus,
-  Search,
   Upload,
   UserRound,
   X,
@@ -65,7 +64,8 @@ import {
 import { formatSupabaseError } from '@/components/talent/kolCooperation';
 import { kolProfileQuery } from '@/lib/kolProfileNavigation';
 import { useApp } from '@/context/AppContext';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageControlRow, PageFilterResultBar, PageMoreFilters, PagePillGroup, PageSearchField, pagePillClass } from '@/components/layout/PageControls';
 
 // =====================================================================
 // Types
@@ -477,7 +477,7 @@ function KolCard({
   );
 }
 
-/** Compact select: label shown via placeholder, fixed narrow width for 2-row toolbar. */
+/** Compact select: label shown via placeholder. Toolbar uses a fixed width; more-filters grid passes w-full. */
 function FilterSelect({
   label,
   value,
@@ -497,7 +497,7 @@ function FilterSelect({
     <Select value={value || '__all__'} onValueChange={(v) => onChange(v === '__all__' ? '' : v)}>
       <SelectTrigger
         className={cn(
-          'h-8 w-full min-w-0 text-[11px] bg-white px-1.5 [&>span]:truncate',
+          'h-9 w-[156px] shrink-0 text-[13px] bg-white px-2.5 text-[#0d1a2d] data-[placeholder]:text-[#0d1a2d] [&>span]:truncate',
           value && 'border-teal-400 text-teal-800',
           className
         )}
@@ -539,7 +539,7 @@ function FilterInput({
       placeholder={placeholder || label}
       title={label}
       className={cn(
-        'h-8 w-full min-w-0 text-[11px] bg-white px-1.5',
+        'h-9 w-[156px] shrink-0 text-[13px] bg-white px-2.5 placeholder:text-[#0d1a2d]',
         value && 'border-teal-400',
         className
       )}
@@ -574,12 +574,12 @@ function FilterSearchableSelect({
           aria-expanded={open}
           title={value ? `${label}：${value}` : label}
           className={cn(
-            'flex h-8 w-full min-w-0 items-center justify-between gap-1 overflow-hidden rounded-md border border-input bg-white px-1.5 text-[11px] shadow-xs',
-            value ? 'border-teal-400 text-teal-800' : 'text-muted-foreground',
+            'flex h-9 w-[156px] shrink-0 items-center justify-between gap-1 overflow-hidden rounded-md border border-input bg-white px-2.5 text-[13px] shadow-xs',
+            value ? 'border-teal-400 text-teal-800' : 'text-[#0d1a2d]',
             className
           )}
         >
-          <SingleLineValue title={value || undefined} textClassName="text-[11px]">
+          <SingleLineValue title={value || undefined} textClassName="text-[13px]">
             {value || placeholder}
           </SingleLineValue>
           <ChevronsUpDown className="h-3 w-3 shrink-0 opacity-50" />
@@ -634,7 +634,7 @@ function PillGroup({ label, children }: { label: string; children: ReactNode }) 
       <span className="shrink-0 text-[10.5px] font-bold tracking-wide text-slate-400">
         {label}
       </span>
-      <div className="m-chips">{children}</div>
+      <PagePillGroup>{children}</PagePillGroup>
     </div>
   );
 }
@@ -665,7 +665,7 @@ function KolPillFiltersBar({
           <button
             key={category}
             type="button"
-            className="m-chip"
+            className={pagePillClass(filters.categories.includes(category))}
             aria-pressed={filters.categories.includes(category)}
             onClick={() =>
               onChange({
@@ -682,7 +682,7 @@ function KolPillFiltersBar({
       <PillGroup label="來源">
         <button
           type="button"
-          className="m-chip"
+          className={pagePillClass(filters.newBeautyOnly)}
           aria-pressed={filters.newBeautyOnly}
           onClick={() => onChange({ ...filters, newBeautyOnly: !filters.newBeautyOnly })}
         >
@@ -695,7 +695,7 @@ function KolPillFiltersBar({
           <button
             key={status}
             type="button"
-            className="m-chip"
+            className={pagePillClass(filters.statuses.includes(status))}
             aria-pressed={filters.statuses.includes(status)}
             onClick={() =>
               onChange({ ...filters, statuses: toggleIn(filters.statuses, status) })
@@ -710,7 +710,7 @@ function KolPillFiltersBar({
         {!isDefault && (
           <button
             type="button"
-            className="m-chip"
+            className={pagePillClass(false)}
             onClick={onReset}
             title="回復預設：不限類型、不限來源、只看未處理"
           >
@@ -962,28 +962,20 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
     pageRows.length > 0 && pageRows.every((r) => selectedIds.has(r.id));
 
   const drawerOpen = creating;
-  const pageFrom = filtered.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
-  const pageTo = Math.min(safePage * PAGE_SIZE, filtered.length);
   const isModern = layoutTheme === 'modern';
-  const countSummary = (
-    <>
-      {usePills ? MODERN_ALL_VIEW_DESCRIPTION : viewMeta.description}
-      {' · '}
-      共 {rows.length} 位 · 本頁符合 {filtered.length} 位
-      {filtered.length > 0 ? (
-        <span className={isModern ? undefined : 'text-slate-400'}>
-          {' '}
-          · 顯示 {pageFrom}–{pageTo}
-        </span>
-      ) : null}
-    </>
-  );
+  const countSummary = usePills ? MODERN_ALL_VIEW_DESCRIPTION : viewMeta.description;
+  const resetListFilters = () => {
+    setSearch('');
+    setFilters(emptyFilters());
+    setHasPhotoOnly(true);
+    if (usePills) setPillFilters(DEFAULT_KOL_PILL_FILTERS);
+  };
 
   return (
     <div className={isModern ? 'space-y-4' : 'space-y-0'}>
       {isModern ? (
-        <PageHero
-          kicker="藝人管理"
+        <PageHeader
+          kicker="供應商及藝人"
           title={viewMeta.title}
           description={countSummary}
           actions={
@@ -1008,31 +1000,31 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
         }
       >
         {!isModern && (
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h1 className="text-[32px] font-bold tracking-tight">{viewMeta.title}</h1>
-              <p className="text-[14px] text-muted-foreground mt-1">{countSummary}</p>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <Button
-                type="button"
-                variant="outline"
-                className="h-10"
-                onClick={() => setShowImportHint(true)}
-              >
-                <Upload size={16} />
-                匯入
-              </Button>
-              <Button
-                type="button"
-                className="h-10 bg-emerald-600 hover:bg-emerald-700"
-                onClick={openCreate}
-              >
-                <Plus size={16} />
-                新增KOL
-              </Button>
-            </div>
-          </div>
+          <PageHeader
+            title={viewMeta.title}
+            description={countSummary}
+            actions={
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-10"
+                  onClick={() => setShowImportHint(true)}
+                >
+                  <Upload size={16} />
+                  匯入
+                </Button>
+                <Button
+                  type="button"
+                  className="h-10 bg-emerald-600 hover:bg-emerald-700"
+                  onClick={openCreate}
+                >
+                  <Plus size={16} />
+                  新增KOL
+                </Button>
+              </>
+            }
+          />
         )}
 
         {usePills && (
@@ -1043,29 +1035,14 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
           />
         )}
 
-        {/* 固定兩行：每欄均分寬度，不 wrap 到第三行 */}
-        <div className="space-y-1.5">
-          <div className="grid grid-cols-[minmax(0,1.4fr)_repeat(6,minmax(0,1fr))_auto] gap-1.5 items-center">
-            <div className="relative min-w-0">
-              <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="名稱"
-                className="pl-6 h-8 text-[11px] bg-white"
-              />
-            </div>
+        <div className="space-y-3">
+          <PageControlRow>
+            <PageSearchField value={search} onChange={setSearch} placeholder="名稱" ariaLabel="名稱" />
             <FilterSelect
               label="年齡層"
               value={filters.ageGroup}
               onChange={(v) => setFilters((f) => ({ ...f, ageGroup: v }))}
               options={filterOptions.ageGroup}
-            />
-            <FilterSelect
-              label="出生月"
-              value={filters.birthMonth}
-              onChange={(v) => setFilters((f) => ({ ...f, birthMonth: v }))}
-              options={filterOptions.birthMonth}
             />
             <FilterSearchableSelect
               label="地區"
@@ -1080,32 +1057,20 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
               options={filterOptions.theme}
               allLabel="全部"
             />
-            <FilterInput
-              label="IG下限"
-              value={filters.igMin}
-              onChange={(v) => setFilters((f) => ({ ...f, igMin: v }))}
-              placeholder="IG↓"
-            />
-            <FilterInput
-              label="IG上限"
-              value={filters.igMax}
-              onChange={(v) => setFilters((f) => ({ ...f, igMax: v }))}
-              placeholder="IG↑"
-            />
-            <div
-              className={cn(
-                'inline-flex shrink-0',
-                isModern ? 'gap-1' : 'rounded-md border border-slate-200 bg-white p-0.5',
-              )}
-            >
+            <label className="inline-flex h-9 items-center gap-1.5 px-1.5 cursor-pointer select-none">
+              <Checkbox
+                checked={hasPhotoOnly}
+                onCheckedChange={(v) => setHasPhotoOnly(v === true)}
+                id="kol-has-photo"
+              />
+              <span className="text-[13px] text-slate-600 whitespace-nowrap">有照片</span>
+            </label>
+            <PagePillGroup className="shrink-0" aria-label="檢視方式">
               <button
                 type="button"
                 onClick={() => setLayoutView('list')}
                 aria-pressed={layoutView === 'list'}
-                className={cn(
-                  isModern ? 'm-chip' : 'px-2 py-1 text-[11px] rounded',
-                  !isModern && (layoutView === 'list' ? 'bg-slate-900 text-white' : 'text-slate-600'),
-                )}
+                className={pagePillClass(layoutView === 'list')}
               >
                 列表
               </button>
@@ -1113,105 +1078,27 @@ export function KolListModule({ workflowView = 'all' }: { workflowView?: KolWork
                 type="button"
                 onClick={() => setLayoutView('gallery')}
                 aria-pressed={layoutView === 'gallery'}
-                className={cn(
-                  isModern ? 'm-chip' : 'px-2 py-1 text-[11px] rounded',
-                  !isModern && (layoutView === 'gallery' ? 'bg-slate-900 text-white' : 'text-slate-600'),
-                )}
+                className={pagePillClass(layoutView === 'gallery')}
               >
                 相片牆
               </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-[repeat(8,minmax(0,1fr))_auto_auto] gap-1.5 items-center">
-            <FilterSelect
-              label="Openrice"
-              value={filters.openriceLevel}
-              onChange={(v) => setFilters((f) => ({ ...f, openriceLevel: v }))}
-              options={filterOptions.openriceLevel}
-              allLabel="不限"
-            />
-            <FilterSearchableSelect
-              label="發佈平台"
-              value={filters.publishPlatforms}
-              onChange={(v) => setFilters((f) => ({ ...f, publishPlatforms: v }))}
-              options={filterOptions.publishPlatforms}
-              allLabel="不限"
-            />
-            <FilterSelect
-              label="試食頻率"
-              value={filters.tastingFrequency}
-              onChange={(v) => setFilters((f) => ({ ...f, tastingFrequency: v }))}
-              options={filterOptions.tastingFrequency}
-              allLabel="不限"
-            />
-            <FilterSelect
-              label="試食經驗"
-              value={filters.tastingExperience}
-              onChange={(v) => setFilters((f) => ({ ...f, tastingExperience: v }))}
-              options={filterOptions.tastingExperience}
-              allLabel="不限"
-            />
-            <FilterSelect
-              label="Model"
-              value={filters.modelExperience}
-              onChange={(v) => setFilters((f) => ({ ...f, modelExperience: v }))}
-              options={filterOptions.modelExperience}
-              allLabel="不限"
-            />
-            <FilterSelect
-              label="Wine"
-              value={filters.wineClub}
-              onChange={(v) => setFilters((f) => ({ ...f, wineClub: v }))}
-              options={filterOptions.wineClub}
-              allLabel="不限"
-            />
-            <FilterSearchableSelect
-              label="專長"
-              value={filters.specialty}
-              onChange={(v) => setFilters((f) => ({ ...f, specialty: v }))}
-              options={filterOptions.specialty}
-            />
-            <FilterSelect
-              label="標籤"
-              value={filters.tag}
-              onChange={(v) => setFilters((f) => ({ ...f, tag: v }))}
-              options={filterOptions.tag}
-              allLabel="全部"
-            />
-            <FilterSearchableSelect
-              label="合作意向"
-              value={filters.cooperationIntent}
-              onChange={(v) => setFilters((f) => ({ ...f, cooperationIntent: v }))}
-              options={filterOptions.cooperationIntent}
-              allLabel="不限"
-            />
-            <label className="inline-flex items-center gap-1.5 h-8 px-1.5 shrink-0 cursor-pointer select-none">
-              <Checkbox
-                checked={hasPhotoOnly}
-                onCheckedChange={(v) => setHasPhotoOnly(v === true)}
-                id="kol-has-photo"
-              />
-              <span className="text-[11px] text-slate-600 whitespace-nowrap">有照片</span>
-            </label>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-8 px-2 text-[11px] text-slate-500 shrink-0"
-              onClick={() => {
-                setSearch('');
-                setFilters(emptyFilters());
-                setHasPhotoOnly(true);
-                // 「清除」＝把所有條件歸零：連藥丸也不點亮（狀態也一併放寬）。
-                if (usePills) {
-                  setPillFilters({ categories: [], newBeautyOnly: false, statuses: [] });
-                }
-              }}
-            >
-              清除
-            </Button>
-          </div>
+            </PagePillGroup>
+            <PageMoreFilters count={12}>
+              <FilterSelect className="w-full" label="出生月" value={filters.birthMonth} onChange={(v) => setFilters((f) => ({ ...f, birthMonth: v }))} options={filterOptions.birthMonth} />
+              <FilterInput className="w-full" label="IG下限" value={filters.igMin} onChange={(v) => setFilters((f) => ({ ...f, igMin: v }))} placeholder="IG↓" />
+              <FilterInput className="w-full" label="IG上限" value={filters.igMax} onChange={(v) => setFilters((f) => ({ ...f, igMax: v }))} placeholder="IG↑" />
+              <FilterSelect className="w-full" label="Openrice" value={filters.openriceLevel} onChange={(v) => setFilters((f) => ({ ...f, openriceLevel: v }))} options={filterOptions.openriceLevel} allLabel="不限" />
+              <FilterSearchableSelect className="w-full" label="發佈平台" value={filters.publishPlatforms} onChange={(v) => setFilters((f) => ({ ...f, publishPlatforms: v }))} options={filterOptions.publishPlatforms} allLabel="不限" />
+              <FilterSelect className="w-full" label="試食頻率" value={filters.tastingFrequency} onChange={(v) => setFilters((f) => ({ ...f, tastingFrequency: v }))} options={filterOptions.tastingFrequency} allLabel="不限" />
+              <FilterSelect className="w-full" label="試食經驗" value={filters.tastingExperience} onChange={(v) => setFilters((f) => ({ ...f, tastingExperience: v }))} options={filterOptions.tastingExperience} allLabel="不限" />
+              <FilterSelect className="w-full" label="Model" value={filters.modelExperience} onChange={(v) => setFilters((f) => ({ ...f, modelExperience: v }))} options={filterOptions.modelExperience} allLabel="不限" />
+              <FilterSelect className="w-full" label="Wine" value={filters.wineClub} onChange={(v) => setFilters((f) => ({ ...f, wineClub: v }))} options={filterOptions.wineClub} allLabel="不限" />
+              <FilterSearchableSelect className="w-full" label="專長" value={filters.specialty} onChange={(v) => setFilters((f) => ({ ...f, specialty: v }))} options={filterOptions.specialty} />
+              <FilterSelect className="w-full" label="標籤" value={filters.tag} onChange={(v) => setFilters((f) => ({ ...f, tag: v }))} options={filterOptions.tag} allLabel="全部" />
+              <FilterSearchableSelect className="w-full" label="合作意向" value={filters.cooperationIntent} onChange={(v) => setFilters((f) => ({ ...f, cooperationIntent: v }))} options={filterOptions.cooperationIntent} allLabel="不限" />
+            </PageMoreFilters>
+          </PageControlRow>
+          <PageFilterResultBar filteredCount={filtered.length} totalCount={rows.length} onReset={resetListFilters} />
         </div>
       </div>
 

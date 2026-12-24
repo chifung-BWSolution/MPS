@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { PageFilterResultBar, PageMetricGrid } from '@/components/layout/PageControls';
 import { Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 import { CrudModal } from '@/components/ui/crud-modal';
@@ -150,12 +151,12 @@ function ReceivableList({
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+      <PageMetricGrid>
         <FinanceStatCard label="未收筆數" value={stats.count} />
         <FinanceStatCard label="應收合計" value={formatFinanceMoney(stats.billed)} />
         <FinanceStatCard label="實收合計" value={formatFinanceMoney(stats.received)} />
         <FinanceStatCard label="未收合計" value={formatFinanceMoney(stats.outstanding)} accent="text-rose-600" />
-      </div>
+      </PageMetricGrid>
 
       <div className="m-toolbar flex items-center gap-3 flex-wrap">
         <FinanceSearchInput
@@ -184,6 +185,16 @@ function ReceivableList({
           ))}
         </FinanceFilterSelect>
       </div>
+      <PageFilterResultBar
+        filteredCount={filtered.length}
+        totalCount={records.length}
+        onReset={() => {
+          setSearchQuery('');
+          setStatusFilter('all');
+          setDueFilter('all');
+          setProjectType('all');
+        }}
+      />
 
       <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card overflow-hidden">
         <div className="overflow-x-auto">

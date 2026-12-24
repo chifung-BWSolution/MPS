@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
-import { Banknote, Clock, Globe, Plus, ExternalLink, Video, TrendingUp, Link2, Calendar, X, Check, LayoutGrid, ArrowLeft, Megaphone, Star, ChevronDown, Pencil, Monitor, Server, MapPin, RefreshCw, BarChart3, Search } from 'lucide-react';
+import { Banknote, Clock, Globe, Plus, ExternalLink, Video, TrendingUp, Link2, Calendar, X, Check, LayoutGrid, ArrowLeft, Megaphone, Star, ChevronDown, Pencil, Monitor, Server, MapPin, RefreshCw, BarChart3, Search, Gauge } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { WebsiteProfileFull, WebsiteLevel, ProfileType, SystemType } from '@/types/app';
 import {
@@ -12,7 +12,8 @@ import {
 } from '@/components/website/WebsiteFormModal';
 import { useWebsiteProfiles } from '@/hooks/useWebsiteProfiles';
 import { ModuleWorkspace } from '@/components/workspace/ModuleWorkspace';
-import { PageHero } from '@/components/layout/modern/PageHero';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PageMetricCard, PageMetricGrid, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { useApp } from '@/context/AppContext';
 import { useQuotationClientProjects } from '@/hooks/useQuotationClientProjects';
 import { useCompanies } from '@/hooks/useCompanies';
@@ -35,6 +36,10 @@ import {
 } from '@/components/website/WebsiteListFilterBar';
 import { useGa4WebsiteListTraffic } from '@/hooks/useGa4WebsiteListTraffic';
 import { Ga4RecentTrafficCell, Ga4TrafficTrendCell } from '@/components/website/Ga4WebsiteListTrafficCells';
+import { useHostingWebsiteListCost } from '@/hooks/useHostingWebsiteListCost';
+import { WebsiteUsageTab } from '@/components/website/WebsiteUsageTab';
+import { saveWebsiteHostingLinks } from '@/lib/hostingUsageApi';
+import { convertUsd } from '@/lib/usageDashboard';
 import type { AdsDiscoveredDomain } from '@/types/adsWebsiteLink';
 import {
   adsPlatformSourceLabel,
@@ -67,6 +72,7 @@ import { WebsiteGscTab } from './gsc/WebsiteGscTab';
 import { AnalyticsConnectionsModule } from './AnalyticsConnectionsModule';
 import { AsanaInquiryPage } from './AsanaInquiryPage';
 import { InquiryAdsStatsPage } from './InquiryAdsStatsPage';
+import { UsageManagementPage } from './UsageManagementPage';
 import { FormSettingsPage } from './FormSettingsPage';
 
 const statusConfig = {
@@ -261,6 +267,7 @@ function getEditFormData(site: WebsiteProfileFull): WebsiteFormData {
     profileType: site.profileType || 'website',
     projectCategory: site.projectCategory === 'client' ? 'client' : 'internal',
     systemType: site.systemType,
+    hostingProjectIds: [],
   };
 }
 
@@ -382,6 +389,7 @@ function WebsiteDetail({
     { id: 'seo', label: 'SEO 關鍵字', icon: TrendingUp },
     { id: 'gsc', label: 'Search Console', icon: Search },
     { id: 'traffic', label: '網站流量', icon: BarChart3 },
+    { id: 'usage', label: '用量', icon: Gauge },
     { id: 'expense', label: '工具支出', icon: Banknote },
     { id: 'backlink', label: '反向連結', icon: Link2 },
     { id: 'google-business', label: 'Google Business', icon: MapPin },
@@ -406,6 +414,11 @@ function WebsiteDetail({
     if (linkErr.error) {
       toast.error('網站已更新，但客戶項目連結失敗', { description: linkErr.error.message });
     }
+    try {
+      await saveWebsiteHostingLinks(site.id, data.hostingProjectIds || []);
+    } catch (cause) {
+      toast.error('網站已更新，但託管專案連結失敗', { description: cause instanceof Error ? cause.message : '無法儲存託管專案' });
+    }
     onSitePatch?.(updates);
     if (updates.level != null) setCurrentLevel(updates.level);
     setShowEditModal(false);
@@ -429,13 +442,12 @@ function WebsiteDetail({
         </button>
       </div>
 
-      {/* Site Header：現代版面走 PageHero，經典版面保留原本的卡片 */}
-      {isModern && (
-        <PageHero
-          kicker="網站系統 · 網站詳情"
-          title={site.websiteName}
-          badge={site.profileType === 'system' ? '系統' : '網站'}
-          description={
+      <PageHeader
+        kicker="網站系統 · 網站詳情"
+        title={site.websiteName}
+        badge={isModern ? (site.profileType === 'system' ? '系統' : '網站') : undefined}
+        description={
+          isModern ? (
             <>
               <a
                 href={toExternalHref(site.domainUrl)}
@@ -454,8 +466,10 @@ function WebsiteDetail({
                 {displayText(statusConfig[site.status]?.label)}
               </span>
             </>
-          }
-          actions={
+          ) : undefined
+        }
+        actions={
+          isModern ? (
             <button
               type="button"
               onClick={() => setShowEditModal(true)}
@@ -463,15 +477,19 @@ function WebsiteDetail({
             >
               <Pencil size={14} /> 編輯網站
             </button>
-          }
-          stats={[
-            { label: '頁面', value: site.pagesCount, unit: '頁' },
-            { label: '影片', value: site.videosCount, unit: '支' },
-            { label: '關鍵字', value: keywordCount, unit: '個' },
-            { label: '累計工時', value: site.totalHours, unit: 'h' },
-          ]}
-        />
-      )}
+          ) : undefined
+        }
+        stats={
+          isModern
+            ? [
+                { label: '頁面', value: site.pagesCount, unit: '頁' },
+                { label: '影片', value: site.videosCount, unit: '支' },
+                { label: '關鍵字', value: keywordCount, unit: '個' },
+                { label: '累計工時', value: site.totalHours, unit: 'h' },
+              ]
+            : undefined
+        }
+      />
       <div
         className={cn(
           'bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-[0_2px_6px_rgba(0,20,40,0.05)] p-5',
@@ -481,7 +499,6 @@ function WebsiteDetail({
         <div className="flex items-center justify-between flex-wrap gap-4">
           <div>
             <div className="flex items-center gap-3">
-              <h2 className="text-[20px] font-bold">{site.websiteName}</h2>
               <ProfileTypeBadge profileType={site.profileType} />
               <ProjectCategoryBadge category={resolveWebsiteProjectCategory(site).category} size="sm" />
               {/* Level Badge with Dropdown */}
@@ -521,39 +538,34 @@ function WebsiteDetail({
               <StatusFieldBadge config={statusConfig[site.status]} className="text-[10px]" />
             </div>
           </div>
-          <div className="grid grid-cols-4 gap-4 text-center">
-            <div><span className="text-[18px] font-bold block">{site.pagesCount}</span><span className="text-[10px] text-muted-foreground">頁面</span></div>
-            <div><span className="text-[18px] font-bold block">{site.videosCount}</span><span className="text-[10px] text-muted-foreground">影片</span></div>
-            <div><span className="text-[18px] font-bold block">{keywordCount}</span><span className="text-[10px] text-muted-foreground">關鍵字</span></div>
-            <div><span className="text-[18px] font-bold block">{site.totalHours}h</span><span className="text-[10px] text-muted-foreground">工時</span></div>
-          </div>
         </div>
       </div>
 
+      {!isModern ? (
+        <PageMetricGrid>
+          <PageMetricCard label="頁面" value={site.pagesCount} />
+          <PageMetricCard label="影片" value={site.videosCount} />
+          <PageMetricCard label="關鍵字" value={keywordCount} />
+          <PageMetricCard label="工時" value={`${site.totalHours}h`} />
+        </PageMetricGrid>
+      ) : null}
+
       {/* Tabs */}
-      <div className={cn(
-        'flex items-center gap-1 overflow-x-auto border-b border-border pb-0',
-        isModern && 'm-chips gap-1.5 border-b-0 pb-0',
-      )}>
+      <PagePillGroup className="overflow-x-auto" role="tablist" aria-label="網站分頁">
         {tabs.map(tab => {
           const Icon = tab.icon;
           return (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              aria-pressed={isModern ? activeTab === tab.id : undefined}
-              className={cn(
-                isModern
-                  ? 'm-chip'
-                  : 'flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium border-b-2 whitespace-nowrap transition-all',
-                !isModern && (activeTab === tab.id ? 'border-teal-600 text-teal-600' : 'border-transparent text-muted-foreground hover:text-foreground'),
-              )}
+              aria-pressed={activeTab === tab.id}
+              className={cn(pagePillClass(activeTab === tab.id), 'whitespace-nowrap')}
             >
               <Icon size={13} />{tab.label}
             </button>
           );
         })}
-      </div>
+      </PagePillGroup>
 
       {activeTab === 'hours' && <PitchingWorkHoursTab websiteId={site.id} />}
 
@@ -566,20 +578,11 @@ function WebsiteDetail({
         {activeTab === 'overview' && (
           <div className="space-y-6">
             {/* KPI Cards */}
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-              <div className="bg-blue-50 rounded-md p-4 text-center">
-                <span className="text-[24px] font-bold text-blue-700 block">{site.videosCount}</span>
-                <span className="text-[12px] text-blue-600">影片數</span>
-              </div>
-              <div className="bg-teal-50 rounded-md p-4 text-center">
-                <span className="text-[24px] font-bold text-teal-700 block">{keywordCount}</span>
-                <span className="text-[12px] text-teal-600">關鍵字</span>
-              </div>
-              <div className="bg-amber-50 rounded-md p-4 text-center">
-                <span className="text-[24px] font-bold text-amber-700 block">{budgetPercent}%</span>
-                <span className="text-[12px] text-amber-600">預算使用率</span>
-              </div>
-            </div>
+            <PageMetricGrid>
+              <PageMetricCard label="影片數" value={site.videosCount} valueClassName="text-blue-700" />
+              <PageMetricCard label="關鍵字" value={keywordCount} valueClassName="text-teal-700" />
+              <PageMetricCard label="預算使用率" value={`${budgetPercent}%`} valueClassName="text-amber-700" />
+            </PageMetricGrid>
 
             {/* Basic Info */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -666,6 +669,7 @@ function WebsiteDetail({
         {activeTab === 'seo' && <WebsiteSeoTab site={site} onKeywordsCount={setKeywordCount} />}
         {activeTab === 'gsc' && <WebsiteGscTab site={site} />}
         {activeTab === 'traffic' && <WebsiteTrafficTab site={site} />}
+        {activeTab === 'usage' && <WebsiteUsageTab websiteId={site.id} />}
         {activeTab === 'expense' && <WebsiteToolExpenseTab websiteId={site.id} />}
         {activeTab === 'backlink' && <WebsiteBacklinkTab site={site} />}
         {activeTab === 'google-business' && <WebsiteGoogleBusinessTab site={site} />}
@@ -861,6 +865,29 @@ function UnmatchedAdsDomainsModal({
   );
 }
 
+const hostingCostFormat = new Intl.NumberFormat('en-HK', { style: 'currency', currency: 'HKD' });
+
+function HostingCostCell({
+  summary,
+  loading,
+}: {
+  summary?: { costUsd: number; linkedCount: number; shared: boolean };
+  loading?: boolean;
+}) {
+  if (loading && !summary) {
+    return <span className="text-[12px] text-muted-foreground">…</span>;
+  }
+  if (!summary || summary.linkedCount === 0) return <EmptyDash />;
+  return (
+    <span
+      className="text-[13px] font-medium tabular-nums whitespace-nowrap"
+      title={summary.shared ? '含共用託管專案的全部費用，未按網站拆分' : '已連結託管專案近 30 天費用'}
+    >
+      {hostingCostFormat.format(convertUsd(summary.costUsd, 'HKD'))}
+    </span>
+  );
+}
+
 // ===== Website List =====
 function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site: WebsiteProfileFull) => void; profileTypeFilter?: 'all' | 'website' | 'system' }) {
   const { layoutTheme } = useApp();
@@ -876,6 +903,7 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
   } = useAdsWebsiteLinks();
   const { refresh: refreshConnectionStatus } = useWebsiteConnectionStatus();
   const { byWebsiteId: ga4TrafficByWebsiteId, loading: ga4TrafficLoading } = useGa4WebsiteListTraffic();
+  const { byWebsiteId: hostingCostByWebsiteId, loading: hostingCostLoading } = useHostingWebsiteListCost();
   const { companies } = useCompanies();
   const { brands } = useBrands();
   const [searchQuery, setSearchQuery] = useState('');
@@ -912,6 +940,11 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
       toast.error('網站已新增，但客戶項目連結失敗', { description: linkErr.error.message });
     } else {
       toast.success(data.profileType === 'system' ? '系統已新增' : '網站已新增');
+    }
+    try {
+      await saveWebsiteHostingLinks(newSite.id, data.hostingProjectIds || []);
+    } catch (cause) {
+      toast.error('網站已新增，但託管專案連結失敗', { description: cause instanceof Error ? cause.message : '無法儲存託管專案' });
     }
     setShowAddModal(false);
     setPendingCreateDomain(null);
@@ -988,6 +1021,11 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
     if (linkErr.error) {
       toast.error('網站已更新，但客戶項目連結失敗', { description: linkErr.error.message });
     }
+    try {
+      await saveWebsiteHostingLinks(editingSite.id, data.hostingProjectIds || []);
+    } catch (cause) {
+      toast.error('網站已更新，但託管專案連結失敗', { description: cause instanceof Error ? cause.message : '無法儲存託管專案' });
+    }
     setEditingSite(null);
   };
 
@@ -1042,17 +1080,12 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
 
   return (
     <div className="space-y-6">
-      {isModern ? (
-        <PageHero kicker="網站系統" title={listTitle} description={listSubtitle} actions={listActions} />
-      ) : (
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">{listTitle}</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">{listSubtitle}</p>
-        </div>
-        {listActions}
-      </div>
-      )}
+      <PageHeader
+        kicker="網站系統"
+        title={listTitle}
+        description={listSubtitle}
+        actions={listActions}
+      />
 
       <div className="m-toolbar">
       <WebsiteListFilterBar
@@ -1071,12 +1104,18 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
         onTypeFilterChange={setTypeFilter}
         levelFilter={levelFilter}
         onLevelFilterChange={setLevelFilter}
+        filteredCount={filtered.length}
+        totalCount={websiteProfiles.length}
+        onReset={() => {
+          setSearchQuery('');
+          setCompanyFilter('all');
+          setBrandFilter('all');
+          setStatusFilter('all');
+          setCategoryFilter('all');
+          setTypeFilter(profileTypeFilter || 'all');
+          setLevelFilter([]);
+        }}
       />
-      </div>
-
-      {/* Results Count */}
-      <div className="text-[12px] text-muted-foreground">
-        {profilesLoading ? '載入中…' : `顯示 ${filtered.length} 個${typeFilter === 'system' ? '系統' : typeFilter === 'website' ? '網站' : '項目'}`}
       </div>
 
       {/* Content - Table Only */}
@@ -1103,6 +1142,7 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
               <th className="text-left text-[12px] font-medium text-muted-foreground uppercase tracking-wider px-4 py-3">狀態</th>
               <th className="text-left text-[12px] font-medium text-muted-foreground tracking-wider px-4 py-3">最近14天流量</th>
               <th className="text-left text-[12px] font-medium text-muted-foreground tracking-wider px-4 py-3">最近14天流量趨勢</th>
+              <th className="text-left text-[12px] font-medium text-muted-foreground tracking-wider px-4 py-3">近30天費用</th>
               <th className="text-left text-[12px] font-medium text-muted-foreground uppercase tracking-wider px-4 py-3">工時</th>
               <th className="text-left text-[12px] font-medium text-muted-foreground uppercase tracking-wider px-4 py-3">操作</th>
             </tr>
@@ -1144,6 +1184,12 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
                     <Ga4TrafficTrendCell
                       summary={ga4TrafficByWebsiteId.get(site.id)}
                       loading={ga4TrafficLoading}
+                    />
+                  </td>
+                  <td className="px-4 py-3">
+                    <HostingCostCell
+                      summary={hostingCostByWebsiteId.get(site.id)}
+                      loading={hostingCostLoading}
                     />
                   </td>
                   <td className="px-4 py-3 text-[13px] font-medium">{site.totalHours}h</td>
@@ -1355,24 +1401,19 @@ function FeaturedWebsites({ onSelectSite }: { onSelectSite: (site: WebsiteProfil
 
   return (
     <div className="space-y-6">
-      {isModern ? (
-        <PageHero
-          kicker="網站系統"
-          title="重點網站"
-          description="已上線及重點追蹤的網站，含智能篩選器。"
-          stats={[{ label: '網站', value: String(featured.length), unit: '個' }]}
-        />
-      ) : (
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-[32px] font-bold tracking-tight">重點網站</h1>
-          <p className="text-[14px] text-muted-foreground mt-1">已上線及重點追蹤的網站，含智能篩選器。</p>
-        </div>
-        <div className="text-[13px] text-muted-foreground bg-muted px-3 py-1.5 rounded-md">
-          共 <span className="font-bold text-foreground">{featured.length}</span> 個網站
-        </div>
-      </div>
-      )}
+      <PageHeader
+        kicker="網站系統"
+        title="重點網站"
+        description="已上線及重點追蹤的網站，含智能篩選器。"
+        stats={isModern ? [{ label: '網站', value: String(featured.length), unit: '個' }] : undefined}
+        actions={
+          isModern ? undefined : (
+            <div className="text-[13px] text-muted-foreground bg-muted px-3 py-1.5 rounded-md">
+              共 <span className="font-bold text-foreground">{featured.length}</span> 個網站
+            </div>
+          )
+        }
+      />
 
       {/* Current filter description */}
       {filterDescription && (
@@ -1386,16 +1427,12 @@ function FeaturedWebsites({ onSelectSite }: { onSelectSite: (site: WebsiteProfil
 
       {/* Smart filter buttons */}
       <div className="flex items-center gap-2 flex-wrap">
+        <PagePillGroup aria-label="智能篩選">
         {filters.map(f => (
           <button
             key={f.id}
             onClick={() => setActiveFilter(f.id)}
-            className={cn(
-              'flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium transition-all border',
-              activeFilter === f.id
-                ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
-                : 'bg-white text-muted-foreground border-border hover:border-teal-400 hover:text-teal-700'
-            )}
+            className={pagePillClass(activeFilter === f.id)}
           >
             {f.id === 'level_1_2' && <Star size={11} />}
             {f.id === 'high_articles' && <TrendingUp size={11} />}
@@ -1407,10 +1444,11 @@ function FeaturedWebsites({ onSelectSite }: { onSelectSite: (site: WebsiteProfil
             {f.desc && <span className="text-[10px] opacity-70">({f.desc})</span>}
           </button>
         ))}
+        </PagePillGroup>
         {activeFilter !== 'level_1_2' && (
           <button
             onClick={() => setActiveFilter('level_1_2')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium transition-all border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
+            className={pagePillClass(false, 'bg-rose-50 text-rose-600')}
           >
             ✕ 重置篩選
           </button>
@@ -1440,7 +1478,7 @@ function websiteListPageOf(subModule?: string): WebsiteListPage {
 }
 
 function isWebsiteStandalonePage(subModule?: string): boolean {
-  return subModule === 'traffic' || subModule === 'gsc' || subModule === 'analytics-connections' || subModule === 'asana-inquiries' || subModule === 'inquiry-stats' || subModule === 'form-settings';
+  return subModule === 'traffic' || subModule === 'gsc' || subModule === 'analytics-connections' || subModule === 'asana-inquiries' || subModule === 'inquiry-stats' || subModule === 'form-settings' || subModule === 'usage';
 }
 
 // ===== Main Export =====
@@ -1510,6 +1548,10 @@ export function WebsiteModule({ subModule }: { subModule?: string }) {
 
   if (subModule === 'inquiry-stats') {
     return <InquiryAdsStatsPage />;
+  }
+
+  if (subModule === 'usage') {
+    return <UsageManagementPage />;
   }
 
   if (subModule === 'form-settings') {

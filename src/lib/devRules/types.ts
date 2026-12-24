@@ -19,6 +19,8 @@ export interface DevRule {
   body: string;
   sourceName: string;
   sourceUrl: string;
+  /** 給 AI 跟著做的步驟。種子檔可由 howTo.ts 補上。 */
+  howTo?: string;
 }
 
 export const DEV_RULE_TYPES: readonly DevRuleType[] = [

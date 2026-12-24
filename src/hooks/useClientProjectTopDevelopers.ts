@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { fetchStaffNameMap } from '@/components/day-report/staffNameLookup';
-import { topDeveloperByClientProject, type QuotationClientProjectLink } from '@/lib/clientProjectLabour';
+import {
+  isDeveloperStaff,
+  topDeveloperByClientProject,
+  type QuotationClientProjectLink,
+} from '@/lib/clientProjectLabour';
 import { isAbortError } from '@/lib/queryCache';
 import { supabase } from '@/lib/supabase';
 
@@ -16,6 +19,13 @@ type EntryHourRow = {
   staff_id: string | null;
   related_id: string | null;
   hours: number | string | null;
+};
+
+type StaffProfileRow = {
+  id: string;
+  display_name: string | null;
+  position: string | null;
+  team_name: string | null;
 };
 
 async function fetchAllRows<T>(
@@ -76,6 +86,28 @@ async function fetchTopDeveloperNames(clientProjectIds: string[]): Promise<Recor
     ),
   );
 
+  const staffIds = [...new Set(entries.map((row) => row.staff_id?.trim() || '').filter(Boolean))];
+  const staffRows = await fetchInChunks<StaffProfileRow>(staffIds, async (chunk) => {
+    const { data, error } = await supabase
+      .from('staffs')
+      .select('id, display_name, position, team_name')
+      .in('id', chunk);
+    if (error) throw new Error(error.message);
+    return (data ?? []) as StaffProfileRow[];
+  });
+
+  const developerIds = new Set<string>();
+  const nameMap: Record<string, string> = {};
+  for (const staff of staffRows) {
+    const staffId = staff.id?.trim() || '';
+    if (!staffId) continue;
+    const name = (staff.display_name || '').trim();
+    if (name) nameMap[staffId] = name;
+    if (isDeveloperStaff({ position: staff.position, teamName: staff.team_name })) {
+      developerIds.add(staffId);
+    }
+  }
+
   const winners = topDeveloperByClientProject(
     entries.map((row) => ({
       staffId: row.staff_id,
@@ -84,8 +116,8 @@ async function fetchTopDeveloperNames(clientProjectIds: string[]): Promise<Recor
     })),
     links,
     projectIds,
+    developerIds,
   );
-  const nameMap = await fetchStaffNameMap([...winners.values()].map((winner) => winner.staffId));
   const names: Record<string, string> = {};
   for (const [clientProjectId, winner] of winners) {
     const name = nameMap[winner.staffId]?.trim();
@@ -94,7 +126,7 @@ async function fetchTopDeveloperNames(clientProjectIds: string[]): Promise<Recor
   return names;
 }
 
-/** Display name of the staff with the most day-report hours on each client project. */
+/** Display name of the developer staff with the most day-report hours on each client project. */
 export function useClientProjectTopDevelopers(clientProjectIds: readonly string[], enabled: boolean) {
   const idKey = useMemo(
     () => [...new Set(clientProjectIds.map((id) => id.trim()).filter(Boolean))].sort().join('\n'),

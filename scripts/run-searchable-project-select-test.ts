@@ -88,6 +88,7 @@ const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
 
 const selectSrc = read('src/components/day-report/SearchableProjectSelect.tsx');
 assert.match(selectSrc, /showTypeFilters/);
+assert.match(selectSrc, /PagePillRow/);
 assert.match(selectSrc, /kindFilter/);
 assert.match(selectSrc, /asanaProjectFilter/);
 assert.match(selectSrc, /asanaPitchingProjectFilters/);

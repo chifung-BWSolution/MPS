@@ -78,7 +78,7 @@ const suppliersHash = buildSupplierJumpHash({
   from: 'due-soon',
   returnTo,
 });
-assert.ok(suppliersHash.startsWith('finance/suppliers?'), suppliersHash);
+assert.ok(suppliersHash.startsWith('talent/suppliers?'), suppliersHash);
 assert.ok(suppliersHash.includes('returnTo=%23finance%2Fdue-soon'), 'returnTo 必須 URL 編碼');
 const suppliersParams = new URLSearchParams(suppliersHash.split('?')[1] ?? '');
 assert.equal(suppliersParams.get('name'), '採購-其他');
@@ -101,7 +101,7 @@ const typesHash = buildSupplierJumpHash({
   from: 'due-soon',
   returnTo,
 });
-assert.ok(typesHash.startsWith('finance/supplier-types?'));
+assert.ok(typesHash.startsWith('talent/supplier-types?'));
 const typesJump = parseSupplierJumpContext(`#${typesHash}`);
 assert.equal(typesJump?.type, '採購物料');
 assert.equal(typesJump?.name, null);
@@ -203,22 +203,31 @@ assert.equal(scratch2.get('status'), 'Not Paid');
 
 // ── 介面接線（靜態檢查） ─────────────────────────────────────
 const appContext = read('src/context/AppContext.tsx');
-assert.match(appContext, /marketingSupplierSubMenus/);
-assert.match(appContext, /id: 'link-suppliers',[\s\S]{0,200}label: '供應商管理'/);
-assert.match(appContext, /id: 'link-supplier-types',[\s\S]{0,200}label: '供應商類型'/);
-assert.match(appContext, /buildSupplierJumpQuery\(\{ from: 'marketing' \}\)/);
-assert.match(appContext, /subMenus: \[\.\.\.quotationSectionSubMenus, \.\.\.marketingSupplierSubMenus\]/);
+assert.match(appContext, /label: '供應商及藝人'/);
+assert.match(appContext, /id: 'suppliers', label: '供應商管理', section: '供應商'/);
+assert.match(appContext, /id: 'supplier-types', label: '供應商類型', section: '設定'/);
+assert.doesNotMatch(appContext, /marketingSupplierSubMenus/);
 assert.match(appContext, /const navigateTo = useCallback\(\(module: string, subModule\?: string, query\?: string\)/);
 const quotationBlock = appContext.slice(
   appContext.indexOf("id: 'quotation'"),
   appContext.indexOf("id: 'system-dev'"),
 );
-assert.match(quotationBlock, /marketingSupplierSubMenus/, '只有市場項目加供應商入口');
-const systemDevBlock = appContext.slice(
-  appContext.indexOf("id: 'system-dev'"),
-  appContext.indexOf("id: 'website'"),
+assert.doesNotMatch(quotationBlock, /供應商管理/, '市場項目不再放供應商入口');
+const talentBlock = appContext.slice(
+  appContext.indexOf("id: 'talent'"),
+  appContext.indexOf("id: 'tools-center'"),
 );
-assert.doesNotMatch(systemDevBlock, /marketingSupplierSubMenus/);
+assert.match(talentBlock, /供應商管理/);
+assert.match(talentBlock, /供應商類型/);
+assert.match(talentBlock, /section: '藝人'/);
+assert.match(talentBlock, /section: '供應商'/);
+assert.match(talentBlock, /section: '設定'/);
+const financeBlock = appContext.slice(
+  appContext.indexOf("id: 'finance'"),
+  appContext.indexOf("id: 'settings'"),
+);
+assert.doesNotMatch(financeBlock, /供應商管理/);
+assert.doesNotMatch(financeBlock, /供應商類型/);
 
 const sidebar = read('src/components/layout/Sidebar.tsx');
 assert.match(sidebar, /query=\{subItem\.linkTo\?\.query\}/);
@@ -256,7 +265,7 @@ assert.match(supplierModule, /<SupplierJumpBanner jump=\{jump\} \/>/);
 
 const banner = read('src/components/finance/supplier/SupplierJumpBanner.tsx');
 assert.match(banner, /aria-label=\{`返回\$\{jump\.returnLabel\}`\}/, '按鈕只顯示「返回」，來源名稱留在無障礙標籤');
-assert.match(banner, /\n\s*返回\n/, '按鈕文字只有「返回」');
+assert.match(banner, /\r?\n\s*返回\r?\n/, '按鈕文字只有「返回」');
 assert.doesNotMatch(banner, /返回\{jump\.returnLabel\}\s*<\/AppLink>/, '不再把來源頁名寫進按鈕文字');
 assert.doesNotMatch(banner, /bg-teal-50/, '提示列不再有綠色底');
 assert.doesNotMatch(banner, /border-teal-200/, '提示列不再有綠色邊框');

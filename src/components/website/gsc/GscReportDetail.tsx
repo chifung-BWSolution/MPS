@@ -12,6 +12,7 @@ import { AdsKpiCard } from '@/components/marketing/campaign-detail/AdsKpiCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { GscTrendChart } from './GscTrendChart';
 import type { GscBreakdownRow, GscDailyPoint, GscMetricTotals } from '@/lib/gscReport';
 
@@ -176,41 +177,41 @@ export function GscReportDetail({
   return (
     <div className="space-y-4">
       <div className="sticky top-[var(--app-top-h)] z-30 -mx-6 px-6 pt-1 pb-3 space-y-3 bg-[#f5f8fc]/95 backdrop-blur-sm border-b border-[rgba(13,26,45,0.06)]">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="-ml-2 mb-1"
-              onClick={() =>
-                setGscReportHash({
-                  siteUrl: null,
-                  preset,
-                  from: range.from,
-                  to: range.to,
-                })
-              }
-            >
-              <ArrowLeft size={14} className="mr-1" />
-              返回 GSC 列表
-            </Button>
-            <h1 className="text-[28px] font-bold tracking-tight">
-              {site?.websiteName || site?.matchedDomain || siteUrl}
-            </h1>
-            <p className="text-[13px] text-muted-foreground mt-1 font-mono break-all">{siteUrl}</p>
-            <p className="text-[12px] text-muted-foreground mt-1">
-              {permission ? `${permission}` : '權限未知'}
-              {!readable ? ' · 無法讀取 Search Analytics' : ''}
-              {site?.lastSyncedAt
-                ? ` · 最近同步 ${new Date(site.lastSyncedAt).toLocaleString()}`
-                : ''}
-            </p>
-          </div>
-          {site?.websiteProfileId ? (
-            <Button asChild variant="outline" size="sm">
-              <a href={buildWebsiteDetailHref(site.websiteProfileId as string)}>開啟網站資料</a>
-            </Button>
-          ) : null}
+        <div>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-ml-2 mb-1"
+            onClick={() =>
+              setGscReportHash({
+                siteUrl: null,
+                preset,
+                from: range.from,
+                to: range.to,
+              })
+            }
+          >
+            <ArrowLeft size={14} className="mr-1" />
+            返回 GSC 列表
+          </Button>
+          <PageHeader
+            kicker="網站系統 · Search Console"
+            title={site?.websiteName || site?.matchedDomain || siteUrl}
+            description={<span className="font-mono break-all">{siteUrl}</span>}
+            badge={
+              <>
+                {permission ? `${permission}` : '權限未知'}
+                {!readable ? ' · 無法讀取 Search Analytics' : ''}
+              </>
+            }
+            actions={
+              site?.websiteProfileId ? (
+                <Button asChild variant="outline" size="sm">
+                  <a href={buildWebsiteDetailHref(site.websiteProfileId as string)}>開啟網站資料</a>
+                </Button>
+              ) : undefined
+            }
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

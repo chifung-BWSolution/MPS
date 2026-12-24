@@ -36,6 +36,7 @@
     "supplier-jump:test": "node scripts/run-supplier-quick-jump-test.ts",
     "settings-hub:test": "node scripts/run-settings-hub-test.mjs",
     "dev-rules:test": "node scripts/run-dev-rules-test.ts",
+    "usage-dashboard:test": "node scripts/run-usage-dashboard-test.ts && node scripts/run-usage-dashboard-security-test.ts && node scripts/run-hosting-usage-security-test.ts",
     "grokbot:bridge": "node scripts/grokbot-bridge/index.mjs"
   },
   "dependencies": {

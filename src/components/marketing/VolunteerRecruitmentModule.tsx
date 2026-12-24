@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { PageFilterResultBar } from '@/components/layout/PageControls';
 import {
   ArrowLeft,
   Check,
@@ -481,7 +482,7 @@ export function VolunteerRecruitmentModule() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="page-filter-controls flex items-center gap-2 flex-wrap">
           <div className="relative flex-1 min-w-[180px] max-w-sm">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -516,6 +517,15 @@ export function VolunteerRecruitmentModule() {
             </SelectContent>
           </Select>
         </div>
+        <PageFilterResultBar
+          filteredCount={filteredApplies.length}
+          totalCount={applies.length}
+          onReset={() => {
+            setSearch('');
+            setStatusFilter('all');
+            setTreatmentFilter('all');
+          }}
+        />
 
         <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] overflow-hidden">
           {appliesLoading ? (

@@ -81,7 +81,7 @@ function SidebarSubItem({
         query={subItem.linkTo?.query}
         aria-current={isSubActive ? 'page' : undefined}
         className={cn(
-          'w-full flex items-center gap-2.5 py-2 rounded-md text-[13px] font-medium transition-all duration-200 no-underline px-3',
+          'w-full flex items-center gap-2.5 py-2 rounded-md text-[15px] font-medium transition-all duration-200 no-underline px-3',
           isSubActive
             ? modern
               ? 'bg-[#e6f6f4] text-teal-700 shadow-[inset_3px_0_0_#0d9488]'
@@ -103,13 +103,13 @@ function SidebarSubItem({
               <span className="flex flex-wrap items-center gap-1">
                 <span className="truncate">{subItem.label}</span>
                 {subItem.badge && (
-                  <span className="inline-flex shrink-0 items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-800">
+                  <span className="inline-flex shrink-0 items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[12px] font-semibold leading-none text-amber-800">
                     {subItem.badge}
                   </span>
                 )}
               </span>
               {subItem.caption && (
-                <span className="mt-0.5 block text-[10px] font-medium leading-tight text-muted-foreground">
+                <span className="mt-0.5 block text-[12px] font-medium leading-tight text-muted-foreground">
                   {subItem.caption}
                 </span>
               )}
@@ -147,11 +147,13 @@ function SettingsSectionedNav({
   currentModule,
   currentSubModule,
   sidebarCollapsed,
+  modern,
 }: {
   items: SubMenuItem[];
   currentModule: string;
   currentSubModule: string;
   sidebarCollapsed: boolean;
+  modern?: boolean;
 }) {
   const sections = settingsNavSections(items);
   return (
@@ -161,7 +163,7 @@ function SettingsSectionedNav({
           {!sidebarCollapsed && section.label && (
             <div
               className={cn(
-                'px-3 pb-1 text-[11px] font-semibold text-muted-foreground',
+                'px-3 pb-1 text-[13px] font-semibold text-muted-foreground',
                 index === 0 ? 'pt-0.5' : 'mt-2 border-t border-[rgba(13,26,45,0.06)] pt-2',
               )}
             >
@@ -176,11 +178,125 @@ function SettingsSectionedNav({
                 currentModule={currentModule}
                 currentSubModule={currentSubModule}
                 sidebarCollapsed={sidebarCollapsed}
+                modern={modern}
               />
             ))}
           </ul>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** 影片製作側欄：日常頁面維持單層，「工具中心」與「設定」各自成組。 */
+function VideoSidebarNav({
+  items,
+  currentModule,
+  currentSubModule,
+  sidebarCollapsed,
+  modern,
+}: {
+  items: SubMenuItem[];
+  currentModule: string;
+  currentSubModule: string;
+  sidebarCollapsed: boolean;
+  modern?: boolean;
+}) {
+  const groupedSections = new Set(['工具中心', '設定']);
+  const mainItems = items.filter((item) => !groupedSections.has(item.section ?? ''));
+  const toolsItems = items.filter((item) => item.section === '工具中心');
+  const settingsItems = items.filter((item) => item.section === '設定');
+
+  const renderItems = (navItems: SubMenuItem[]) => (
+    <ul className="space-y-0.5">
+      {navItems.map((subItem) => (
+        <SidebarSubItem
+          key={subItem.id}
+          subItem={subItem}
+          currentModule={currentModule}
+          currentSubModule={currentSubModule}
+          sidebarCollapsed={sidebarCollapsed}
+          modern={modern}
+        />
+      ))}
+    </ul>
+  );
+
+  const renderSection = (label: string, navItems: SubMenuItem[]) =>
+    navItems.length > 0 && (
+      <div>
+        {!sidebarCollapsed && (
+          <div className="mt-2 border-t border-[rgba(13,26,45,0.06)] px-3 pb-1 pt-2 text-[13px] font-semibold text-muted-foreground">
+            {label}
+          </div>
+        )}
+        {renderItems(navItems)}
+      </div>
+    );
+
+  return (
+    <div className="space-y-1">
+      {mainItems.length > 0 && renderItems(mainItems)}
+      {renderSection('工具中心', toolsItems)}
+      {renderSection('設定', settingsItems)}
+    </div>
+  );
+}
+
+/** 日常頁面維持單層，「設定」單獨成組。工作匯報收工作類型與成果類型；市場項目與開發項目收文件類型與項目類型；廣告管理收數據同步、標籤與電郵預警。 */
+function SettingsGroupedSidebarNav({
+  items,
+  currentModule,
+  currentSubModule,
+  sidebarCollapsed,
+  modern,
+}: {
+  items: SubMenuItem[];
+  currentModule: string;
+  currentSubModule: string;
+  sidebarCollapsed: boolean;
+  modern?: boolean;
+}) {
+  const settingsItems = items.filter((item) => item.section === '設定');
+  const mainItems = items.filter((item) => item.section !== '設定');
+
+  return (
+    <div className="space-y-1">
+      {mainItems.length > 0 && (
+        <ul className="space-y-0.5">
+          {mainItems.map((subItem) => (
+            <SidebarSubItem
+              key={subItem.id}
+              subItem={subItem}
+              currentModule={currentModule}
+              currentSubModule={currentSubModule}
+              sidebarCollapsed={sidebarCollapsed}
+              modern={modern}
+            />
+          ))}
+        </ul>
+      )}
+      {settingsItems.length > 0 && (
+        <div>
+          {!sidebarCollapsed && (
+            <div className="mt-2 border-t border-[rgba(13,26,45,0.06)] px-3 pb-1 pt-2 text-[13px] font-semibold text-muted-foreground">
+              設定
+            </div>
+          )}
+          <ul className="space-y-0.5">
+            {settingsItems.map((subItem) => (
+              <SidebarSubItem
+                key={subItem.id}
+                subItem={subItem}
+                currentModule={currentModule}
+                currentSubModule={currentSubModule}
+                sidebarCollapsed={sidebarCollapsed}
+                modern={modern}
+              />
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
@@ -329,7 +445,7 @@ export function Sidebar() {
           <>
             <SidebarHeaderIcon size={18} className="text-teal-600 shrink-0" />
             <div className="min-w-0">
-              <span className="block font-semibold text-[14px] text-[#0d1a2d] truncate">
+              <span className="block font-semibold text-[16px] text-[#0d1a2d] truncate">
                 {isSettingsSidebar
                   ? '系統設定'
                   : isToolsCenterModern
@@ -337,7 +453,7 @@ export function Sidebar() {
                     : currentMenuData?.label || '主頁'}
               </span>
               {isModernTheme && (
-                <span className="block text-[10px] text-muted-foreground">
+                <span className="block text-[12px] text-muted-foreground">
                   {isToolsCenterModern
                     ? toolsActiveCategory
                       ? toolsActiveCategory.tagline
@@ -370,12 +486,13 @@ export function Sidebar() {
             canAccessPage={canAccessPage}
           />
         ) : hasSubMenus ? (
-          currentModule === 'settings' ? (
+          currentModule === 'settings' || currentModule === 'talent' ? (
             <SettingsSectionedNav
               items={sidebarNavItems}
               currentModule={currentModule}
               currentSubModule={activeSubModule}
               sidebarCollapsed={sidebarCollapsed}
+              modern={isModernTheme}
             />
           ) : settingsGroups.length > 0 ? (
             <ul className="space-y-0.5">
@@ -390,6 +507,22 @@ export function Sidebar() {
                 />
               ))}
             </ul>
+          ) : currentModule === 'day-report' || currentModule === 'quotation' || currentModule === 'system-dev' || currentModule === 'marketing' ? (
+            <SettingsGroupedSidebarNav
+              items={sidebarNavItems}
+              currentModule={currentModule}
+              currentSubModule={activeSubModule}
+              sidebarCollapsed={sidebarCollapsed}
+              modern={isModernTheme}
+            />
+          ) : currentModule === 'video' ? (
+            <VideoSidebarNav
+              items={sidebarNavItems}
+              currentModule={currentModule}
+              currentSubModule={activeSubModule}
+              sidebarCollapsed={sidebarCollapsed}
+              modern={isModernTheme}
+            />
           ) : (
             <ul className="space-y-0.5">
               {sidebarNavItems.map((subItem) => (
@@ -406,7 +539,7 @@ export function Sidebar() {
           )
         ) : (
           !sidebarCollapsed && (
-            <div className="px-3 py-4 text-[12px] text-muted-foreground text-center">
+            <div className="px-3 py-4 text-[14px] text-muted-foreground text-center">
               此模組無子選單
             </div>
           )
@@ -423,15 +556,15 @@ export function Sidebar() {
             title="查看個人設定"
           >
             <div className="w-8 h-8 rounded-full bg-teal-100 flex items-center justify-center shrink-0">
-              <span className="text-teal-700 text-xs font-bold">
+              <span className="text-teal-700 text-sm font-bold">
                 {user.name.charAt(0)}
               </span>
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="text-[13px] font-medium leading-tight text-[#0d1a2d] truncate">
+              <span className="text-[15px] font-medium leading-tight text-[#0d1a2d] truncate">
                 {user.name}
               </span>
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-[13px] text-muted-foreground">
                 {getRoleLabel(user.role)}
               </span>
             </div>
@@ -444,7 +577,7 @@ export function Sidebar() {
               className="w-8 h-8 rounded-full bg-teal-100 flex items-center justify-center cursor-pointer no-underline"
               title={`${user.name} - 查看個人設定`}
             >
-              <span className="text-teal-700 text-xs font-bold">
+              <span className="text-teal-700 text-sm font-bold">
                 {user.name.charAt(0)}
               </span>
             </AppLink>
@@ -459,7 +592,7 @@ export function Sidebar() {
           className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md text-muted-foreground hover:text-[#0d1a2d] hover:bg-[#f5f8fc] transition-all duration-200"
         >
           {sidebarCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
-          {!sidebarCollapsed && <span className="text-[12px]">收起選單</span>}
+          {!sidebarCollapsed && <span className="text-[14px]">收起選單</span>}
         </button>
       </div>
     </aside>
