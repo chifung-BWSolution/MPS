@@ -1,23 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
+import { UsageDailyChart, UsagePlatformPills } from '@/components/website/UsageDailyChart';
 import { fetchWebsiteHostingUsage } from '@/lib/hostingUsageApi';
 import {
-  convertUsd,
   roundUsd,
   USD_TO_HKD,
+  type UsageChartMetric,
   type UsageCurrency,
   type UsagePeriod,
+  type UsagePlatform,
   type UsageProjectRow,
+  type UsageTrendPoint,
 } from '@/lib/usageDashboard';
 import { formatUsageMoney } from '@/components/website/UsageManagementPage';
 import { cn } from '@/lib/utils';
@@ -28,19 +21,16 @@ const PERIODS: Array<{ id: UsagePeriod; label: string }> = [
   { id: 'month', label: '本月' },
 ];
 
-const moneyFormat = {
-  HKD: new Intl.NumberFormat('en-HK', { style: 'currency', currency: 'HKD' }),
-  USD: new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }),
-};
-
 export function WebsiteUsageTab({ websiteId }: { websiteId: string }) {
   const [period, setPeriod] = useState<UsagePeriod>('30d');
   const [currency, setCurrency] = useState<UsageCurrency>('HKD');
+  const [platform, setPlatform] = useState<'all' | UsagePlatform>('all');
+  const [chartMetric, setChartMetric] = useState<UsageChartMetric>('cost');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [projects, setProjects] = useState<UsageProjectRow[]>([]);
   const [shared, setShared] = useState(false);
-  const [trend, setTrend] = useState<Array<{ date: string; vercelUsd: number; supabaseEstimatedUsd: number; resendEstimatedUsd: number }>>([]);
+  const [trend, setTrend] = useState<UsageTrendPoint[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,6 +54,11 @@ export function WebsiteUsageTab({ websiteId }: { websiteId: string }) {
     };
   }, [websiteId, period]);
 
+  const visibleProjects = useMemo(
+    () => (platform === 'all' ? projects : projects.filter((row) => row.platform === platform)),
+    [platform, projects],
+  );
+
   const totals = useMemo(() => {
     const vercelUsd = roundUsd(projects.filter((row) => row.platform === 'Vercel').reduce((sum, row) => sum + row.costUsd, 0));
     const supabaseEstimatedUsd = roundUsd(projects.filter((row) => row.platform === 'Supabase').reduce((sum, row) => sum + row.costUsd, 0));
@@ -75,13 +70,6 @@ export function WebsiteUsageTab({ websiteId }: { websiteId: string }) {
       combinedUsd: roundUsd(vercelUsd + supabaseEstimatedUsd + resendEstimatedUsd),
     };
   }, [projects]);
-
-  const chart = trend.map((point) => ({
-    date: point.date,
-    vercelUsd: convertUsd(point.vercelUsd, currency),
-    supabaseEstimatedUsd: convertUsd(point.supabaseEstimatedUsd, currency),
-    resendEstimatedUsd: convertUsd(point.resendEstimatedUsd, currency),
-  }));
 
   return (
     <div className="space-y-4">
@@ -100,6 +88,13 @@ export function WebsiteUsageTab({ websiteId }: { websiteId: string }) {
             </button>
           ))}
         </PagePillGroup>
+        <UsagePlatformPills
+          platform={platform}
+          onChange={(id) => {
+            setPlatform(id);
+            if (id === 'all') setChartMetric('cost');
+          }}
+        />
       </div>
 
       <p className="text-[12px] text-muted-foreground">
@@ -125,23 +120,15 @@ export function WebsiteUsageTab({ websiteId }: { websiteId: string }) {
 
       {projects.length > 0 ? (
         <>
-          <div className="h-[240px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chart} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} width={64} />
-                <Tooltip
-                  contentStyle={{ fontSize: 12 }}
-                  formatter={(value: number, name: string) => [moneyFormat[currency].format(Number(value)), name]}
-                />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Bar dataKey="supabaseEstimatedUsd" name="Supabase 估算" stackId="cost" fill="#0d1a2d" />
-                <Bar dataKey="resendEstimatedUsd" name="Resend 估算" stackId="cost" fill="#4f46e5" />
-                <Bar dataKey="vercelUsd" name="Vercel 實際" stackId="cost" fill="#0d9488" radius={[3, 3, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          <UsageDailyChart
+            trend={trend}
+            platform={platform}
+            currency={currency}
+            chartMetric={chartMetric}
+            onChartMetricChange={setChartMetric}
+            loading={loading}
+            heightClass="h-[240px]"
+          />
 
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-[13px]">
@@ -155,7 +142,12 @@ export function WebsiteUsageTab({ websiteId }: { websiteId: string }) {
                 </tr>
               </thead>
               <tbody>
-                {projects.map((row) => (
+                {visibleProjects.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">沒有符合的託管專案。</td>
+                  </tr>
+                ) : null}
+                {visibleProjects.map((row) => (
                   <tr key={row.id} className="border-b border-slate-100">
                     <td className="px-3 py-2.5">
                       <div className="font-medium text-[#0d1a2d]">{row.name}</div>
