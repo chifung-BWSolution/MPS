@@ -402,6 +402,44 @@ export function formatExpenseDateTime(value: string | undefined): string {
   return formatIncomeDateTime(value);
 }
 
+export type ExpenseSupplierSelectSource = {
+  id: string;
+  supplierTypesId: string | null;
+  displayName: string;
+  companyName?: string | null;
+  url?: string | null;
+  isActive: boolean;
+};
+
+export type ExpenseSupplierSelectOption = {
+  value: string;
+  label: string;
+  keywords: string;
+  inactive?: boolean;
+};
+
+/** Active suppliers of the chosen type. The current selection stays visible when it was later deactivated. */
+export function expenseSupplierSelectOptions(
+  suppliers: ExpenseSupplierSelectSource[],
+  supplierTypesId: string,
+  selectedSupplierId = '',
+): ExpenseSupplierSelectOption[] {
+  const typeId = supplierTypesId.trim();
+  if (!typeId) return [];
+  const selectedId = selectedSupplierId.trim();
+  return suppliers
+    .filter((supplier) =>
+      supplier.supplierTypesId === typeId
+      && (supplier.isActive || supplier.id === selectedId),
+    )
+    .map((supplier) => ({
+      value: supplier.id,
+      label: supplier.isActive ? supplier.displayName : `${supplier.displayName}（已停用）`,
+      keywords: [supplier.companyName, supplier.url].filter(Boolean).join(' '),
+      inactive: !supplier.isActive,
+    }));
+}
+
 export function validateExpenseInput(input: {
   supplierTypesId: string;
   supplierId: string;

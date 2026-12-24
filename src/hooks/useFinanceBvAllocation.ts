@@ -25,6 +25,8 @@ const IN_CHUNK = 200;
 type StaffEmbed = {
   display_name: string | null;
   position: string | null;
+  status: string | null;
+  termination_date: string | null;
 };
 
 type BvDbRow = {
@@ -150,6 +152,8 @@ function mapStaffRow(row: BvDbRow): BvAllocationStaffRow {
     staffId: row.staff_id,
     staffName: staff?.display_name?.trim() || '—',
     staffPosition: optionalText(staff?.position),
+    staffStatus: staff?.status ?? null,
+    staffTerminationDate: staff?.termination_date ?? null,
     bvRatio: Number(row.bv_ratio),
   };
 }
@@ -167,7 +171,7 @@ export function useFinanceBvAllocation() {
         fetchAllRows<BvDbRow>((from, to) =>
           supabase
             .from(QUOTATION_BV_TABLE)
-            .select('id, project_id, staff_id, bv_ratio, created_at, staff:staffs!staff_id ( display_name, position )')
+            .select('id, project_id, staff_id, bv_ratio, created_at, staff:staffs!staff_id ( display_name, position, status, termination_date )')
             .order('created_at', { ascending: true })
             .range(from, to),
         ),

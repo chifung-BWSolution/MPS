@@ -12,13 +12,14 @@ import {
 import { isUsagePeriod, resolveUsageRange } from "../../../src/lib/usageDashboard.ts";
 import {
   buildUsageDashboardFromWarehouse,
+  parseHostingProvider,
   type HostingDailyCostRecord,
   type HostingProjectRecord,
 } from "../../../src/lib/hostingUsageWarehouse.ts";
 
 /**
  * 網站系統 · 用量管理。
- * 讀取已同步的託管用量倉。即時 Vercel / Supabase 拉取改由 sync-hosting-usage 負責。
+ * 讀取已同步的託管用量倉。即時 Vercel / Supabase / Resend 拉取改由 sync-hosting-usage 負責。
  * verify_jwt = false：登入 token 是 ES256。函式內 requireActor()，拒絕 anon key。
  */
 
@@ -43,7 +44,7 @@ Deno.serve(async (req) => {
     admin.from("hosting_projects").select("id,provider,external_id,name,region,cost_kind,api_requests_7d,detail,is_active"),
     admin
       .from("hosting_project_daily_costs")
-      .select("hosting_project_id,cost_date,cost_usd,cost_kind,services")
+      .select("hosting_project_id,cost_date,cost_usd,cost_kind,services,transactional_sent,marketing_sent,received_count")
       .gte("cost_date", range.dates[0])
       .lte("cost_date", range.dates[range.dates.length - 1]),
     admin
@@ -65,7 +66,7 @@ Deno.serve(async (req) => {
     generatedAt: runs?.[0]?.finished_at || new Date().toISOString(),
     projects: (projects || []).map((row): HostingProjectRecord => ({
       id: String(row.id),
-      provider: row.provider === "supabase" ? "supabase" : "vercel",
+      provider: parseHostingProvider(row.provider),
       externalId: String(row.external_id || ""),
       name: String(row.name || row.id),
       region: String(row.region || ""),
@@ -80,6 +81,9 @@ Deno.serve(async (req) => {
       costUsd: Number(row.cost_usd) || 0,
       costKind: row.cost_kind === "estimated" ? "estimated" : "billed",
       services: Array.isArray(row.services) ? row.services as HostingDailyCostRecord["services"] : [],
+      transactionalSent: Number(row.transactional_sent) || 0,
+      marketingSent: Number(row.marketing_sent) || 0,
+      receivedCount: Number(row.received_count) || 0,
     })),
     warnings,
   }));

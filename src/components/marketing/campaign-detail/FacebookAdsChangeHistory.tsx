@@ -3,6 +3,7 @@ import { Check } from 'lucide-react';
 import { fetchUserStaffIds } from '@/components/day-report/userStaffLookup';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useActiveStaffOptions } from '@/hooks/useActiveStaffOptions';
+import { sortStaffByActiveThenName } from '@/lib/staffSelectOptions';
 import { useFacebookAdsChangeHistoryStaff } from '@/hooks/useFacebookAdsChangeHistoryStaff';
 import { PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import type {
@@ -79,10 +80,11 @@ export function FacebookAdsChangeHistory({
   }, []);
   const staffOptions = useMemo(() => {
     const assigned = new Set(assignedIds);
-    return [...activeStaff]
-      .filter((row) => systemStaffIds?.has(row.value) || assigned.has(row.value))
-      .sort((a, b) => a.label.localeCompare(b.label, 'en', { sensitivity: 'base' }))
-      .map(({ value, label, keywords }) => ({ value, label, keywords }));
+    return sortStaffByActiveThenName(
+      [...activeStaff].filter((row) => systemStaffIds?.has(row.value) || assigned.has(row.value)),
+      (row) => row.label,
+      (row) => !row.inactive,
+    ).map(({ value, label, keywords, inactive }) => ({ value, label, keywords, inactive }));
   }, [activeStaff, assignedIds, systemStaffIds]);
   const staffSelectOptions = useMemo(
     () => [{ value: CLEAR_STAFF, label: '—' }, ...staffOptions],

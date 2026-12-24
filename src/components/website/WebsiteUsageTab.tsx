@@ -40,7 +40,7 @@ export function WebsiteUsageTab({ websiteId }: { websiteId: string }) {
   const [error, setError] = useState('');
   const [projects, setProjects] = useState<UsageProjectRow[]>([]);
   const [shared, setShared] = useState(false);
-  const [trend, setTrend] = useState<Array<{ date: string; vercelUsd: number; supabaseEstimatedUsd: number }>>([]);
+  const [trend, setTrend] = useState<Array<{ date: string; vercelUsd: number; supabaseEstimatedUsd: number; resendEstimatedUsd: number }>>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -67,10 +67,12 @@ export function WebsiteUsageTab({ websiteId }: { websiteId: string }) {
   const totals = useMemo(() => {
     const vercelUsd = roundUsd(projects.filter((row) => row.platform === 'Vercel').reduce((sum, row) => sum + row.costUsd, 0));
     const supabaseEstimatedUsd = roundUsd(projects.filter((row) => row.platform === 'Supabase').reduce((sum, row) => sum + row.costUsd, 0));
+    const resendEstimatedUsd = roundUsd(projects.filter((row) => row.platform === 'Resend').reduce((sum, row) => sum + row.costUsd, 0));
     return {
       vercelUsd,
       supabaseEstimatedUsd,
-      combinedUsd: roundUsd(vercelUsd + supabaseEstimatedUsd),
+      resendEstimatedUsd,
+      combinedUsd: roundUsd(vercelUsd + supabaseEstimatedUsd + resendEstimatedUsd),
     };
   }, [projects]);
 
@@ -78,6 +80,7 @@ export function WebsiteUsageTab({ websiteId }: { websiteId: string }) {
     date: point.date,
     vercelUsd: convertUsd(point.vercelUsd, currency),
     supabaseEstimatedUsd: convertUsd(point.supabaseEstimatedUsd, currency),
+    resendEstimatedUsd: convertUsd(point.resendEstimatedUsd, currency),
   }));
 
   return (
@@ -108,15 +111,16 @@ export function WebsiteUsageTab({ websiteId }: { websiteId: string }) {
       ) : null}
       {error ? <p className="text-[12px] text-red-600">{error}</p> : null}
 
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid gap-3 md:grid-cols-4">
         <Metric label="合計" value={formatUsageMoney(totals.combinedUsd, currency)} />
         <Metric label="Vercel 實際" value={formatUsageMoney(totals.vercelUsd, currency)} />
         <Metric label="Supabase 估算" value={formatUsageMoney(totals.supabaseEstimatedUsd, currency)} />
+        <Metric label="Resend 估算" value={formatUsageMoney(totals.resendEstimatedUsd, currency)} />
       </div>
 
       {loading ? <p className="text-[13px] text-muted-foreground">載入中…</p> : null}
       {!loading && projects.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground">尚未連結託管專案。請在編輯網站/系統時選擇 Vercel 或 Supabase 專案。</p>
+        <p className="text-[13px] text-muted-foreground">尚未連結託管專案。請在編輯網站/系統時選擇 Vercel、Supabase 專案或 Resend 網域。</p>
       ) : null}
 
       {projects.length > 0 ? (
@@ -133,6 +137,7 @@ export function WebsiteUsageTab({ websiteId }: { websiteId: string }) {
                 />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
                 <Bar dataKey="supabaseEstimatedUsd" name="Supabase 估算" stackId="cost" fill="#0d1a2d" />
+                <Bar dataKey="resendEstimatedUsd" name="Resend 估算" stackId="cost" fill="#4f46e5" />
                 <Bar dataKey="vercelUsd" name="Vercel 實際" stackId="cost" fill="#0d9488" radius={[3, 3, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -159,7 +164,11 @@ export function WebsiteUsageTab({ websiteId }: { websiteId: string }) {
                     <td className="px-3 py-2.5">
                       <span className={cn(
                         'inline-flex rounded px-2 py-0.5 text-[12px]',
-                        row.platform === 'Supabase' ? 'bg-teal-50 text-teal-800' : 'bg-slate-100 text-slate-700',
+                        row.platform === 'Supabase'
+                          ? 'bg-teal-50 text-teal-800'
+                          : row.platform === 'Resend'
+                            ? 'bg-indigo-50 text-indigo-800'
+                            : 'bg-slate-100 text-slate-700',
                       )}
                       >
                         {row.platform}

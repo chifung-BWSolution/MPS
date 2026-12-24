@@ -158,7 +158,10 @@ export function SearchableProjectSelect({
       >
         <SingleLineValue
           title={selectedItem ? selectedItem.name : undefined}
-          textClassName={!selectedItem ? 'text-muted-foreground' : undefined}
+          textClassName={cn(
+            !selectedItem && 'text-muted-foreground',
+            selectedItem?.inactive && 'line-through',
+          )}
         >
           {selectedItem ? selectedItem.name : placeholder}
         </SingleLineValue>
@@ -287,7 +290,12 @@ export function SearchableProjectSelect({
                     (item.id === value || (!!item.relatedId && item.relatedId === value)) && 'bg-teal-50 text-teal-700 font-medium'
                   )}
                 >
-                  <SingleLineValue title={item.name}>{item.name}</SingleLineValue>
+                  <SingleLineValue
+                    title={item.name}
+                    textClassName={item.inactive ? 'line-through' : undefined}
+                  >
+                    {item.name}
+                  </SingleLineValue>
                   {item.kind && (
                     <KindBadge type={item.kind} />
                   )}

@@ -1,3 +1,5 @@
+import { canonicalizeDomainUrl } from './canonicalDomainUrl.ts';
+
 export interface HostingProjectMatchTarget {
   id: string;
   name: string;
@@ -26,13 +28,22 @@ export function normalizeHostingMatchKey(value: string | null | undefined): stri
 }
 
 function domainHost(value: string): string {
-  return String(value || '')
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, '')
-    .replace(/^www\./, '')
-    .split(/[/?#]/)[0]
-    .replace(/:\d+$/, '');
+  return canonicalizeDomainUrl(value);
+}
+
+function isResendHostingProject(projectId: string): boolean {
+  return projectId.startsWith('resend:');
+}
+
+function resendDomainHits(projectName: string, websites: WebsiteMatchTarget[]): WebsiteMatchTarget[] {
+  const host = domainHost(projectName);
+  if (!host) return [];
+  const exact = websites.filter((site) => domainHost(site.domainUrl) === host);
+  if (exact.length > 0) return exact;
+  return websites.filter((site) => {
+    const siteHost = domainHost(site.domainUrl);
+    return Boolean(siteHost) && host.endsWith(`.${siteHost}`);
+  });
 }
 
 function websiteKeys(site: WebsiteMatchTarget): string[] {
@@ -67,8 +78,10 @@ export function matchHostingProjectsToWebsites(
   const ambiguous: HostingLinkMatchResult['ambiguous'] = [];
 
   for (const project of projects) {
-    if (project.id === 'vercel:unattributed') continue;
-    const hits = websites.filter((site) => projectMatchesWebsite(project.name, site));
+    if (project.id === 'vercel:unattributed' || project.id === 'resend:unattributed') continue;
+    const hits = isResendHostingProject(project.id)
+      ? resendDomainHits(project.name, websites)
+      : websites.filter((site) => projectMatchesWebsite(project.name, site));
     if (hits.length === 1) {
       matched.push({ websiteProfileId: hits[0].id, hostingProjectId: project.id });
     } else if (hits.length > 1) {

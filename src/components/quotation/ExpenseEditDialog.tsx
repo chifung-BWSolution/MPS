@@ -28,6 +28,7 @@ import {
   RECURRING_EXPENSE_STATUS_LABELS,
   computeOutstanding,
   expenseCreditCardId,
+  expenseSupplierSelectOptions,
   formatExpenseDate,
   formatExpenseMoney,
   formatPaymentRecordFileSize,
@@ -218,17 +219,7 @@ export function ExpenseEditDialog({
     [supplierTypes, draft.supplierTypesId],
   );
   const supplierOptions = useMemo(
-    () =>
-      suppliers
-        .filter((supplier) =>
-          supplier.supplierTypesId === draft.supplierTypesId
-          && (supplier.isActive || supplier.id === draft.supplierId),
-        )
-        .map((supplier) => ({
-          value: supplier.id,
-          label: supplier.displayName,
-          keywords: [supplier.companyName, supplier.url].filter(Boolean).join(' '),
-        })),
+    () => expenseSupplierSelectOptions(suppliers, draft.supplierTypesId, draft.supplierId),
     [suppliers, draft.supplierTypesId, draft.supplierId],
   );
   const creditCardOptions = useMemo(

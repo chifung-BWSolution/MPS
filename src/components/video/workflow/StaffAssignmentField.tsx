@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { FieldTitle } from '@/components/ui/required-mark';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 import type { StaffAssignment } from '@/types/videoWorkflow';
 import {
   resolveStaffOptionId,
@@ -21,6 +22,7 @@ export function StaffAssignmentField({ label, value, staffOptions, onChange }: P
     () => resolveStaffOptionId(value?.userId, staffOptions),
     [value?.userId, staffOptions],
   );
+  const selectedInactive = staffOptions.find((s) => s.staffId === resolvedUserId)?.inactive;
 
   const handleStaff = (userId: string) => {
     const staff = staffOptions.find(s => s.staffId === userId);
@@ -51,12 +53,18 @@ export function StaffAssignmentField({ label, value, staffOptions, onChange }: P
         <div>
           <label className="text-[11px] text-muted-foreground block mb-1">負責人</label>
           <Select value={resolvedUserId || ''} onValueChange={handleStaff}>
-            <SelectTrigger className="h-8 text-[12px]">
+            <SelectTrigger className={cn('h-8 text-[12px]', selectedInactive && 'line-through')}>
               <SelectValue placeholder="選擇人員" />
             </SelectTrigger>
             <SelectContent>
               {staffOptions.map(s => (
-                <SelectItem key={s.staffId} value={s.staffId}>{s.displayName}</SelectItem>
+                <SelectItem
+                  key={s.staffId}
+                  value={s.staffId}
+                  className={s.inactive ? 'line-through' : undefined}
+                >
+                  {s.displayName}
+                </SelectItem>
               ))}
             </SelectContent>
           </Select>

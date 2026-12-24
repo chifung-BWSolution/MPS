@@ -67,7 +67,7 @@ const KNOWN_TASKS: Record<string, ScheduledTaskMeta> = {
   },
   'hosting-usage-daily': {
     label: '託管用量每日同步',
-    description: '每天 05:15（香港時間）同步 Vercel 帳單與 Supabase Compute 估算到用量倉。',
+    description: '每天 05:15（香港時間）同步 Vercel 帳單、Supabase Compute 估算與 Resend 方案估算到用量倉。',
     category: 'analytics',
   },
   'receivables-alert-daily': {

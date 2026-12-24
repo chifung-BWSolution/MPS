@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
-import { Banknote, Clock, Globe, Plus, ExternalLink, Video, TrendingUp, Link2, Calendar, X, Check, LayoutGrid, ArrowLeft, Megaphone, Star, ChevronDown, Pencil, Monitor, Server, MapPin, RefreshCw, BarChart3, Search, Gauge } from 'lucide-react';
+import { Banknote, Clock, Globe, Plus, ExternalLink, Video, TrendingUp, Link2, Calendar, X, Check, LayoutGrid, ArrowLeft, Megaphone, Star, ChevronDown, Pencil, Monitor, Server, MapPin, RefreshCw, BarChart3, Search, Gauge, ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { WebsiteProfileFull, WebsiteLevel, ProfileType, SystemType } from '@/types/app';
 import {
@@ -57,6 +57,12 @@ import {
 } from '@/lib/websiteNavigation';
 import { appHrefClickProps } from '@/lib/appNavigation';
 import { toExternalHref } from '@/lib/externalUrl';
+import {
+  nextWebsiteListSort,
+  sortWebsiteList,
+  type WebsiteListSortDir,
+  type WebsiteListSortKey,
+} from '@/lib/websiteListSort';
 import {
   WebsiteVideosTab,
   WebsiteAdsTab,
@@ -865,6 +871,48 @@ function UnmatchedAdsDomainsModal({
   );
 }
 
+function WebsiteListSortableTh({
+  label,
+  sortKey,
+  activeKey,
+  sortDir,
+  onSort,
+  uppercase = true,
+}: {
+  label: ReactNode;
+  sortKey: WebsiteListSortKey;
+  activeKey: WebsiteListSortKey;
+  sortDir: WebsiteListSortDir;
+  onSort: (key: WebsiteListSortKey) => void;
+  uppercase?: boolean;
+}) {
+  const active = activeKey === sortKey;
+  const Icon = active ? (sortDir === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
+  const ariaSort = active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none';
+  return (
+    <th
+      className={cn(
+        'text-left text-[12px] font-medium text-muted-foreground tracking-wider px-4 py-3',
+        uppercase && 'uppercase',
+      )}
+      aria-sort={ariaSort}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        className={cn(
+          'inline-flex items-center gap-1 tracking-wider hover:text-foreground transition-colors',
+          uppercase && 'uppercase',
+          active ? 'text-foreground' : 'text-muted-foreground',
+        )}
+      >
+        <span>{label}</span>
+        <Icon size={12} className={cn(active ? 'text-teal-600' : 'opacity-40')} />
+      </button>
+    </th>
+  );
+}
+
 const hostingCostFormat = new Intl.NumberFormat('en-HK', { style: 'currency', currency: 'HKD' });
 
 function HostingCostCell({
@@ -917,10 +965,10 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
   const [showUnmatchedModal, setShowUnmatchedModal] = useState(false);
   const [pendingCreateDomain, setPendingCreateDomain] = useState<AdsDiscoveredDomain | null>(null);
   const [editingSite, setEditingSite] = useState<WebsiteProfileFull | null>(null);
+  const [sortKey, setSortKey] = useState<WebsiteListSortKey>('hours');
+  const [sortDir, setSortDir] = useState<WebsiteListSortDir>('desc');
 
-  const brandIdsByCode = brandIdsByCodeMap(brands);
-
-  const getWebsiteProjectCategory = (ws: WebsiteProfileFull) => resolveWebsiteProjectCategory(ws);
+  const brandIdsByCode = useMemo(() => brandIdsByCodeMap(brands), [brands]);
 
   const handleAddWebsite = async (data: WebsiteFormData) => {
     const domainToLink = pendingCreateDomain;
@@ -1029,14 +1077,41 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
     setEditingSite(null);
   };
 
-  const filtered = websiteProfiles.filter((ws) =>
-    matchesWebsiteListFilters(
-      ws,
-      { searchQuery, companyFilter, brandFilter, statusFilter, categoryFilter, typeFilter, levelFilter },
-      brandIdsByCode,
-      getWebsiteProjectCategory,
-    ),
-  ).sort((a, b) => b.totalHours - a.totalHours);
+  const filtered = useMemo(() => {
+    const rows = websiteProfiles.filter((ws) =>
+      matchesWebsiteListFilters(
+        ws,
+        { searchQuery, companyFilter, brandFilter, statusFilter, categoryFilter, typeFilter, levelFilter },
+        brandIdsByCode,
+        resolveWebsiteProjectCategory,
+      ),
+    );
+    return sortWebsiteList(rows, sortKey, sortDir, {
+      trafficByWebsiteId: ga4TrafficByWebsiteId,
+      hostingCostByWebsiteId,
+      projectCategoryOf: resolveWebsiteProjectCategory,
+    });
+  }, [
+    brandIdsByCode,
+    brandFilter,
+    categoryFilter,
+    companyFilter,
+    ga4TrafficByWebsiteId,
+    hostingCostByWebsiteId,
+    levelFilter,
+    searchQuery,
+    sortDir,
+    sortKey,
+    statusFilter,
+    typeFilter,
+    websiteProfiles,
+  ]);
+
+  const onSort = (key: WebsiteListSortKey) => {
+    const next = nextWebsiteListSort(sortKey, sortDir, key);
+    setSortKey(next.key);
+    setSortDir(next.dir);
+  };
 
   const listTitle = typeFilter === 'system' ? '系統列表' : typeFilter === 'website' ? '網站列表' : '網站系統列表';
   const listSubtitle = typeFilter === 'system' ? '所有 System Profile 的管理樞紐。' : typeFilter === 'website' ? '所有 Website Profile 的管理樞紐。' : '所有網站與系統 Profile 的統一管理。';
@@ -1132,18 +1207,18 @@ function WebsiteList({ onSelectSite, profileTypeFilter }: { onSelectSite: (site:
         <table className="w-full" style={{ display: profilesLoading ? 'none' : undefined }}>
           <thead>
             <tr className="border-b border-border bg-muted/30">
-              <th className="text-left text-[12px] font-medium text-muted-foreground uppercase tracking-wider px-4 py-3">名稱</th>
-              <th className="text-left text-[12px] font-medium text-muted-foreground uppercase tracking-wider px-4 py-3">類型</th>
-              <th className="text-left text-[12px] font-medium text-muted-foreground uppercase tracking-wider px-4 py-3">項目類型</th>
-              <th className="text-left text-[12px] font-medium text-muted-foreground uppercase tracking-wider px-4 py-3">LEVEL</th>
-              <th className="text-left text-[12px] font-medium text-muted-foreground uppercase tracking-wider px-4 py-3">平台</th>
-              <th className="text-left text-[12px] font-medium text-muted-foreground uppercase tracking-wider px-4 py-3">公司</th>
-              <th className="text-left text-[12px] font-medium text-muted-foreground uppercase tracking-wider px-4 py-3">品牌</th>
-              <th className="text-left text-[12px] font-medium text-muted-foreground uppercase tracking-wider px-4 py-3">狀態</th>
-              <th className="text-left text-[12px] font-medium text-muted-foreground tracking-wider px-4 py-3">最近14天流量</th>
-              <th className="text-left text-[12px] font-medium text-muted-foreground tracking-wider px-4 py-3">最近14天流量趨勢</th>
-              <th className="text-left text-[12px] font-medium text-muted-foreground tracking-wider px-4 py-3">近30天費用</th>
-              <th className="text-left text-[12px] font-medium text-muted-foreground uppercase tracking-wider px-4 py-3">工時</th>
+              <WebsiteListSortableTh label="名稱" sortKey="name" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <WebsiteListSortableTh label="類型" sortKey="type" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <WebsiteListSortableTh label="項目類型" sortKey="category" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <WebsiteListSortableTh label="LEVEL" sortKey="level" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <WebsiteListSortableTh label="平台" sortKey="platform" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <WebsiteListSortableTh label="公司" sortKey="company" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <WebsiteListSortableTh label="品牌" sortKey="brand" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <WebsiteListSortableTh label="狀態" sortKey="status" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <WebsiteListSortableTh label="最近14天流量" sortKey="traffic" activeKey={sortKey} sortDir={sortDir} onSort={onSort} uppercase={false} />
+              <WebsiteListSortableTh label="最近14天流量趨勢" sortKey="trend" activeKey={sortKey} sortDir={sortDir} onSort={onSort} uppercase={false} />
+              <WebsiteListSortableTh label="近30天費用" sortKey="cost" activeKey={sortKey} sortDir={sortDir} onSort={onSort} uppercase={false} />
+              <WebsiteListSortableTh label="工時" sortKey="hours" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
               <th className="text-left text-[12px] font-medium text-muted-foreground uppercase tracking-wider px-4 py-3">操作</th>
             </tr>
           </thead>

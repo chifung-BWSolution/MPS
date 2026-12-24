@@ -18,6 +18,8 @@ export type SearchableSelectOption = {
   label: string;
   /** Extra text included in search matching (domain, ID, etc.) */
   keywords?: string;
+  /** Inactive staff stay selectable but render with a strikethrough label. */
+  inactive?: boolean;
 };
 
 type SearchableSelectProps = {
@@ -61,7 +63,12 @@ export function SearchableSelect({
             className,
           )}
         >
-          <SingleLineValue title={selected ? selectedLabel : undefined}>{selectedLabel}</SingleLineValue>
+          <SingleLineValue
+            title={selected ? selectedLabel : undefined}
+            textClassName={selected?.inactive ? 'line-through' : undefined}
+          >
+            {selectedLabel}
+          </SingleLineValue>
           <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
@@ -94,7 +101,12 @@ export function SearchableSelect({
                         value === option.value ? 'opacity-100' : 'opacity-0',
                       )}
                     />
-                    <SingleLineValue title={itemLabel}>{itemLabel}</SingleLineValue>
+                    <SingleLineValue
+                      title={itemLabel}
+                      textClassName={option.inactive ? 'line-through' : undefined}
+                    >
+                      {itemLabel}
+                    </SingleLineValue>
                   </CommandItem>
                 );
               })}

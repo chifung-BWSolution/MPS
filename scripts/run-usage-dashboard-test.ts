@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import {
   buildUsageDashboard,
   convertUsd,
+  dailyApiCounts,
   estimateAddonCost,
   parseFocusCharges,
   resolveUsageRange,
@@ -17,6 +18,13 @@ import {
   sumLinkedHostingCost,
 } from '../src/lib/hostingUsageWarehouse.ts';
 import { matchHostingProjectsToWebsites } from '../src/lib/hostingProjectLinks.ts';
+import {
+  allocateResendDayCost,
+  buildResendWarehouseSnapshot,
+  RESEND_UNATTRIBUTED_ID,
+  resendCycleForDate,
+} from '../src/lib/resendUsageEstimate.ts';
+import { parseHostingProvider } from '../src/lib/hostingUsageWarehouse.ts';
 
 const now = new Date('2026-12-23T08:00:00+08:00');
 const week = resolveUsageRange('7d', now);
@@ -39,6 +47,9 @@ const charges = parseFocusCharges([
     BilledCost: '1.25',
     ChargePeriodStart: '2026-12-21T08:00:00.000Z',
     ServiceName: 'Build CPU Minutes',
+    ServiceCategory: 'Compute',
+    ConsumedQuantity: '42',
+    ConsumedUnit: 'Minutes',
     RegionId: 'iad1',
     Tags: { ProjectId: 'prj_1', ProjectName: 'ft_mps_marketing-project-system' },
   }),
@@ -62,6 +73,10 @@ assert.equal(estimate.costUsd, 4.5912);
 assert.equal(sumApiCounts([
   { total_auth_requests: 2, total_rest_requests: 10, total_realtime_requests: 1, total_storage_requests: 3 },
 ]), 16);
+assert.equal(dailyApiCounts([
+  { timestamp: '2026-12-22T16:00:00.000Z', total_rest_requests: 10, total_auth_requests: 2 },
+  { timestamp: '2026-12-23T16:00:00.000Z', total_storage_requests: 3, total_realtime_requests: 1 },
+])['2026-12-23']?.rest, 10);
 
 const dashboard = buildUsageDashboard({
   range: week,
@@ -96,10 +111,23 @@ const snapshot = buildHostingWarehouseSnapshot({
     region: 'ap-south-1',
     addons: [{ type: 'compute_instance', variant: { name: 'Micro', price: { amount: 0.01344, interval: 'hourly' } } }],
     apiRequests7d: 404046,
+    apiCountsByDate: {
+      '2026-12-23': { auth: 2, rest: 10, realtime: 1, storage: 3 },
+    },
   }],
 });
 assert.equal(snapshot.projects.some((row) => row.id === 'vercel:unattributed'), true);
 assert.equal(snapshot.dailyCosts.find((row) => row.hostingProjectId === 'vercel:prj_1' && row.costDate === '2026-12-21')?.costUsd, 1.25);
+assert.equal(snapshot.dailyCosts.find((row) => row.hostingProjectId === 'vercel:prj_1' && row.costDate === '2026-12-21')?.services[0]?.quantity, 42);
+assert.equal(snapshot.dailyCosts.find((row) => row.hostingProjectId === 'vercel:prj_1' && row.costDate === '2026-12-21')?.services[0]?.unit, 'Minutes');
+assert.equal(
+  snapshot.dailyCosts.find((row) => row.hostingProjectId === 'supabase:kwcevjcmdjadhrygjyfp' && row.costDate === '2026-12-23')?.services.some((service) => service.name === 'Compute' && service.quantity === 24),
+  true,
+);
+assert.equal(
+  snapshot.dailyCosts.find((row) => row.hostingProjectId === 'supabase:kwcevjcmdjadhrygjyfp' && row.costDate === '2026-12-23')?.services.some((service) => service.name === 'REST' && service.quantity === 10),
+  true,
+);
 assert.equal(
   snapshot.dailyCosts.find((row) => row.hostingProjectId === 'supabase:kwcevjcmdjadhrygjyfp' && row.costDate === '2026-12-23')?.costUsd,
   Number((0.01344 * 24).toFixed(4)),
@@ -113,6 +141,10 @@ const warehouseDashboard = buildUsageDashboardFromWarehouse({
 });
 assert.equal(warehouseDashboard.totals.vercelUsd, 5.75);
 assert.equal(warehouseDashboard.trend.find((point) => point.date === '12-21')?.vercelUsd, 1.25);
+assert.equal(warehouseDashboard.trend.find((point) => point.date === '12-21')?.vercelUsage[0]?.name, 'Build CPU Minutes');
+assert.equal(warehouseDashboard.trend.find((point) => point.date === '12-21')?.vercelUsage[0]?.quantity, 42);
+assert.equal(warehouseDashboard.trend.find((point) => point.date === '12-23')?.supabaseUsage.some((row) => row.name === 'Compute' && row.unit === '小時'), true);
+assert.equal(warehouseDashboard.trend.find((point) => point.date === '12-23')?.supabaseUsage.some((row) => row.name === 'REST' && row.quantity === 10), true);
 
 const thirty = resolveUsageRange('30d', now);
 const linked = sumLinkedHostingCost({
@@ -150,6 +182,102 @@ assert.equal(matches.matched.some((row) => row.hostingProjectId === 'supabase:kw
 assert.equal(matches.unmatched.some((row) => row.id === 'vercel:prj_1'), true);
 assert.equal(matches.ambiguous.some((row) => row.hostingProjectId === 'vercel:shared'), true);
 assert.equal(matches.matched.some((row) => row.hostingProjectId === 'vercel:unattributed'), false);
+assert.equal(parseHostingProvider('resend'), 'resend');
+assert.equal(parseHostingProvider('supabase'), 'supabase');
+assert.equal(parseHostingProvider('other'), 'vercel');
+
+const cycle = resendCycleForDate('2026-12-24', '2027-01-07T00:00:00+08:00');
+assert.equal(cycle.start, '2026-12-07');
+assert.equal(cycle.end, '2027-01-07');
+assert.equal(cycle.days, 31);
+
+const allocated = allocateResendDayCost({
+  date: '2026-12-24',
+  resetsAt: '2027-01-07T00:00:00+08:00',
+  domains: [
+    { domainId: 'dom_a', transactionalSent: 75, marketingSent: 10 },
+    { domainId: 'dom_b', transactionalSent: 25, marketingSent: 30 },
+  ],
+});
+assert.equal(allocated.accountTransactionalSent, 100);
+assert.equal(allocated.accountMarketingSent, 40);
+assert.equal(allocated.rows[0].costUsd, Number(((20 / 31) * 0.75 + (40 / 31) * 0.25).toFixed(4)));
+assert.equal(allocated.unattributedUsd, 0);
+
+const emptyDay = allocateResendDayCost({
+  date: '2026-12-24',
+  resetsAt: '2027-01-07T00:00:00+08:00',
+  domains: [
+    { domainId: 'dom_a', transactionalSent: 0, marketingSent: 0 },
+  ],
+});
+assert.equal(emptyDay.rows[0].costUsd, 0);
+assert.equal(emptyDay.unattributedUsd, Number(((20 / 31) + (40 / 31)).toFixed(4)));
+
+const resendRange = resolveHostingSyncRange(now, 7);
+const resendSnapshot = buildResendWarehouseSnapshot({
+  range: resendRange,
+  domains: [
+    { id: 'dom_a', name: 'example.com', region: 'us-east-1' },
+    { id: 'dom_b', name: 'mail.example.com', region: 'us-east-1' },
+  ],
+  usage: [
+    { domainId: 'dom_a', domainName: 'example.com', date: '2026-12-23', transactionalSent: 75, marketingSent: 10, receivedCount: 2 },
+    { domainId: 'dom_b', domainName: 'mail.example.com', date: '2026-12-23', transactionalSent: 25, marketingSent: 30, receivedCount: 0 },
+  ],
+  account: {
+    monthlyUsed: 140,
+    monthlyLimit: 50000,
+    monthlySent: 140,
+    monthlyReceived: 2,
+    resetsAt: '2027-01-07T00:00:00+08:00',
+    contactsUsed: 12,
+    contactsLimit: 5000,
+  },
+});
+assert.equal(resendSnapshot.projects.some((row) => row.id === 'resend:dom_a' && row.provider === 'resend'), true);
+assert.equal(resendSnapshot.dailyCosts.find((row) => row.hostingProjectId === 'resend:dom_a' && row.costDate === '2026-12-23')?.transactionalSent, 75);
+assert.equal(resendSnapshot.projects.some((row) => row.id === RESEND_UNATTRIBUTED_ID), true);
+
+const resendDashboard = buildUsageDashboardFromWarehouse({
+  range: week,
+  generatedAt: '2026-12-23T08:00:00.000Z',
+  projects: [...snapshot.projects, ...resendSnapshot.projects],
+  dailyCosts: [...snapshot.dailyCosts, ...resendSnapshot.dailyCosts],
+});
+assert.equal(resendDashboard.totals.resendEstimatedUsd > 0, true);
+assert.equal(resendDashboard.projects.some((row) => row.platform === 'Resend' && row.usageLabel.includes('郵件')), true);
+assert.equal((resendDashboard.trend.find((point) => point.date === '12-23')?.resendEstimatedUsd || 0) > 0, true);
+assert.equal(resendDashboard.trend.find((point) => point.date === '12-23')?.resendUsage.some((row) => row.name === 'Transactional' && row.quantity === 100), true);
+assert.equal(resendDashboard.trend.find((point) => point.date === '12-23')?.resendUsage.some((row) => row.name === 'Marketing' && row.quantity === 40), true);
+const resendMatches = matchHostingProjectsToWebsites(
+  [
+    { id: 'resend:dom_a', name: 'example.com' },
+    { id: 'resend:dom_form', name: 'form.example.com' },
+    { id: 'resend:dom_mail', name: 'mail.other.com' },
+    { id: RESEND_UNATTRIBUTED_ID, name: '未分攤方案費用' },
+  ],
+  [
+    { id: 'ws_ex', websiteName: 'Example', domainUrl: 'https://www.example.com/' },
+    { id: 'ws_form', websiteName: 'Example Form', domainUrl: 'form.example.com' },
+    { id: 'ws_other', websiteName: 'Other', domainUrl: 'other.com' },
+  ],
+);
+assert.equal(resendMatches.matched.some((row) => row.hostingProjectId === 'resend:dom_a' && row.websiteProfileId === 'ws_ex'), true);
+assert.equal(resendMatches.matched.some((row) => row.hostingProjectId === 'resend:dom_form' && row.websiteProfileId === 'ws_form'), true);
+assert.equal(resendMatches.matched.some((row) => row.hostingProjectId === 'resend:dom_mail' && row.websiteProfileId === 'ws_other'), true);
+assert.equal(resendMatches.matched.some((row) => row.hostingProjectId === RESEND_UNATTRIBUTED_ID), false);
+assert.equal(matchHostingProjectsToWebsites(
+  [{ id: 'resend:dom_form', name: 'form.example.com' }],
+  [{ id: 'ws_ex', websiteName: 'Example', domainUrl: 'example.com' }],
+).matched[0]?.websiteProfileId, 'ws_ex');
+assert.equal(matchHostingProjectsToWebsites(
+  [{ id: 'resend:dom_dup', name: 'shared.com' }],
+  [
+    { id: 'ws_a', websiteName: 'A', domainUrl: 'shared.com' },
+    { id: 'ws_b', websiteName: 'B', domainUrl: 'shared.com' },
+  ],
+).ambiguous.length, 1);
 
 const appContext = readFileSync(new URL('../src/context/AppContext.tsx', import.meta.url), 'utf8');
 assert.match(appContext, /id: 'usage', label: '用量管理'/);
@@ -161,7 +289,16 @@ assert.match(websiteModule, /近30天費用/);
 assert.match(websiteModule, /<WebsiteUsageTab websiteId=\{site.id\} \/>/);
 const usagePage = readFileSync(new URL('../src/components/website/UsageManagementPage.tsx', import.meta.url), 'utf8');
 assert.match(usagePage, /useState<UsageCurrency>\('HKD'\)/);
+assert.match(usagePage, /\['Resend', 'Resend'\]/);
+assert.match(usagePage, /resendEstimatedUsd/);
 assert.match(usagePage, /\['HKD', 'USD'\]/);
+assert.match(usagePage, /\['cost', '費用'\]/);
+assert.match(usagePage, /\['usage', '用量'\]/);
+assert.match(usagePage, /selectedPlatform === 'Vercel'/);
+assert.match(usagePage, /selectedPlatform === 'Supabase'/);
+assert.match(usagePage, /selectedPlatform === 'Resend'/);
+assert.match(usagePage, /Transactional/);
+assert.match(usagePage, /Marketing/);
 assert.doesNotMatch(usagePage, /canAccessSettings/);
 const formModal = readFileSync(new URL('../src/components/website/WebsiteFormModal.tsx', import.meta.url), 'utf8');
 assert.match(formModal, /託管專案/);

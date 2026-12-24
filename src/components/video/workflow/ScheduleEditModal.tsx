@@ -30,6 +30,7 @@ import {
   validateNewVideoScheduleRequired,
 } from '@/lib/videoWorkflowUtils';
 import { StaffAssignmentField } from '@/components/video/workflow/StaffAssignmentField';
+import type { StaffDirectoryOption } from '@/services/staffDirectoryService';
 import { CrudModal } from '@/components/ui/crud-modal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -276,7 +277,7 @@ type Props = {
   open: boolean;
   video: VideoWorkflowMock | null;
   channels: Vchannel[];
-  staffOptions: { staffId: string; displayName: string; bubbleStaffId?: string }[];
+  staffOptions: StaffDirectoryOption[];
   talentOptions: TalentOption[];
   onClose: () => void;
   onSave: (payload: Partial<VideoWorkflowMock>, isNew: boolean) => Promise<{ error: string | null; id?: string }>;

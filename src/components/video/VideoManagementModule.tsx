@@ -6,7 +6,7 @@ import { useVideoOutput } from '@/hooks/useVideoOutput';
 import { useVideoWorkflow } from '@/hooks/useVideoWorkflow';
 import { useVchannels } from '@/hooks/useVchannels';
 import { supabase } from '@/lib/supabase';
-import { fetchStaffDirectoryOptions } from '@/services/staffDirectoryService';
+import { fetchStaffDirectoryOptions, type StaffDirectoryOption } from '@/services/staffDirectoryService';
 import { mapVideoOutputToWorkflow } from '@/lib/videoOutputWorkflowMapper';
 import { normalizeVideoWorkflow, sumProductionProgressHours } from '@/lib/videoWorkflowUtils';
 import type {
@@ -251,7 +251,7 @@ export function VideoManagementModule() {
   const [publishingVideo, setPublishingVideo] = useState<VideoOutput | null>(null);
   const [editingVideo, setEditingVideo] = useState<VideoWorkflowMock | null>(null);
   const [editOpen, setEditOpen] = useState(false);
-  const [staffOptions, setStaffOptions] = useState<{ staffId: string; displayName: string }[]>([]);
+  const [staffOptions, setStaffOptions] = useState<StaffDirectoryOption[]>([]);
   const [talentOptions, setTalentOptions] = useState<TalentOption[]>([]);
   const workLogTotals = useMemo(() => {
     const totals = new Map<string, number>();

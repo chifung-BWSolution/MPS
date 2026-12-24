@@ -18,6 +18,7 @@ import {
   RECURRING_EXPENSES_TABLE,
   RECURRING_EXPENSE_FREQUENCIES,
   expenseCreditCardId,
+  expenseSupplierSelectOptions,
   isMissingRecurringRelationship,
   isRecurringExpenseFrequency,
   nextRecurringDueDate,
@@ -85,6 +86,28 @@ assert.deepEqual(
   { relatedType: 'quotation_client', relatedId: 'asana_1210914944432255' },
 );
 assert.equal(expenseGroupKey('type-1', 'sup-1'), 'type-1::sup-1');
+
+const supplierChoices = [
+  { id: 'active-a', supplierTypesId: 'type-1', displayName: 'Active A', companyName: 'A Co', url: 'https://a.example', isActive: true },
+  { id: 'inactive-a', supplierTypesId: 'type-1', displayName: 'Inactive A', companyName: 'Old A', url: '', isActive: false },
+  { id: 'active-b', supplierTypesId: 'type-2', displayName: 'Active B', companyName: '', url: '', isActive: true },
+];
+assert.deepEqual(
+  expenseSupplierSelectOptions(supplierChoices, 'type-1').map((option) => option.value),
+  ['active-a'],
+);
+assert.deepEqual(
+  expenseSupplierSelectOptions(supplierChoices, 'type-1', 'inactive-a').map((option) => ({
+    value: option.value,
+    label: option.label,
+    inactive: option.inactive ?? false,
+  })),
+  [
+    { value: 'active-a', label: 'Active A', inactive: false },
+    { value: 'inactive-a', label: 'Inactive A（已停用）', inactive: true },
+  ],
+);
+assert.deepEqual(expenseSupplierSelectOptions(supplierChoices, ''), []);
 assert.equal(
   expensePaymentRecordStoragePath('proj-1', '收據 (v2).pdf', 'abc'),
   'proj-1/abc/v2.pdf',
@@ -663,6 +686,7 @@ assert.match(tab, /paymentRecordFileUrl/);
 assert.match(tab, /Paperclip/);
 assert.match(tab, /供應商 Supplier/);
 assert.match(tab, /SearchableSelect/);
+assert.match(tab, /expenseSupplierSelectOptions/);
 assert.match(tab, /useSupplierTypes/);
 assert.match(tab, /useWebPageSuppliers/);
 assert.match(tab, /showRecurringBlock/);
@@ -784,13 +808,14 @@ assert.match(bulk, /aria-label="日期範圍"/);
 assert.match(bulk, /aria-label="開始日期"/);
 assert.match(bulk, /aria-label="總金額"/);
 assert.match(bulk, /aria-label="期數數量"/);
-assert.match(bulk, /到期日 Due date \*/);
-assert.match(bulk, /應付金額 Billed \*/);
+assert.match(bulk, /到期日 Due date<RequiredMark \/>/);
+assert.match(bulk, /應付金額 Billed<RequiredMark \/>/);
 assert.match(bulk, /比例 %/);
 assert.match(bulk, /billedInputFromPercent/);
 assert.match(bulk, /percentInputFromBilled/);
 assert.match(bulk, /aria-label=\{`第 \$\{index \+ 1\} 期比例`\}/);
-assert.match(bulk, /供應商 Supplier \*/);
+assert.match(bulk, /供應商 Supplier<RequiredMark \/>/);
+assert.match(bulk, /expenseSupplierSelectOptions/);
 assert.match(bulk, /aria-label="支出類型"/);
 assert.doesNotMatch(bulk, /總金額 Total \*/);
 assert.doesNotMatch(bulk, /日期範圍 Date range \*/);
