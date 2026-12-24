@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DragDropContext, Draggable, Droppable, type DropResult } from '@hello-pangea/dnd';
-import { ArrowLeft, Bell, ChevronDown, Code2, Copy, FileText, GripVertical, Link2, ListTodo, Plus, Settings2, X } from 'lucide-react';
+import { ArrowLeft, Bell, ChevronDown, CircleHelp, Code2, Copy, FileText, GripVertical, Link2, ListTodo, Plus, Settings2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { isInquiryAppHost, normalizeInquiryEmailDomain, normalizeInquiryPublicHost } from '@/lib/siteUrl';
 import { useAuth } from '@/context/AuthContext';
 import { useWebsiteProfiles } from '@/hooks/useWebsiteProfiles';
+import { FormBuildTutorialDialog } from '@/components/website/FormBuildTutorialDialog';
 import { InquiryFormView } from '@/components/website/InquiryFormView';
 import { SingleLineValue } from '@/components/ui/single-line-value';
 import { applyInquiryEmailTokens } from '@/lib/inquiryFormEmail';
@@ -913,6 +914,7 @@ export function FormSettingsPage() {
   const [savingHosts, setSavingHosts] = useState(false);
   const [hostError, setHostError] = useState('');
   const [hostsOpen, setHostsOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
 
   const sites = useMemo(
     () => profiles
@@ -1414,6 +1416,13 @@ export function FormSettingsPage() {
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
         <button
           type="button"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-[14px] font-medium text-slate-900 hover:bg-slate-50"
+          onClick={() => setTutorialOpen(true)}
+        >
+          <CircleHelp size={16} /> 教學
+        </button>
+        <button
+          type="button"
           className="inline-flex min-h-11 items-center gap-1.5 rounded-md bg-sky-700 px-3 text-[14px] font-medium text-white hover:bg-sky-800"
           onClick={() => {
             const draft = createFormDraft(systemUser?.display_name || '');
@@ -1425,6 +1434,7 @@ export function FormSettingsPage() {
           <Plus size={16} /> 新增表格
         </button>
       </div>
+      <FormBuildTutorialDialog open={tutorialOpen} onOpenChange={setTutorialOpen} />
       {loadError && <p className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-[14px] text-rose-800">{loadError}</p>}
       {selectedForm ? (
       <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_240px] gap-3 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)]">

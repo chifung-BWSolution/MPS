@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Event GoGo 活動查詢 · 預覽</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f5f8fc;
+      --ink: #020617;
+      --muted: #475569;
+      --body: #334155;
+      --line: #e2e8f0;
+      --line-strong: #cbd5e1;
+      --sky: #0369a1;
+      --sky-dark: #075985;
+      --sky-soft: #f0f9ff;
+      --sky-ink: #082f49;
+      --req: #dc2626;
+      --err: #9f1239;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", "PingFang HK", "Microsoft JhengHei", sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    button, input, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+    .wrap { max-width: 48rem; margin: 0 auto; padding: 0 16px 40px; }
+    .top {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: rgba(245, 248, 252, 0.95);
+      padding: 14px 0 12px;
+      border-bottom: 1px solid rgba(13, 26, 45, 0.06);
+    }
+    .banner { margin: 0; font-size: 13px; color: var(--muted); }
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .tabs button {
+      min-height: 36px;
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 6px;
+      padding: 0 12px;
+      font-weight: 600;
+      color: var(--body);
+    }
+    .tabs button[aria-selected="true"] {
+      background: var(--sky-soft);
+      color: var(--sky-ink);
+      border-color: #bae6fd;
+    }
+    .card {
+      margin-top: 20px;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+      padding: 20px;
+    }
+    @media (min-width: 640px) { .card { padding: 32px; } }
+    #inquiry { display: flex; flex-direction: column; gap: 24px; }
+    .form-name { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+    .site-name { margin: 0; font-size: 12px; line-height: 16px; color: var(--muted); }
+    .form-desc { margin: 2px 0 0; font-size: 13px; line-height: 16px; color: var(--body); }
+    .section { border-bottom: 1px solid var(--line); padding: 2px 0; }
+    .section h3 { margin: 0; font-size: 15px; font-weight: 600; line-height: 20px; }
+    .hint { margin: 2px 0 0; font-size: 12px; line-height: 16px; color: var(--muted); }
+    fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
+    legend { padding: 0; }
+    .lbl { font-size: 14px; font-weight: 500; }
+    .req { margin-left: 0.2em; color: var(--req); font-weight: 700; }
+    .multi { margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--muted); }
+    .control {
+      display: block;
+      width: 100%;
+      margin-top: 2px;
+      min-height: 32px;
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      background: #fff;
+      padding: 2px 10px;
+      font-size: 14px;
+    }
+    textarea.control { min-height: 72px; padding-top: 6px; resize: vertical; }
+    .control:focus { border-color: #0284c7; outline: none; }
+    .options {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(max(11rem, calc((100% - 1rem) / 2)), 1fr));
+      column-gap: 16px;
+      margin-top: 2px;
+    }
+    .option {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 28px;
+      font-size: 14px;
+      line-height: 16px;
+    }
+    .option input { width: 16px; height: 16px; margin: 0; flex: none; }
+    .option.span { grid-column: 1 / -1; }
+    .file-note { display: block; margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--muted); }
+    .submit {
+      min-height: 36px;
+      margin-top: 4px;
+      border: 0;
+      border-radius: 6px;
+      background: var(--sky);
+      color: #fff;
+      font-weight: 500;
+      padding: 0 16px;
+    }
+    .submit:hover { background: var(--sky-dark); }
+    .err { margin: 0; color: var(--err); font-size: 14px; }
+    .done h1 { margin: 8px 0 0; font-size: 22px; }
+    .done p { margin: 8px 0 0; font-size: 14px; line-height: 24px; color: var(--body); }
+    .ghost {
+      min-height: 36px;
+      margin-top: 16px;
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      background: #fff;
+      padding: 0 12px;
+    }
+    .note, .limits, .settings, .fields { margin-top: 16px; }
+    .note, .limits {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 16px;
+    }
+    .note h2, .limits h2, .settings h2, .fields h2 {
+      margin: 0 0 8px;
+      font-size: 15px;
+      font-weight: 650;
+    }
+    .note p, .limits p, .lead { margin: 0 0 8px; color: var(--body); }
+    .note ul, .limits ul { margin: 0; padding-left: 1.2em; }
+    .note li + li, .limits li + li { margin-top: 6px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+    .settings, .fields {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 16px;
+    }
+    .kv { display: grid; grid-template-columns: 9.5em 1fr; gap: 4px 12px; margin: 0; }
+    .kv dt { color: var(--muted); }
+    .kv dd { margin: 0; }
+    .frow { padding: 12px 0; border-top: 1px solid #f1f5f9; }
+    .frow header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .num { width: 1.6em; font-size: 12px; font-weight: 650; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .badge {
+      border-radius: 4px;
+      background: #f1f5f9;
+      color: #334155;
+      font-size: 12px;
+      font-weight: 650;
+      padding: 1px 6px;
+    }
+    .need { font-size: 12px; color: var(--ink); }
+    .fname { margin: 6px 0 0; font-weight: 650; }
+    .why, .builder { margin: 4px 0 0; font-size: 12px; line-height: 16px; color: var(--muted); }
+    pre.options-box {
+      margin: 8px 0 0;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: #f8fafc;
+      border: 1px solid #f1f5f9;
+      white-space: pre-wrap;
+      font-family: inherit;
+      font-size: 14px;
+      line-height: 1.55;
+    }
+    .copy {
+      min-height: 32px;
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      background: #fff;
+      padding: 0 10px;
+      font-size: 13px;
+    }
+    @media print {
+      .tabs { display: none; }
+      .top { position: static; border: 0; padding-top: 0; }
+      .card { box-shadow: none; }
+      .section, .option, label, fieldset { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <p class="banner">預覽。未接入查詢系統，送出不會寄出。樣子跟現在公開查詢表相同，同事在「欄位」頁設完就會是這樣。</p>
+      <div class="tabs" role="tablist" aria-label="預覽">
+        <button type="button" id="tab-guest" role="tab" aria-selected="true" aria-controls="guest">訪客看到的表格</button>
+        <button type="button" id="tab-setup" role="tab" aria-selected="false" aria-controls="setup">同事設定清單</button>
+      </div>
+    </header>
+    <div id="guest" role="tabpanel"></div>
+    <div id="setup" role="tabpanel" hidden></div>
+  </div>
+  <noscript><p style="padding:16px">請用瀏覽器開啟這個檔案。</p></noscript>
+  <script>
+    const meta = {
+      name: 'Event GoGo 活動查詢',
+      websiteName: 'Event GoGo 活動報名通',
+      description: '香港、深圳及大灣區活動。選擇機構類型、需要的系統和現場服務，同事會跟進。',
+      submit: '送出查詢',
+      confirmation: '已收到你的查詢。同事會按你選擇的方式跟進。',
+    };
+
+    const fields = [
+      { type: 'section', label: '聯絡資料' },
+      { type: 'text', label: '機構 / 學校 / 團體名稱', required: true, why: '查詢要回覆。機構不一定是公司，所以不寫「公司名稱」。' },
+      { type: 'text', label: '姓名', required: true },
+      {
+        type: 'radio', label: '稱謂', required: true,
+        options: ['先生', '小姐', '女士', '太太'],
+        why: '選項跟現有「企業品酒會 + 活動策劃」報價表一樣。',
+      },
+      { type: 'phone', label: '聯絡電話', required: true, placeholder: '電話或 WhatsApp' },
+      { type: 'email', label: '電郵地址', required: true },
+      { type: 'text', label: '職位', placeholder: '例如 市場部、老師、活動統籌' },
+
+      { type: 'section', label: '你是哪一類主辦者' },
+      {
+        type: 'radio', label: '機構類型', required: true,
+        options: ['商業企業', 'NGO / 非牟利機構', '學校 / 教育機構', '商會 / 社團', '政府 / 公營機構', '私人活動（婚宴、派對）', '活動公司 / 代理', '其他'],
+        why: '老闆要商業、NGO、學校。商會、私人活動來自官網的適用場景；政府、活動公司、其他是補上的入口。',
+      },
+
+      { type: 'section', label: '這次活動' },
+      { type: 'text', label: '活動名稱', placeholder: '未定可以留空' },
+      {
+        type: 'radio', label: '活動類型', required: true,
+        options: ['講座 / 論壇 / 發佈會', '周年晚宴 / 春茗', '內部培訓 / 團建', '商會聚餐 / 考察團', '義工 / 社區活動', '校園開放日 / 家長日 / 學會', '籌款', '婚宴 / 百日宴 / 私人派對', '運動賽事', '興趣課程 / 工作坊', '展覽 / 市集', '其他'],
+        why: '官網「適用各類活動」的場景，收斂成客人識揀的一組。',
+      },
+      {
+        type: 'text', label: '活動日期', placeholder: '指定日期或大約月份都可以',
+        why: '用單行文字，同品酒會報價表一樣。不要用「日期」類型，否則寫不到「3月中旬」。',
+      },
+      {
+        type: 'radio', label: '活動時段',
+        options: ['下午', '黃昏', '晚上', '全日', '多日', '未定'],
+        why: '品酒會報價表有下午／黃昏／晚上。這裡加上全日、多日、未定。',
+      },
+      {
+        type: 'radio', label: '活動地區', required: true,
+        options: ['香港', '深圳', '大灣區其他城市', '香港及深圳', '未定'],
+      },
+      { type: 'text', label: '場地或地區', placeholder: '例如 灣仔會展、酒店、未定' },
+      {
+        type: 'radio', label: '預計人數', required: true,
+        options: ['50 人或以下', '51–200 人', '201–500 人', '501–1,000 人', '超過 1,000 人', '未定'],
+        why: '用單選代替自由填人數，方便之後分報價。精確人數可寫在留言。',
+      },
+
+      {
+        type: 'section', label: '需要哪些系統',
+        placeholder: '報名、門票、通知、簽到和人手。可選多於一項，也可以不選。',
+      },
+      {
+        type: 'radio', label: '系統使用情況', required: true,
+        options: ['未用過，想先了解', '已有活動，想轉用 Event GoGo', '已經在用，想加功能', '這次不用系統，只問現場服務'],
+        why: '對照 BW System 查詢表的「現有系統」，改成活動系統會遇到的四種。',
+      },
+      {
+        type: 'checkboxes', label: '報名、網頁與門票',
+        options: ['活動報名表格', '報名連結', '品牌活動網頁', '私密邀請連結（只限受邀）', '網上售票收款', '電子門票', '早鳥價、優惠碼及名額', '候補名單', '報名審核（確認後才出票）', '中英雙語活動頁'],
+        why: '老闆要表格和連結。其餘是官網報名頁已寫的功能：售票、門票、優惠碼、候補、審核、中英頁面。',
+      },
+      {
+        type: 'checkboxes', label: '通知與名單',
+        options: ['WhatsApp 自動通知', '電郵通知', 'SMS 通知', 'RSVP 出席回覆', '參加者資料庫（可再邀請）', '會後問卷', '報名及出席報表', '行事曆同步'],
+        why: '官網的通知、RSVP、資料庫、問卷和報表。老闆沒有逐項點名。',
+      },
+      {
+        type: 'checkboxes', label: '現場簽到與人手',
+        options: ['QR code 入場簽到', '多個入口同時簽到', '工作人員打卡', '人手更表', '工時及薪酬（HR）', '活動流程 Rundown', '現場名牌列印', '座位 / 檯號編排', '禮品及物資領取'],
+        why: '老闆要 QR code 入場、打卡、HR。名牌、座位、物資領取、多入口、Rundown 是官網現場管理已寫的功能。',
+      },
+
+      {
+        type: 'section', label: '需要哪些現場服務',
+        placeholder: '當日的人和物料。只查詢系統就選「這次不用現場服務」。',
+      },
+      {
+        type: 'checkboxes', label: '現場及策劃服務',
+        options: ['活動策劃', '現場人手（接待、登記、引導）', '流程主任（當日統籌）', '活動助理', '舞台背景板', '現場佈置', '司儀', '遊戲主持', '禮品', '餐飲', '酒水', '攝影', '攝錄', '直播', '音響及燈光', '場地轉介', '交通接送', '印刷（程序表、海報）', '媒體或 KOL 到場', '翻譯', '這次不用現場服務', '其他'],
+        why: '老闆要人手、背景板、司儀、禮品、活動策劃、餐飲、酒水。流程主任、助理、遊戲主持、場地、交通、媒體來自品酒會報價表。攝影、攝錄、直播、音響燈光、印刷、翻譯是補上的。品酒師、到會價錢、魔術、氣球沒有搬過來。',
+      },
+
+      { type: 'section', label: '報價與跟進' },
+      {
+        type: 'radio', label: '預算情況', required: true,
+        options: ['未有預算，想先看方案', '已有大約預算', '需要正式報價', '只想了解免費系統'],
+        why: '對照 BW System 表會先問怎樣決定。改成活動查詢會遇到的四種，包括官網的免費方案。',
+      },
+      {
+        type: 'text', label: '預算金額',
+        placeholder: '例如總數 HK$30,000，或每人 HK$300。未定留空',
+        why: '品酒會報價表用單行文字收預算。不要必填。',
+      },
+      {
+        type: 'checkboxes', label: '跟進方式', required: true,
+        options: ['WhatsApp 回覆', '電話回覆', '電郵報價', '到荃灣辦公室會面', '視像會議', '上門講解（香港）'],
+        why: '對照 BW System 表的「跟進方式」。辦公室用官網的荃灣地址。多選的必填見下方限制。',
+      },
+      {
+        type: 'textarea', label: '特別需要或留言',
+        placeholder: '選了「其他」請在這裡說明。亦可寫流程、膳食或酒水要求。',
+      },
+      {
+        type: 'file', label: '活動資料',
+        why: '可上載流程表、平面圖、上一屆資料。類型揀「全部常用格式」，最多 3 個，每個 10MB。',
+      },
+    ];
+
+    const typeLabel = {
+      section: '分段標題',
+      text: '單行文字',
+      textarea: '多行文字',
+      radio: '單選',
+      checkboxes: '多選',
+      email: '電郵',
+      phone: '電話',
+      file: '檔案上傳',
+    };
+
+    fields.forEach((field, index) => {
+      field.id = 'f' + String(index + 1).padStart(2, '0');
+    });
+
+    function el(tag, attrs, children) {
+      const node = document.createElement(tag);
+      Object.entries(attrs || {}).forEach(([key, value]) => {
+        if (value == null || value === false) return;
+        if (key === 'class') node.className = value;
+        else node.setAttribute(key, value === true ? '' : String(value));
+      });
+      (children || []).forEach((child) => node.append(child));
+      return node;
+    }
+
+    function units(value) {
+      let count = 0;
+      for (const char of value) count += char.charCodeAt(0) > 255 ? 2 : 1;
+      return count;
+    }
+
+    function fieldLabel(field, multiple) {
+      const wrap = el('span', { class: 'lbl' }, [field.label]);
+      if (field.required) wrap.append(el('span', { class: 'req', 'aria-hidden': 'true' }, ['*']));
+      if (multiple) wrap.append(el('span', { class: 'multi' }, ['可選多於一項']));
+      return wrap;
+    }
+
+    function renderGuest() {
+      const card = el('div', { class: 'card' });
+      const form = el('form', { id: 'inquiry', novalidate: 'novalidate' });
+      const head = el('div', {}, [
+        el('h2', { class: 'form-name' }, [meta.name]),
+        el('p', { class: 'site-name' }, [meta.websiteName]),
+        el('p', { class: 'form-desc' }, [meta.description]),
+      ]);
+      form.append(head);
+
+      fields.forEach((field) => {
+        if (field.type === 'section') {
+          const block = el('div', { class: 'section' }, [el('h3', {}, [field.label])]);
+          if (field.placeholder) block.append(el('p', { class: 'hint' }, [field.placeholder]));
+          form.append(block);
+          return;
+        }
+        if (field.type === 'radio' || field.type === 'checkboxes') {
+          const multiple = field.type === 'checkboxes';
+          const box = el('fieldset');
+          box.append(el('legend', {}, [fieldLabel(field, multiple)]));
+          const grid = el('div', { class: 'options' });
+          field.options.forEach((option) => {
+            const input = el('input', { type: multiple ? 'checkbox' : 'radio', name: field.id, value: option });
+            if (!multiple && field.required) input.required = true;
+            const row = el('label', { class: 'option' + (units(option) > 28 ? ' span' : '') }, [input, option]);
+            grid.append(row);
+          });
+          box.append(grid);
+          form.append(box);
+          return;
+        }
+        if (field.type === 'textarea') {
+          const area = el('textarea', { class: 'control', name: field.id, rows: '4' });
+          if (field.placeholder) area.placeholder = field.placeholder;
+          if (field.required) area.required = true;
+          form.append(el('label', {}, [fieldLabel(field), area]));
+          return;
+        }
+        if (field.type === 'file') {
+          const input = el('input', { class: 'control', type: 'file', name: field.id, multiple: 'multiple' });
+          input.accept = '.jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip';
+          const label = el('label', {}, [
+            fieldLabel(field),
+            input,
+            el('span', { class: 'file-note' }, ['最多 3 個，每個不超過 10MB；全部檔案合計不超過 20MB。']),
+          ]);
+          form.append(label);
+          return;
+        }
+        const inputType = field.type === 'email' || field.type === 'phone' ? (field.type === 'phone' ? 'tel' : 'email') : 'text';
+        const input = el('input', { class: 'control', type: inputType, name: field.id });
+        if (field.placeholder) input.placeholder = field.placeholder;
+        if (field.required) input.required = true;
+        form.append(el('label', {}, [fieldLabel(field), input]));
+      });
+
+      const error = el('p', { class: 'err', role: 'alert', hidden: 'hidden' });
+      form.append(error, el('div', {}, [el('button', { class: 'submit', type: 'submit' }, [meta.submit])]));
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const missing = form.querySelector(':invalid');
+        const emptyGroup = fields.find((field) => field.type === 'checkboxes' && field.required && !form.querySelector(`input[name="${field.id}"]:checked`));
+        if (missing || emptyGroup) {
+          error.hidden = false;
+          error.textContent = emptyGroup && !missing
+            ? `請至少選擇一項：${emptyGroup.label}`
+            : '請填寫標了 * 的項目。';
+          if (missing) missing.focus();
+          else form.querySelector(`input[name="${emptyGroup.id}"]`).focus();
+          return;
+        }
+        error.hidden = true;
+        form.hidden = true;
+        done.hidden = false;
+      });
+
+      const done = el('div', { class: 'done', hidden: 'hidden' }, [
+        el('h1', {}, ['已收到']),
+        el('p', {}, [meta.confirmation]),
+      ]);
+      const back = el('button', { class: 'ghost', type: 'button' }, ['返回表格']);
+      back.addEventListener('click', () => {
+        done.hidden = true;
+        form.hidden = false;
+      });
+      done.append(back);
+      card.append(form, done);
+      document.getElementById('guest').append(card);
+    }
+
+    function copyText(text) {
+      if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+      const area = document.createElement('textarea');
+      area.value = text;
+      document.body.append(area);
+      area.select();
+      document.execCommand('copy');
+      area.remove();
+      return Promise.resolve();
+    }
+
+    function copyButton(label, text) {
+      const button = el('button', { class: 'copy', type: 'button' }, [label]);
+      button.addEventListener('click', () => {
+        copyText(text).then(() => {
+          const previous = button.textContent;
+          button.textContent = '已複製';
+          setTimeout(() => { button.textContent = previous; }, 1500);
+        }).catch(() => { button.textContent = '請手動選取複製'; });
+      });
+      return button;
+    }
+
+    function specText() {
+      const lines = [
+        '【表格設定】',
+        '表格名稱：' + meta.name,
+        '分類：跟 Event GoGo 那個網站',
+        '表格說明：' + meta.description,
+        '語言：繁體中文',
+        '時區：香港（Asia/Hong_Kong）',
+        '欄位名稱位置：上方（手機最易讀）',
+        '送出按鈕文字：' + meta.submit,
+        '按鈕位置：左',
+        '送出之後：顯示成功訊息',
+        '成功訊息：' + meta.confirmation,
+        '',
+        '頁頂網站名來自所掛網站，不用加欄位。',
+        '',
+        '【欄位】由上至下加。分段標題不要剔必填。',
+        '',
+      ];
+      fields.forEach((field, index) => {
+        lines.push(`${index + 1}. ${typeLabel[field.type]}｜${field.required ? '必填' : '不必填'}`);
+        lines.push('名稱：' + field.label);
+        if (field.placeholder && field.type !== 'checkboxes' && field.type !== 'radio') {
+          lines.push((field.type === 'section' ? '提示文字：' : '提示文字：') + field.placeholder);
+        }
+        if (field.options) {
+          lines.push('選項，一行一個：');
+          field.options.forEach((option) => lines.push(option));
+        }
+        if (field.type === 'file') lines.push('最多 3 個，每個 10MB，接受檔案類型：全部常用格式');
+        lines.push('');
+      });
+      return lines.join('\n');
+    }
+
+    function renderSetup() {
+      const root = document.getElementById('setup');
+      const note = el('section', { class: 'note' }, [
+        el('h2', {}, ['邊啲係老闆講的，邊啲係補上的']),
+        el('p', {}, ['老闆點名要有：機構類型（商業、NGO、學校）、系統（表格、連結、QR code 入場、打卡、HR）、服務（人手、背景板、司儀、禮品、活動策劃、餐飲、酒水）。']),
+        el('p', {}, ['其餘選項來自 Event GoGo 官網已經在賣的功能，同現有兩張表：BW System 查詢表、企業品酒會報價表。品酒會表裡的品酒師、到會價錢、魔術、氣球沒有放進來，這張是第一次查詢，不是第二張報價單。']),
+      ]);
+      const limits = el('section', { class: 'limits' }, [
+        el('h2', {}, ['教同事時要講的四件事']),
+        el('ul', {}, [
+          el('li', {}, ['系統沒有「選了才出現下一題」。日期和預算會一直顯示，所以這兩格不要必填，提示寫明未定可以留空。']),
+          el('li', {}, ['多選剔了必填，公開表格目前只顯示星號，不會阻止客人一個都不選。「跟進方式」在這個預覽會要求至少選一項。系統若要同樣擋住，要另改程式。教同事時仍然剔必填。']),
+          el('li', {}, ['「可選多於一項」是多選自動加上的，不要打進欄位名稱。']),
+          el('li', {}, ['分段標題的提示文字顯示在標題下面。單行文字的提示文字是格內灰字。選項在欄位展開後「一行一個」。']),
+        ]),
+      ]);
+
+      const settings = el('section', { class: 'settings' }, [
+        el('h2', {}, ['先填「表格設定」，再去「欄位」']),
+        el('dl', { class: 'kv' }, [
+          el('dt', {}, ['表格名稱']), el('dd', {}, [meta.name]),
+          el('dt', {}, ['分類']), el('dd', {}, ['跟 Event GoGo 那個網站，不要在預覽代猜 BW / FC / WP']),
+          el('dt', {}, ['表格說明']), el('dd', {}, [meta.description]),
+          el('dt', {}, ['語言']), el('dd', {}, ['繁體中文']),
+          el('dt', {}, ['時區']), el('dd', {}, ['香港（Asia/Hong_Kong）']),
+          el('dt', {}, ['欄位名稱位置']), el('dd', {}, ['上方（手機最易讀）']),
+          el('dt', {}, ['送出按鈕文字']), el('dd', {}, [meta.submit]),
+          el('dt', {}, ['按鈕位置']), el('dd', {}, ['左']),
+          el('dt', {}, ['送出之後']), el('dd', {}, ['顯示成功訊息']),
+          el('dt', {}, ['成功訊息']), el('dd', {}, [meta.confirmation]),
+        ]),
+        el('div', { class: 'toolbar' }, [copyButton('複製設定稿', specText())]),
+      ]);
+
+      const list = el('section', { class: 'fields' }, [
+        el('h2', {}, ['欄位']),
+        el('p', { class: 'lead' }, ['次序照編號。有選項的欄位，按「複製選項」貼入「選項，一行一個」。']),
+      ]);
+      fields.forEach((field, index) => {
+        const row = el('article', { class: 'frow' });
+        row.append(el('header', {}, [
+          el('span', { class: 'num' }, [String(index + 1)]),
+          el('span', { class: 'badge' }, [typeLabel[field.type]]),
+          el('span', { class: 'need' }, [field.required ? '必填' : '不必填']),
+        ]));
+        row.append(el('p', { class: 'fname' }, [field.label]));
+        if (field.why) row.append(el('p', { class: 'why' }, [field.why]));
+        if (field.placeholder && field.type !== 'radio' && field.type !== 'checkboxes') {
+          const where = field.type === 'section' ? '提示文字，顯示在標題下：' : '提示文字：';
+          row.append(el('p', { class: 'builder' }, [where + field.placeholder]));
+        }
+        if (field.type === 'file') {
+          row.append(el('p', { class: 'builder' }, ['最多檔案數量 3 個，每個檔案上限 10MB，接受檔案類型揀「全部常用格式」。']));
+        }
+        if (field.options) {
+          row.append(el('pre', { class: 'options-box' }, [field.options.join('\n')]));
+          row.append(el('div', { class: 'toolbar' }, [copyButton('複製選項', field.options.join('\n'))]));
+        }
+        list.append(row);
+      });
+      root.append(note, limits, settings, list);
+    }
+
+    function show(which) {
+      const guest = which === 'guest';
+      document.getElementById('guest').hidden = !guest;
+      document.getElementById('setup').hidden = guest;
+      document.getElementById('tab-guest').setAttribute('aria-selected', guest ? 'true' : 'false');
+      document.getElementById('tab-setup').setAttribute('aria-selected', guest ? 'false' : 'true');
+    }
+
+    document.getElementById('tab-guest').addEventListener('click', () => show('guest'));
+    document.getElementById('tab-setup').addEventListener('click', () => show('setup'));
+    renderGuest();
+    renderSetup();
+  </script>
+</body>
+</html>
