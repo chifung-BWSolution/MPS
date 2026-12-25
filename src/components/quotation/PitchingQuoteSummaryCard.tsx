@@ -12,6 +12,7 @@ import {
 const KIND_LABEL: Record<QuoteKind, string> = {
   event: 'BWL 活動',
   web: 'BWT 開發',
+  acceptance: 'BWT 驗收',
 };
 
 /**

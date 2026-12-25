@@ -119,7 +119,7 @@ export function QuoteEsignTool() {
             ? `更新於 ${new Date(state.lastLoadedAt).toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit' })}`
             : undefined
         }
-        description="集中處理已發出報價的待辦：補章、作廢、新版本、關聯專案與轉發票；開單仍在原報價工具。"
+        description="集中處理已發出報價與驗收單的待辦：補章、作廢、新版本、關聯專案與轉發票；開單仍在原報價工具。"
         actions={
           isModern ? (
             <button

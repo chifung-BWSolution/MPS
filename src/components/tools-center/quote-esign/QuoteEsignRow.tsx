@@ -9,6 +9,7 @@ import { getSiteOrigin } from '@/lib/siteUrl';
 const KIND_META = {
   event: { label: 'BWL', className: 'bg-amber-50 text-amber-700 border-amber-200' },
   web: { label: 'BWT', className: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
+  acceptance: { label: 'BWT 驗收', className: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200' },
 } as const;
 
 export function quotePublicUrl(row: QuoteInboxRow): string {
@@ -46,14 +47,14 @@ export function QuoteEsignRow({
     <div className="group flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-slate-50 sm:gap-4 sm:px-5">
       <span
         className={`inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[10px] font-bold leading-none ${kind.className}`}
-        title={row.kind === 'event' ? '活動報價（BWL）' : '開發報價（BWT）'}
+        title={row.kind === 'event' ? '活動報價（BWL）' : row.kind === 'acceptance' ? '項目驗收單（BWT 驗收）' : '開發報價（BWT）'}
       >
         {kind.label}
       </span>
 
       <button type="button" onClick={() => onOpen(row)} className="min-w-0 flex-1 text-left">
         <p className="truncate text-[14px] font-semibold text-[#0d1a2d]">
-          {row.title || '未命名報價'}
+          {row.title || (row.kind === 'acceptance' ? '未命名驗收單' : '未命名報價')}
         </p>
         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-muted-foreground">
           <QuoteStatusBadge status={row.status} />

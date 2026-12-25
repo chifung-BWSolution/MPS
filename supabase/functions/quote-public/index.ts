@@ -20,8 +20,10 @@ import {
   buildPublicQuoteDto,
   buildQuoteEsignEmail,
   countsTowardQuoteRevenue,
+  findActiveArchiveDoc,
   invoiceUnlocked,
   isQuoteKind,
+  isSystemDevProjectType,
   markSupersededFileName,
   normalizeQuoteStatus,
   resolveEventStampKind,
@@ -36,6 +38,7 @@ import {
   type QuoteMailEvent,
 } from "../../../src/lib/quoteEsign.ts";
 import { isQuoteProjectLinked } from "../../../src/lib/quoteProjectGuard.ts";
+import { ACCEPTANCE_DOC_TYPE_ID } from "../../../src/lib/quotationDocs.ts";
 
 const SIGNATURE_BUCKET = "quote-signatures";
 const DOCS_BUCKET = "quotation-docs";
@@ -62,8 +65,10 @@ function text(value: unknown, max = 500): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
-function tableFor(kind: QuoteKind): "event_quotes" | "web_quotes" {
-  return kind === "event" ? "event_quotes" : "web_quotes";
+function tableFor(kind: QuoteKind): "event_quotes" | "web_quotes" | "project_acceptances" {
+  if (kind === "event") return "event_quotes";
+  if (kind === "acceptance") return "project_acceptances";
+  return "web_quotes";
 }
 
 function clientIp(req: Request): string {
@@ -97,6 +102,11 @@ type QuoteRow = Record<string, unknown> & {
   title?: string | null;
   customer_name?: string | null;
   client?: string | null;
+  acceptance_no?: string | null;
+  source_quote_id?: string | null;
+  source_quote_no?: string | null;
+  delivery_date?: string | null;
+  show_amount?: boolean | null;
   currency?: string | null;
   quote_date?: string | null;
   total?: number | null;
@@ -119,7 +129,12 @@ async function readQuote(admin: SupabaseClient, kind: QuoteKind, id: string): Pr
   const { data, error } = await admin.from(tableFor(kind)).select("*").eq("id", id).maybeSingle();
   if (error) fail(500, "db_error", error.message);
   if (!data) fail(404, "not_found", "找不到報價單");
-  return data as QuoteRow;
+  const row = data as QuoteRow;
+  // 驗收單的編號欄位叫 acceptance_no；對內統一走 quote_no，其他流程不用逐處判斷。
+  if (kind === "acceptance" && !row.quote_no && row.acceptance_no) {
+    return { ...row, quote_no: row.acceptance_no };
+  }
+  return row;
 }
 
 async function patchQuote(admin: SupabaseClient, kind: QuoteKind, id: string, patch: Record<string, unknown>) {
@@ -268,7 +283,7 @@ async function dtoFor(
     kind,
     status,
     version,
-    quoteNo: quote.quote_no || quote.no || "",
+    quoteNo: quote.quote_no || quote.acceptance_no || quote.no || "",
     expiresAt: share?.expires_at || null,
     currency: quote.currency,
     invoiceNo: quote.invoice_no || null,
@@ -346,7 +361,7 @@ async function notify(
   const title = text(quote.title, 160);
   const customerName = text(quote.customer_name || quote.client, 160);
   const link = share ? viewLink(origin, share.token) : "";
-  const mail = buildQuoteEsignEmail({ event, quoteNo, title, customerName, linkUrl: link || origin, extra });
+  const mail = buildQuoteEsignEmail({ event, quoteNo, title, customerName, linkUrl: link || origin, extra, kind });
   const recipients = toCustomer
     ? [share?.customer_email || ""].filter((email) => email.includes("@"))
     : await recipientEmails(admin, quote, share);
@@ -471,56 +486,118 @@ async function archivePdf(
   kind: QuoteKind,
   pdfPath: string,
   actor: string,
-) {
+  options: { skipIfActive?: boolean; sinceIso?: string | null } = {},
+): Promise<{ archived: boolean; error?: string }> {
   const projectId = quote.project_id;
-  if (!projectId) return;
-  const { data: project } = await admin
+  if (!projectId) return { archived: false, error: "project_missing" };
+  const { data: project, error: projectError } = await admin
     .from("quotation_client_project")
     .select("id, status, display_name, client_name")
     .eq("id", projectId)
     .maybeSingle();
+  if (projectError) return { archived: false, error: `project_query_failed: ${projectError.message}` };
   const row = project as { status?: string; display_name?: string | null; client_name?: string | null } | null;
-  if (!row || row.status !== "confirmed") return;
+  if (!row) return { archived: false, error: "project_not_found" };
+  if (kind === "acceptance") {
+    // 驗收單可能發生在專案已結案之後，confirmed / closed 都允許歸檔。
+    if (row.status !== "confirmed" && row.status !== "closed") {
+      return { archived: false, error: `project_status_not_eligible: ${row.status || "unknown"}` };
+    }
+  } else if (row.status !== "confirmed") {
+    return { archived: false, error: `project_status_not_eligible: ${row.status || "unknown"}` };
+  }
   const downloaded = await admin.storage.from(SIGNATURE_BUCKET).download(pdfPath);
-  if (downloaded.error || !downloaded.data) return;
+  if (downloaded.error || !downloaded.data) {
+    return { archived: false, error: `pdf_download_failed: ${downloaded.error?.message || "empty"}` };
+  }
   const bytes = new Uint8Array(await downloaded.data.arrayBuffer());
   const customer = text(quote.customer_name || quote.client || row.client_name, 80);
   const projectName = text(row.display_name || quote.title, 80);
   const fileName = stampedQuoteFileName(kind, customer, projectName);
-  const { data: existing } = await admin
+  const prefix = kind === "event" ? "BWLQuote" : kind === "acceptance" ? "BWTAcceptance" : "BWTQuote";
+  const { data: existing, error: existingError } = await admin
     .from("quotation_docs")
-    .select("id, file_name")
+    .select("id, file_name, created_at, storage_path")
     .eq("quotation_client_project_id", projectId)
-    .ilike("file_name", `%${kind === "event" ? "BWLQuote" : "BWTQuote"}%`);
-  for (const doc of (existing || []) as Array<{ id: string; file_name: string | null }>) {
-    const name = doc.file_name || "";
-    if (!name.includes("(stamped).pdf")) continue;
-    await admin.from("quotation_docs").update({
-      file_name: markSupersededFileName(name),
-      updated_at: new Date().toISOString(),
-    }).eq("id", doc.id);
+    .ilike("file_name", `%${prefix}%`);
+  if (existingError) return { archived: false, error: `existing_docs_query_failed: ${existingError.message}` };
+  const existingDocs = (existing || []) as Array<{
+    id: string;
+    file_name: string | null;
+    created_at?: string | null;
+    storage_path?: string | null;
+  }>;
+  // 驗收單檔名依計劃書不含編號；用 storage_path 的 acceptance_no 目錄區分同一專案的不同驗收單，
+  // 避免第二張驗收單歸檔時把第一張標成歷史版本。
+  const acceptanceFolder =
+    kind === "acceptance"
+      ? text(quote.acceptance_no || quote.quote_no, 80).replace(/[^A-Za-z0-9._-]+/g, "_") || "acceptance"
+      : "";
+  const acceptanceMarker = kind === "acceptance" ? `/acceptance-esign/${acceptanceFolder}/` : "";
+  const relevantDocs =
+    kind === "acceptance"
+      ? existingDocs.filter((doc) => (doc.storage_path || "").includes(acceptanceMarker))
+      : existingDocs;
+  const supersedeStampedDocs = async (keepId: string): Promise<string | null> => {
+    for (const doc of relevantDocs) {
+      const name = doc.file_name || "";
+      if (doc.id === keepId || !name.includes("(stamped).pdf")) continue;
+      const { error: supersedeError } = await admin.from("quotation_docs").update({
+        file_name: markSupersededFileName(name),
+        updated_at: new Date().toISOString(),
+      }).eq("id", doc.id);
+      if (supersedeError) return supersedeError.message;
+    }
+    return null;
+  };
+  // 補章重試：只有「這個版本完成之後才建立的現行檔案」才算已歸檔；
+  // 上一版留下的同名 active 文件不能當成新版本已歸檔。
+  if (options.skipIfActive) {
+    const active = findActiveArchiveDoc(relevantDocs, fileName, options.sinceIso);
+    if (active) {
+      const supersedeError = await supersedeStampedDocs(active.id);
+      if (supersedeError) return { archived: false, error: `supersede_failed: ${supersedeError}` };
+      return { archived: true };
+    }
   }
-  const storagePath = `${projectId}/quote-esign/${crypto.randomUUID()}/${fileName}`;
+  const storageFolder = kind === "acceptance" ? "acceptance-esign" : "quote-esign";
+  const storagePath =
+    kind === "acceptance"
+      ? `${projectId}/${storageFolder}/${acceptanceFolder}/${crypto.randomUUID()}/${fileName}`
+      : `${projectId}/${storageFolder}/${crypto.randomUUID()}/${fileName}`;
   const uploaded = await admin.storage.from(DOCS_BUCKET).upload(storagePath, bytes, {
     contentType: "application/pdf",
     upsert: false,
   });
-  if (uploaded.error) return;
+  if (uploaded.error) return { archived: false, error: `storage_upload_failed: ${uploaded.error.message}` };
   const publicUrl = admin.storage.from(DOCS_BUCKET).getPublicUrl(storagePath).data.publicUrl;
   const quoteDate = text(quote.quote_date, 10);
-  await admin.from("quotation_docs").insert({
-    quotation_client_project_id: projectId,
-    doc_type: SIGNED_DOC_TYPE,
-    file_name: fileName,
-    file_url: publicUrl,
-    storage_path: storagePath,
-    document_date: new Date().toISOString().slice(0, 10),
-    expiry_date: addDaysIsoDate(quoteDate, 30),
-    file_size: bytes.byteLength,
-    mime_type: "application/pdf",
-    created_by: actor,
-    updated_at: new Date().toISOString(),
-  });
+  const inserted = await admin
+    .from("quotation_docs")
+    .insert({
+      quotation_client_project_id: projectId,
+      doc_type: kind === "acceptance" ? ACCEPTANCE_DOC_TYPE_ID : SIGNED_DOC_TYPE,
+      file_name: fileName,
+      file_url: publicUrl,
+      storage_path: storagePath,
+      document_date: new Date().toISOString().slice(0, 10),
+      expiry_date: kind === "acceptance" ? null : addDaysIsoDate(quoteDate, 30),
+      file_size: bytes.byteLength,
+      mime_type: "application/pdf",
+      created_by: actor,
+      updated_at: new Date().toISOString(),
+    })
+    .select("id")
+    .single();
+  if (inserted.error || !inserted.data) {
+    await admin.storage.from(DOCS_BUCKET).remove([storagePath]);
+    return { archived: false, error: `doc_insert_failed: ${inserted.error?.message || "no_row"}` };
+  }
+  const insertedId = (inserted.data as { id: string }).id;
+  // 新檔確定入庫後，才把舊的已簽版本標成歷史版本；中途失敗不會留下「只有舊檔被改名」的狀態。
+  const supersedeError = await supersedeStampedDocs(insertedId);
+  if (supersedeError) return { archived: false, error: `supersede_failed: ${supersedeError}` };
+  return { archived: true };
 }
 
 async function hashStoredPdf(admin: SupabaseClient, path: string): Promise<{ hash: string; bytes: Uint8Array }> {
@@ -723,7 +800,8 @@ async function handleSign(admin: SupabaseClient, req: Request, body: Record<stri
   quote.status = "customer_signed";
   await logEvent(admin, kind, quote.id, "sign", signerName, { method, version });
   await notify(admin, "customer_signed", quote, kind, share, safeOrigin(body.origin));
-  if (quote.project_id) {
+  // 驗收單不改 Pitching 階段、不改專案狀態、不觸發財務同步。
+  if (quote.project_id && kind !== "acceptance") {
     await syncPitchingStage(admin, quote.project_id, "customer_signed", signedAt);
     await syncLinkedProject(admin, quote.project_id, signerName);
   }
@@ -759,6 +837,7 @@ async function handleStaffConvert(
 ) {
   const kind = requireKind(body);
   const quote = await readQuote(admin, kind, requireId(body));
+  if (kind === "acceptance") fail(409, "invalid_state", "驗收單不支援開立發票或收據");
   const status = normalizeQuoteStatus(quote.status);
   if (!invoiceUnlocked(status, quote.invoice_trigger)) fail(409, "invoice_locked", "尚未到達可開立文件的狀態");
   const column = docKind === "invoice" ? "invoice_no" : "receipt_no";
@@ -814,6 +893,49 @@ async function handleSend(admin: SupabaseClient, actor: ContentActor, body: Reco
   const quote = await readQuote(admin, kind, requireId(body));
   if (normalizeQuoteStatus(quote.status) !== "draft") fail(409, "invalid_state", "只有草稿可以發送");
   if (!isQuoteProjectLinked(quote.project_id)) fail(409, "project_required", "請先關聯客戶項目再發送");
+  if (kind === "acceptance") {
+    const { data: linkedProject, error: projectError } = await admin
+      .from("quotation_client_project")
+      .select("id, status, project_type_id, project_types")
+      .eq("id", quote.project_id)
+      .maybeSingle();
+    if (projectError) fail(500, "db_error", projectError.message);
+    const projectRow = linkedProject as {
+      status?: string | null;
+      project_type_id?: string | null;
+      project_types?: unknown;
+    } | null;
+    const projectStatus = projectRow?.status;
+    if (projectStatus !== "confirmed" && projectStatus !== "closed") {
+      fail(409, "invalid_state", "驗收單只適用於已確認或已結案的開發項目");
+    }
+    const legacyRefs = Array.isArray(projectRow?.project_types)
+      ? projectRow.project_types.filter((ref): ref is string => typeof ref === "string" && ref.trim().length > 0)
+      : [];
+    const typeRefs = [
+      ...new Set(
+        [projectRow?.project_type_id || "", ...legacyRefs]
+          .map((ref) => text(ref, 80))
+          .filter(Boolean),
+      ),
+    ];
+    if (typeRefs.length) {
+      let isSystemDev = false;
+      for (const typeRef of typeRefs) {
+        const isUuid = /^[0-9a-f-]{36}$/i.test(typeRef);
+        const typeQuery = isUuid
+          ? admin.from("quotation_project_types").select("section, code").eq("id", typeRef)
+          : admin.from("quotation_project_types").select("section, code").eq("code", typeRef);
+        const { data: typeRow, error: typeError } = await typeQuery.maybeSingle();
+        if (typeError) fail(500, "db_error", typeError.message);
+        if (isSystemDevProjectType(typeRow as { section?: string | null; code?: string | null } | null)) {
+          isSystemDev = true;
+          break;
+        }
+      }
+      if (!isSystemDev) fail(409, "invalid_state", "驗收單只適用於開發項目（system-dev）");
+    }
+  }
   const email = text(body.customer_email, 160);
   let share = await activeShare(admin, kind, quote.id);
   if (!share) {
@@ -834,7 +956,7 @@ async function handleSend(admin: SupabaseClient, actor: ContentActor, body: Reco
     share.customer_email = email;
   }
   await patchQuote(admin, kind, quote.id, { status: "sent" });
-  await syncPitchingStage(admin, quote.project_id, "sent");
+  if (kind !== "acceptance") await syncPitchingStage(admin, quote.project_id, "sent");
   await logEvent(admin, kind, quote.id, "send", actor.displayName || actor.email || "staff", { token: share.token });
   return { token: share.token, expires_at: share.expires_at };
 }
@@ -886,6 +1008,21 @@ async function handleNewVersion(admin: SupabaseClient, actor: ContentActor, body
         invoice_trigger: quote.invoice_trigger || "on_completed",
         quote_no: quote.quote_no,
       }
+    : kind === "acceptance"
+      ? {
+        acceptance_no: quote.acceptance_no || quote.quote_no || "",
+        project_id: quote.project_id,
+        source_quote_id: quote.source_quote_id || null,
+        source_quote_no: quote.source_quote_no || null,
+        client: quote.client || "",
+        title: quote.title || "",
+        delivery_date: quote.delivery_date || null,
+        show_amount: quote.show_amount === true,
+        payload: quote.payload || {},
+        status: "draft",
+        version,
+        supersedes_id: quote.id,
+      }
     : {
         no: quote.no,
         client: quote.client || "",
@@ -935,7 +1072,7 @@ async function handleNewVersion(admin: SupabaseClient, actor: ContentActor, body
     });
   }
   await logEvent(admin, kind, quote.id, "supersede", actor.displayName || "staff", { next_id: nextId });
-  if (countsTowardQuoteRevenue(status) && quote.project_id) {
+  if (kind !== "acceptance" && countsTowardQuoteRevenue(status) && quote.project_id) {
     await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
   }
   return { id: nextId, version };
@@ -962,7 +1099,7 @@ async function handleVoid(admin: SupabaseClient, actor: ContentActor, req: Reque
   if (share?.customer_email) {
     await notify(admin, "voided", { ...quote, status: "voided" }, kind, share, safeOrigin(body.origin), `報價單已作廢：${reason}`, true);
   }
-  if (countsTowardQuoteRevenue(status) && quote.project_id) {
+  if (kind !== "acceptance" && countsTowardQuoteRevenue(status) && quote.project_id) {
     await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
   }
   return { status: "voided" };
@@ -1016,6 +1153,7 @@ async function handleMarkRead(admin: SupabaseClient, body: Record<string, unknow
 async function handleLink(admin: SupabaseClient, actor: ContentActor, body: Record<string, unknown>) {
   const kind = requireKind(body);
   const quote = await readQuote(admin, kind, requireId(body));
+  if (kind === "acceptance") fail(409, "invalid_state", "驗收單不可更改關聯專案");
   const projectId = text(body.project_id, 80);
   if (!projectId) fail(400, "project_required", "請選擇客戶項目");
   const { data: linkedProject, error: projectError } = await admin
@@ -1031,7 +1169,7 @@ async function handleLink(admin: SupabaseClient, actor: ContentActor, body: Reco
     project_id: projectId,
     previous_project_id: previousProjectId || null,
   });
-  if (countsTowardQuoteRevenue(normalizeQuoteStatus(quote.status))) {
+  if (kind !== "acceptance" && countsTowardQuoteRevenue(normalizeQuoteStatus(quote.status))) {
     await syncLinkedProject(admin, projectId, actor.displayName || "staff");
     if (previousProjectId && previousProjectId !== projectId) {
       await syncLinkedProject(admin, previousProjectId, actor.displayName || "staff");
@@ -1056,6 +1194,7 @@ function requireDocKind(body: Record<string, unknown>): "invoice" | "receipt" {
 
 async function handleStaffDocumentUploadUrl(admin: SupabaseClient, body: Record<string, unknown>) {
   const kind = requireKind(body);
+  if (kind === "acceptance") fail(409, "invalid_state", "驗收單不支援開立發票或收據");
   const docKind = requireDocKind(body);
   const quote = await readQuote(admin, kind, requireId(body));
   const status = normalizeQuoteStatus(quote.status);
@@ -1074,6 +1213,7 @@ async function handleStaffCommitDocumentPdf(
 ) {
   const kind = requireKind(body);
   const docKind = requireDocKind(body);
+  if (kind === "acceptance") fail(409, "invalid_state", "驗收單不支援開立發票或收據");
   const quote = await readQuote(admin, kind, requireId(body));
   const number = docKind === "invoice" ? quote.invoice_no : quote.receipt_no;
   if (!number) fail(409, "number_required", "請先取得文件編號");
@@ -1139,9 +1279,44 @@ async function handleCounterSign(admin: SupabaseClient, actor: ContentActor, bod
     .maybeSingle();
   if (existingStamp) {
     await patchQuote(admin, kind, quote.id, { status: "completed" });
-    if (quote.project_id) {
+    if (quote.project_id && kind !== "acceptance") {
       await syncPitchingStage(admin, quote.project_id, "completed");
       await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
+    }
+    // 上一次補章已寫入公司章但歸檔失敗時，重試補章要補做歸檔（已完成歸檔則直接略過）。
+    if (kind === "acceptance" && quote.project_id) {
+      const version = Number(quote.version) || 1;
+      const { data: completedVersion } = await admin
+        .from("quote_versions")
+        .select("pdf_path, created_at")
+        .eq("quote_kind", kind)
+        .eq("quote_id", quote.id)
+        .eq("version", version)
+        .eq("status_at_version", "completed")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const completedPath = text((completedVersion as { pdf_path?: string | null } | null)?.pdf_path, 500);
+      const completedAt = text((completedVersion as { created_at?: string | null } | null)?.created_at, 60) || null;
+      if (!completedPath) {
+        await logEvent(admin, kind, quote.id, "archive_failed", actor.displayName || "staff", {
+          error: "completed_pdf_missing",
+        });
+        fail(500, "archive_failed", "已補章但找不到已完成的驗收單 PDF，未能歸檔，請聯繫管理員");
+      }
+      const archived = await archivePdf(admin, quote, kind, completedPath, actor.userId || "", {
+        skipIfActive: true,
+        sinceIso: completedAt,
+      });
+      if (!archived.archived) {
+        await logEvent(admin, kind, quote.id, "archive_failed", actor.displayName || "staff", {
+          error: archived.error || "unknown",
+        });
+        fail(500, "archive_failed", `已補章但驗收單歸檔失敗：${archived.error || "未知錯誤"}，請重試補章`);
+      }
+      await logEvent(admin, kind, quote.id, "counter_sign_retry", actor.displayName || "staff", {
+        archived: true,
+      });
     }
     return { status: "completed", pdf_sha256: null };
   }
@@ -1150,7 +1325,7 @@ async function handleCounterSign(admin: SupabaseClient, actor: ContentActor, bod
   if (path !== expected) fail(400, "invalid_file", "PDF 路徑不正確");
   const { hash } = await hashStoredPdf(admin, path);
   const version = Number(quote.version) || 1;
-  const company = kind === "web"
+  const company = kind === "web" || kind === "acceptance"
     ? "BW Solution Limited"
     : resolveEventStampKind(text((quote.payload as { payee_company?: string } | null)?.payee_company, 120)) === "branding"
       ? "Branding Works Limited"
@@ -1172,7 +1347,7 @@ async function handleCounterSign(admin: SupabaseClient, actor: ContentActor, bod
     signer_name: actor.displayName || company,
     signer_title: "公司蓋章",
     method: "stamp",
-    image_path: kind === "web" ? BWT_STAMP_SRC : resolveEventStampKind(company) === "branding"
+    image_path: kind === "web" || kind === "acceptance" ? BWT_STAMP_SRC : resolveEventStampKind(company) === "branding"
       ? "/images/quotes/branding-stamp.png"
       : "/images/quotes/bw-event-stamp.png",
     ip: "",
@@ -1184,9 +1359,19 @@ async function handleCounterSign(admin: SupabaseClient, actor: ContentActor, bod
   await logEvent(admin, kind, quote.id, "counter_sign", actor.displayName || "staff", { pdf_sha256: hash });
   await notify(admin, "completed", quote, kind, share, safeOrigin(body.origin), undefined, true);
   if (quote.project_id) {
-    await syncPitchingStage(admin, quote.project_id, "completed");
-    await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
-    await archivePdf(admin, quote, kind, path, actor.userId || "");
+    if (kind !== "acceptance") {
+      await syncPitchingStage(admin, quote.project_id, "completed");
+      await syncLinkedProject(admin, quote.project_id, actor.displayName || "staff");
+    }
+    const archived = await archivePdf(admin, quote, kind, path, actor.userId || "");
+    if (!archived.archived) {
+      await logEvent(admin, kind, quote.id, "archive_failed", actor.displayName || "staff", {
+        error: archived.error || "unknown",
+      });
+      if (kind === "acceptance") {
+        fail(500, "archive_failed", `已補章但驗收單歸檔失敗：${archived.error || "未知錯誤"}，請重試補章`);
+      }
+    }
   }
   return { status: "completed", pdf_sha256: hash };
 }

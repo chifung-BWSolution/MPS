@@ -20,6 +20,7 @@ const KIND_OPTIONS: Array<{ value: QuoteInboxKindFilter; label: string }> = [
   { value: 'all', label: '全部種類' },
   { value: 'event', label: 'BWL 活動報價' },
   { value: 'web', label: 'BWT 開發報價' },
+  { value: 'acceptance', label: 'BWT 驗收' },
 ];
 
 const PROJECT_OPTIONS: Array<{ value: QuoteInboxProjectFilter; label: string }> = [
@@ -111,7 +112,7 @@ export function QuoteEsignList({
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <Input
             className="h-9 bg-white pl-9"
-            placeholder="搜尋客戶、標題或報價編號"
+            placeholder="搜尋客戶、標題或文件編號"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />

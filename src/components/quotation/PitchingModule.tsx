@@ -1,5 +1,5 @@
 import { Suspense, useState, useMemo, useEffect, useRef, type ReactNode } from 'react';
-import { Search, Plus, FileText, MessageSquare, ArrowLeft, Link2, Save, X, DollarSign, User, Pencil, Clock, FolderOpen, Wallet, Banknote, PieChart, CalendarDays, ShieldCheck, Loader2, FileSignature, Sparkles, ExternalLink, Gauge } from 'lucide-react';
+import { Search, Plus, FileText, MessageSquare, ArrowLeft, Link2, Save, X, DollarSign, User, Pencil, Clock, FolderOpen, Wallet, Banknote, PieChart, CalendarDays, ShieldCheck, Loader2, FileSignature, FileCheck2, Sparkles, ExternalLink, Gauge } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { AppLink } from '@/components/AppLink';
@@ -85,6 +85,8 @@ import { QuotationBvCard } from '@/components/quotation/QuotationBvCard';
 import { ClientProjectSidePanel } from '@/components/quotation/ClientProjectSidePanel';
 import { PitchingInfoMetricsRow } from '@/components/quotation/PitchingInfoMetricsRow';
 import { PitchingQuoteSummaryCard } from '@/components/quotation/PitchingQuoteSummaryCard';
+import { ProjectAcceptanceSummaryCard } from '@/components/quotation/ProjectAcceptanceSummaryCard';
+import { AcceptanceDraftDrawer } from '@/components/tools-center/quote-acceptance/AcceptanceDraftDrawer';
 import { PitchingQuoteItemsTab } from '@/components/quotation/PitchingQuoteItemsTab';
 import { QuoteDraftDrawer } from '@/components/quotation/QuoteDraftDrawer';
 import { PitchingAiPanel, type PitchingAiApplyPayload } from '@/components/quotation/PitchingAiPanel';
@@ -93,6 +95,7 @@ import { PitchingCommandPalette, type PitchingCommand } from '@/components/quota
 import { primaryQuotesFrom, quoteSummaryFor, usePitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
 import type { PitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
 import { QUOTE_STATUS_LABEL, normalizeQuoteStatus } from '@/lib/quoteEsign';
+import { canOpenAcceptanceEntry } from '@/lib/projectAcceptance';
 import { quoteToolKindForProjectType } from '@/lib/quotePrefillFromPitching';
 import { setPrimaryQuoteForPitching } from '@/lib/pitchingQuoteSync';
 import { invokeContentFunction } from '@/lib/contentApi';
@@ -1331,6 +1334,9 @@ export function PitchingDetail({
   const [docEditor, setDocEditor] = useState(() => readInvoiceReceiptDoc());
   const [quoteDrawerOpen, setQuoteDrawerOpen] = useState(false);
   const [quoteDrawerAutoCreate, setQuoteDrawerAutoCreate] = useState(false);
+  const [acceptanceDrawerOpen, setAcceptanceDrawerOpen] = useState(false);
+  const [acceptanceEditingId, setAcceptanceEditingId] = useState<string | null>(null);
+  const [acceptanceRefreshKey, setAcceptanceRefreshKey] = useState(0);
   const [aiPanelOpen, setAiPanelOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [hostingLinked, setHostingLinked] = useState(false);
@@ -1350,6 +1356,7 @@ export function PitchingDetail({
   const headerClientLabel = [headerClientName, headerContactName].filter(Boolean).join(' · ');
   const clientPage = quotationProjectSubModule(record.status);
   const newQuoteKind = quoteToolKindForProjectType(draft.projectTypeId, quotationProjectTypes);
+  const canUseAcceptance = canOpenAcceptanceEntry(moduleId, { status: draft.status });
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -1751,6 +1758,20 @@ export function PitchingDetail({
         setQuoteDrawerOpen(true);
       },
     },
+    ...(canUseAcceptance
+      ? [
+          {
+            id: 'open-acceptance',
+            label: '開驗收單',
+            hint: '右側抽屜',
+            keywords: '驗收 acceptance 開單 交付',
+            run: () => {
+              setAcceptanceEditingId(null);
+              setAcceptanceDrawerOpen(true);
+            },
+          },
+        ]
+      : []),
     {
       id: 'ai-fill',
       label: 'AI 填表（Smart Fill）',
@@ -1863,6 +1884,19 @@ export function PitchingDetail({
           >
             <FileText size={14} /> 開報價單
           </button>
+          {canUseAcceptance && (
+            <button
+              type="button"
+              onClick={() => {
+                setAcceptanceEditingId(null);
+                setAcceptanceDrawerOpen(true);
+              }}
+              title="從主要報價單同步客戶資訊與開發功能明細，快速開立項目驗收單"
+              className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-teal-700 hover:bg-teal-50 transition-colors active:scale-[0.97]"
+            >
+              <FileCheck2 size={14} /> 開驗收單
+            </button>
+          )}
           <AppLink
             module="tools-center"
             subModule="quote-esign"
@@ -1931,6 +1965,7 @@ export function PitchingDetail({
             loading={quoteSummaryState.loading}
             error={quoteSummaryState.error}
             onSetPrimary={async (kind, quoteId) => {
+              if (kind === 'acceptance') return false;
               try {
                 await setPrimaryQuoteForPitching(record.id, kind, quoteId);
                 await onRefresh?.();
@@ -1942,6 +1977,22 @@ export function PitchingDetail({
               }
             }}
           />
+          {canUseAcceptance && (
+            <ProjectAcceptanceSummaryCard
+              projectId={record.id}
+              moduleId={moduleId}
+              status={draft.status}
+              refreshKey={acceptanceRefreshKey}
+              onOpen={(acceptance) => {
+                setAcceptanceEditingId(acceptance.id);
+                setAcceptanceDrawerOpen(true);
+              }}
+              onNew={() => {
+                setAcceptanceEditingId(null);
+                setAcceptanceDrawerOpen(true);
+              }}
+            />
+          )}
           <CompletionPhotosSection projectId={record.id} />
           <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start">
             <div className="bg-white rounded-md border border-[rgba(13,26,45,0.08)] shadow-card p-6 space-y-5 min-w-0 overflow-hidden">
@@ -2247,6 +2298,19 @@ export function PitchingDetail({
           void onRefresh?.();
         }}
       />
+
+      {canUseAcceptance && (
+        <AcceptanceDraftDrawer
+          open={acceptanceDrawerOpen}
+          projectId={record.id}
+          acceptanceId={acceptanceEditingId}
+          onClose={() => {
+            setAcceptanceDrawerOpen(false);
+            setAcceptanceEditingId(null);
+          }}
+          onSaved={() => setAcceptanceRefreshKey((key) => key + 1)}
+        />
+      )}
 
       <PitchingAiPanel
         open={aiPanelOpen}

@@ -16,6 +16,7 @@ import { quoteToolErrorMessage } from '@/lib/quoteToolErrors';
 import {
   buildInboxRows,
   quoteRowKey,
+  type QuoteInboxAcceptanceRow,
   type QuoteInboxEventRow,
   type QuoteInboxRow,
   type QuoteInboxWebRow,
@@ -31,6 +32,9 @@ const EVENT_LEGACY_COLUMNS = 'id,customer_name,title,quote_date,currency,payload
 const WEB_COLUMNS =
   'id,no,client,type,total,monthly,quote_date,payload,status,version,project_id,invoice_no,receipt_no,updated_at';
 const WEB_LEGACY_COLUMNS = 'id,no,client,type,total,monthly,quote_date,payload,updated_at';
+
+const ACCEPTANCE_COLUMNS =
+  'id,acceptance_no,client,title,delivery_date,show_amount,payload,status,version,project_id,updated_at';
 
 const SHARE_COLUMNS = 'quote_kind,quote_id,token,expires_at,revoked_at,view_count,customer_email,created_at';
 
@@ -118,6 +122,19 @@ export function useQuoteInbox(): QuoteInboxState {
       return;
     }
 
+    // 驗收單表可能在 migration 部署前不存在：降級為不顯示驗收單，不影響原有報價待辦。
+    const acceptances = await loadRows<QuoteInboxAcceptanceRow>(
+      'project_acceptances',
+      ACCEPTANCE_COLUMNS,
+      ACCEPTANCE_COLUMNS,
+    );
+    if (!alive()) return;
+    const acceptanceError =
+      acceptances.error && !isContentSchemaMissing(acceptances.error)
+        ? quoteToolErrorMessage(acceptances.error).message
+        : null;
+    const acceptanceRows = acceptances.error ? [] : (acceptances.data ?? []);
+
     const [sharesResult, unreadResult] = await Promise.all([
       supabase
         .from('quote_shares')
@@ -148,16 +165,18 @@ export function useQuoteInbox(): QuoteInboxState {
 
     const unreadCounts: Record<string, number> = {};
     for (const comment of (unreadResult.data ?? []) as Array<{ quote_kind: string; quote_id: string }>) {
-      if (comment.quote_kind !== 'event' && comment.quote_kind !== 'web') continue;
+      if (comment.quote_kind !== 'event' && comment.quote_kind !== 'web' && comment.quote_kind !== 'acceptance') continue;
       const key = quoteRowKey(comment.quote_kind, comment.quote_id);
       unreadCounts[key] = (unreadCounts[key] || 0) + 1;
     }
 
     setMissingSchema(false);
+    setError(acceptanceError);
     setRows(
       buildInboxRows({
         events: events.data ?? [],
         webs: webs.data ?? [],
+        acceptances: acceptanceRows,
         shares: (sharesResult.data ?? []) as QuoteShareRow[],
         unreadCounts,
       }),

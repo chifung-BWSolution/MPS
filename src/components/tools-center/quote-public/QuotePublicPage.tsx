@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { EventQuotePreview } from '@/components/tools-center/quote-event/EventQuotePreview';
 import { WebQuotePreview } from '@/components/tools-center/quote-web/WebQuotePreview';
+import { AcceptancePreview } from '@/components/tools-center/quote-acceptance/AcceptancePreview';
 import { QuoteSignaturePad, fileToStampBlob } from '@/components/tools-center/quote-shared/QuoteSignaturePad';
 import { eventQuotePdfBlob } from '@/lib/eventQuotePdf';
 import { getSiteOrigin } from '@/lib/siteUrl';
@@ -19,6 +20,7 @@ import {
 } from '@/lib/quoteEsign';
 import { quotePublic, saveBlob, uploadQuoteFile } from '@/lib/quoteEsignApi';
 import {
+  acceptanceFromPublic,
   eventQuoteFromPublic,
   galleryFromPublic,
   overlayFromDto,
@@ -32,8 +34,8 @@ import { waitForPaint, waitForPreviewImages } from '@/components/tools-center/qu
 const INVALID: Record<string, string> = {
   link_invalid: LINK_REVOKED_TEXT,
   link_revoked: LINK_REVOKED_TEXT,
-  link_expired: '報價單已過期，請聯繫專員更新',
-  link_void: '此報價單已作廢，請聯繫專員',
+  link_expired: '文件已過期，請聯繫專員更新',
+  link_void: '此文件已作廢，請聯繫專員',
 };
 
 export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
@@ -87,6 +89,8 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
   }, [token]);
 
   const status = normalizeQuoteStatus(dto?.status);
+  const isAcceptance = dto?.kind === 'acceptance';
+  const docLabel = isAcceptance ? '驗收單' : '報價單';
   const gallery = dto ? galleryFromPublic(dto) : { images: [], categories: [] };
 
   // 專屬簽名頁：接受按鈕會導航到 /quote/sign/:token，載入後自動打開簽名對話框。
@@ -184,13 +188,13 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
             if (signMode) setMode('accept');
             else navigate(`/quote/sign/${token}`);
           }}>
-            Accept
+            {isAcceptance ? '確認驗收' : 'Accept'}
           </Button>
           <Button type="button" variant="outline" disabled={busy || (status !== 'sent' && status !== 'revision')} onClick={() => setMode('decline')}>
-            Decline
+            {isAcceptance ? '退回驗收' : 'Decline'}
           </Button>
           <Button type="button" variant="outline" disabled={busy || !dto} onClick={() => setMode('comment')}>
-            Comment
+            {isAcceptance ? '留言' : 'Comment'}
           </Button>
           <Button
             type="button"
@@ -198,7 +202,7 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
             disabled={busy || !dto}
             onClick={() => void download().catch((err) => setError(messageOf(err)))}
           >
-            Download as PDF
+            {isAcceptance ? '下載驗收單 PDF' : 'Download as PDF'}
           </Button>
           {dto?.invoice_pdf_url && (
             <Button
@@ -240,10 +244,16 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
         )}
         {dto && (
           <>
-            <p className="mb-3 text-xs text-slate-500 md:hidden">可左右滑動查看完整報價。</p>
+            <p className="mb-3 text-xs text-slate-500 md:hidden">可左右滑動查看完整{docLabel}。</p>
             <div className="overflow-x-auto">
               <div className="quote-preview-clean mx-auto w-fit">
-                {dto.kind === 'event' ? (
+                {dto.kind === 'acceptance' ? (
+                  <AcceptancePreview
+                    ref={previewRef}
+                    form={acceptanceFromPublic(dto)}
+                    overlay={{ ...overlay, docType }}
+                  />
+                ) : dto.kind === 'event' ? (
                   <EventQuotePreview
                     ref={previewRef}
                     q={eventQuoteFromPublic({ ...dto, doc_type: docType })}
@@ -280,7 +290,7 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
       </div>
 
       {mode === 'decline' && (
-        <Dialog title="拒絕報價" onClose={() => setMode('')}>
+        <Dialog title={isAcceptance ? '退回驗收單' : '拒絕報價'} onClose={() => setMode('')}>
           <div className="space-y-2">
             {DECLINE_REASONS.map((item) => (
               <label key={item} className="flex items-center gap-2 text-sm">
@@ -344,7 +354,7 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
       )}
 
       {mode === 'accept' && (
-        <Dialog title="簽署報價" onClose={() => setMode('')}>
+        <Dialog title={isAcceptance ? '簽署驗收單' : '簽署報價'} onClose={() => setMode('')}>
           <div className="flex gap-2">
             <Button type="button" variant={method === 'draw' ? 'default' : 'outline'} onClick={() => setMethod('draw')}>手寫簽名</Button>
             <Button type="button" variant={method === 'upload' ? 'default' : 'outline'} onClick={() => setMethod('upload')}>上傳印章</Button>
@@ -380,7 +390,7 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
           <Input className="h-9" placeholder="職位" value={signerTitle} onChange={(event) => setSignerTitle(event.target.value)} />
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
-            本人同意本報價單條款並獲授權代表客戶簽署
+            {isAcceptance ? '本人確認本驗收單所列項目已交付驗收，並獲授權代表客戶簽署' : '本人同意本報價單條款並獲授權代表客戶簽署'}
           </label>
           <p className="text-[11px] text-slate-500">{SIGNATURE_PDPO_NOTICE}</p>
           <Button type="button" disabled={busy || !agreed} onClick={() => void submit(sign)}>

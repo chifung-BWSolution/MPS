@@ -10,6 +10,9 @@ export const QUOTATION_DOC_TYPE_PRESETS = ['報價單', '項目合約', '參考�
 /** 已簽署報價單/合約 — shows contract start/end date pickers on the docs dialog. */
 export const SIGNED_QUOTATION_CONTRACT_DOC_TYPE_ID = '577a9f77-008d-45b2-90da-40c467fdc3d5';
 
+/** 項目驗收單 — 由驗收單補章完成後自動歸檔，或由驗收單編輯器手動存檔。 */
+export const ACCEPTANCE_DOC_TYPE_ID = 'b7a4e2c1-9d3f-4a6b-8c5e-1f2d3a4b5c6d';
+
 /** 完工相片 on the client project basic-info tab. Dates are not collected. */
 export const COMPLETION_PHOTO_DOC_TYPE_ID = '932c07f2-abb7-47cf-ad48-e846ce13a6c7';
 

@@ -44,7 +44,7 @@ export function QuoteEsignInbox({
         <CheckCircle2 className="h-8 w-8 text-emerald-500" />
         <p className="text-sm font-semibold text-[#0d1a2d]">目前沒有待處理的簽署</p>
         <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
-          客戶簽署、留言或連結到期後，會自動出現在這裡；已完成的報價可在「全部報價」查看。
+          客戶簽署、留言或連結到期後，會自動出現在這裡；已完成的文件可在「全部報價」查看。
         </p>
       </div>
     );

@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, X } from 'lucide-react';
 import { EventQuotePreview } from '../quote-event/EventQuotePreview';
 import { WebQuotePreview } from '../quote-web/WebQuotePreview';
+import { AcceptancePreview } from '../quote-acceptance/AcceptancePreview';
 import { QuoteLifecyclePanel, type StaffContext } from '../quote-shared/QuoteLifecyclePanel';
 import { QuoteStatusBadge } from '../quote-shared/QuoteStatusBadge';
 import { normalizeQuoteStatus, type QuoteKind } from '@/lib/quoteEsign';
 import {
+  acceptanceFromPublic,
   eventQuoteFromPublic,
   galleryFromPublic,
   webQuoteFromPublic,
@@ -101,9 +103,19 @@ export function QuoteEsignDetailDrawer({
     }
   }, [context, kind]);
 
+  const acceptanceForm = useMemo(() => {
+    if (!context || kind !== 'acceptance') return null;
+    try {
+      return acceptanceFromPublic(context.dto);
+    } catch {
+      return null;
+    }
+  }, [context, kind]);
+
   const statusValue = normalizeQuoteStatus(meta.status);
-  const displayTitle = title || context?.dto.title || '報價單';
+  const displayTitle = title || context?.dto.title || (kind === 'acceptance' ? '驗收單' : '報價單');
   const displayCustomer = customerName || context?.dto.customer_name || '';
+  const kindKicker = kind === 'event' ? 'BWL 活動報價' : kind === 'acceptance' ? 'BWT 驗收' : 'BWT 開發報價';
 
   return (
     <div
@@ -122,7 +134,7 @@ export function QuoteEsignDetailDrawer({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-[11px] font-medium text-slate-500">
-                {kind === 'event' ? 'BWL 活動報價' : 'BWT 開發報價'} · 簽署詳情
+                {kindKicker} · 簽署詳情
               </p>
               <h2 className="mt-0.5 line-clamp-2 text-[17px] font-bold leading-snug tracking-tight text-[#0d1a2d]">
                 {displayTitle}
@@ -192,7 +204,7 @@ export function QuoteEsignDetailDrawer({
       </aside>
 
       {/* 完整報價單預覽：獨立視窗，避免窄抽屜壓縮 A4 表格與公章 */}
-      {showPreview && (eventQuote || webQuote) && (
+      {showPreview && (eventQuote || webQuote || acceptanceForm) && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-[#0d1a2d]/45 p-4"
           onMouseDown={(event) => event.stopPropagation()}
@@ -208,7 +220,7 @@ export function QuoteEsignDetailDrawer({
             <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] px-5 py-3">
               <div className="min-w-0">
                 <p className="text-[11px] text-slate-500">
-                  {DOC_TYPE_LABEL[docType] || '報價單'}預覽 · 簽名與公司章即時反映；PDF 仍以原尺寸輸出
+                  {kind === 'acceptance' ? '驗收單' : DOC_TYPE_LABEL[docType] || '報價單'}預覽 · 簽名與公司章即時反映；PDF 仍以原尺寸輸出
                 </p>
                 <h3 className="mt-0.5 truncate text-[15px] font-semibold tracking-tight text-[#0d1a2d]">
                   {displayTitle}
@@ -247,6 +259,9 @@ export function QuoteEsignDetailDrawer({
                     overlay={{ ...overlay, docType }}
                   />
                 )}
+                {acceptanceForm && (
+                  <AcceptancePreview form={acceptanceForm} overlay={{ ...overlay, docType }} />
+                )}
               </div>
             </div>
           </div>
@@ -278,6 +293,9 @@ export function QuoteEsignDetailDrawer({
             categories={gallery.categories}
             overlay={{ ...overlay, docType }}
           />
+        )}
+        {acceptanceForm && (
+          <AcceptancePreview ref={previewRef} form={acceptanceForm} overlay={{ ...overlay, docType }} />
         )}
       </div>
     </div>
