@@ -43,6 +43,8 @@ export function QuoteEsignDetailDrawer({
   quoteNo,
   onClose,
   onReplaced,
+  onChanged,
+  onCommentsRead,
 }: {
   kind: QuoteKind;
   quoteId: string;
@@ -53,6 +55,10 @@ export function QuoteEsignDetailDrawer({
   quoteNo: string;
   onClose: () => void;
   onReplaced: (id: string) => void;
+  /** 抽屜內有實際生命週期或留言變更時通知外層。 */
+  onChanged: () => void;
+  /** 客戶留言已標為已讀，只更新該列未讀徽章。 */
+  onCommentsRead: () => void;
 }) {
   const previewRef = useRef<HTMLDivElement>(null);
   const [context, setContext] = useState<StaffContext | null>(null);
@@ -190,6 +196,8 @@ export function QuoteEsignDetailDrawer({
             variant="drawer"
             onOpenPreview={() => setShowPreview(true)}
             onContext={setContext}
+            onChanged={onChanged}
+            onCommentsRead={onCommentsRead}
             onOverlay={(next) => setOverlay((prev) => ({ ...prev, ...next }))}
             onStatus={(patch) =>
               setMeta((prev) => ({

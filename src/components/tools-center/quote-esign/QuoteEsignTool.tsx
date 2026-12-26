@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '@/context/AppContext';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Files, Inbox as InboxIcon, RefreshCw, Settings2 } from 'lucide-react';
@@ -65,12 +65,17 @@ export function QuoteEsignTool() {
   const [tab, setTab] = useState<Tab>('inbox');
   const [open, setOpen] = useState<{ kind: QuoteKind; id: string } | null>(() => readEsignLink().open);
   const [projectFilter, setProjectFilter] = useState<string | null>(() => readEsignLink().project);
+  /** 抽屜內是否真的做過變更；只用來決定關閉時要不要重抓清單。 */
+  const drawerChangedRef = useRef(false);
+  /** 非同步動作完成時用來判斷抽屜是否仍開著，避免動作途中關閉後漏刷新。 */
+  const openRef = useRef(open);
 
   // 深連結：?open=event:<id> / ?project=<projectId>。
   // 頁內開關抽屜用 replaceState（見上），所以只有外部 hash 變更（上一頁／貼上網址）才需要在這裡同步。
   useEffect(() => {
     const sync = () => {
       const parsed = readEsignLink();
+      openRef.current = parsed.open;
       setOpen(parsed.open);
       setProjectFilter(parsed.project);
     };
@@ -87,19 +92,27 @@ export function QuoteEsignTool() {
 
   const openRow = (row: QuoteInboxRow) => {
     const next = { kind: row.kind, id: row.id };
+    drawerChangedRef.current = false;
+    openRef.current = next;
     setOpen(next);
     replaceEsignHash(currentModule, next, projectFilter);
   };
 
   const closeDrawer = () => {
+    const shouldReload = drawerChangedRef.current;
+    drawerChangedRef.current = false;
+    openRef.current = null;
     setOpen(null);
     replaceEsignHash(currentModule, null, projectFilter);
-    void state.reload();
+    // 單純看過抽屜就關閉（例如點遮罩、Esc、X）不重抓清單；只有實際操作過才刷新。
+    if (shouldReload) void state.reload();
   };
 
   const replaceWithVersion = (id: string) => {
     if (!open) return;
     const next = { kind: open.kind, id };
+    drawerChangedRef.current = false;
+    openRef.current = next;
     setOpen(next);
     replaceEsignHash(currentModule, next, projectFilter);
     void state.reload();
@@ -224,6 +237,17 @@ export function QuoteEsignTool() {
           quoteNo={openRowData?.quoteNo || ''}
           onClose={closeDrawer}
           onReplaced={replaceWithVersion}
+          onChanged={() => {
+            drawerChangedRef.current = true;
+            // 動作還在途中、抽屜已被關掉時，完成後直接刷新，不等下一次開關。
+            if (!openRef.current) {
+              drawerChangedRef.current = false;
+              void state.reload();
+            }
+          }}
+          onCommentsRead={() => {
+            if (open) state.clearUnread(open.kind, open.id);
+          }}
         />
       )}
     </div>

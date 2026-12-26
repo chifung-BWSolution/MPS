@@ -171,6 +171,8 @@ export function QuoteLifecyclePanel({
   onReplaced,
   onOverlay,
   onContext,
+  onChanged,
+  onCommentsRead,
   prepare,
   variant = 'panel',
   onOpenPreview,
@@ -193,6 +195,10 @@ export function QuoteLifecyclePanel({
   onOverlay: (overlay: QuotePreviewOverlay) => void;
   /** 簽署台詳情抽屜用：把 staff_context 的完整快照交給外殼畫預覽。 */
   onContext?: (context: StaffContext) => void;
+  /** 抽屜內完成發送、延期、撤銷、補章、作廢、留言、關聯項目等實際變更後通知外層。 */
+  onChanged?: () => void;
+  /** 把客戶留言標為已讀後通知外層，只更新該列未讀數。 */
+  onCommentsRead?: () => void;
   prepare?: () => Promise<void>;
   /** `drawer`：簽署台詳情抽屜的單欄卡片流；`panel`：原報價編輯頁的密集面板。 */
   variant?: 'panel' | 'drawer';
@@ -241,7 +247,14 @@ export function QuoteLifecyclePanel({
     });
     if (next.dto.comments.some((item) => item.author_side === 'customer')) {
       await quotePublic({ action: 'staff_mark_read', kind, quote_id: quoteId });
+      onCommentsRead?.();
     }
+  };
+
+  /** 只有實際動作成功後才呼叫；抽屜第一次載入與單純關閉都不會走到這裡。 */
+  const refreshAfterMutation = async () => {
+    await load();
+    onChanged?.();
   };
 
   useEffect(() => {
@@ -303,7 +316,7 @@ export function QuoteLifecyclePanel({
     });
     await navigator.clipboard.writeText(`${getSiteOrigin()}/quote/view/${sent.token}`);
     toast.success('已發送，連結已複製');
-    await load();
+    await refreshAfterMutation();
   };
 
   const requestSend = () => {
@@ -328,14 +341,14 @@ export function QuoteLifecyclePanel({
     void run('extend', async () => {
       await quotePublic({ action: 'staff_extend', kind, quote_id: quoteId, days: 14 });
       toast.success('已延期 14 天');
-      await load();
+      await refreshAfterMutation();
     });
 
   const revokeShare = () =>
     void run('revoke', async () => {
       await quotePublic({ action: 'staff_revoke', kind, quote_id: quoteId });
       toast.success('連結已撤銷');
-      await load();
+      await refreshAfterMutation();
     });
 
   const createVersion = () =>
@@ -407,10 +420,10 @@ export function QuoteLifecyclePanel({
           toast.error(
             `已補章，但自動發票失敗：${error instanceof Error ? error.message : '未知錯誤'}；可在詳情按「轉發票」重試`,
           );
-          await load();
+          await refreshAfterMutation();
         }
       } else {
-        await load();
+        await refreshAfterMutation();
       }
     });
 
@@ -436,21 +449,21 @@ export function QuoteLifecyclePanel({
         origin: getSiteOrigin(),
       });
       toast.success('已作廢');
-      await load();
+      await refreshAfterMutation();
     });
 
   const submitComment = () =>
     void run('comment', async () => {
       await quotePublic({ action: 'staff_comment', kind, quote_id: quoteId, body: comment });
       setComment('');
-      await load();
+      await refreshAfterMutation();
     });
 
   const linkProject = (projectId: string) =>
     void run('link', async () => {
       await quotePublic({ action: 'staff_link_project', kind, quote_id: quoteId, project_id: projectId });
       toast.success('已關聯專案');
-      await load();
+      await refreshAfterMutation();
     });
 
   const createProject = () => setShowCreateProject(true);
@@ -485,7 +498,7 @@ export function QuoteLifecyclePanel({
       await quotePublic({ action: 'staff_link_project', kind, quote_id: quoteId, project_id: created.data.id });
       toast.success('已建立並關聯客戶項目');
       setShowCreateProject(false);
-      await load();
+      await refreshAfterMutation();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '未能建立專案');
     }
@@ -1258,6 +1271,6 @@ export function QuoteLifecyclePanel({
         `已取號 ${number}，但 PDF 產生失敗：${error instanceof Error ? error.message : '未知錯誤'}；可按「重新產生」再試`,
       );
     }
-    await load();
+    await refreshAfterMutation();
   }
 }

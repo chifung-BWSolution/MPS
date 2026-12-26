@@ -76,6 +76,8 @@ export interface QuoteInboxState {
   /** quote_comments 尚未建立（未讀留言數缺失，其他功能正常） */
   signingTablesMissing: boolean;
   reload: () => Promise<void>;
+  /** 詳情抽屜已把客戶留言標為已讀：只清掉該列未讀數，不重抓整份清單。 */
+  clearUnread: (kind: QuoteInboxRow['kind'], id: string) => void;
   lastLoadedAt: string | null;
 }
 
@@ -185,6 +187,18 @@ export function useQuoteInbox(): QuoteInboxState {
     setLoading(false);
   }, []);
 
+  const clearUnread = useCallback((kind: QuoteInboxRow['kind'], id: string) => {
+    setRows((prev) => {
+      let changed = false;
+      const next = prev.map((row) => {
+        if (row.kind !== kind || row.id !== id || row.unreadComments === 0) return row;
+        changed = true;
+        return { ...row, unreadComments: 0 };
+      });
+      return changed ? next : prev;
+    });
+  }, []);
+
   useEffect(() => {
     void load();
   }, [load]);
@@ -196,6 +210,7 @@ export function useQuoteInbox(): QuoteInboxState {
     missingSchema,
     signingTablesMissing,
     reload: load,
+    clearUnread,
     lastLoadedAt,
   };
 }
