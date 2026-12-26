@@ -485,6 +485,29 @@ export interface QuoteEsignDeepLink {
   project: string | null;
 }
 
+/** 報價簽署台可駐留的一級菜單；在市場／開發項目內開啟時不再跳去工具中心。 */
+export type QuoteEsignHostModule = 'tools-center' | 'quotation' | 'system-dev';
+
+export function quoteEsignHostModule(moduleId: string | null | undefined): QuoteEsignHostModule {
+  return moduleId === 'quotation' || moduleId === 'system-dev' ? moduleId : 'tools-center';
+}
+
+/** 產生目前一級菜單下的報價簽署台 hash path（不含前導 `#`）。 */
+export function quoteEsignRoutePath(moduleId: string | null | undefined, query?: string): string {
+  const base = `${quoteEsignHostModule(moduleId)}/quote-esign`;
+  const clean = (query || '').replace(/^[?#]+/, '').trim();
+  return clean ? `${base}?${clean}` : base;
+}
+
+/** 產生目前一級菜單下的報價簽署台完整 hash（含前導 `#`）。 */
+export function quoteEsignHash(
+  moduleId: string | null | undefined,
+  open: { kind: QuoteKind; id: string } | null = null,
+  project: string | null = null,
+): string {
+  return `#${quoteEsignRoutePath(moduleId, quoteEsignQuery(open, project))}`;
+}
+
 /** 解析 `#tools-center/quote-esign?open=event:<uuid>&project=<id>`。 */
 export function parseQuoteEsignHash(hash: string): QuoteEsignDeepLink {
   const raw = (hash || '').replace(/^#/, '');

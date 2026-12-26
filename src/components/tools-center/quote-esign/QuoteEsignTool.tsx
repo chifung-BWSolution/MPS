@@ -5,7 +5,13 @@ import { Files, Inbox as InboxIcon, RefreshCw, Settings2 } from 'lucide-react';
 import { useQuoteInbox } from '@/hooks/useQuoteInbox';
 import { QuoteMissingSchema } from '../quote-shared/QuoteMissingSchema';
 import { FeatureTabs } from '../FeatureTabs';
-import { countInboxRows, parseQuoteEsignHash, quoteEsignQuery, type QuoteInboxRow } from '@/lib/quoteInbox';
+import {
+  countInboxRows,
+  parseQuoteEsignHash,
+  quoteEsignQuery,
+  quoteEsignRoutePath,
+  type QuoteInboxRow,
+} from '@/lib/quoteInbox';
 import type { QuoteKind } from '@/lib/quoteEsign';
 import { QuoteEsignDetailDrawer } from './QuoteEsignDetailDrawer';
 import { QuoteEsignInbox } from './QuoteEsignInbox';
@@ -26,12 +32,13 @@ function readEsignLink(): { open: { kind: QuoteKind; id: string } | null; projec
  * 深連結仍可直接分享／重新載入。
  */
 function replaceEsignHash(
+  currentModule: string,
   open: { kind: QuoteKind; id: string } | null,
   project: string | null,
 ): void {
   if (typeof window === 'undefined') return;
   const query = quoteEsignQuery(open, project);
-  const path = query ? `tools-center/quote-esign?${query}` : 'tools-center/quote-esign';
+  const path = quoteEsignRoutePath(currentModule, query);
   try {
     window.history.replaceState(
       window.history.state,
@@ -44,14 +51,16 @@ function replaceEsignHash(
 }
 
 /**
- * 工具中心 → 活動策劃 → 報價簽署台（quote-esign）
+ * 工具中心／市場項目／開發項目 → 報價簽署台（quote-esign）
  *
  * 只處理「報價發出之後」的生命週期：待辦、全部報價、簽署設定。
  * 開單與 AI 拆項仍在 quote-event / quote-web。
+ * 從哪個一級菜單進入就留在該菜單（URL 與抽屜 query 都在同一 host module）。
  */
 export function QuoteEsignTool() {
-  const { layoutTheme } = useApp();
+  const { layoutTheme, currentModule } = useApp();
   const isModern = layoutTheme === 'modern';
+  const kicker = currentModule === 'system-dev' ? '開發項目' : currentModule === 'quotation' ? '市場項目' : '工具中心';
   const state = useQuoteInbox();
   const [tab, setTab] = useState<Tab>('inbox');
   const [open, setOpen] = useState<{ kind: QuoteKind; id: string } | null>(() => readEsignLink().open);
@@ -79,12 +88,12 @@ export function QuoteEsignTool() {
   const openRow = (row: QuoteInboxRow) => {
     const next = { kind: row.kind, id: row.id };
     setOpen(next);
-    replaceEsignHash(next, projectFilter);
+    replaceEsignHash(currentModule, next, projectFilter);
   };
 
   const closeDrawer = () => {
     setOpen(null);
-    replaceEsignHash(null, projectFilter);
+    replaceEsignHash(currentModule, null, projectFilter);
     void state.reload();
   };
 
@@ -92,7 +101,7 @@ export function QuoteEsignTool() {
     if (!open) return;
     const next = { kind: open.kind, id };
     setOpen(next);
-    replaceEsignHash(next, projectFilter);
+    replaceEsignHash(currentModule, next, projectFilter);
     void state.reload();
   };
 
@@ -112,7 +121,7 @@ export function QuoteEsignTool() {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="工具中心"
+        kicker={kicker}
         title="報價簽署台"
         badge={
           isModern && state.lastLoadedAt
@@ -169,7 +178,7 @@ export function QuoteEsignTool() {
                 type="button"
                 onClick={() => {
                   setProjectFilter(null);
-                  replaceEsignHash(open, null);
+                  replaceEsignHash(currentModule, open, null);
                 }}
                 className="font-medium underline hover:text-teal-900"
               >

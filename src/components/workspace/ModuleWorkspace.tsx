@@ -13,6 +13,7 @@ import {
   Columns3,
   CreditCard,
   FileSpreadsheet,
+  FileSignature,
   FileText,
   BookOpen,
   Briefcase,
@@ -135,6 +136,7 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
   'quotation/list': '所有報價單與版本，含簽署狀態。',
   'quotation/bv-allocation': '把項目收入分配到 BV 與業績。',
   'quotation/project-ar': '項目應收與收款進度（連到會計財務）。',
+  'quotation/quote-esign': '集中處理已發出報價與驗收單的待辦：補章、作廢、新版本、留言與轉發票。',
 
   'system-dev/asana-pending': '把 Asana 上的新任務匯入成 Pitching 或 Project。',
   'system-dev/pitching': '未成交前的提案與跟進，記錄客戶、金額與狀態。',
@@ -143,6 +145,7 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
   'system-dev/important-dates': '專案與客戶的關鍵日期提醒。',
   'system-dev/list': '所有報價單與版本，含簽署狀態。',
   'system-dev/bv-allocation': '把項目收入分配到 BV 與業績。',
+  'system-dev/quote-esign': '集中處理已發出報價與驗收單的待辦：補章、作廢、新版本、留言與轉發票。',
   'system-dev/dev-rules': '公司的開發規則，以及 GitHub 或內部新增的 Skills。同事可以新增、修改和刪除。',
 
   'website/list': '所有網站與系統的站點清單、層級與狀態。',
@@ -195,6 +198,7 @@ const ICONS: Record<string, ElementType> = {
   clients: Building2,
   'important-dates': CalendarDays,
   list: FileText,
+  'quote-esign': FileSignature,
   'bv-allocation': PieChart,
   'project-ar': Wallet,
   submit: ClipboardList,

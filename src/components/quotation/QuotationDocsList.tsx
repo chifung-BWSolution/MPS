@@ -289,7 +289,7 @@ export function QuotationDocsList() {
           ))}
         </select>
         <AppLink
-          module="tools-center"
+          module={moduleId}
           subModule="quote-esign"
           className="ml-auto flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-emerald-700 no-underline hover:bg-emerald-50 transition-colors"
           title="集中處理已發出報價的簽署與待辦"

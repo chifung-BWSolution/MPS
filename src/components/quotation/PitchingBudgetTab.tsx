@@ -19,6 +19,7 @@ import { Label } from '@/components/ui/label';
 import { RequiredMark } from '@/components/ui/required-mark';
 import { PITCHING_CURRENCY, type PitchingExpenseItem } from '@/data/pitchingData';
 import { isQuoteSyncMeta, isRecurringQuoteIncomeNote, quoteMarginTone, quoteToolHash } from '@/lib/quoteEsign';
+import { quoteEsignHash } from '@/lib/quoteInbox';
 import {
   DEFAULT_CURRENCY,
   convertMoneyInput,
@@ -54,11 +55,14 @@ function quoteRefTarget(quoteRef?: string): { kind: 'event' | 'web'; id: string 
 }
 
 export function PitchingBudgetTab({
+  moduleId,
   income,
   expenses,
   saving = false,
   onPersist,
 }: {
+  /** 目前所在一級菜單；決定簽署台連結留在市場／開發項目，不跳工具中心。 */
+  moduleId?: string;
   income: number | undefined;
   expenses: PitchingExpenseItem[];
   saving?: boolean;
@@ -229,7 +233,7 @@ export function PitchingBudgetTab({
                         )}
                         {item.source === 'quote' && target && (
                           <a
-                            href={`#tools-center/quote-esign?open=${target.kind}:${encodeURIComponent(target.id)}`}
+                            href={quoteEsignHash(moduleId, target, null)}
                             className="ml-2 text-[11px] text-emerald-700"
                             title="在報價簽署台打開這張報價"
                           >

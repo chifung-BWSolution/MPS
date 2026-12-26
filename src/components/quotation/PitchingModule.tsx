@@ -96,6 +96,7 @@ import { PitchingCommandPalette, type PitchingCommand } from '@/components/quota
 import { primaryQuotesFrom, quoteSummaryFor, usePitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
 import type { PitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
 import { QUOTE_STATUS_LABEL, normalizeQuoteStatus } from '@/lib/quoteEsign';
+import { quoteEsignHash } from '@/lib/quoteInbox';
 import { canOpenAcceptanceEntry } from '@/lib/projectAcceptance';
 import { quoteToolKindForProjectType } from '@/lib/quotePrefillFromPitching';
 import { setPrimaryQuoteForPitching } from '@/lib/pitchingQuoteSync';
@@ -1801,7 +1802,7 @@ export function PitchingDetail({
       hint: '簽署台',
       keywords: 'esign 簽署 報價',
       run: () => {
-        window.location.hash = `tools-center/quote-esign?project=${encodeURIComponent(record.id)}`;
+        window.location.hash = quoteEsignHash(moduleId, null, record.id);
       },
     },
   ];
@@ -1917,7 +1918,7 @@ export function PitchingDetail({
             </button>
           )}
           <AppLink
-            module="tools-center"
+            module={moduleId}
             subModule="quote-esign"
             query={`project=${encodeURIComponent(record.id)}`}
             title="查看此專案已發出報價的簽署狀態"
@@ -2278,6 +2279,7 @@ export function PitchingDetail({
 
       {activeTab === 'budget' && (
         <PitchingBudgetTab
+          moduleId={moduleId}
           income={record.estimatedIncome}
           expenses={record.estimatedExpenses ?? []}
           saving={saving}

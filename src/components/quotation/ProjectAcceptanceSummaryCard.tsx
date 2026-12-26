@@ -174,7 +174,7 @@ export function ProjectAcceptanceSummaryCard({
                     </a>
                   ) : (
                     <AppLink
-                      module="tools-center"
+                      module={moduleId}
                       subModule="quote-esign"
                       query={`open=acceptance:${item.id}`}
                       className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2 py-1 text-[11.5px] font-medium text-emerald-700 no-underline transition-colors hover:border-emerald-300 hover:bg-emerald-50"
