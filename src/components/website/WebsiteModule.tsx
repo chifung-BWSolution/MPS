@@ -1523,7 +1523,7 @@ function FeaturedWebsites({ onSelectSite }: { onSelectSite: (site: WebsiteProfil
         {activeFilter !== 'level_1_2' && (
           <button
             onClick={() => setActiveFilter('level_1_2')}
-            className={pagePillClass(false, 'bg-rose-50 text-rose-600')}
+            className={`ml-auto ${pagePillClass(false, 'bg-rose-50 text-rose-600')}`}
           >
             ✕ 重置篩選
           </button>
