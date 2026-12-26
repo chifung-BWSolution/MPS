@@ -169,14 +169,14 @@ export function QuoteEsignDetailDrawer({
           <section
             aria-label="單據預覽面板"
             aria-hidden={!showPreview}
-            className={`relative h-full shrink-0 overflow-hidden bg-[#ececea] transition-[width,border-color] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-              showPreview ? 'w-[752px] border-r border-[rgba(13,26,45,0.08)]' : 'w-0 border-r border-transparent'
+            className={`relative h-full shrink-0 overflow-hidden bg-[#f8fafc] transition-[width] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+              showPreview ? 'w-[752px]' : 'w-0'
             }`}
           >
-            <div className={`flex h-full w-[752px] flex-col transition-[transform,opacity] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-              showPreview ? 'translate-x-0 opacity-100' : 'pointer-events-none -translate-x-6 opacity-0'
+            <div className={`flex h-full w-[752px] flex-col transition-transform duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+              showPreview ? 'translate-x-0' : 'pointer-events-none -translate-x-6'
             }`}>
-              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-[#ececea] pl-5 pr-4">
+              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-[#f8fafc] pl-5 pr-4">
                 <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[#0d1a2d]">
                   <Eye size={15} className="text-teal-700" />
                   單據預覽
@@ -185,7 +185,7 @@ export function QuoteEsignDetailDrawer({
                   {meta.quoteNo || quoteNo || '尚未編號'}
                 </span>
               </div>
-              <div className="scrollbar-hide min-h-0 flex-1 overflow-auto bg-[#ececea] py-5 pl-5 pr-4">
+              <div className="scrollbar-hide min-h-0 flex-1 overflow-auto bg-[#f8fafc] py-5 pl-5 pr-4">
                 {hasPreview ? (
                   <div className="quote-preview-clean" style={{ width: 794, zoom: 0.9 }}>
                     {eventQuote && (
