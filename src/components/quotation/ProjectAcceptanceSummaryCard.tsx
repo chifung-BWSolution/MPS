@@ -117,7 +117,7 @@ export function ProjectAcceptanceSummaryCard({
               type="button"
               onClick={() => setParseOpen(true)}
               title="上傳客戶文件，解析欄位與交付項目後建立新草稿"
-              className="inline-flex items-center gap-1 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2.5 py-1 text-[12px] font-medium text-teal-700 transition-colors hover:border-teal-300 hover:bg-teal-50"
+              className="inline-flex items-center gap-1 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2.5 py-1 text-[12px] font-medium text-indigo-700 transition-colors hover:border-indigo-300 hover:bg-indigo-50"
             >
               <Sparkles size={12} /> 上傳文件解析
             </button>

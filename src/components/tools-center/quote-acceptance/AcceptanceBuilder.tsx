@@ -419,6 +419,7 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
         aria-modal="true"
         aria-label="驗收單"
         className="relative inset-y-0 flex h-full w-full max-w-[min(880px,92vw)] flex-none flex-col bg-[#f7f7f5]"
+        style={{ boxShadow: 'none' }}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto bg-[#f7f7f5] py-4 pl-5 pr-4">

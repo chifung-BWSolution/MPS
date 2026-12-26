@@ -1012,6 +1012,7 @@ const drawer = read('src/components/tools-center/quote-acceptance/AcceptanceDraf
 const publicPage = read('src/components/tools-center/quote-public/QuotePublicPage.tsx');
 const lifecycle = read('src/components/tools-center/quote-shared/QuoteLifecyclePanel.tsx');
 const detailDrawer = read('src/components/tools-center/quote-esign/QuoteEsignDetailDrawer.tsx');
+const splitPreview = read('src/components/quotation/SplitDrawerPreview.tsx');
 const pitching = read('src/components/quotation/PitchingModule.tsx');
 
 check('Preview：實拍兩頁格式元素、三種勾選模式與分頁保護', () => {
@@ -1047,6 +1048,9 @@ check('Builder：新欄位、移除一鍵追加、照片簽回入口、左側即
   assert.match(builder, /previewOpen \? 'w-\[860px\]' : 'w-0'/);
   assert.match(builder, /transition-transform duration-500/);
   assert.equal(builder.includes('opacity-0'), false);
+  assert.match(builder, /style=\{\{ boxShadow: 'none' \}\}/);
+  assert.match(splitPreview, /style=\{\{ boxShadow: 'none' \}\}/);
+  assert.equal(splitPreview.includes('opacity-0'), false);
   assert.match(builder, /單據預覽面板/);
   assert.match(builder, /即時同步/);
   assert.match(builder, /style=\{\{ width: 794 \}\}/);
@@ -1083,6 +1087,7 @@ check('Photo Upload Dialog：只收照片、拖放多選、縮圖排序、多圖
 });
 check('SummaryCard：上傳文件解析、上傳驗收照片、刪除草稿、簽署台抽屜入口、合併未引用檔案', () => {
   assert.match(card, /上傳文件解析/);
+  assert.match(card, /text-indigo-700[\s\S]*?hover:bg-indigo-50/);
   assert.match(card, /上傳驗收照片/);
   assert.match(card, /<AcceptanceParseDialog/);
   assert.match(card, /onOpenSign\?\.\(item\)/);
@@ -1111,6 +1116,7 @@ check('Drawer 與 LifecyclePanel：抽屜直開、離屏預覽、已上傳完成
   assert.match(detailDrawer, /showIntroHint/);
   assert.match(detailDrawer, /單據預覽面板/);
   assert.match(detailDrawer, /setShowPreview/);
+  assert.match(detailDrawer, /style=\{\{ boxShadow: 'none' \}\}/);
 });
 check('PitchingModule：僅 canUseAcceptance 顯示上傳驗收照片按鈕、命令面板與簽署台抽屜', () => {
   assert.match(pitching, /const canUseAcceptance = canOpenAcceptanceEntry\(moduleId, \{ status: draft\.status \}\)/);

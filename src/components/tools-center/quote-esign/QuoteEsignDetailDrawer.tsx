@@ -136,8 +136,9 @@ export function QuoteEsignDetailDrawer({
     <div
         role="dialog"
         aria-modal="true"
-        aria-label="報價簽署詳情"
+      aria-label="報價簽署詳情"
       className="fixed inset-0 inset-y-0 z-50 flex justify-end bg-[#0d1a2d]/30"
+      style={{ boxShadow: 'none' }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
