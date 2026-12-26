@@ -154,10 +154,10 @@ export function QuoteEsignDetailDrawer({
           aria-label={showPreview ? '收起單據預覽' : '展開單據預覽'}
           aria-expanded={showPreview}
           title={showPreview ? '收起單據預覽' : '展開單據預覽'}
-          className="absolute left-0 top-1/2 z-30 grid h-11 w-5 -translate-y-1/2 place-items-center bg-transparent text-[#26364a] transition-transform duration-150 active:scale-95"
+          className="group absolute inset-y-0 left-0 z-30 flex w-5 items-center justify-center bg-transparent text-[#26364a]"
         >
           <svg
-            className={`block transition-transform duration-300 ${showPreview ? 'rotate-180' : ''}`}
+            className={`block transition-transform duration-300 group-active:scale-90 ${showPreview ? 'rotate-180' : ''}`}
             width="9"
             height="11"
             viewBox="0 0 12 14"
@@ -178,7 +178,7 @@ export function QuoteEsignDetailDrawer({
             <div className={`flex h-full w-[752px] flex-col transition-[transform,opacity] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
               showPreview ? 'translate-x-0 opacity-100' : 'pointer-events-none -translate-x-6 opacity-0'
             }`}>
-              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-[#ececea] px-4">
+              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-[#ececea] pl-5 pr-4">
                 <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[#0d1a2d]">
                   <Eye size={15} className="text-teal-700" />
                   單據預覽
@@ -187,7 +187,7 @@ export function QuoteEsignDetailDrawer({
                   {meta.quoteNo || quoteNo || '尚未編號'}
                 </span>
               </div>
-              <div className="scrollbar-hide min-h-0 flex-1 overflow-auto bg-[#ececea] px-4 py-5">
+              <div className="scrollbar-hide min-h-0 flex-1 overflow-auto bg-[#ececea] py-5 pl-5 pr-4">
                 {hasPreview ? (
                   <div className="quote-preview-clean" style={{ width: 794, zoom: 0.9 }}>
                     {eventQuote && (
@@ -279,7 +279,9 @@ export function QuoteEsignDetailDrawer({
             </header>
 
             {/* 可捲動單欄卡片流 */}
-            <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto p-4">
+            <div className={`scrollbar-hide min-h-0 flex-1 overflow-y-auto py-4 pl-5 pr-4 transition-colors duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+              showPreview ? 'bg-[#ececea]' : 'bg-[#f8fafc]'
+            }`}>
               {!context && (
                 <p className="mb-3 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-4 py-3 text-[12px] text-slate-500">
                   正在讀取簽署狀態與分享連結…

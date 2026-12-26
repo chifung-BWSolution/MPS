@@ -362,10 +362,10 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
           aria-label={previewOpen ? '收起單據預覽' : '展開單據預覽'}
           aria-expanded={previewOpen}
           title={previewOpen ? '收起單據預覽' : '展開單據預覽'}
-          className="absolute left-0 top-1/2 z-30 grid h-11 w-5 -translate-y-1/2 place-items-center bg-transparent text-[#26364a] transition-transform duration-150 active:scale-95"
+          className="group absolute inset-y-0 left-0 z-30 flex w-5 items-center justify-center bg-transparent text-[#26364a]"
         >
           <svg
-            className={`block transition-transform duration-300 ${previewOpen ? 'rotate-180' : ''}`}
+            className={`block transition-transform duration-300 group-active:scale-90 ${previewOpen ? 'rotate-180' : ''}`}
             width="9"
             height="11"
             viewBox="0 0 12 14"
@@ -386,7 +386,7 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
             <div className={`flex h-full w-[860px] flex-col transition-[transform,opacity] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
               previewOpen ? 'translate-x-0 opacity-100' : 'pointer-events-none -translate-x-6 opacity-0'
             }`}>
-              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-[#ececea] px-4">
+              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-[#ececea] pl-5 pr-4">
                 <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[#0d1a2d]">
                   <Eye size={15} className="text-teal-700" />
                   單據預覽
@@ -410,7 +410,7 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
                   </Button>
                 </div>
               </div>
-              <div className="scrollbar-hide min-h-0 flex-1 overflow-auto bg-[#ececea] px-4 py-5">
+              <div className="scrollbar-hide min-h-0 flex-1 overflow-auto bg-[#ececea] py-5 pl-5 pr-4">
                 <div className="quote-preview-clean mx-auto" style={{ width: 794 }}>
                   <AcceptancePreview
                     form={previewForm}
@@ -423,7 +423,9 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
           </section>
 
           <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto bg-[#f7f7f5] p-4">
+            <div className={`scrollbar-hide min-h-0 flex-1 overflow-y-auto py-4 pl-5 pr-4 transition-colors duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+              previewOpen ? 'bg-[#ececea]' : 'bg-[#f7f7f5]'
+            }`}>
     <div className="space-y-4">
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-[rgba(13,26,45,0.08)] bg-white px-3 py-2.5 shadow-sm">
         <Button variant="ghost" size="sm" onClick={onClose} disabled={!!busy}>
