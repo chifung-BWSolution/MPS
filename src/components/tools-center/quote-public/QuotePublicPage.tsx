@@ -63,6 +63,7 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [overlay, setOverlay] = useState<QuotePreviewOverlay>({});
   const [docType, setDocType] = useState<'quotation' | 'invoice' | 'receipt'>('quotation');
+  const [acceptedIndices, setAcceptedIndices] = useState<number[]>([]);
 
   const load = async (countView: boolean) => {
     const next = await quotePublic<PublicQuoteDto>({
@@ -92,6 +93,16 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
   const isAcceptance = dto?.kind === 'acceptance';
   const docLabel = isAcceptance ? '驗收單' : '報價單';
   const gallery = dto ? galleryFromPublic(dto) : { images: [], categories: [] };
+  const acceptanceDto = dto?.kind === 'acceptance' ? dto.acceptance : null;
+  const acceptanceCheckboxMode =
+    status === 'sent' ? 'interactive' : status === 'customer_signed' || status === 'completed' ? 'checked' : 'blank';
+  const toggleAcceptanceItem = (index: number) => {
+    if (status !== 'sent') return;
+    setError('');
+    setAcceptedIndices((prev) =>
+      prev.includes(index) ? prev.filter((item) => item !== index) : [...prev, index].sort((a, b) => a - b),
+    );
+  };
 
   // 專屬簽名頁：接受按鈕會導航到 /quote/sign/:token，載入後自動打開簽名對話框。
   // 已簽署／已完結／非 sent 狀態直接回首頁，不重開簽名。
@@ -138,6 +149,12 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
   };
 
   const sign = async () => {
+    if (isAcceptance) {
+      const total = acceptanceDto?.items.length || 0;
+      if (total === 0 || acceptedIndices.length !== total) {
+        throw new Error('請先逐項確認全部交付項目，如有未完成項請按「留言」回饋');
+      }
+    }
     if (!signature) throw new Error('請先簽名或上傳印章');
     if (!signerName.trim() || !signerTitle.trim() || !agreed) throw new Error('請填寫姓名、職位並同意條款');
     const ticket = await quotePublic<{ path: string; token: string }>({
@@ -157,6 +174,7 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
       image_path: ticket.path,
       agreed: true,
       origin: getSiteOrigin(),
+      ...(isAcceptance ? { accepted_indices: acceptedIndices } : {}),
     });
     setDto(signed);
     setOverlay(overlayFromDto(signed));
@@ -252,6 +270,9 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
                     ref={previewRef}
                     form={acceptanceFromPublic(dto)}
                     overlay={{ ...overlay, docType }}
+                    checkboxMode={acceptanceCheckboxMode}
+                    checkedIndices={acceptedIndices}
+                    onToggleItem={status === 'sent' ? toggleAcceptanceItem : undefined}
                   />
                 ) : dto.kind === 'event' ? (
                   <EventQuotePreview
@@ -274,6 +295,16 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
                 )}
               </div>
             </div>
+            {isAcceptance && status === 'customer_signed' && (
+              <div className="mx-auto mt-4 max-w-3xl rounded-lg border border-teal-200 bg-teal-50 px-4 py-3 text-center text-[12.5px] text-teal-900">
+                已收到您逐項確認全部交付項目並完成簽署；我們將補蓋公司章後回傳正式驗收單。
+              </div>
+            )}
+            {isAcceptance && status === 'completed' && (
+              <div className="mx-auto mt-4 max-w-3xl rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-center text-[12.5px] text-emerald-900">
+                驗收單已完成簽署並存檔，感謝您的確認。
+              </div>
+            )}
             <footer className="mt-6 space-y-1 text-center text-[12px] text-slate-500">
               <p>版本 v{dto.version} · 編號 {dto.quote_no || '—'}</p>
               {dto.invoice_no && <p>發票號：{dto.invoice_no}</p>}
@@ -355,6 +386,20 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
 
       {mode === 'accept' && (
         <Dialog title={isAcceptance ? '簽署驗收單' : '簽署報價'} onClose={() => setMode('')}>
+          {isAcceptance && acceptanceDto && (
+            <p
+              className={`rounded-lg border px-3 py-2 text-[12px] ${
+                acceptedIndices.length === acceptanceDto.items.length
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border-amber-200 bg-amber-50 text-amber-800'
+              }`}
+            >
+              已逐項勾選確認 {acceptedIndices.length} / {acceptanceDto.items.length} 項交付項目。
+              {acceptedIndices.length === acceptanceDto.items.length
+                ? '全部確認完成，可以簽署。'
+                : '請先在頁面上方逐項勾選全部交付項目；如有未完成項，請按「留言」回饋。'}
+            </p>
+          )}
           <div className="flex gap-2">
             <Button type="button" variant={method === 'draw' ? 'default' : 'outline'} onClick={() => setMethod('draw')}>手寫簽名</Button>
             <Button type="button" variant={method === 'upload' ? 'default' : 'outline'} onClick={() => setMethod('upload')}>上傳印章</Button>
@@ -393,6 +438,7 @@ export function QuotePublicPage({ signMode = false }: { signMode?: boolean }) {
             {isAcceptance ? '本人確認本驗收單所列項目已交付驗收，並獲授權代表客戶簽署' : '本人同意本報價單條款並獲授權代表客戶簽署'}
           </label>
           <p className="text-[11px] text-slate-500">{SIGNATURE_PDPO_NOTICE}</p>
+          {error && <p className="text-[12px] text-rose-600">{error}</p>}
           <Button type="button" disabled={busy || !agreed} onClick={() => void submit(sign)}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : '確認簽署'}
           </Button>

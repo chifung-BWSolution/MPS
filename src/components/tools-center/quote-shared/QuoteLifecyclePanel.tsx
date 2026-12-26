@@ -48,9 +48,18 @@ export type StaffContext = {
     receipt_no: string | null;
     invoice_trigger: string;
     declined_reason: string;
+    signed_method?: 'online' | 'offline_upload';
+    signed_upload_doc_id?: string | null;
   };
   share: { token: string; expires_at: string; customer_email: string | null; view_count: number } | null;
   dto: PublicQuoteDto;
+  /** 線下簽回件綁定的已歸檔檔案（僅 offline_upload 時有值）。 */
+  signed_upload_doc?: {
+    id: string;
+    file_name: string;
+    file_url: string;
+    document_date: string | null;
+  } | null;
 };
 
 /** 抽屜版卡片：白底、細邊框、圓角，取代貫穿全寬的水平分隔線。 */
@@ -212,12 +221,15 @@ export function QuoteLifecyclePanel({
     onContext?.(next);
     setEmail(next.share?.customer_email || '');
     const customer = next.dto.signatures.find((item) => item.side === 'customer');
+    const offlineUploaded = kind === 'acceptance' && next.quote.signed_method === 'offline_upload';
     onOverlay({
       customerImageUrl: customer?.image_url,
       customerName: customer?.signer_name,
       customerTitle: customer?.signer_title,
       signedAt: customer?.signed_at,
-      companyStamped: next.dto.status === 'completed' || next.dto.signatures.some((item) => item.side === 'company'),
+      companyStamped: offlineUploaded
+        ? false
+        : next.dto.status === 'completed' || next.dto.signatures.some((item) => item.side === 'company'),
     });
     onStatus({
       status: next.quote.status,
@@ -341,6 +353,7 @@ export function QuoteLifecyclePanel({
       const fresh = await quotePublic<StaffContext>({ action: 'staff_context', kind, quote_id: quoteId });
       const customer = fresh.dto.signatures.find((item) => item.side === 'customer');
       setContext(fresh);
+      onContext?.(fresh);
       onOverlay({
         customerImageUrl: customer?.image_url,
         customerName: customer?.signer_name,
@@ -526,6 +539,8 @@ export function QuoteLifecyclePanel({
     const currency = context?.dto.currency ?? 'HKD';
     const acceptanceDto = context?.dto.acceptance ?? null;
     const hideAcceptanceAmounts = Boolean(acceptanceDto && !acceptanceDto.show_amount);
+    const offlineUploaded = isAcceptance && context?.quote.signed_method === 'offline_upload';
+    const signedUploadDoc = context?.signed_upload_doc ?? null;
     const summaryItems = context?.dto.event
       ? context.dto.event.items.map((item) => ({
           label: [item.category, item.name].filter(Boolean).join(' · '),
@@ -556,7 +571,27 @@ export function QuoteLifecyclePanel({
     return (
       <div className="space-y-3">
         {/* A. 簽署任務卡 */}
-        {status === 'draft' ? (
+        {offlineUploaded ? (
+          <DrawerCard title="線下簽回件已上傳" hint="已透過線下上傳簽回件完成驗收">
+            <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[11.5px] leading-relaxed text-sky-900">
+              此驗收單已由客戶線下逐項確認、簽名及蓋章；簽回檔案已歸檔至項目文件，狀態標記為「雙方已簽署」。原線上簽署連結已撤銷，無需再補蓋公司章。
+            </p>
+            {signedUploadDoc?.file_url && (
+              <a
+                href={signedUploadDoc.file_url}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-3 flex items-center justify-between gap-2 rounded-md border border-sky-200 bg-white px-3 py-2 text-[12px] font-medium text-sky-700 no-underline transition-colors hover:bg-sky-50"
+              >
+                <span className="min-w-0 truncate">{signedUploadDoc.file_name || '檢視已上傳簽回檔案'}</span>
+                <span className="shrink-0 text-[11.5px]">檢視簽回檔 →</span>
+              </a>
+            )}
+            {signedUploadDoc?.document_date && (
+              <p className="mt-2 text-[11px] text-slate-500">驗收／簽署日期：{shortDate(signedUploadDoc.document_date)}</p>
+            )}
+          </DrawerCard>
+        ) : status === 'draft' ? (
           <DrawerCard title="發送客戶簽署連結" hint={sendCardHint}>
             <div className="space-y-1.5">
               <label htmlFor={`quote-email-${quoteId}`} className="text-[11.5px] font-medium text-slate-600">
@@ -995,6 +1030,24 @@ export function QuoteLifecyclePanel({
 
   return (
     <section className="rounded-xl border border-[rgba(13,26,45,0.08)] bg-white px-4 py-3 space-y-3">
+      {isAcceptance && context?.quote.signed_method === 'offline_upload' && (
+        <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[12px] leading-relaxed text-sky-900">
+          <p className="font-medium">已透過線下上傳簽回件完成驗收</p>
+          <p className="mt-0.5 text-[11.5px] text-sky-800">
+            客戶線下簽回檔案已歸檔至項目文件；原線上連結已撤銷，無需補蓋公司章。
+          </p>
+          {context.signed_upload_doc?.file_url && (
+            <a
+              href={context.signed_upload_doc.file_url}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-1.5 inline-flex items-center gap-1 text-[11.5px] font-medium text-sky-700 underline"
+            >
+              檢視已上傳簽回檔案（{context.signed_upload_doc.file_name}）
+            </a>
+          )}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <QuoteStatusBadge status={status} />
         <span className="text-slate-500">v{context?.quote.version || 1}</span>

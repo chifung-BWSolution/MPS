@@ -1,5 +1,5 @@
 import { Suspense, useState, useMemo, useEffect, useRef, type ReactNode } from 'react';
-import { Search, Plus, FileText, MessageSquare, ArrowLeft, Link2, Save, X, DollarSign, User, Pencil, Clock, FolderOpen, Wallet, Banknote, PieChart, CalendarDays, ShieldCheck, Loader2, FileSignature, FileCheck2, Sparkles, ExternalLink, Gauge } from 'lucide-react';
+import { Search, Plus, FileText, MessageSquare, ArrowLeft, Link2, Save, X, DollarSign, User, Pencil, Clock, FolderOpen, Wallet, Banknote, PieChart, CalendarDays, ShieldCheck, Loader2, FileSignature, FileCheck2, Sparkles, ExternalLink, Gauge, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { AppLink } from '@/components/AppLink';
@@ -87,6 +87,7 @@ import { PitchingInfoMetricsRow } from '@/components/quotation/PitchingInfoMetri
 import { PitchingQuoteSummaryCard } from '@/components/quotation/PitchingQuoteSummaryCard';
 import { ProjectAcceptanceSummaryCard } from '@/components/quotation/ProjectAcceptanceSummaryCard';
 import { AcceptanceDraftDrawer } from '@/components/tools-center/quote-acceptance/AcceptanceDraftDrawer';
+import { AcceptanceUploadDialog } from '@/components/tools-center/quote-acceptance/AcceptanceUploadDialog';
 import { PitchingQuoteItemsTab } from '@/components/quotation/PitchingQuoteItemsTab';
 import { QuoteDraftDrawer } from '@/components/quotation/QuoteDraftDrawer';
 import { PitchingAiPanel, type PitchingAiApplyPayload } from '@/components/quotation/PitchingAiPanel';
@@ -1337,6 +1338,7 @@ export function PitchingDetail({
   const [acceptanceDrawerOpen, setAcceptanceDrawerOpen] = useState(false);
   const [acceptanceEditingId, setAcceptanceEditingId] = useState<string | null>(null);
   const [acceptanceRefreshKey, setAcceptanceRefreshKey] = useState(0);
+  const [acceptanceUploadOpen, setAcceptanceUploadOpen] = useState(false);
   const [aiPanelOpen, setAiPanelOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [hostingLinked, setHostingLinked] = useState(false);
@@ -1770,6 +1772,13 @@ export function PitchingDetail({
               setAcceptanceDrawerOpen(true);
             },
           },
+          {
+            id: 'upload-acceptance',
+            label: '上傳驗收單',
+            hint: 'PDF／手機拍照',
+            keywords: '上傳 驗收 acceptance upload 簽回 掃描',
+            run: () => setAcceptanceUploadOpen(true),
+          },
         ]
       : []),
     {
@@ -1895,6 +1904,16 @@ export function PitchingDetail({
               className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-teal-700 hover:bg-teal-50 transition-colors active:scale-[0.97]"
             >
               <FileCheck2 size={14} /> 開驗收單
+            </button>
+          )}
+          {canUseAcceptance && (
+            <button
+              type="button"
+              onClick={() => setAcceptanceUploadOpen(true)}
+              title="上傳客戶已簽回的驗收單 PDF 或手機拍照（可自動合併成多頁 A4 PDF，並選擇綁定既有系統驗收單）"
+              className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-sky-700 hover:bg-sky-50 transition-colors active:scale-[0.97]"
+            >
+              <Upload size={14} /> 上傳驗收單
             </button>
           )}
           <AppLink
@@ -2309,6 +2328,16 @@ export function PitchingDetail({
             setAcceptanceEditingId(null);
           }}
           onSaved={() => setAcceptanceRefreshKey((key) => key + 1)}
+        />
+      )}
+
+      {canUseAcceptance && (
+        <AcceptanceUploadDialog
+          open={acceptanceUploadOpen}
+          projectId={record.id}
+          initialMode="independent"
+          onClose={() => setAcceptanceUploadOpen(false)}
+          onUploaded={() => setAcceptanceRefreshKey((key) => key + 1)}
         />
       )}
 

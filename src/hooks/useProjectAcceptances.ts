@@ -19,6 +19,7 @@ import {
   buildAcceptanceFromWebQuote,
   normalizeAcceptanceRow,
   suggestAcceptanceNo,
+  type AcceptanceClientRecord,
   type AcceptanceProjectPrefill,
 } from '@/lib/projectAcceptance';
 import type { ProjectAcceptance, ProjectAcceptanceForm, ProjectAcceptanceRow } from '@/types/projectAcceptance';
@@ -73,22 +74,40 @@ async function loadProjectRow(projectId: string): Promise<{
   primaryKind: string | null;
   primaryId: string | null;
   displayName: string;
+  handoverDate: string | null;
+  clientId: string | null;
 }> {
   const { data } = await supabase
     .from('quotation_client_project')
-    .select('id,primary_quote_kind,primary_quote_id,display_name')
+    .select('id,primary_quote_kind,primary_quote_id,display_name,handover_date,client_id')
     .eq('id', projectId)
     .maybeSingle();
   const row = (data || {}) as {
     primary_quote_kind?: string | null;
     primary_quote_id?: string | null;
     display_name?: string | null;
+    handover_date?: string | null;
+    client_id?: string | null;
   };
   return {
     primaryKind: row.primary_quote_kind ?? null,
     primaryId: row.primary_quote_id ?? null,
     displayName: (row.display_name || '').trim(),
+    handoverDate: (row.handover_date || '').trim().slice(0, 10) || null,
+    clientId: (row.client_id || '').trim() || null,
   };
+}
+
+/** 客戶主檔（純公司名、聯絡人、聯絡方式）；沒有 client_id 或查不到時回 null。 */
+async function loadClientRecord(clientId: string | null): Promise<AcceptanceClientRecord | null> {
+  if (!clientId) return null;
+  const { data, error } = await supabase
+    .from('quotation_client_list')
+    .select('company_name_zh,company_name_en,contact_person,phone,email')
+    .eq('id', clientId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return data as unknown as AcceptanceClientRecord;
 }
 
 /**
@@ -127,15 +146,22 @@ export async function fetchAcceptanceSyncSource(
   acceptanceNo: string,
   options: { deliveryDate?: string; warrantyStartDate?: string } = {},
 ): Promise<AcceptanceSyncSource> {
+  const project = await loadProjectRow(projectId);
+  const clientRecord = await loadClientRecord(project.clientId);
+  const deliveryDate = options.deliveryDate || project.handoverDate || undefined;
   const quote = await fetchAcceptanceSourceQuote(projectId);
   if (quote) {
     return {
-      form: buildAcceptanceFromWebQuote(quote, { acceptanceNo, ...options }),
+      form: buildAcceptanceFromWebQuote(quote, {
+        acceptanceNo,
+        ...options,
+        deliveryDate,
+        clientRecord,
+      }),
       sourceQuoteId: quote.id ?? null,
       origin: 'quote',
     };
   }
-  const project = await loadProjectRow(projectId);
   let prefill: PitchingQuotePrefill | null = null;
   try {
     const { fetchPitchingQuotePrefill } = await import('@/lib/quotePrefillFromPitching');
@@ -144,10 +170,23 @@ export async function fetchAcceptanceSyncSource(
     prefill = null;
   }
   const source: AcceptanceProjectPrefill = prefill
-    ? prefill
-    : { title: project.displayName, items: [] };
+    ? {
+        ...prefill,
+        companyName: prefill.companyName || clientRecord?.company_name_zh || clientRecord?.company_name_en || '',
+        contactName: prefill.contactName || clientRecord?.contact_person || '',
+        phone: prefill.phone || clientRecord?.phone || '',
+        email: prefill.email || clientRecord?.email || '',
+      }
+    : {
+        title: project.displayName,
+        companyName: clientRecord?.company_name_zh || clientRecord?.company_name_en || '',
+        contactName: clientRecord?.contact_person || '',
+        phone: clientRecord?.phone || '',
+        email: clientRecord?.email || '',
+        items: [],
+      };
   return {
-    form: buildAcceptanceFromProject(source, { acceptanceNo, ...options }),
+    form: buildAcceptanceFromProject(source, { acceptanceNo, ...options, deliveryDate }),
     sourceQuoteId: null,
     origin: 'project',
   };

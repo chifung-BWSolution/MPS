@@ -176,19 +176,37 @@ export type PublicAcceptanceDto = {
   show_amount: boolean;
   no: string;
   title: string;
+  provider_name: string;
   client: string;
+  client_company: string;
+  contact_person: string;
   contact: string;
   pm: string;
   source_quote_no: string;
+  project_type: string;
+  platform_desc: string;
   delivery_date: string;
   warranty_start_date: string;
+  warranty_months: number;
+  free_months: number;
+  years: number;
+  pay_monthly: string;
+  monthly_desc: string;
+  /** 是否設有月費方案（只揭露有／無，不洩漏月費金額）。 */
+  has_monthly_plan: boolean;
   brief: string;
   delivery: string;
   acceptance_statement: string;
+  signed_method: 'online' | 'offline_upload';
+  signed_upload_doc_id: string | null;
   total?: number;
   discount_type?: 'percent' | 'amount';
   discount_value?: number;
   monthly?: number;
+  free_value?: number;
+  show_final_payment?: boolean;
+  final_percent?: number;
+  final_amount?: number;
   pay_final?: string;
   items: PublicAcceptanceItem[];
 };
@@ -268,9 +286,9 @@ function asString(value: unknown): string {
   return typeof value === 'string' ? value : value == null ? '' : String(value);
 }
 
-function asNumber(value: unknown): number {
+function asNumber(value: unknown, fallback = 0): number {
   const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : 0;
+  return Number.isFinite(parsed) ? parsed : fallback;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -353,6 +371,8 @@ export function buildPublicQuoteDto(input: {
   pdfSha256?: string | null;
   invoicePdfUrl?: string | null;
   receiptPdfUrl?: string | null;
+  signedMethod?: string | null;
+  signedUploadDocId?: string | null;
 }): PublicQuoteDto {
   const payload = asRecord(input.payload);
   const status = normalizeQuoteStatus(input.status);
@@ -421,8 +441,30 @@ export function buildPublicQuoteDto(input: {
   if (input.kind === 'acceptance') {
     const showAmount = payload.showAmount === true || payload.show_amount === true;
     const deliveryDate = asString(payload.deliveryDate ?? payload.delivery_date);
+    const providerName = asString(payload.providerName).trim() || 'BW Solution Limited';
+    const rawCompany = asString(payload.clientCompany).trim();
+    const contactPerson = asString(payload.contactPerson).trim();
+    const company = rawCompany || asString(payload.client || input.list?.customerName || input.list?.client).trim();
+    const clientDisplay = contactPerson && company ? `${company} - ${contactPerson}` : company || contactPerson;
+    const projectType = asString(payload.projectType || 'custom').trim() || 'custom';
+    const monthlyValue = Math.max(0, asNumber(payload.monthly));
+    const freeMonths = Math.max(0, Math.floor(asNumber(payload.freeMonths)));
+    const hasMonthlyPlan = monthlyValue > 0;
+    const warrantyMonths = payload.warrantyMonths === undefined || payload.warrantyMonths === null
+      ? 1
+      : Math.max(0, Math.floor(asNumber(payload.warrantyMonths)));
+    const yearsRaw = Math.floor(asNumber(payload.years));
+    const years = hasMonthlyPlan ? (yearsRaw >= 1 ? yearsRaw : 3) : Math.max(0, yearsRaw);
+    const payMonthly = asString(payload.payMonthly).trim() || '每年預繳';
+    const monthlyDesc = asString(payload.monthlyDesc);
+    const showFinalPayment = payload.showFinalPayment !== false;
+    const finalPercentRaw = asNumber(payload.finalPercent, 30);
+    const finalPercent = finalPercentRaw >= 1 && finalPercentRaw <= 100 ? finalPercentRaw : 30;
+    const finalOverride = Math.max(0, asNumber(payload.finalAmountOverride));
+    const totalValue = Math.max(0, asNumber(payload.total));
+    const finalAmount = finalOverride > 0 ? finalOverride : Math.round((totalValue * finalPercent) / 100);
     base.title = asString(payload.title);
-    base.customer_name = asString(payload.client || input.list?.customerName || input.list?.client);
+    base.customer_name = clientDisplay;
     base.quote_date = deliveryDate;
     base.quote_no = asString(input.quoteNo || input.list?.no || payload.no);
     base.pm = asString(payload.pm || input.list?.pm);
@@ -448,22 +490,39 @@ export function buildPublicQuoteDto(input: {
       show_amount: showAmount,
       no: base.quote_no,
       title: base.title,
-      client: base.customer_name,
+      provider_name: providerName,
+      client: clientDisplay,
+      client_company: company,
+      contact_person: contactPerson,
       contact: asString(payload.contact),
       pm: base.pm,
       source_quote_no: asString(payload.sourceQuoteNo ?? payload.source_quote_no),
+      project_type: projectType,
+      platform_desc: asString(payload.platformDesc),
       delivery_date: deliveryDate,
       warranty_start_date: asString(payload.warrantyStartDate ?? payload.warranty_start_date),
+      warranty_months: warrantyMonths,
+      free_months: freeMonths,
+      years,
+      pay_monthly: payMonthly,
+      monthly_desc: monthlyDesc,
+      has_monthly_plan: hasMonthlyPlan,
       brief: asString(payload.brief),
       delivery: asString(payload.delivery),
       acceptance_statement: asString(payload.acceptanceStatement),
+      signed_method: input.signedMethod === 'offline_upload' ? 'offline_upload' : 'online',
+      signed_upload_doc_id: asString(input.signedUploadDocId).trim() || null,
       items,
     };
     if (showAmount) {
-      acceptance.total = Math.max(0, asNumber(payload.total));
+      acceptance.total = totalValue;
       acceptance.discount_type = payload.discountType === 'amount' ? 'amount' : 'percent';
       acceptance.discount_value = Math.max(0, asNumber(payload.discountValue));
-      acceptance.monthly = Math.max(0, asNumber(payload.monthly));
+      acceptance.monthly = monthlyValue;
+      acceptance.free_value = freeMonths * monthlyValue;
+      acceptance.show_final_payment = showFinalPayment;
+      acceptance.final_percent = finalPercent;
+      acceptance.final_amount = finalAmount;
       acceptance.pay_final = asString(payload.payFinal);
     }
     base.acceptance = acceptance;

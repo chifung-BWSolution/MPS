@@ -31,6 +31,7 @@ const TABLES = [
   'quote_signatures',
   'quote_comments',
   'quote_events',
+  'project_acceptances',
   'quotation_doc_types',
   'quotation_docs',
 ];
@@ -171,6 +172,14 @@ async function dumpSchema() {
     FROM supabase_migrations.schema_migrations
     ORDER BY version;
   `);
+  const functions = await query(`
+    SELECT proname AS function_name, pg_get_functiondef(p.oid) AS definition
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND proname IN ('project_acceptances_guard_issued', 'quote_lock_issued_row', 'quote_touch_updated_at')
+    ORDER BY proname;
+  `);
 
   return {
     project_ref: REF,
@@ -182,6 +191,7 @@ async function dumpSchema() {
     policies,
     rls,
     triggers,
+    functions,
     applied_migrations: migrations,
   };
 }
@@ -221,7 +231,7 @@ async function main() {
   const preflight = {
     project_ref: REF,
     captured_at: new Date().toISOString(),
-    purpose: '開發項目驗收單 migration（project_acceptances、簽署附件 quote_kind 擴充、quotation_doc_types 新增驗收單）前置備份',
+    purpose: '開發項目驗收單 v2.0 上傳 migration（project_acceptances 新增 signed_upload_doc_id / signed_method、更新守衛與 RLS）前置備份',
     tables: summaryRows,
     applied_migration_count: schema.applied_migrations.length,
     latest_migrations: schema.applied_migrations.slice(-5),
@@ -235,7 +245,7 @@ async function main() {
 
 - 建立時間：${localIso()}
 - Supabase project：${REF}（FT - MPS - Marketing Project System）
-- 備份原因：套用 project_acceptances、簽署附件 quote_kind 擴充與 quotation_doc_types 新增「驗收單」的 migration
+- 備份原因：套用 project_acceptances v2.0 上傳簽回件 migration（新增 signed_upload_doc_id / signed_method、更新 trigger 函數與 RLS）；同時保留既有驗收單、簽署附件與項目文件資料
 - 備份方式：Supabase Management API 只讀查詢（等價 SQL Editor），未寫入任何資料
 
 ## 內容
@@ -243,14 +253,14 @@ async function main() {
 | 檔案 | 資料表 | 筆數 |
 |---|---|---|
 ${tableList}
-| schema.json | 上述表的欄位、constraint、index、policy、RLS、trigger 與已套用 migration | — |
+| schema.json | 上述表的欄位、constraint、index、policy、RLS、trigger、相關函數定義與已套用 migration | — |
 | preflight.json | 備份摘要與 checksum | — |
 
 ## 還原原則
 
 1. 先確認要還原到哪個 schema 版本（migration 前／後）。
 2. 每張表的 JSON 都是完整資料列，可用 \`json_populate_recordset\` 寫回；migration 後表多了欄位，匯入時要指定欄位清單。
-3. 本次只新增 project_acceptances 表、擴充簽署附件 quote_kind CHECK 與新增文件類型；不改既有資料列內容。回滾需另行批准。
+3. 本次為 project_acceptances 新增兩個欄位並更新守衛函數／RLS；既有資料列內容不變。回滾 SQL 見新 migration 檔尾，執行需另行批准。
 4. 驗證：所有 JSON 均可 JSON.parse；檔案 SHA-256 見 SHA256SUMS.txt。
 
 ## 驗證

@@ -1,6 +1,6 @@
-import { normalizeEventQuote } from '@/lib/eventQuote';
+import { normalizeEventQuote } from './eventQuote.ts';
 import type { PublicQuoteDto } from '@/lib/quoteEsign';
-import { normalizeWebQuote } from '@/lib/webQuoteTemplates';
+import { normalizeWebQuote } from './webQuoteTemplates.ts';
 import type { EventQuote } from '@/types/eventQuote';
 import type { QuoteGalleryImage, QuoteImageCategory, QuoteResourceScope } from '@/types/quoteResources';
 import type { ProjectAcceptanceForm } from '@/types/projectAcceptance';
@@ -123,21 +123,35 @@ export function webQuoteFromPublic(dto: PublicQuoteDto): WebQuote {
 export function acceptanceFromPublic(dto: PublicQuoteDto): ProjectAcceptanceForm {
   const a = dto.acceptance;
   if (!a) throw new Error('這不是驗收單');
+  const monthly = a.monthly ?? (a.has_monthly_plan ? 1 : 0);
   return {
     no: a.no || dto.quote_no || '',
     title: a.title || dto.title || '',
+    providerName: a.provider_name || 'BW Solution Limited',
+    clientCompany: a.client_company || a.client || dto.customer_name || '',
+    contactPerson: a.contact_person || '',
     client: a.client || dto.customer_name || '',
     contact: a.contact || '',
     pm: a.pm || dto.pm || '',
     sourceQuoteNo: a.source_quote_no || '',
+    projectType: a.project_type || 'custom',
+    platformDesc: a.platform_desc || '',
     deliveryDate: a.delivery_date || '',
     warrantyStartDate: a.warranty_start_date || '',
+    warrantyMonths: a.warranty_months ?? 0,
     brief: a.brief || '',
     showAmount: a.show_amount === true,
     total: a.total ?? 0,
     discountType: a.discount_type === 'amount' ? 'amount' : 'percent',
     discountValue: a.discount_value ?? 0,
-    monthly: a.monthly ?? 0,
+    monthly,
+    freeMonths: a.free_months ?? 0,
+    years: a.years ?? 0,
+    payMonthly: a.pay_monthly || '每年預繳',
+    monthlyDesc: a.monthly_desc || '',
+    showFinalPayment: a.show_amount === true && a.show_final_payment === true,
+    finalPercent: a.final_percent ?? 30,
+    finalAmountOverride: a.final_amount ?? 0,
     payFinal: a.pay_final ?? '',
     delivery: a.delivery || '',
     acceptanceStatement: a.acceptance_statement || '',

@@ -113,6 +113,8 @@ export function QuoteEsignDetailDrawer({
   }, [context, kind]);
 
   const statusValue = normalizeQuoteStatus(meta.status);
+  const acceptanceCheckboxMode =
+    statusValue === 'customer_signed' || statusValue === 'completed' ? 'checked' : 'blank';
   const displayTitle = title || context?.dto.title || (kind === 'acceptance' ? '驗收單' : '報價單');
   const displayCustomer = customerName || context?.dto.customer_name || '';
   const kindKicker = kind === 'event' ? 'BWL 活動報價' : kind === 'acceptance' ? 'BWT 驗收' : 'BWT 開發報價';
@@ -260,7 +262,7 @@ export function QuoteEsignDetailDrawer({
                   />
                 )}
                 {acceptanceForm && (
-                  <AcceptancePreview form={acceptanceForm} overlay={{ ...overlay, docType }} />
+                  <AcceptancePreview form={acceptanceForm} overlay={{ ...overlay, docType }} checkboxMode={acceptanceCheckboxMode} />
                 )}
               </div>
             </div>
@@ -295,7 +297,7 @@ export function QuoteEsignDetailDrawer({
           />
         )}
         {acceptanceForm && (
-          <AcceptancePreview ref={previewRef} form={acceptanceForm} overlay={{ ...overlay, docType }} />
+          <AcceptancePreview ref={previewRef} form={acceptanceForm} overlay={{ ...overlay, docType }} checkboxMode={acceptanceCheckboxMode} />
         )}
       </div>
     </div>

@@ -111,6 +111,8 @@ type QuoteRow = Record<string, unknown> & {
   quote_date?: string | null;
   total?: number | null;
   monthly?: number | null;
+  signed_method?: string | null;
+  signed_upload_doc_id?: string | null;
 };
 
 type ShareRow = {
@@ -306,6 +308,8 @@ async function dtoFor(
     pdfSha256: archived?.pdf_sha256 || null,
     invoicePdfUrl,
     receiptPdfUrl,
+    signedMethod: typeof quote.signed_method === "string" ? quote.signed_method : null,
+    signedUploadDocId: typeof quote.signed_upload_doc_id === "string" ? quote.signed_upload_doc_id : null,
   });
 }
 
@@ -639,6 +643,7 @@ Deno.serve(async (req) => {
     if (action === "staff_upload_url") return okJson(await handleStaffUpload(admin, body));
     if (action === "staff_document_upload_url") return okJson(await handleStaffDocumentUploadUrl(admin, body));
     if (action === "staff_commit_document_pdf") return okJson(await handleStaffCommitDocumentPdf(admin, actor, body));
+    if (action === "staff_attach_signed_upload") return okJson(await handleAttachSignedUpload(admin, actor, body));
     if (action === "staff_counter_sign") return okJson(await handleCounterSign(admin, actor, body));
     if (action === "staff_convert_invoice" || action === "staff_convert_receipt") {
       return okJson(await handleStaffConvert(admin, actor, body, action === "staff_convert_receipt" ? "receipt" : "invoice"));
@@ -761,6 +766,36 @@ async function handleSign(admin: SupabaseClient, req: Request, body: Record<stri
   }
   if (normalizeQuoteStatus(quote.status) !== "sent") fail(409, "invalid_state", "這份報價現在不能簽署");
   if (body.agreed !== true) fail(400, "agreement_required", "請勾選同意條款");
+  // 驗收單：客戶必須逐項勾選全部交付項目；簽署快照保存勾選結果供留檔 PDF 顯示 [✓]。
+  let signSnapshot: unknown = quote.payload || {};
+  let acceptedIndices: number[] | null = null;
+  if (kind === "acceptance") {
+    const payloadRecord =
+      quote.payload && typeof quote.payload === "object" && !Array.isArray(quote.payload)
+        ? (quote.payload as Record<string, unknown>)
+        : {};
+    const rawItems = Array.isArray(payloadRecord.items) ? (payloadRecord.items as unknown[]) : [];
+    const items = rawItems.map((item) =>
+      item && typeof item === "object" && !Array.isArray(item) ? (item as Record<string, unknown>) : {}
+    );
+    if (!items.length) fail(409, "acceptance_items_missing", "驗收單沒有可確認的交付項目");
+    if (!Array.isArray(body.accepted_indices)) {
+      fail(400, "acceptance_items_required", "請先逐項確認全部交付項目，如有未完成項請按「留言」回饋");
+    }
+    const requested = (body.accepted_indices as unknown[]).map((value) => Number(value));
+    const unique = [...new Set(requested)].filter(
+      (value) => Number.isInteger(value) && value >= 0 && value < items.length,
+    ).sort((a, b) => a - b);
+    if (unique.length !== items.length || requested.length !== items.length) {
+      fail(400, "acceptance_items_incomplete", "請先逐項確認全部交付項目，如有未完成項請按「留言」回饋");
+    }
+    acceptedIndices = unique;
+    const acceptedSet = new Set(unique);
+    signSnapshot = {
+      ...payloadRecord,
+      items: items.map((item, index) => ({ ...item, accepted: acceptedSet.has(index) })),
+    };
+  }
   const signerName = text(body.signer_name, 80);
   const signerTitle = text(body.signer_title, 80);
   if (!signerName || !signerTitle) fail(400, "invalid_signer", "請填寫姓名與職位");
@@ -793,12 +828,16 @@ async function handleSign(admin: SupabaseClient, req: Request, body: Record<stri
     quote_kind: kind,
     quote_id: quote.id,
     version,
-    payload_snapshot: quote.payload || {},
+    payload_snapshot: signSnapshot,
     status_at_version: "customer_signed",
   });
   await patchQuote(admin, kind, quote.id, { status: "customer_signed" });
   quote.status = "customer_signed";
-  await logEvent(admin, kind, quote.id, "sign", signerName, { method, version });
+  await logEvent(admin, kind, quote.id, "sign", signerName, {
+    method,
+    version,
+    ...(acceptedIndices ? { accepted_indices: acceptedIndices } : {}),
+  });
   await notify(admin, "customer_signed", quote, kind, share, safeOrigin(body.origin));
   // 驗收單不改 Pitching 階段、不改專案狀態、不觸發財務同步。
   if (quote.project_id && kind !== "acceptance") {
@@ -865,6 +904,28 @@ async function handleStaffContext(admin: SupabaseClient, body: Record<string, un
   const kind = requireKind(body);
   const quote = await readQuote(admin, kind, requireId(body));
   const share = await activeShare(admin, kind, quote.id);
+  let signedUploadDoc: {
+    id: string;
+    file_name: string;
+    file_url: string;
+    document_date: string | null;
+  } | null = null;
+  if (kind === "acceptance" && typeof quote.signed_upload_doc_id === "string" && quote.signed_upload_doc_id) {
+    const { data: doc } = await admin
+      .from("quotation_docs")
+      .select("id, file_name, file_url, document_date")
+      .eq("id", quote.signed_upload_doc_id)
+      .maybeSingle();
+    if (doc) {
+      const row = doc as { id: string; file_name: string | null; file_url: string | null; document_date: string | null };
+      signedUploadDoc = {
+        id: row.id,
+        file_name: row.file_name || "",
+        file_url: row.file_url || "",
+        document_date: row.document_date || null,
+      };
+    }
+  }
   return {
     quote: {
       status: normalizeQuoteStatus(quote.status),
@@ -875,6 +936,8 @@ async function handleStaffContext(admin: SupabaseClient, body: Record<string, un
       receipt_no: quote.receipt_no || null,
       invoice_trigger: quote.invoice_trigger || "on_completed",
       declined_reason: text((quote as { declined_reason?: string }).declined_reason, 2000),
+      signed_method: quote.signed_method === "offline_upload" ? "offline_upload" : "online",
+      signed_upload_doc_id: typeof quote.signed_upload_doc_id === "string" ? quote.signed_upload_doc_id : null,
     },
     share: share
       ? {
@@ -885,6 +948,7 @@ async function handleStaffContext(admin: SupabaseClient, body: Record<string, un
         }
       : null,
     dto: await dtoFor(admin, quote, kind, share),
+    signed_upload_doc: signedUploadDoc,
   };
 }
 
@@ -1184,6 +1248,136 @@ async function handleStaffUpload(admin: SupabaseClient, body: Record<string, unk
   if (normalizeQuoteStatus(quote.status) !== "customer_signed") fail(409, "invalid_state", "客戶尚未簽署");
   const path = `pdf/${quote.id}/v${Number(quote.version) || 1}-completed.pdf`;
   return uploadTicket(admin, path);
+}
+
+async function assertAcceptanceProjectEligible(admin: SupabaseClient, projectId: string | null | undefined) {
+  if (!isQuoteProjectLinked(projectId)) fail(409, "project_required", "驗收單必須關聯客戶項目");
+  const { data: linkedProject, error: projectError } = await admin
+    .from("quotation_client_project")
+    .select("id, status, project_type_id, project_types")
+    .eq("id", projectId)
+    .maybeSingle();
+  if (projectError) fail(500, "db_error", projectError.message);
+  if (!linkedProject) fail(404, "not_found", "找不到客戶項目");
+  const projectRow = linkedProject as {
+    id: string;
+    status?: string | null;
+    project_type_id?: string | null;
+    project_types?: unknown;
+  };
+  if (projectRow.status !== "confirmed" && projectRow.status !== "closed") {
+    fail(409, "invalid_state", "驗收單只適用於已確認或已結案的開發項目");
+  }
+  const legacyRefs = Array.isArray(projectRow.project_types)
+    ? projectRow.project_types.filter((ref): ref is string => typeof ref === "string" && ref.trim().length > 0)
+    : [];
+  const typeRefs = [
+    ...new Set(
+      [projectRow.project_type_id || "", ...legacyRefs]
+        .map((ref) => text(ref, 80))
+        .filter(Boolean),
+    ),
+  ];
+  if (!typeRefs.length) return;
+  let isSystemDev = false;
+  for (const typeRef of typeRefs) {
+    const isUuid = /^[0-9a-f-]{36}$/i.test(typeRef);
+    const typeQuery = isUuid
+      ? admin.from("quotation_project_types").select("section, code").eq("id", typeRef)
+      : admin.from("quotation_project_types").select("section, code").eq("code", typeRef);
+    const { data: typeRow, error: typeError } = await typeQuery.maybeSingle();
+    if (typeError) fail(500, "db_error", typeError.message);
+    if (isSystemDevProjectType(typeRow as { section?: string | null; code?: string | null } | null)) {
+      isSystemDev = true;
+      break;
+    }
+  }
+  if (!isSystemDev) fail(409, "invalid_state", "驗收單只適用於開發項目（system-dev）");
+}
+
+/**
+ * 模式 B：綁定既有系統驗收單（draft / sent / revision）並回填客戶線下簽回件。
+ * - 驗證 doc_id 屬於同一 project 且 doc_type 為驗收單文件類型。
+ * - 更新 signed_upload_doc_id / signed_method = offline_upload / status = completed。
+ * - 曾發送過的線上連結全部撤銷（revoked_at）；寫入 upload_signed 事件。
+ * - 不改專案狀態、不開立發票、不觸發 Pitching 財務同步。
+ */
+async function handleAttachSignedUpload(
+  admin: SupabaseClient,
+  actor: ContentActor,
+  body: Record<string, unknown>,
+) {
+  if (body.kind !== undefined && body.kind !== "acceptance") {
+    fail(400, "invalid_kind", "只支援驗收單綁定線下簽回件");
+  }
+  const quote = await readQuote(admin, "acceptance", requireId(body));
+  const status = normalizeQuoteStatus(quote.status);
+  if (status !== "draft" && status !== "sent" && status !== "revision") {
+    fail(409, "invalid_state", "只有草稿、已發送或待修改的驗收單可以綁定線下簽回件");
+  }
+  const docId = text(body.doc_id, 80);
+  if (!/^[0-9a-f-]{36}$/i.test(docId)) fail(400, "invalid_doc", "簽回檔案 ID 不正確");
+  const { data: doc, error: docError } = await admin
+    .from("quotation_docs")
+    .select("id, quotation_client_project_id, doc_type, file_name")
+    .eq("id", docId)
+    .maybeSingle();
+  if (docError) fail(500, "db_error", docError.message);
+  if (!doc) fail(404, "not_found", "找不到簽回檔案");
+  const docRow = doc as {
+    id: string;
+    quotation_client_project_id: string | null;
+    doc_type: string | null;
+    file_name: string | null;
+  };
+  if (docRow.quotation_client_project_id !== quote.project_id) {
+    fail(409, "invalid_doc", "簽回檔案不屬於目前專案");
+  }
+  if (docRow.doc_type !== ACCEPTANCE_DOC_TYPE_ID) {
+    fail(400, "invalid_doc", "簽回檔案類型必須是驗收單");
+  }
+  await assertAcceptanceProjectEligible(admin, quote.project_id);
+
+  const nowIso = new Date().toISOString();
+  const patch: Record<string, unknown> = {
+    signed_upload_doc_id: docId,
+    signed_method: "offline_upload",
+    status: "completed",
+    updated_at: nowIso,
+  };
+  const requestedDate = text(body.document_date, 10);
+  if (status === "draft" && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) {
+    patch.delivery_date = requestedDate;
+    const record =
+      quote.payload && typeof quote.payload === "object" && !Array.isArray(quote.payload)
+        ? (quote.payload as Record<string, unknown>)
+        : {};
+    patch.payload = {
+      ...record,
+      deliveryDate: requestedDate,
+      warrantyStartDate: text(record.warrantyStartDate, 10) || requestedDate,
+    };
+  }
+  await patchQuote(admin, "acceptance", quote.id, patch);
+  const { error: revokeError } = await admin
+    .from("quote_shares")
+    .update({ revoked_at: nowIso })
+    .eq("quote_kind", "acceptance")
+    .eq("quote_id", quote.id)
+    .is("revoked_at", null);
+  if (revokeError) fail(500, "db_error", revokeError.message);
+  await logEvent(admin, "acceptance", quote.id, "upload_signed", actor.displayName || actor.userId || "staff", {
+    doc_id: docId,
+    file_name: docRow.file_name || "",
+    signed_at: nowIso,
+  });
+  return {
+    status: "completed",
+    signed_method: "offline_upload",
+    signed_upload_doc_id: docId,
+    doc_id: docId,
+    file_name: docRow.file_name || "",
+  };
 }
 
 function requireDocKind(body: Record<string, unknown>): "invoice" | "receipt" {

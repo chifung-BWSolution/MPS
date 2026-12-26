@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { ExternalLink, Loader2, RefreshCw, Upload } from 'lucide-react';
 import { QuoteSlideOver } from '@/components/quotation/QuoteSlideOver';
+import { useQuotationDocs } from '@/hooks/useQuotationDocs';
 import {
   fetchAcceptanceSyncSource,
   fetchProjectAcceptance,
@@ -30,6 +31,7 @@ interface Props {
  */
 export function AcceptanceDraftDrawer({ open, projectId, acceptanceId, onClose, onSaved }: Props) {
   const state = useProjectAcceptances(open ? projectId : null);
+  const docs = useQuotationDocs(open ? projectId : undefined);
   const [record, setRecord] = useState<ProjectAcceptance | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,14 +103,44 @@ export function AcceptanceDraftDrawer({ open, projectId, acceptanceId, onClose, 
     setRecord(next);
     savedRef.current?.();
   };
+  const uploadedSignedDoc = record?.signedUploadDocId
+    ? docs.rows.find((row) => row.id === record.signedUploadDocId)
+    : undefined;
+  const offlineUploaded = record?.signedUploadDocId != null || record?.signedMethod === 'offline_upload';
 
   return (
     <QuoteSlideOver
       open={open}
-      title={record ? (acceptanceId ? `驗收單 · ${record.acceptanceNo}` : '開驗收單 · 編輯驗收單') : '開驗收單'}
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          <span>{record ? (acceptanceId ? `驗收單 · ${record.acceptanceNo}` : '開驗收單 · 編輯驗收單') : '開驗收單'}</span>
+          {offlineUploaded && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10.5px] font-semibold text-sky-700">
+              <Upload size={10} /> 已上傳簽回件
+            </span>
+          )}
+        </span>
+      }
       subtitle={
         record
-          ? `${record.title || record.client || '未命名驗收單'} · v${record.version}${record.payload.sourceQuoteNo ? ` · 來源報價 ${record.payload.sourceQuoteNo}` : ''}`
+          ? (
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>
+                  {record.title || record.client || '未命名驗收單'} · v{record.version}
+                  {record.payload.sourceQuoteNo ? ` · 來源報價 ${record.payload.sourceQuoteNo}` : ''}
+                </span>
+                {offlineUploaded && uploadedSignedDoc?.fileUrl && (
+                  <a
+                    href={uploadedSignedDoc.fileUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-sky-700 underline"
+                  >
+                    檢視／下載簽回檔案 <ExternalLink size={10} />
+                  </a>
+                )}
+              </span>
+            )
           : '正在同步主要報價單的客戶資訊與開發功能明細…'
       }
       onClose={onClose}
@@ -153,6 +185,9 @@ export function AcceptanceDraftDrawer({ open, projectId, acceptanceId, onClose, 
           onReplaced={replace}
           onClose={onClose}
           onChanged={() => savedRef.current?.()}
+          onUploaded={() => {
+            if (record) void replace(record.id);
+          }}
         />
       )}
     </QuoteSlideOver>
