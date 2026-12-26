@@ -20,7 +20,8 @@ const lines = (value: string) =>
 const CHINESE_NUMERALS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
 
 function chineseIndex(index: number): string {
-  return CHINESE_NUMERALS[index] || String(index + 1);
+  // 文件第一節由「一」開始遞進；CHINESE_NUMERALS[0] 是「零」，所以索引要 +1。
+  return CHINESE_NUMERALS[index + 1] || String(index + 1);
 }
 
 function isValidIsoDate(value: string | null | undefined): value is string {

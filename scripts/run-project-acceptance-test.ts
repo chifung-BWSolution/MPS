@@ -1021,6 +1021,7 @@ check('Preview：實拍兩頁格式元素、三種勾選模式與分頁保護', 
   assert.match(preview, /服務提供方/);
   assert.match(preview, /完整交付日期/);
   assert.match(preview, /交付項目確認（請客戶逐項勾選確認）/);
+  assert.match(preview, /CHINESE_NUMERALS\[index \+ 1\]/);
   assert.match(preview, /交付保用期與維護說明/);
   assert.match(preview, /開發尾款支付說明/);
   assert.match(preview, /客戶簽署確認/);
