@@ -143,7 +143,7 @@ export function QuoteEsignDetailDrawer({
       }}
     >
       <aside
-        className={`relative inset-y-0 flex h-full flex-col bg-[#f8fafc] shadow-2xl transition-[width] duration-300 ease-out ${
+        className={`relative inset-y-0 flex h-full flex-col bg-[#f8fafc] shadow-2xl transition-[width] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
           showPreview ? 'w-[min(1212px,100vw)]' : 'w-full max-w-[460px]'
         }`}
         onMouseDown={(event) => event.stopPropagation()}
@@ -154,7 +154,7 @@ export function QuoteEsignDetailDrawer({
           aria-label={showPreview ? '收起單據預覽' : '展開單據預覽'}
           aria-expanded={showPreview}
           title={showPreview ? '收起單據預覽' : '展開單據預覽'}
-          className="absolute left-0 top-1/2 z-30 grid h-10 w-3.5 -translate-y-1/2 place-items-center bg-transparent text-[#26364a] transition-transform duration-150 active:scale-95"
+          className="absolute left-0 top-1/2 z-30 grid h-11 w-5 -translate-y-1/2 place-items-center bg-transparent text-[#26364a] transition-transform duration-150 active:scale-95"
         >
           <svg
             className={`block transition-transform duration-300 ${showPreview ? 'rotate-180' : ''}`}
@@ -171,12 +171,14 @@ export function QuoteEsignDetailDrawer({
           <section
             aria-label="單據預覽面板"
             aria-hidden={!showPreview}
-            className={`relative h-full shrink-0 overflow-hidden bg-[#eef2f6] transition-[width] duration-300 ease-out ${
-              showPreview ? 'w-[752px] border-r border-[rgba(13,26,45,0.08)]' : 'w-0'
+            className={`relative h-full shrink-0 overflow-hidden bg-[#ececea] transition-[width,border-color] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+              showPreview ? 'w-[752px] border-r border-[rgba(13,26,45,0.08)]' : 'w-0 border-r border-transparent'
             }`}
           >
-            <div className="flex h-full w-[752px] flex-col">
-              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-white px-4">
+            <div className={`flex h-full w-[752px] flex-col transition-[transform,opacity] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+              showPreview ? 'translate-x-0 opacity-100' : 'pointer-events-none -translate-x-6 opacity-0'
+            }`}>
+              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-[#ececea] px-4">
                 <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[#0d1a2d]">
                   <Eye size={15} className="text-teal-700" />
                   單據預覽
@@ -185,9 +187,8 @@ export function QuoteEsignDetailDrawer({
                   {meta.quoteNo || quoteNo || '尚未編號'}
                 </span>
               </div>
-              <div className="min-h-0 flex-1 overflow-auto bg-[#e8edf1] px-4 py-5">
-                {showPreview ? (
-                  hasPreview ? (
+              <div className="scrollbar-hide min-h-0 flex-1 overflow-auto bg-[#ececea] px-4 py-5">
+                {hasPreview ? (
                   <div className="quote-preview-clean" style={{ width: 794, zoom: 0.9 }}>
                     {eventQuote && (
                       <EventQuotePreview
@@ -223,8 +224,7 @@ export function QuoteEsignDetailDrawer({
                   <p className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-3 py-2 text-[12px] text-slate-500">
                     {context ? '此單據目前沒有可預覽的內容。' : '正在讀取單據內容…'}
                   </p>
-                  )
-                ) : null}
+                )}
               </div>
             </div>
           </section>

@@ -46,7 +46,7 @@ export function SplitDrawerPreview({
         role="dialog"
         aria-modal="true"
         aria-label={ariaLabel}
-        className={`relative inset-y-0 flex h-full flex-col bg-[#f7f7f5] shadow-2xl transition-[width] duration-300 ease-out ${
+        className={`relative inset-y-0 flex h-full flex-col bg-[#f7f7f5] shadow-2xl transition-[width] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
           open ? 'w-[min(1740px,100vw)]' : 'w-full max-w-[min(880px,92vw)]'
         }`}
         onMouseDown={(event) => event.stopPropagation()}
@@ -57,7 +57,7 @@ export function SplitDrawerPreview({
           aria-label={open ? '收起單據預覽' : '展開單據預覽'}
           aria-expanded={open}
           title={open ? '收起單據預覽' : '展開單據預覽'}
-          className="absolute left-0 top-1/2 z-30 grid h-10 w-3.5 -translate-y-1/2 place-items-center bg-transparent text-[#26364a] transition-transform duration-150 active:scale-95"
+          className="absolute left-0 top-1/2 z-30 grid h-11 w-5 -translate-y-1/2 place-items-center bg-transparent text-[#26364a] transition-transform duration-150 active:scale-95"
         >
           <svg
             className={`block transition-transform duration-300 ${open ? 'rotate-180' : ''}`}
@@ -74,12 +74,14 @@ export function SplitDrawerPreview({
           <section
             aria-label="單據預覽面板"
             aria-hidden={!open}
-            className={`relative h-full shrink-0 overflow-hidden bg-[#eef2f6] transition-[width] duration-300 ease-out ${
-              open ? 'w-[860px] border-r border-[rgba(13,26,45,0.08)]' : 'w-0'
+            className={`relative h-full shrink-0 overflow-hidden bg-[#ececea] transition-[width,border-color] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+              open ? 'w-[860px] border-r border-[rgba(13,26,45,0.08)]' : 'w-0 border-r border-transparent'
             }`}
           >
-            <div className="flex h-full w-[860px] flex-col">
-              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-white px-4">
+            <div className={`flex h-full w-[860px] flex-col transition-[transform,opacity] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+              open ? 'translate-x-0 opacity-100' : 'pointer-events-none -translate-x-6 opacity-0'
+            }`}>
+              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-[#ececea] px-4">
                 <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[#0d1a2d]">
                   <Eye size={15} className="text-teal-700" />
                   單據預覽
@@ -96,17 +98,15 @@ export function SplitDrawerPreview({
                   ) : null}
                 </div>
               </div>
-              <div className="min-h-0 flex-1 overflow-auto bg-[#e8edf1] px-4 py-5">
-                {open && (
-                  previewLoading ? (
-                    <p className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-3 py-2 text-[12px] text-slate-500">
-                      正在準備預覽…
-                    </p>
-                  ) : (
-                    <div className="quote-preview-clean mx-auto" style={{ width: 794 }}>
-                      {preview}
-                    </div>
-                  )
+              <div className="scrollbar-hide min-h-0 flex-1 overflow-auto bg-[#ececea] px-4 py-5">
+                {previewLoading ? (
+                  <p className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-3 py-2 text-[12px] text-slate-500">
+                    正在準備預覽…
+                  </p>
+                ) : (
+                  <div className="quote-preview-clean mx-auto" style={{ width: 794 }}>
+                    {preview}
+                  </div>
                 )}
               </div>
             </div>

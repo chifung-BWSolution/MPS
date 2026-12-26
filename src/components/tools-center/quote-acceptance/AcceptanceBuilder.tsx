@@ -351,7 +351,7 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
         role="dialog"
         aria-modal="true"
         aria-label="驗收單"
-        className={`relative inset-y-0 flex h-full flex-col bg-[#f7f7f5] shadow-2xl transition-[width] duration-300 ease-out ${
+        className={`relative inset-y-0 flex h-full flex-col bg-[#f7f7f5] shadow-2xl transition-[width] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
           previewOpen ? 'w-[min(1740px,100vw)]' : 'w-full max-w-[min(880px,92vw)]'
         }`}
         onMouseDown={(event) => event.stopPropagation()}
@@ -362,7 +362,7 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
           aria-label={previewOpen ? '收起單據預覽' : '展開單據預覽'}
           aria-expanded={previewOpen}
           title={previewOpen ? '收起單據預覽' : '展開單據預覽'}
-          className="absolute left-0 top-1/2 z-30 grid h-10 w-3.5 -translate-y-1/2 place-items-center bg-transparent text-[#26364a] transition-transform duration-150 active:scale-95"
+          className="absolute left-0 top-1/2 z-30 grid h-11 w-5 -translate-y-1/2 place-items-center bg-transparent text-[#26364a] transition-transform duration-150 active:scale-95"
         >
           <svg
             className={`block transition-transform duration-300 ${previewOpen ? 'rotate-180' : ''}`}
@@ -379,13 +379,14 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
           <section
             aria-label="單據預覽面板"
             aria-hidden={!previewOpen}
-            className={`relative h-full shrink-0 overflow-hidden bg-[#eef2f6] transition-[width] duration-300 ease-out ${
-              previewOpen ? 'w-[860px] border-r border-[rgba(13,26,45,0.08)]' : 'w-0'
+            className={`relative h-full shrink-0 overflow-hidden bg-[#ececea] transition-[width,border-color] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+              previewOpen ? 'w-[860px] border-r border-[rgba(13,26,45,0.08)]' : 'w-0 border-r border-transparent'
             }`}
           >
-            {previewOpen && (
-            <div className="flex h-full w-[860px] flex-col">
-              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-white px-4">
+            <div className={`flex h-full w-[860px] flex-col transition-[transform,opacity] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+              previewOpen ? 'translate-x-0 opacity-100' : 'pointer-events-none -translate-x-6 opacity-0'
+            }`}>
+              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-[#ececea] px-4">
                 <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[#0d1a2d]">
                   <Eye size={15} className="text-teal-700" />
                   單據預覽
@@ -402,13 +403,14 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
                     className="h-7 px-2 text-[11.5px]"
                     onClick={() => void exportPdf()}
                     disabled={!!busy}
+                    tabIndex={previewOpen ? 0 : -1}
                   >
                     {busy === 'pdf' ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1 h-3.5 w-3.5" />}
                     匯出 PDF
                   </Button>
                 </div>
               </div>
-              <div className="min-h-0 flex-1 overflow-auto bg-[#e8edf1] px-4 py-5">
+              <div className="scrollbar-hide min-h-0 flex-1 overflow-auto bg-[#ececea] px-4 py-5">
                 <div className="quote-preview-clean mx-auto" style={{ width: 794 }}>
                   <AcceptancePreview
                     form={previewForm}
@@ -418,7 +420,6 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
                 </div>
               </div>
             </div>
-            )}
           </section>
 
           <section className="flex min-h-0 min-w-0 flex-1 flex-col">
