@@ -396,6 +396,28 @@ assert.match(workspace, /'quotation\/quote-esign':/);
 assert.match(workspace, /'system-dev\/quote-esign':/);
 assert.match(workspace, /'quote-esign': FileSignature/);
 
+// 全部報價：種類下拉改為與列徽章同款的藥丸，並與筆數／重置同一底列。
+const esignList = read('src/components/tools-center/quote-esign/QuoteEsignList.tsx');
+const esignRow = read('src/components/tools-center/quote-esign/QuoteEsignRow.tsx');
+assert.equal(esignList.includes('label="種類"'), false, '全部種類下拉必須移除');
+assert.equal(esignList.includes('KIND_OPTIONS'), false, '舊種類下拉選項不可殘留');
+assert.match(esignList, /const KIND_PILLS: Array<\{/);
+assert.match(esignList, /QUOTE_KIND_BADGE_META\.event\.label/);
+assert.match(esignList, /QUOTE_KIND_BADGE_META\.web\.label/);
+assert.match(esignList, /QUOTE_KIND_BADGE_META\.acceptance\.label/);
+assert.match(esignList, /aria-pressed=\{active\}/);
+assert.match(esignList, /aria-label="報價種類"/);
+assert.match(esignList, /flex flex-wrap items-center justify-between gap-3[\s\S]*aria-label="報價種類"[\s\S]*<PageFilterResultBar/);
+assert.match(esignList, /value: 'all',\s*label: '全部'/);
+assert.match(esignList, /\{ value: 'all', label: '全部關聯' \}/);
+assert.equal(esignList.includes('專案：全部'), false, '專案篩選全部選項改為「全部關聯」');
+assert.match(esignList, /\{ value: 'linked', label: '已關聯專案' \}/);
+assert.match(esignList, /\{ value: 'unlinked', label: '未關聯專案' \}/);
+assert.match(esignRow, /export const QUOTE_KIND_BADGE_META = \{/);
+assert.match(esignRow, /event: \{ label: 'BWL'/);
+assert.match(esignRow, /web: \{ label: 'BWT'/);
+assert.match(esignRow, /acceptance: \{ label: 'BWT 驗收'/);
+
 assert.equal(quoteRelativeTime('2026-12-10T11:59:30.000Z', now), '剛剛');
 assert.equal(quoteRelativeTime('2026-12-10T11:30:00.000Z', now), '30 分鐘前');
 assert.equal(quoteRelativeTime('2026-12-08T12:00:00.000Z', now), '2 天前');

@@ -6,7 +6,8 @@ import type { QuoteInboxRow } from '@/lib/quoteInbox';
 import { quoteRelativeTime } from '@/lib/quoteInbox';
 import { getSiteOrigin } from '@/lib/siteUrl';
 
-const KIND_META = {
+/** 報價種類藥丸：列表列徽章與「全部報價」種類篩選共用同一套顏色與文字。 */
+export const QUOTE_KIND_BADGE_META = {
   event: { label: 'BWL', className: 'bg-amber-50 text-amber-700 border-amber-200' },
   web: { label: 'BWT', className: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
   acceptance: { label: 'BWT 驗收', className: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200' },
@@ -27,7 +28,7 @@ export function QuoteEsignRow({
   actionLabel?: string;
   now?: number;
 }) {
-  const kind = KIND_META[row.kind];
+  const kind = QUOTE_KIND_BADGE_META[row.kind];
   const expired = row.share?.expiresAt
     ? new Date(row.share.expiresAt).getTime() < (now ?? Date.now())
     : false;

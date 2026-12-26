@@ -12,19 +12,44 @@ import {
   type QuoteInboxSort,
   type QuoteInboxStatusFilter,
 } from '@/lib/quoteInbox';
-import { QuoteEsignRow } from './QuoteEsignRow';
+import { QUOTE_KIND_BADGE_META, QuoteEsignRow } from './QuoteEsignRow';
 
 const PAGE_SIZE = 50;
 
-const KIND_OPTIONS: Array<{ value: QuoteInboxKindFilter; label: string }> = [
-  { value: 'all', label: '全部種類' },
-  { value: 'event', label: 'BWL 活動報價' },
-  { value: 'web', label: 'BWT 開發報價' },
-  { value: 'acceptance', label: 'BWT 驗收' },
+const KIND_PILLS: Array<{
+  value: QuoteInboxKindFilter;
+  label: string;
+  idleClassName: string;
+  activeClassName: string;
+}> = [
+  {
+    value: 'all',
+    label: '全部',
+    idleClassName: 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50',
+    activeClassName: 'border-[#0d1a2d] bg-[#0d1a2d] text-white',
+  },
+  {
+    value: 'event',
+    label: QUOTE_KIND_BADGE_META.event.label,
+    idleClassName: `${QUOTE_KIND_BADGE_META.event.className} hover:brightness-[0.98]`,
+    activeClassName: 'border-amber-600 bg-amber-600 text-white',
+  },
+  {
+    value: 'web',
+    label: QUOTE_KIND_BADGE_META.web.label,
+    idleClassName: `${QUOTE_KIND_BADGE_META.web.className} hover:brightness-[0.98]`,
+    activeClassName: 'border-cyan-700 bg-cyan-700 text-white',
+  },
+  {
+    value: 'acceptance',
+    label: QUOTE_KIND_BADGE_META.acceptance.label,
+    idleClassName: `${QUOTE_KIND_BADGE_META.acceptance.className} hover:brightness-[0.98]`,
+    activeClassName: 'border-fuchsia-700 bg-fuchsia-700 text-white',
+  },
 ];
 
 const PROJECT_OPTIONS: Array<{ value: QuoteInboxProjectFilter; label: string }> = [
-  { value: 'all', label: '專案：全部' },
+  { value: 'all', label: '全部關聯' },
   { value: 'linked', label: '已關聯專案' },
   { value: 'unlinked', label: '未關聯專案' },
 ];
@@ -127,7 +152,6 @@ export function QuoteEsignList({
             </button>
           )}
         </div>
-        <FilterSelect label="種類" value={kind} options={KIND_OPTIONS} onChange={(value) => setKind(value as QuoteInboxKindFilter)} />
         <FilterSelect
           label="狀態"
           value={status}
@@ -158,11 +182,33 @@ export function QuoteEsignList({
           />
         </label>
       </div>
-      <PageFilterResultBar
-        filteredCount={filtered.length}
-        totalCount={scopedRows.length}
-        onReset={reset}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="報價種類">
+          {KIND_PILLS.map((option) => {
+            const active = kind === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setKind(option.value)}
+                className={`inline-flex h-6 items-center rounded border px-2 text-[11px] font-bold leading-none transition-colors ${
+                  active ? option.activeClassName : option.idleClassName
+                }`}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+        <div className="ml-auto">
+          <PageFilterResultBar
+            filteredCount={filtered.length}
+            totalCount={scopedRows.length}
+            onReset={reset}
+          />
+        </div>
+      </div>
 
       {loading ? (
         <div className="flex justify-center rounded-xl border border-[rgba(13,26,45,0.08)] bg-white py-20">
