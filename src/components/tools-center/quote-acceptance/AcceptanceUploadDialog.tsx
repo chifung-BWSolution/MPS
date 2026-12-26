@@ -4,7 +4,6 @@ import {
   ArrowDown,
   ArrowUp,
   FileCheck2,
-  FileText,
   Image as ImageIcon,
   Loader2,
   Upload,
@@ -16,12 +15,11 @@ import { Input } from '@/components/ui/input';
 import { useProjectAcceptances } from '@/hooks/useProjectAcceptances';
 import { useQuotationDocs } from '@/hooks/useQuotationDocs';
 import {
-  ACCEPTANCE_UPLOAD_ACCEPT,
   acceptanceUploadFileKind,
   prepareAcceptanceUploadFile,
   validateAcceptanceUploadFiles,
 } from '@/lib/acceptanceUploadPdf';
-import { ACCEPTANCE_DOC_TYPE_ID, formatFileSize } from '@/lib/quotationDocs';
+import { ACCEPTANCE_DOC_TYPE_ID } from '@/lib/quotationDocs';
 import { QUOTE_STATUS_LABEL, type QuoteKind } from '@/lib/quoteEsign';
 import { quotePublic } from '@/lib/quoteEsignApi';
 import { todayISODate } from '@/lib/projectAcceptance';
@@ -49,10 +47,10 @@ function isBindable(acceptance: ProjectAcceptance): boolean {
 }
 
 /**
- * 上傳驗收單對話框（雙模式）：
- * - 模式 A：獨立上傳已簽驗收單 → 歸檔項目文件（類型：驗收單）。
- * - 模式 B：上傳並綁定既有系統驗收單 → 同一檔案歸檔後呼叫 staff_attach_signed_upload 標記完成。
- * 多張實拍圖片在前端以 jsPDF 合成單一多頁 A4 PDF 後才上傳。
+ * 上傳驗收照片對話框（只收紙本照片）：
+ * - 只歸檔：照片合併為 PDF 後歸檔項目文件（類型：驗收單）。
+ * - 綁定驗收單：同一 PDF 歸檔後呼叫 staff_attach_signed_upload 標記完成。
+ * PDF 文件解析不在這裡，走「上傳文件解析」。
  */
 export function AcceptanceUploadDialog({
   open,
@@ -79,8 +77,6 @@ export function AcceptanceUploadDialog({
     [acceptancesState.acceptances],
   );
   const locked = Boolean(lockedAcceptanceId);
-  const onlyImages = files.length > 0 && files.every((file) => acceptanceUploadFileKind(file) === 'image');
-  const singlePdf = files.length === 1 && acceptanceUploadFileKind(files[0]) === 'pdf';
 
   useEffect(() => {
     if (!open) return;
@@ -117,6 +113,18 @@ export function AcceptanceUploadDialog({
     };
   }, [files]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || busy) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, busy, onClose]);
+
   if (!open) return null;
 
   const targetAcceptance = bindable.find((item) => item.id === targetId)
@@ -126,14 +134,8 @@ export function AcceptanceUploadDialog({
 
   const addFiles = (incoming: File[]) => {
     if (!incoming.length || busy) return;
-    const incomingKinds = incoming.map((file) => acceptanceUploadFileKind(file));
-    if (incoming.length === 1 && incomingKinds[0] === 'pdf') {
-      const error = validateAcceptanceUploadFiles(incoming);
-      if (error) {
-        toast.error(error);
-        return;
-      }
-      setFiles(incoming);
+    if (incoming.some((file) => acceptanceUploadFileKind(file) !== 'image')) {
+      toast.error('只接受 JPG、PNG、WebP 照片；PDF 文件請用「上傳文件解析」');
       return;
     }
     const next = [...files, ...incoming];
@@ -205,7 +207,7 @@ export function AcceptanceUploadDialog({
       file: prepared,
     });
     if (added.error || !added.data) {
-      toast.error(added.error?.message || '上傳驗收單失敗');
+      toast.error(added.error?.message || '上傳驗收照片失敗');
       setBusy('');
       return;
     }
@@ -231,7 +233,7 @@ export function AcceptanceUploadDialog({
     toast.success(
       mode === 'bind'
         ? '已上傳線下簽回件並標記驗收單完成'
-        : `已上傳驗收單${onlyImages && files.length > 1 ? `（${files.length} 張圖片已合併為多頁 PDF）` : ''}`,
+        : `已上傳驗收照片${files.length > 1 ? `，${files.length} 張已合併為多頁 PDF` : ''}`,
     );
     onUploaded?.({ mode, docId, acceptanceId: mode === 'bind' ? targetId : null });
     onClose();
@@ -239,11 +241,12 @@ export function AcceptanceUploadDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[95] flex items-center justify-center bg-[#0d1a2d]/50 p-4"
+      className="fixed inset-0 z-[110] flex items-center justify-center bg-[#0d1a2d]/50 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="上傳驗收單"
-      onMouseDown={() => {
+      aria-label="上傳驗收照片"
+      onMouseDown={(event) => {
+        event.stopPropagation();
         if (!busy) onClose();
       }}
     >
@@ -254,10 +257,10 @@ export function AcceptanceUploadDialog({
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div>
             <h2 className="text-[16px] font-bold tracking-tight text-[#0d1a2d]">
-              {locked ? '上傳客戶簽回件' : '上傳驗收單'}
+              {locked ? '上傳客戶簽回照片' : '上傳驗收照片'}
             </h2>
             <p className="mt-0.5 text-[12px] text-slate-500">
-              支援單一 PDF，或多張手機拍照 JPG／PNG／WebP（最多 10 張，自動合併為多頁 A4 PDF）。
+              把已簽回的紙本照片合併成多頁 A4 PDF，最多 10 張。PDF 文件解析請用「上傳文件解析」。
             </p>
           </div>
           <button
@@ -265,7 +268,7 @@ export function AcceptanceUploadDialog({
             onClick={() => {
               if (!busy) onClose();
             }}
-            aria-label="關閉上傳驗收單"
+              aria-label="關閉上傳驗收照片"
             className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-[#0d1a2d] disabled:opacity-40"
             disabled={!!busy}
           >
@@ -283,7 +286,7 @@ export function AcceptanceUploadDialog({
             <input
               ref={inputRef}
               type="file"
-              accept={ACCEPTANCE_UPLOAD_ACCEPT}
+              accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
               multiple
               className="hidden"
               onChange={(event) => {
@@ -307,38 +310,19 @@ export function AcceptanceUploadDialog({
               }`}
             >
               <Upload className="mx-auto h-6 w-6 text-slate-400" />
-              <p className="mt-2 text-[12.5px] text-slate-600">把已簽回的 PDF 或拍照圖片拖放到這裡</p>
+              <p className="mt-2 text-[12.5px] text-slate-600">把已簽回的紙本照片拖放到這裡</p>
               <button
                 type="button"
                 disabled={!!busy}
                 onClick={() => inputRef.current?.click()}
                 className="mt-2.5 inline-flex items-center gap-1.5 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-3 py-1.5 text-[12px] font-medium text-teal-700 hover:border-teal-300 hover:bg-teal-50 disabled:opacity-40"
               >
-                <Upload size={13} /> 選擇檔案（可多選圖片）
+                <Upload size={13} /> 選擇照片，可多選
               </button>
-              <p className="mt-2 text-[11px] text-slate-400">PDF 請單獨上傳；再次選擇 PDF 會取代目前檔案</p>
+              <p className="mt-2 text-[11px] text-slate-400">只接受 JPG、PNG、WebP；照片會按頁序合併</p>
             </div>
 
-            {singlePdf && (
-              <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5">
-                <FileText className="h-5 w-5 shrink-0 text-rose-600" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12.5px] font-medium text-[#0d1a2d]">{files[0].name}</p>
-                  <p className="text-[11px] text-slate-500">PDF · {formatFileSize(files[0].size)}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => removeFile(0)}
-                  disabled={!!busy}
-                  aria-label="移除檔案"
-                  className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                >
-                  <X size={15} />
-                </button>
-              </div>
-            )}
-
-            {onlyImages && (
+            {files.length > 0 && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-[11.5px] text-slate-500">
                   <span>已選 {files.length} 張圖片 · 上傳前自動合併為 {files.length} 頁 A4 PDF</span>
@@ -398,15 +382,15 @@ export function AcceptanceUploadDialog({
                 <label className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 ${mode === 'independent' ? 'border-teal-300 bg-teal-50/50' : 'border-slate-200 bg-white'}`}>
                   <input type="radio" name="acceptance-upload-mode" className="mt-0.5" checked={mode === 'independent'} onChange={() => switchMode('independent')} disabled={!!busy} />
                   <span className="min-w-0">
-                    <span className="block text-[12.5px] font-medium text-[#0d1a2d]">模式 A：獨立上傳已簽驗收單</span>
-                    <span className="block text-[11.5px] text-slate-500">歷史或線下製作的驗收單，只歸檔到項目文件，不變更任何系統驗收單。</span>
+                    <span className="block text-[12.5px] font-medium text-[#0d1a2d]">只歸檔到項目文件</span>
+                    <span className="block text-[11.5px] text-slate-500">照片合併成 PDF 後直接歸檔，不變更任何系統驗收單。</span>
                   </span>
                 </label>
                 <label className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 ${mode === 'bind' ? 'border-teal-300 bg-teal-50/50' : 'border-slate-200 bg-white'} ${bindAllowed ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}>
                   <input type="radio" name="acceptance-upload-mode" className="mt-0.5" checked={mode === 'bind'} onChange={() => switchMode('bind')} disabled={!!busy || !bindAllowed} />
                   <span className="min-w-0">
-                    <span className="block text-[12.5px] font-medium text-[#0d1a2d]">模式 B：綁定既有系統驗收單（回填線下簽回件）</span>
-                    <span className="block text-[11.5px] text-slate-500">上傳客戶紙本打勾簽名蓋章的掃描檔／照片，將該驗收單標記完成並撤銷原線上連結。</span>
+                    <span className="block text-[12.5px] font-medium text-[#0d1a2d]">綁定驗收單並標記完成</span>
+                    <span className="block text-[11.5px] text-slate-500">上傳後把該驗收單標記為線下簽回，並撤銷原本的線上簽署連結。</span>
                   </span>
                 </label>
                 {mode === 'bind' && (
@@ -417,7 +401,7 @@ export function AcceptanceUploadDialog({
                     {acceptancesState.loading ? (
                       <p className="flex items-center gap-1.5 text-[12px] text-slate-500"><Loader2 className="h-3.5 w-3.5 animate-spin" /> 載入可綁定驗收單…</p>
                     ) : bindable.length === 0 ? (
-                      <p className="text-[12px] text-amber-700">此專案目前沒有草稿、已發送或待修改的驗收單可綁定，請改用模式 A。</p>
+                      <p className="text-[12px] text-amber-700">此專案目前沒有草稿、已發送或待修改的驗收單可綁定，請改用「只歸檔到項目文件」。</p>
                     ) : (
                       <select
                         id="acceptance-upload-target"
@@ -450,14 +434,14 @@ export function AcceptanceUploadDialog({
           <p className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-slate-500">
             <FileCheck2 className="h-3.5 w-3.5 shrink-0 text-teal-700" />
             <span className="truncate">
-              {mode === 'bind' ? '歸檔為「驗收單」文件並標記完成' : '歸檔為項目文件（類型：驗收單）'}
+              {mode === 'bind' ? '綁定選取驗收單並標記完成' : '歸檔為項目文件 · 類型：驗收單'}
             </span>
           </p>
           <div className="flex shrink-0 items-center gap-2">
             <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={!!busy}>取消</Button>
             <Button type="button" size="sm" onClick={() => void submit()} disabled={!!busy || files.length === 0 || docs.loading}>
               {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-1 h-3.5 w-3.5" />}
-              {busy === 'prepare' ? '處理圖片中…' : busy === 'attach' ? '綁定驗收單中…' : mode === 'bind' ? '上傳並標記完成' : '上傳驗收單'}
+              {busy === 'prepare' ? '處理圖片中…' : busy === 'attach' ? '綁定驗收單中…' : mode === 'bind' ? '上傳並標記完成' : '上傳並歸檔'}
             </Button>
           </div>
         </div>

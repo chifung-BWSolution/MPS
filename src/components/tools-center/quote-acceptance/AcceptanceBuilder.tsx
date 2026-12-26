@@ -1,11 +1,11 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
   Download,
   Eye,
-  FileCheck2,
   FolderOpen,
   Loader2,
   Plus,
@@ -13,7 +13,6 @@ import {
   Save,
   Trash2,
   Upload,
-  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -35,7 +34,6 @@ import {
   acceptanceWarrantyEndDate,
   buildAcceptanceStatement,
   buildFinalPaymentText,
-  buildFinalTestDeliveryItem,
   composeAcceptanceClient,
   formatAcceptanceAmount,
   formatDateZh,
@@ -95,8 +93,8 @@ function invalidClass(invalid: boolean): string {
 
 /**
  * 驗收單編輯器 v2.0：對齊正式《項目完工與交付確認單》所有欄位、
- * 日期與金額即時推算、兩層必填校驗、一鍵追加標準收尾條目，
- * 以及「上傳客戶簽回件」（模式 B）入口。
+ * 日期與金額即時推算、兩層必填校驗，
+ * 以及「上傳客戶簽回照片」綁定入口；左側可展開即時 A4 預覽。
  */
 export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onChanged, onUploaded }: Props) {
   const [form, setForm] = useState<ProjectAcceptanceForm>(() => ({
@@ -112,13 +110,27 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
   const [signedMethod, setSignedMethod] = useState<'online' | 'offline_upload'>(acceptance.signedMethod);
   const [overlay, setOverlay] = useState<QuotePreviewOverlay>({});
   const [busy, setBusy] = useState<'' | 'save' | 'sync' | 'pdf' | 'doc' | 'send' | 'stamp'>('');
-  const [showPreview, setShowPreview] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [confirmResync, setConfirmResync] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [lifecycleKey, setLifecycleKey] = useState(0);
   const [issueAttempted, setIssueAttempted] = useState(false);
   const previewRef = useRef<HTMLDivElement>(null);
   const docs = useQuotationDocs(acceptance.projectId);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (event.defaultPrevented || uploadOpen || confirmResync || document.querySelector('[role="alertdialog"]')) return;
+      if (previewOpen) {
+        setPreviewOpen(false);
+        return;
+      }
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewOpen, onClose, uploadOpen, confirmResync]);
 
   const status = normalizeQuoteStatus(meta.status);
   const locked = isPayloadLocked(status);
@@ -171,9 +183,6 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
       [next[index], next[target]] = [next[target], next[index]];
       return { ...prev, items: next };
     });
-  const appendFinalTestItem = () =>
-    setForm((prev) => ({ ...prev, items: [...prev.items, buildFinalTestDeliveryItem()] }));
-
   const ensureIssueValid = (): boolean => {
     setIssueAttempted(true);
     if (issueErrors.length > 0) {
@@ -330,7 +339,90 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
     </p>
   ) : null;
 
-  return (
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[100] flex justify-end bg-[#0d1a2d]/35"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label="驗收單"
+        className={`relative flex h-full max-w-[96vw] flex-col bg-[#f7f7f5] shadow-2xl transition-[width] duration-300 ease-out ${
+          previewOpen ? 'w-[min(1314px,96vw)]' : 'w-[min(794px,96vw)]'
+        }`}
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={() => setPreviewOpen((open) => !open)}
+          aria-label={previewOpen ? '收起單據預覽' : '展開單據預覽'}
+          aria-expanded={previewOpen}
+          title={previewOpen ? '收起單據預覽' : '展開單據預覽'}
+          className="absolute left-[3px] top-1/2 z-30 grid h-12 w-7 -translate-y-1/2 place-items-center bg-transparent text-[#26364a] transition-transform duration-150 active:scale-95"
+        >
+          <svg
+            className={`block transition-transform duration-300 ${previewOpen ? 'rotate-180' : ''}`}
+            width="9"
+            height="11"
+            viewBox="0 0 12 14"
+            aria-hidden="true"
+          >
+            <path d="M10 1.5 2 7l8 5.5z" fill="currentColor" />
+          </svg>
+        </button>
+
+        <div className="flex h-full min-h-0 w-full">
+          <section
+            aria-label="單據預覽面板"
+            aria-hidden={!previewOpen}
+            className={`relative h-full shrink-0 overflow-hidden bg-[#eef2f6] transition-[width] duration-300 ease-out ${
+              previewOpen ? 'w-[554px] border-r border-[rgba(13,26,45,0.08)]' : 'w-0'
+            }`}
+          >
+            {previewOpen && (
+            <div className="flex h-full w-[554px] flex-col">
+              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-white pl-[50px] pr-4">
+                <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[#0d1a2d]">
+                  <Eye size={15} className="text-teal-700" />
+                  單據預覽
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    即時同步
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2 text-[11.5px]"
+                    onClick={() => void exportPdf()}
+                    disabled={!!busy}
+                  >
+                    {busy === 'pdf' ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1 h-3.5 w-3.5" />}
+                    匯出 PDF
+                  </Button>
+                </div>
+              </div>
+              <div className="min-h-0 flex-1 overflow-auto bg-[#e8edf1] py-5 pl-[50px] pr-4">
+                <div className="quote-preview-clean mx-auto" style={{ width: 794, zoom: 0.58 }}>
+                  <AcceptancePreview
+                    form={previewForm}
+                    overlay={overlay}
+                    checkboxMode={status === 'customer_signed' || status === 'completed' ? 'checked' : 'blank'}
+                  />
+                </div>
+              </div>
+            </div>
+            )}
+          </section>
+
+          <section className={`flex min-h-0 min-w-0 flex-1 flex-col ${previewOpen ? '' : 'pl-[34px]'}`}>
+            <div className="min-h-0 flex-1 overflow-y-auto bg-[#f7f7f5] p-4">
     <div className="space-y-4">
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-[rgba(13,26,45,0.08)] bg-white px-3 py-2.5 shadow-sm">
         <Button variant="ghost" size="sm" onClick={onClose} disabled={!!busy}>
@@ -348,10 +440,10 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
             size="sm"
             onClick={() => setUploadOpen(true)}
             disabled={!!busy}
-            title="上傳客戶已簽回的紙本掃描檔／照片，綁定此驗收單並標記完成"
+            title="上傳客戶已簽回的紙本照片，綁定此驗收單並標記完成"
             className="text-sky-700 hover:text-sky-800"
           >
-            <Upload className="w-3.5 h-3.5 mr-1" />上傳客戶簽回件
+            <Upload className="w-3.5 h-3.5 mr-1" />上傳客戶簽回照片
           </Button>
         )}
         <Button variant="outline" size="sm" onClick={() => setConfirmResync(true)} disabled={!!busy || locked} title="重新讀取主要報價單並覆蓋內容欄位">
@@ -380,7 +472,14 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
           {busy === 'save' ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <Save className="w-3.5 h-3.5 mr-1" />}
           儲存草稿
         </Button>
-        <Button variant="outline" size="sm" onClick={() => setShowPreview(true)} disabled={!!busy}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setPreviewOpen(true)}
+          disabled={!!busy}
+          aria-pressed={previewOpen}
+          className={previewOpen ? 'border-teal-300 bg-teal-50 text-teal-700' : undefined}
+        >
           <Eye className="w-3.5 h-3.5 mr-1" />A4 預覽 / 匯出 PDF
         </Button>
         <Button variant="outline" size="sm" onClick={() => void saveToProjectDocs()} disabled={!!busy}>
@@ -552,7 +651,7 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
             <div className="space-y-3">
               {form.items.length === 0 && (
                 <p className="rounded-lg border border-dashed border-slate-200 px-4 py-6 text-center text-[12.5px] text-slate-400">
-                  尚未有交付項目。可按右上「新增項目」、下方「一鍵追加」，或「重新從報價單同步」。
+                  尚未有交付項目。按右上「新增項目」，或按「重新從報價單同步」帶入。
                 </p>
               )}
               {form.items.map((item, index) => (
@@ -629,14 +728,6 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
                 </div>
               ))}
             </div>
-
-            <button
-              type="button"
-              onClick={appendFinalTestItem}
-              className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-teal-300 bg-teal-50/40 px-3 py-2 text-[12px] font-medium text-teal-700 transition-colors hover:bg-teal-50"
-            >
-              <FileCheck2 className="h-3.5 w-3.5" />一鍵追加：系統測試、教育訓練與交付文件
-            </button>
 
             <div className="mt-4 space-y-2 rounded-lg border border-slate-200 bg-white p-3 text-[12.5px]">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">內部金額計算</p>
@@ -900,54 +991,6 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
         }}
       />
 
-      {showPreview && (
-        <div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0d1a2d]/50 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="驗收單 A4 預覽"
-          onMouseDown={() => setShowPreview(false)}
-        >
-          <div
-            className="flex max-h-[92vh] w-full max-w-[900px] flex-col overflow-hidden rounded-xl bg-white shadow-2xl"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
-              <div className="min-w-0">
-                <p className="text-[13px] font-semibold text-[#0d1a2d]">
-                  A4 預覽 · {form.showAmount ? '顯示金額' : '隱藏金額'}
-                </p>
-                <p className="text-[11.5px] text-slate-500">所見即所得；正式匯出前會檢查必填欄位</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button size="sm" onClick={() => void exportPdf()} disabled={!!busy}>
-                  {busy === 'pdf' ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1 h-3.5 w-3.5" />}
-                  匯出 PDF
-                </Button>
-                <button
-                  type="button"
-                  onClick={() => setShowPreview(false)}
-                  aria-label="關閉預覽"
-                  className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-[#0d1a2d]"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-            </div>
-            {issueAttempted && issueErrors.length > 0 && (
-              <div className="shrink-0 border-b border-rose-100 bg-rose-50 px-4 py-2 text-[11.5px] text-rose-800">
-                尚缺必填：{issueErrors.join('、')}
-              </div>
-            )}
-            <div className="flex-1 overflow-auto bg-[#ececea] p-6">
-              <div className="quote-preview-clean mx-auto w-fit shadow-xl">
-                <AcceptancePreview form={previewForm} overlay={overlay} checkboxMode="blank" />
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* 只為 PDF 匯出、存到項目文件與補章回傳而存在的離屏 A4 預覽。 */}
       <div aria-hidden="true" className="pointer-events-none fixed left-[-12000px] top-0">
         <AcceptancePreview
@@ -958,7 +1001,7 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
         />
       </div>
 
-      {/* 上傳客戶簽回件：鎖定模式 B，綁定目前編輯中的驗收單 */}
+      {/* 上傳客戶簽回照片：鎖定綁定目前編輯中的驗收單 */}
       <AcceptanceUploadDialog
         open={uploadOpen}
         projectId={acceptance.projectId}
@@ -988,5 +1031,11 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
         onClose={() => setConfirmResync(false)}
       />
     </div>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </div>,
+    document.body,
   );
 }

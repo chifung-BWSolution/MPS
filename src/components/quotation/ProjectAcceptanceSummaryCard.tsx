@@ -1,25 +1,26 @@
 import { useMemo, useState } from 'react';
 import {
+  Camera,
   Download,
-  ExternalLink,
   Eye,
   FileCheck2,
+  FileSignature,
   FileText,
   Loader2,
   Plus,
+  Sparkles,
   Trash2,
-  Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { AppLink } from '@/components/AppLink';
 import { QuoteStatusBadge } from '@/components/tools-center/quote-shared/QuoteStatusBadge';
 import { QuoteConfirmDialog } from '@/components/tools-center/quote-shared/QuoteConfirmDialog';
+import { AcceptanceParseDialog } from '@/components/tools-center/quote-acceptance/AcceptanceParseDialog';
+import { AcceptanceUploadDialog } from '@/components/tools-center/quote-acceptance/AcceptanceUploadDialog';
 import { useProjectAcceptances } from '@/hooks/useProjectAcceptances';
 import { useQuotationDocs } from '@/hooks/useQuotationDocs';
 import { canOpenAcceptanceEntry } from '@/lib/projectAcceptance';
 import { ACCEPTANCE_DOC_TYPE_ID, formatDocDate, formatFileSize, type QuotationDoc } from '@/lib/quotationDocs';
 import type { ProjectAcceptance } from '@/types/projectAcceptance';
-import { AcceptanceUploadDialog, type AcceptanceUploadMode } from '@/components/tools-center/quote-acceptance/AcceptanceUploadDialog';
 
 function formatDate(value: string | null | undefined): string {
   if (!value) return '—';
@@ -30,6 +31,7 @@ function formatDate(value: string | null | undefined): string {
 /**
  * 專案基本資訊頁的「關聯驗收單」卡片（位於「關聯報價」下方）。
  * 合併顯示：系統驗收單（project_acceptances）＋ 獨立上傳的驗收單檔案（quotation_docs 中未被 signed_upload_doc_id 引用）。
+ * 「上傳文件解析」建立新草稿；「上傳驗收照片」只處理紙本照片；兩者互不取代。
  */
 export function ProjectAcceptanceSummaryCard({
   projectId,
@@ -38,6 +40,7 @@ export function ProjectAcceptanceSummaryCard({
   refreshKey,
   onOpen,
   onNew,
+  onOpenSign,
 }: {
   projectId: string;
   moduleId: string;
@@ -45,13 +48,16 @@ export function ProjectAcceptanceSummaryCard({
   refreshKey?: number;
   onOpen: (acceptance: ProjectAcceptance) => void;
   onNew?: () => void;
+  onOpenSign?: (acceptance: ProjectAcceptance) => void;
 }) {
   const state = useProjectAcceptances(projectId, refreshKey);
   const docs = useQuotationDocs(projectId);
-  const [uploadOpen, setUploadOpen] = useState(false);
-  const [uploadMode, setUploadMode] = useState<AcceptanceUploadMode>('independent');
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const [parseOpen, setParseOpen] = useState(false);
   const [deleting, setDeleting] = useState<QuotationDoc | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
+  const [deletingDraft, setDeletingDraft] = useState<ProjectAcceptance | null>(null);
+  const [deletingDraftBusy, setDeletingDraftBusy] = useState(false);
 
   const rows = state.acceptances;
   const uploadedDocs = useMemo(() => {
@@ -66,11 +72,6 @@ export function ProjectAcceptanceSummaryCard({
 
   if (!canOpenAcceptanceEntry(moduleId, { status })) return null;
 
-  const openUpload = (mode: AcceptanceUploadMode) => {
-    setUploadMode(mode);
-    setUploadOpen(true);
-  };
-
   const confirmDelete = async () => {
     if (!deleting || deletingBusy) return;
     setDeletingBusy(true);
@@ -82,6 +83,22 @@ export function ProjectAcceptanceSummaryCard({
     }
     toast.success('已刪除已上傳驗收單檔案');
     setDeleting(null);
+  };
+
+  const confirmDeleteDraft = async () => {
+    if (!deletingDraft || deletingDraftBusy) return;
+    const target = deletingDraft;
+    setDeletingDraftBusy(true);
+    try {
+      await state.deleteAcceptance(target.id);
+      toast.success(`已刪除草稿 ${target.acceptanceNo}`);
+      setDeletingDraft(null);
+      void docs.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '刪除草稿失敗');
+    } finally {
+      setDeletingDraftBusy(false);
+    }
   };
 
   const totalCount = rows.length + uploadedDocs.length;
@@ -98,11 +115,19 @@ export function ProjectAcceptanceSummaryCard({
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={() => openUpload('independent')}
-              title="上傳客戶已簽回的驗收單 PDF 或拍照圖片（可直接歸檔，或綁定既有系統驗收單）"
+              onClick={() => setParseOpen(true)}
+              title="上傳客戶文件，解析欄位與交付項目後建立新草稿"
+              className="inline-flex items-center gap-1 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2.5 py-1 text-[12px] font-medium text-teal-700 transition-colors hover:border-teal-300 hover:bg-teal-50"
+            >
+              <Sparkles size={12} /> 上傳文件解析
+            </button>
+            <button
+              type="button"
+              onClick={() => setPhotoOpen(true)}
+              title="上傳客戶已簽回的紙本照片，合併成 PDF 後歸檔或綁定驗收單"
               className="inline-flex items-center gap-1 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2.5 py-1 text-[12px] font-medium text-sky-700 transition-colors hover:border-sky-300 hover:bg-sky-50"
             >
-              <Upload size={12} /> 上傳驗收單
+              <Camera size={12} /> 上傳驗收照片
             </button>
             <button
               type="button"
@@ -129,7 +154,7 @@ export function ProjectAcceptanceSummaryCard({
           <p className="mt-3 text-[12.5px] text-rose-600">無法載入關聯驗收單：{state.error}</p>
         ) : rows.length === 0 ? (
           <p className="mt-3 text-[12.5px] text-muted-foreground">
-            尚未建立系統驗收單。按右上「開驗收單」可從主要報價單帶入資料；客戶已線下簽回的文件可按「上傳驗收單」直接歸檔。
+            尚未建立系統驗收單。按「上傳文件解析」可從客戶文件建立草稿，按「開驗收單」手動建立；已簽回的紙本照片按「上傳驗收照片」歸檔或綁定。
           </p>
         ) : (
           <ul className="mt-3 divide-y divide-[rgba(13,26,45,0.06)]">
@@ -170,18 +195,28 @@ export function ProjectAcceptanceSummaryCard({
                       title={`檢視線下簽回檔案：${uploadedDoc.fileName}`}
                       className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2 py-1 text-[11.5px] font-medium text-sky-700 no-underline transition-colors hover:border-sky-300 hover:bg-sky-50"
                     >
-                      簽回檔 <ExternalLink size={11} />
+                      簽回檔 <Eye size={11} />
                     </a>
                   ) : (
-                    <AppLink
-                      module={moduleId}
-                      subModule="quote-esign"
-                      query={`open=acceptance:${item.id}`}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2 py-1 text-[11.5px] font-medium text-emerald-700 no-underline transition-colors hover:border-emerald-300 hover:bg-emerald-50"
-                      title="在報價簽署台查看簽署狀態與補章"
+                    <button
+                      type="button"
+                      onClick={() => onOpenSign?.(item)}
+                      title="在右側抽屜查看簽署狀態與補章"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2 py-1 text-[11.5px] font-medium text-emerald-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50"
                     >
-                      簽署台 <ExternalLink size={11} />
-                    </AppLink>
+                      簽署台 <FileSignature size={11} />
+                    </button>
+                  )}
+                  {item.status === 'draft' && (
+                    <button
+                      type="button"
+                      onClick={() => setDeletingDraft(item)}
+                      title="刪除草稿"
+                      aria-label={`刪除草稿 ${item.acceptanceNo}`}
+                      className="inline-flex shrink-0 items-center rounded-md border border-[rgba(13,26,45,0.12)] bg-white p-1.5 text-slate-500 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 size={12} />
+                    </button>
                   )}
                 </li>
               );
@@ -247,11 +282,23 @@ export function ProjectAcceptanceSummaryCard({
         )}
       </div>
 
+      <AcceptanceParseDialog
+        open={parseOpen}
+        acceptanceNo={state.suggestNo()}
+        onClose={() => setParseOpen(false)}
+        onCreate={(form) => state.createAcceptance(form, projectId, null)}
+        onCreated={(created) => {
+          setParseOpen(false);
+          void state.reload();
+          onOpen(created);
+        }}
+      />
+
       <AcceptanceUploadDialog
-        open={uploadOpen}
+        open={photoOpen}
         projectId={projectId}
-        initialMode={uploadMode}
-        onClose={() => setUploadOpen(false)}
+        initialMode="independent"
+        onClose={() => setPhotoOpen(false)}
         onUploaded={() => {
           void state.reload();
           void docs.refresh();
@@ -267,6 +314,18 @@ export function ProjectAcceptanceSummaryCard({
         onConfirm={() => void confirmDelete()}
         onClose={() => {
           if (!deletingBusy) setDeleting(null);
+        }}
+      />
+
+      <QuoteConfirmDialog
+        open={Boolean(deletingDraft)}
+        title={deletingDraft ? `刪除草稿 ${deletingDraft.acceptanceNo}？` : '刪除草稿？'}
+        description="此驗收單的草稿內容與版本紀錄會被刪除，已歸檔到項目文件的檔案不受影響。刪除後無法復原。"
+        confirmLabel={deletingDraftBusy ? '刪除中…' : '刪除草稿'}
+        tone="destructive"
+        onConfirm={() => void confirmDeleteDraft()}
+        onClose={() => {
+          if (!deletingDraftBusy) setDeletingDraft(null);
         }}
       />
     </>

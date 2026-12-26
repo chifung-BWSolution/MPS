@@ -35,6 +35,7 @@ import { prefillWebQuoteForm, type PitchingQuotePrefill } from '@/lib/quotePrefi
 import { requireQuoteProjectId } from '@/lib/quoteProjectGuard';
 import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
 import { QuoteProjectChip } from '@/components/quotation/QuoteProjectChip';
+import { SplitDrawerPreview } from '@/components/quotation/SplitDrawerPreview';
 
 interface Props {
   quote: WebQuote | null;
@@ -244,7 +245,7 @@ export function WebQuoteBuilder({
     }
   };
 
-  return (
+  const content = (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="ghost" onClick={onClose}>
@@ -395,4 +396,30 @@ export function WebQuoteBuilder({
       )}
     </div>
   );
+
+  if (compact) {
+    return (
+      <SplitDrawerPreview
+        onClose={onClose}
+        ariaLabel="開發報價"
+        previewCode={form.no || null}
+        preview={(
+          <WebQuotePreview
+            form={{
+              ...form,
+              doc_type: overlay.docType || form.doc_type,
+              stamp: form.stamp || overlay.companyStamped === true,
+            }}
+            items={items}
+            appendixImages={appendixImages}
+            overlay={overlay}
+            categories={categories}
+          />
+        )}
+      >
+        {content}
+      </SplitDrawerPreview>
+    );
+  }
+  return content;
 }

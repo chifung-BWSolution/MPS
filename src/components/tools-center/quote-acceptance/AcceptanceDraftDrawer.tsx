@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, Loader2, RefreshCw, Upload } from 'lucide-react';
-import { QuoteSlideOver } from '@/components/quotation/QuoteSlideOver';
-import { useQuotationDocs } from '@/hooks/useQuotationDocs';
+import { createPortal } from 'react-dom';
+import { Loader2, RefreshCw, X } from 'lucide-react';
 import {
   fetchAcceptanceSyncSource,
   fetchProjectAcceptance,
@@ -24,14 +23,12 @@ interface Props {
 }
 
 /**
- * 開驗收單・右側抽屜（55vw 以上寬度，內嵌 AcceptanceBuilder）。
- *
- * 新建：自動讀取主要報價單（或 Pitching fallback）→ 建立 draft → 立即進入編輯器；
- * 既有：載入該筆驗收單（草稿可編輯，已發出為只讀＋簽署面板）。
+ * 開驗收單・右側抽屜。
+ * 載入完成後由 AcceptanceBuilder 自己畫全高雙欄抽屜（左側可展開 A4 預覽）；
+ * 這裡只負責讀取既有驗收單或從主要報價單建立新草稿。
  */
 export function AcceptanceDraftDrawer({ open, projectId, acceptanceId, onClose, onSaved }: Props) {
   const state = useProjectAcceptances(open ? projectId : null);
-  const docs = useQuotationDocs(open ? projectId : undefined);
   const [record, setRecord] = useState<ProjectAcceptance | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -103,93 +100,89 @@ export function AcceptanceDraftDrawer({ open, projectId, acceptanceId, onClose, 
     setRecord(next);
     savedRef.current?.();
   };
-  const uploadedSignedDoc = record?.signedUploadDocId
-    ? docs.rows.find((row) => row.id === record.signedUploadDocId)
-    : undefined;
-  const offlineUploaded = record?.signedUploadDocId != null || record?.signedMethod === 'offline_upload';
 
-  return (
-    <QuoteSlideOver
-      open={open}
-      title={
-        <span className="flex flex-wrap items-center gap-2">
-          <span>{record ? (acceptanceId ? `驗收單 · ${record.acceptanceNo}` : '開驗收單 · 編輯驗收單') : '開驗收單'}</span>
-          {offlineUploaded && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10.5px] font-semibold text-sky-700">
-              <Upload size={10} /> 已上傳簽回件
-            </span>
-          )}
-        </span>
-      }
-      subtitle={
-        record
-          ? (
-              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span>
-                  {record.title || record.client || '未命名驗收單'} · v{record.version}
-                  {record.payload.sourceQuoteNo ? ` · 來源報價 ${record.payload.sourceQuoteNo}` : ''}
-                </span>
-                {offlineUploaded && uploadedSignedDoc?.fileUrl && (
-                  <a
-                    href={uploadedSignedDoc.fileUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 font-medium text-sky-700 underline"
-                  >
-                    檢視／下載簽回檔案 <ExternalLink size={10} />
-                  </a>
-                )}
-              </span>
-            )
-          : '正在同步主要報價單的客戶資訊與開發功能明細…'
-      }
-      onClose={onClose}
+  if (!open) return null;
+
+  if (record && !loading && !error) {
+    return (
+      <AcceptanceBuilder
+        acceptance={record}
+        onSave={save}
+        onReplaced={replace}
+        onClose={onClose}
+        onChanged={() => savedRef.current?.()}
+        onUploaded={() => {
+          if (record) void replace(record.id);
+        }}
+      />
+    );
+  }
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[100] flex justify-end bg-[#0d1a2d]/35"
+      role="presentation"
+      onMouseDown={onClose}
     >
-      {loading && (
-        <div className="flex items-center gap-2 rounded-xl border border-[rgba(13,26,45,0.08)] bg-white px-4 py-10 text-[13px] text-muted-foreground">
-          <Loader2 size={15} className="animate-spin" /> 正在載入驗收單…
-        </div>
-      )}
-      {!loading && error && (
-        <div className="space-y-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-4 text-[13px] text-rose-800">
-          <p>無法開啟驗收單：{error}</p>
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label="驗收單"
+        className="relative flex h-full w-[min(794px,96vw)] flex-col bg-[#f7f7f5] shadow-2xl"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-white px-5 py-3.5">
+          <div className="min-w-0">
+            <h2 className="truncate text-[15px] font-semibold text-[#0d1a2d]">驗收單</h2>
+            <p className="mt-0.5 text-[12px] text-muted-foreground">
+              {loading ? '正在同步主要報價單的客戶資訊與開發功能明細…' : '無法開啟驗收單'}
+            </p>
+          </div>
           <button
             type="button"
-            onClick={() => {
-              createdRef.current = false;
-              setError(null);
-              setLoading(true);
-              void fetchProjectAcceptanceNos(projectId)
-                .then(async (existingNos) => {
-                  const source = await fetchAcceptanceSyncSource(projectId, suggestAcceptanceNo(existingNos));
-                  return state.createAcceptance(source.form, projectId, source.sourceQuoteId);
-                })
-                .then((created) => {
-                  setRecord(created);
-                  savedRef.current?.();
-                })
-                .catch((err) => setError(err instanceof Error ? err.message : '開啟驗收單失敗'))
-                .finally(() => setLoading(false));
-            }}
-            className="inline-flex items-center gap-1 rounded-md border border-rose-300 bg-white px-2.5 py-1.5 text-[12px] font-medium text-rose-700 hover:bg-rose-100"
+            onClick={onClose}
+            aria-label="關閉驗收單抽屜"
+            className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-[#0d1a2d]"
           >
-            <RefreshCw size={13} /> 重試
+            <X size={18} />
           </button>
         </div>
-      )}
-      {!loading && !error && record && (
-        <AcceptanceBuilder
-          key={record.id}
-          acceptance={record}
-          onSave={save}
-          onReplaced={replace}
-          onClose={onClose}
-          onChanged={() => savedRef.current?.()}
-          onUploaded={() => {
-            if (record) void replace(record.id);
-          }}
-        />
-      )}
-    </QuoteSlideOver>
+        <div className="flex-1 overflow-y-auto p-4">
+          {loading && (
+            <div className="flex items-center gap-2 rounded-xl border border-[rgba(13,26,45,0.08)] bg-white px-4 py-10 text-[13px] text-muted-foreground">
+              <Loader2 size={15} className="animate-spin" /> 正在載入驗收單…
+            </div>
+          )}
+          {!loading && error && (
+            <div className="space-y-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-4 text-[13px] text-rose-800">
+              <p>無法開啟驗收單：{error}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  createdRef.current = false;
+                  setError(null);
+                  setLoading(true);
+                  void fetchProjectAcceptanceNos(projectId)
+                    .then(async (existingNos) => {
+                      const source = await fetchAcceptanceSyncSource(projectId, suggestAcceptanceNo(existingNos));
+                      return state.createAcceptance(source.form, projectId, source.sourceQuoteId);
+                    })
+                    .then((created) => {
+                      setRecord(created);
+                      savedRef.current?.();
+                    })
+                    .catch((err) => setError(err instanceof Error ? err.message : '開啟驗收單失敗'))
+                    .finally(() => setLoading(false));
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-rose-300 bg-white px-2.5 py-1.5 text-[12px] font-medium text-rose-700 hover:bg-rose-100"
+              >
+                <RefreshCw size={13} /> 重試
+              </button>
+            </div>
+          )}
+        </div>
+      </aside>
+    </div>,
+    document.body,
   );
 }

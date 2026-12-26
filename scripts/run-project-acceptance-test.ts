@@ -1034,15 +1034,20 @@ check('Preview：實拍兩頁格式元素、三種勾選模式與分頁保護', 
   assert.match(preview, /公司蓋章欄/);
   assert.match(preview, /bw-web-stamp\.png/);
 });
-check('Builder：新欄位、一鍵追加、上傳簽回件入口、兩層校驗與必填攔截', () => {
+check('Builder：新欄位、移除一鍵追加、照片簽回入口、左側即時預覽、兩層校驗與必填攔截', () => {
   for (const label of ['服務提供方', '客戶公司名稱', '聯絡人', '聯絡方式', '合約單號', '系統類型', '平台形式說明', '保用月數', '免費贈送月數', '合約期（年）', '月費繳付方式', '月費包含服務與技術支援', '開發尾款設定', '尾款比例', '自訂尾款金額', '自訂尾款說明文案', '客戶確認聲明']) {
     assert.equal(builder.includes(label), true, `Builder 缺少欄位/文案：${label}`);
   }
-  assert.match(builder, /一鍵追加：系統測試、教育訓練與交付文件/);
-  assert.match(builder, /buildFinalTestDeliveryItem\(\)/);
-  assert.match(builder, /上傳客戶簽回件/);
+  assert.equal(builder.includes('一鍵追加'), false);
+  assert.equal(builder.includes('buildFinalTestDeliveryItem'), false);
+  assert.match(builder, /上傳客戶簽回照片/);
   assert.match(builder, /<AcceptanceUploadDialog/);
   assert.match(builder, /lockedAcceptanceId=\{acceptance\.id\}/);
+  assert.match(builder, /aria-label=\{previewOpen \? '收起單據預覽' : '展開單據預覽'\}/);
+  assert.match(builder, /setPreviewOpen\(true\)/);
+  assert.match(builder, /單據預覽面板/);
+  assert.match(builder, /即時同步/);
+  assert.match(builder, /style=\{\{ width: 794, zoom: 0\.58 \}\}/);
   assert.match(builder, /ensureIssueValid\(\)/);
   assert.match(builder, /validateAcceptanceForIssue\(previewForm\)/);
   assert.match(builder, /validateAcceptanceForIssue\(form, \{ stage: 'draft', projectId: acceptance\.projectId \}\)/);
@@ -1054,9 +1059,12 @@ check('Builder：新欄位、一鍵追加、上傳簽回件入口、兩層校驗
   assert.match(builder, /onUploaded=\{\(\) => \{\s*setMeta\(\(prev\) => \(\{ \.\.\.prev, status: 'completed' \}\)\);/);
   assert.match(builder, /checkboxMode=\{status === 'customer_signed' \|\| status === 'completed' \? 'checked' : 'blank'\}/);
 });
-check('Upload Dialog：雙模式、拖放多選、縮圖排序、多圖轉 PDF、addDoc 與 staff_attach_signed_upload', () => {
-  assert.match(uploadDialog, /模式 A：獨立上傳已簽驗收單/);
-  assert.match(uploadDialog, /模式 B：綁定既有系統驗收單（回填線下簽回件）/);
+check('Photo Upload Dialog：只收照片、拖放多選、縮圖排序、多圖轉 PDF、addDoc 與 staff_attach_signed_upload', () => {
+  assert.match(uploadDialog, /上傳驗收照片/);
+  assert.match(uploadDialog, /只歸檔到項目文件/);
+  assert.match(uploadDialog, /綁定驗收單並標記完成/);
+  assert.match(uploadDialog, /只接受 JPG、PNG、WebP 照片/);
+  assert.match(uploadDialog, /accept="\.jpg,\.jpeg,\.png,\.webp,image\/jpeg,image\/png,image\/webp"/);
   assert.match(uploadDialog, /onDrop=/);
   assert.match(uploadDialog, /multiple/);
   assert.match(uploadDialog, /previews\[index\]/);
@@ -1070,8 +1078,14 @@ check('Upload Dialog：雙模式、拖放多選、縮圖排序、多圖轉 PDF�
   assert.match(uploadDialog, /document_date: documentDate/);
   assert.match(uploadDialog, /await docs\.deleteDoc\(docId\)/);
 });
-check('SummaryCard：開驗收單旁新增上傳驗收單、合併未引用檔案、徽章與線下簽回連結', () => {
-  assert.match(card, /上傳驗收單/);
+check('SummaryCard：上傳文件解析、上傳驗收照片、刪除草稿、簽署台抽屜入口、合併未引用檔案', () => {
+  assert.match(card, /上傳文件解析/);
+  assert.match(card, /上傳驗收照片/);
+  assert.match(card, /<AcceptanceParseDialog/);
+  assert.match(card, /onOpenSign\?\.\(item\)/);
+  assert.match(card, /setDeletingDraft\(item\)/);
+  assert.match(card, /state\.deleteAcceptance\(target\.id\)/);
+  assert.match(card, /item\.status === 'draft'/);
   assert.match(card, /<AcceptanceUploadDialog/);
   assert.match(card, /doc\.docTypeId === ACCEPTANCE_DOC_TYPE_ID && !referenced\.has\(doc\.id\)/);
   assert.match(card, /signedUploadDocId/);
@@ -1081,23 +1095,71 @@ check('SummaryCard：開驗收單旁新增上傳驗收單、合併未引用檔�
   assert.match(card, /href=\{uploadedDoc\.fileUrl\}/);
   assert.match(card, /docs\.deleteDoc\(deleting\.id\)/);
 });
-check('Drawer 與 LifecyclePanel：線下簽回徽章、已上傳完成提示與連結', () => {
-  assert.match(drawer, /已上傳簽回件/);
-  assert.match(drawer, /檢視／下載簽回檔案/);
+check('Drawer 與 LifecyclePanel：抽屜直開、離屏預覽、已上傳完成提示與連結', () => {
+  assert.match(drawer, /<AcceptanceBuilder/);
+  assert.match(drawer, /正在載入驗收單/);
   assert.match(lifecycle, /已透過線下上傳簽回件完成驗收/);
   assert.match(lifecycle, /offlineUploaded/);
   assert.match(lifecycle, /signed_upload_doc/);
   assert.match(lifecycle, /onContext\?\.\(fresh\)/);
   assert.match(detailDrawer, /acceptanceCheckboxMode/);
   assert.match(detailDrawer, /checkboxMode=\{acceptanceCheckboxMode\}/);
+  assert.match(detailDrawer, /useFirstRunHint/);
+  assert.match(detailDrawer, /showIntroHint/);
+  assert.match(detailDrawer, /單據預覽面板/);
+  assert.match(detailDrawer, /setShowPreview/);
 });
-check('PitchingModule：僅 canUseAcceptance 顯示上傳驗收單按鈕與命令面板入口', () => {
+check('PitchingModule：僅 canUseAcceptance 顯示上傳驗收照片按鈕、命令面板與簽署台抽屜', () => {
   assert.match(pitching, /const canUseAcceptance = canOpenAcceptanceEntry\(moduleId, \{ status: draft\.status \}\)/);
   assert.match(pitching, /\{canUseAcceptance && \(\s*<button[\s\S]*?開驗收單/);
-  assert.match(pitching, /\{canUseAcceptance && \(\s*<button[\s\S]*?上傳驗收單/);
+  assert.match(pitching, /\{canUseAcceptance && \(\s*<button[\s\S]*?上傳驗收照片/);
   assert.match(pitching, /id: 'upload-acceptance'/);
   assert.match(pitching, /<AcceptanceUploadDialog/);
   assert.match(pitching, /open=\{acceptanceUploadOpen\}/);
+  assert.match(pitching, /onOpenSign=\{\(acceptance\) => setAcceptanceSigning\(acceptance\)\}/);
+  assert.match(pitching, /<QuoteEsignDetailDrawer/);
+  assert.match(pitching, /kind="acceptance"/);
+  assert.match(pitching, /showIntroHint/);
+});
+const parseDialog = read('src/components/tools-center/quote-acceptance/AcceptanceParseDialog.tsx');
+const acceptanceImportLib = read('src/lib/acceptanceImport.ts');
+const quoteStudioEdge = read('supabase/functions/quote-studio/index.ts');
+const firstRunHint = read('src/hooks/useFirstRunHint.ts');
+check('文件解析：獨立對話框、AI 解析 action、未部署時退回通用解析、確認後才建立新草稿', () => {
+  assert.match(acceptanceImportLib, /acceptance_import_file/);
+  assert.match(acceptanceImportLib, /action: 'web_import_file'/);
+  assert.match(acceptanceImportLib, /code\?: string \}\)\?\.code !== 'unknown_action'/);
+  assert.match(acceptanceImportLib, /MAX_IMPORT_BYTES = 15 \* 1024 \* 1024/);
+  assert.match(acceptanceImportLib, /IMPORT_BUCKET = 'quote-imports'/);
+  assert.match(acceptanceImportLib, /\.remove\(\[path\]\)/);
+  assert.match(acceptanceImportLib, /buildAcceptanceFormFromImport/);
+  assert.match(acceptanceImportLib, /draft\.items\.map/);
+  assert.match(acceptanceImportLib, /warrantyStartDate/);
+  assert.match(parseDialog, /<AcceptanceParseDialog|aria-label="上傳文件解析"/);
+  assert.match(parseDialog, /uploadAndParseAcceptanceFile\(file\)/);
+  assert.match(parseDialog, /accept="\.pdf,\.jpg,\.jpeg,\.png,\.webp/);
+  assert.match(parseDialog, /建立草稿並開啟/);
+  assert.match(parseDialog, /stage === 'review'/);
+  assert.match(parseDialog, /onCreate\(finalForm\)/);
+  assert.match(parseDialog, /只想歸檔已簽回的照片，請用「上傳驗收照片」/);
+  assert.match(quoteStudioEdge, /"acceptance_import_file"/);
+  assert.match(quoteStudioEdge, /ACCEPTANCE_IMPORT_PROMPT/);
+  assert.match(quoteStudioEdge, /async function handleAcceptanceImportFile/);
+  assert.match(quoteStudioEdge, /warranty_months/);
+  assert.match(quoteStudioEdge, /delivery_date: asIsoDate\(data\.delivery_date\)/);
+});
+check('首次提示：依登入用戶分開記錄、手動按鈕或 X 才寫入、不自動消失', () => {
+  assert.match(firstRunHint, /STORAGE_PREFIX = 'mps:first-run-hint:v1'/);
+  assert.match(firstRunHint, /useApp\(\)/);
+  assert.match(firstRunHint, /window\.localStorage\.setItem\(key, '1'\)/);
+  assert.match(firstRunHint, /visible: enabled && !dismissed/);
+  assert.match(firstRunHint, /return \{\s*visible: enabled && !dismissed,\s*dismiss,/);
+  assert.match(detailDrawer, /useFirstRunHint\('sign-drawer-intro', showIntroHint\)/);
+  assert.match(detailDrawer, /onClick=\{introHint\.dismiss\}[\s\S]*知道了/);
+  assert.match(detailDrawer, /aria-label="關閉簽署台提示"/);
+  assert.equal(detailDrawer.includes('setTimeout'), false);
+  assert.match(detailDrawer, /aria-label="單據預覽面板"/);
+  assert.match(detailDrawer, /right-\[calc\(100%\+18px\)\]/);
 });
 check('公開簽署頁：互動勾選、未勾選全部攔截、傳 accepted_indices、簽後提示與打勾', () => {
   assert.match(publicPage, /checkboxMode=\{acceptanceCheckboxMode\}/);

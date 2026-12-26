@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { EventQuoteEditor } from '@/components/tools-center/quote-event/EventQuoteEditor';
 import { WebQuoteBuilder } from '@/components/tools-center/quote-web/WebQuoteBuilder';
@@ -19,7 +20,6 @@ import { emptyWebQuoteForm, suggestWebQuoteNo, todayISO } from '@/lib/webQuoteTe
 import type { PitchingQuoteKind } from '@/data/pitchingData';
 import type { EventQuote } from '@/types/eventQuote';
 import type { WebQuote } from '@/types/webQuote';
-import { QuoteSlideOver } from './QuoteSlideOver';
 
 const KIND_META: Record<PitchingQuoteKind, { title: string; tool: string }> = {
   event: { title: '開報價單 · 活動報價', tool: 'quote-event' },
@@ -29,8 +29,8 @@ const KIND_META: Record<PitchingQuoteKind, { title: string; tool: string }> = {
 /**
  * Pitching 詳情頁的開單抽屜。
  *
- * 在右側 55vw 內嵌報價編輯器（緊湊模式，隱藏 A4 預覽與匯出），
- * 儲存後立刻回寫 Pitching 財務數字。全螢幕按鈕切到完整報價頁。
+ * 右側抽屜內嵌報價編輯器（緊湊模式）；左側三角形可展開即時 A4 預覽，
+ * 儲存後立刻回寫 Pitching 財務數字。
  */
 export function QuoteDraftDrawer({
   open,
@@ -49,43 +49,71 @@ export function QuoteDraftDrawer({
   /** 報價儲存後通知外層刷新（Pitching 財務卡片、關聯報價清單）。 */
   onSaved: () => void;
 }) {
-  const meta = KIND_META[kind];
-  const expandHref = `#tools-center/${meta.tool}?pitching=${encodeURIComponent(pitchingId)}`;
+  if (!open) return null;
 
-  return (
-    <QuoteSlideOver
+  return kind === 'event' ? (
+    <EventDraftBody
+      pitchingId={pitchingId}
       open={open}
-      title={meta.title}
-      subtitle="客戶、活動資料與提案項目已自動帶入；儲存後 Pitching 財務卡片即時更新"
-      expandHref={expandHref}
+      autoCreate={autoCreate}
       onClose={onClose}
-    >
-      {kind === 'event' ? (
-        <EventDraftBody
-          pitchingId={pitchingId}
-          open={open}
-          autoCreate={autoCreate}
-          onClose={onClose}
-          onSaved={onSaved}
-        />
-      ) : (
-        <WebDraftBody
-          pitchingId={pitchingId}
-          open={open}
-          autoCreate={autoCreate}
-          onClose={onClose}
-          onSaved={onSaved}
-        />
-      )}
-    </QuoteSlideOver>
+      onSaved={onSaved}
+    />
+  ) : (
+    <WebDraftBody
+      pitchingId={pitchingId}
+      open={open}
+      autoCreate={autoCreate}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
   );
 }
 
-function DraftLoading() {
-  return (
-    <div className="flex items-center gap-2 py-10 text-[13px] text-muted-foreground">
-      <Loader2 size={15} className="animate-spin" /> 正在載入提案資料…
-    </div>
+function DraftLoading({ title, onClose }: { title: string; onClose: () => void }) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[100] flex justify-end bg-[#0d1a2d]/35"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="relative flex h-full w-[min(794px,96vw)] flex-col bg-[#f7f7f5] shadow-2xl"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-white px-5 py-3.5">
+          <div className="min-w-0">
+            <h2 className="truncate text-[15px] font-semibold text-[#0d1a2d]">{title}</h2>
+            <p className="mt-0.5 text-[12px] text-muted-foreground">客戶、活動資料與提案項目已自動帶入</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="關閉報價抽屜"
+            className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-[#0d1a2d]"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <div className="flex flex-1 items-center gap-2 px-5 py-12 text-[13px] text-muted-foreground">
+          <Loader2 size={15} className="animate-spin" /> 正在載入提案資料…
+        </div>
+      </aside>
+    </div>,
+    document.body,
   );
 }
 
@@ -173,7 +201,7 @@ function EventDraftBody({
     return saved;
   };
 
-  if (loading) return <DraftLoading />;
+  if (loading) return <DraftLoading title={KIND_META.event.title} onClose={onClose} />;
 
   return (
     <EventQuoteEditor
@@ -271,7 +299,7 @@ function WebDraftBody({
     return saved;
   };
 
-  if (loading) return <DraftLoading />;
+  if (loading) return <DraftLoading title={KIND_META.web.title} onClose={onClose} />;
 
   return (
     <WebQuoteBuilder

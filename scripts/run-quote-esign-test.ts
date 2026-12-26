@@ -375,10 +375,11 @@ const pitchingModule = read('src/components/quotation/PitchingModule.tsx');
 assert.match(pitchingModule, /window\.location\.hash = quoteEsignHash\(moduleId, null, record\.id\)/);
 assert.match(pitchingModule, /<AppLink\s+module=\{moduleId\}\s+subModule="quote-esign"/);
 assert.match(pitchingModule, /<PitchingBudgetTab\s+moduleId=\{moduleId\}/);
-assert.equal(pitchingModule.includes('tools-center/quote-esign'), false);
+assert.match(pitchingModule, /<QuoteEsignDetailDrawer[\s\S]{0,200}kind="acceptance"/);
 
 const acceptanceCard = read('src/components/quotation/ProjectAcceptanceSummaryCard.tsx');
-assert.match(acceptanceCard, /<AppLink\s+module=\{moduleId\}\s+subModule="quote-esign"/);
+assert.match(acceptanceCard, /onOpenSign\?\.\(item\)/);
+assert.equal(acceptanceCard.includes('subModule="quote-esign"'), false, '驗收單列表的簽署台改開抽屜，不再跳轉簽署台頁');
 const docsList = read('src/components/quotation/QuotationDocsList.tsx');
 assert.match(docsList, /<AppLink\s+module=\{moduleId\}\s+subModule="quote-esign"/);
 const onlineQuotes = read('src/components/quotation/QuotationOnlineQuotesTab.tsx');

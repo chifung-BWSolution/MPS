@@ -27,7 +27,7 @@ export const DEFAULT_ACCEPTANCE_DELIVERY = [
 
 export const DEFAULT_ACCEPTANCE_PROVIDER = 'BW Solution Limited';
 
-/** 實拍第 6 項標準收尾條目（編輯器一鍵追加）。 */
+/** 實拍第 6 項標準收尾條目；保留供舊資料／工具函數使用，編輯器已不再提供一鍵追加入口。 */
 export const FINAL_TEST_DELIVERY_ITEM: Readonly<Omit<ProjectAcceptanceItem, 'accepted' | 'price'>> = {
   title: '系統測試、教育訓練與交付文件',
   bullets: '已完成系統功能單元測試與負載壓力檢測。\n已提供集中培訓會議、操作疑問解答。',

@@ -29,6 +29,7 @@ const ACTIONS = new Set([
   "event_generate_items",
   "event_import_file",
   "web_import_file",
+  "acceptance_import_file",
   "web_split_total",
   "pitching_smart_fill",
   "pitching_rewrite_text",
@@ -91,6 +92,21 @@ const WEB_IMPORT_PROMPT = `這是一份過往的網站或系統開發報價單�
 - discount_type：percent 或 amount
 - discount_value：折扣（百分比或金額）
 - items：開發項目，每項 title（項目名稱）、bullets（細項字串陣列，不要項目符號）、price（港幣數字）
+
+請只輸出 JSON 物件。`;
+
+const ACCEPTANCE_IMPORT_PROMPT = `這是一份客戶文件，可能是驗收單、交付確認單、訂單或合約（PDF 或圖片）。請完整讀取並提取以下欄位，用原文填寫；找不到的文字留空字串，找不到的日期或數字填 null。
+- client_company：客戶公司名稱，只取公司名，不含聯絡人
+- contact_person：客戶聯絡人
+- contact：客戶聯絡方式，電話或電郵
+- title：項目名稱
+- delivery_date：完整交付日期，格式 YYYY-MM-DD；只找到年月日時請轉成此格式
+- warranty_start_date：保用起算日，格式 YYYY-MM-DD
+- warranty_months：系統保用月數，數字；文件沒有寫就填 null
+- project_type：只能是 erp、pos、framer、shopify、booking、custom。ERP 用 erp，POS／收銀／會員用 pos，Framer 官網用 framer，Shopify 電商用 shopify，線上預約用 booking，其餘或無法判斷用 custom。
+- source_quote_no：文件上的報價單編號或合約單號
+- brief：項目概述或交付範圍摘要，保留換行
+- items：交付項目，每項 title（項目名稱）、bullets（細項字串陣列，不要項目符號）、price（港幣數字，沒有填 0）
 
 請只輸出 JSON 物件。`;
 
@@ -358,6 +374,47 @@ async function handleWebImportFile(body: Record<string, unknown>): Promise<unkno
     terms: linesFrom(data.terms, 8_000),
     discount_type: data.discount_type === "amount" ? "amount" : "percent",
     discount_value: Math.max(0, asMoney(data.discount_value)),
+    items,
+  };
+}
+
+async function handleAcceptanceImportFile(body: Record<string, unknown>): Promise<unknown> {
+  const file = await loadImportFile(asTrimmedString(body.storage_path, 512));
+  const result = await callGeminiJson<Record<string, unknown>>({
+    prompt: ACCEPTANCE_IMPORT_PROMPT,
+    files: [file],
+    temperature: 0.2,
+    timeoutMs: 120_000,
+  });
+  const data = result.data || {};
+  const typeRaw = asTrimmedString(data.project_type, 40).toLowerCase();
+  const rawItems = Array.isArray(data.items) ? data.items : [];
+  const items = rawItems
+    .map(normalizeWebImportItem)
+    .filter((item): item is NormalizedWebImportItem => item !== null)
+    .slice(0, 60);
+  const monthsRaw = data.warranty_months;
+  const monthsText = typeof monthsRaw === "number"
+    ? String(monthsRaw)
+    : typeof monthsRaw === "string"
+      ? monthsRaw.trim()
+      : "";
+  const monthsDigits = monthsText.replace(/[^0-9.-]/g, "");
+  const monthsNumber = !monthsDigits || !Number.isFinite(Number(monthsDigits))
+    ? null
+    : Math.max(0, Math.round(Number(monthsDigits)));
+
+  return {
+    client_company: asTrimmedString(data.client_company, 200),
+    contact_person: asTrimmedString(data.contact_person, 120),
+    contact: asTrimmedString(data.contact, 200),
+    title: asTrimmedString(data.title, 300),
+    delivery_date: asIsoDate(data.delivery_date),
+    warranty_start_date: asIsoDate(data.warranty_start_date),
+    warranty_months: monthsNumber,
+    project_type: typeRaw in WEB_PROJECT_TYPES ? typeRaw : "custom",
+    source_quote_no: asTrimmedString(data.source_quote_no, 80),
+    brief: asTrimmedString(data.brief, 8_000),
     items,
   };
 }
@@ -702,6 +759,8 @@ Deno.serve(async (req: Request) => {
         return okJson(await handleEventImportFile(body));
       case "web_import_file":
         return okJson(await handleWebImportFile(body));
+      case "acceptance_import_file":
+        return okJson(await handleAcceptanceImportFile(body));
       case "web_split_total":
         return okJson(await handleWebSplitTotal(body));
       case "pitching_smart_fill":

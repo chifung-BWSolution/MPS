@@ -13,6 +13,7 @@ import {
   webQuoteFromPublic,
   type QuotePreviewOverlay,
 } from '@/lib/quotePublicView';
+import { useFirstRunHint } from '@/hooks/useFirstRunHint';
 
 interface QuoteMeta {
   status: string;
@@ -29,9 +30,9 @@ const DOC_TYPE_LABEL: Record<string, string> = {
 /**
  * 報價簽署台 · 詳情抽屜
  *
- * 版面：固定頂部（狀態與預覽入口）＋ 可捲動單欄卡片流（發送 → 摘要 → 關聯專案 → 留言 → 單據）
- * ＋ 底部弱化合規宣告。生命週期操作原樣複用 `QuoteLifecyclePanel`（variant="drawer"）；
- * 抽屜另外在畫面外渲染同一張 A4 預覽，只為「補章 → 產生最終 PDF」提供 `previewRef`。
+ * 版面：左側可展開的單據預覽 ＋ 右側固定頂部與可捲動單欄卡片流。
+ * 清單（市場項目／開發項目）按「簽署台」時直接掛載此抽屜，不更換頁面；
+ * 首次由驗收單清單進入時顯示一次提示，手動關閉後依用戶記住。
  */
 export function QuoteEsignDetailDrawer({
   kind,
@@ -45,6 +46,7 @@ export function QuoteEsignDetailDrawer({
   onReplaced,
   onChanged,
   onCommentsRead,
+  showIntroHint = false,
 }: {
   kind: QuoteKind;
   quoteId: string;
@@ -59,6 +61,8 @@ export function QuoteEsignDetailDrawer({
   onChanged: () => void;
   /** 客戶留言已標為已讀，只更新該列未讀徽章。 */
   onCommentsRead: () => void;
+  /** 由「簽署台」清單首次打開時顯示一次性提示。 */
+  showIntroHint?: boolean;
 }) {
   const previewRef = useRef<HTMLDivElement>(null);
   const [context, setContext] = useState<StaffContext | null>(null);
@@ -69,11 +73,13 @@ export function QuoteEsignDetailDrawer({
     version,
     quoteNo,
   });
+  const introHint = useFirstRunHint('sign-drawer-intro', showIntroHint);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      // 預覽彈窗層級高於抽屜：先關預覽，再關抽屜。
+      if (event.defaultPrevented || document.querySelector('[role="alertdialog"]')) return;
+      // 預覽面板優先收起，再關抽屜。
       if (showPreview) {
         setShowPreview(false);
         return;
@@ -124,6 +130,7 @@ export function QuoteEsignDetailDrawer({
   const displayTitle = title || context?.dto.title || (kind === 'acceptance' ? '驗收單' : '報價單');
   const displayCustomer = customerName || context?.dto.customer_name || '';
   const kindKicker = kind === 'event' ? 'BWL 活動報價' : kind === 'acceptance' ? 'BWT 驗收' : 'BWT 開發報價';
+  const hasPreview = Boolean(eventQuote || webQuote || acceptanceForm);
 
   return (
     <div
@@ -131,152 +138,225 @@ export function QuoteEsignDetailDrawer({
       aria-modal="true"
       aria-label="報價簽署詳情"
       className="fixed inset-0 z-50 flex justify-end bg-[#0d1a2d]/30"
-      onMouseDown={onClose}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
     >
       <aside
-        className="m-drawer flex h-full w-full max-w-[460px] flex-col bg-[#f8fafc] shadow-2xl"
+        className={`relative flex h-full max-w-[96vw] flex-col bg-[#f8fafc] shadow-2xl transition-[width] duration-300 ease-out ${
+          showPreview ? 'w-[min(1080px,96vw)]' : 'w-[min(634px,96vw)]'
+        }`}
         onMouseDown={(event) => event.stopPropagation()}
       >
-        {/* 固定頂部：識別資訊 + 主要入口 */}
-        <header className="shrink-0 border-b border-[rgba(13,26,45,0.08)] bg-white px-5 py-4 shadow-[0_1px_2px_rgba(13,26,45,0.04)]">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-medium text-slate-500">
-                {kindKicker} · 簽署詳情
-              </p>
-              <h2 className="mt-0.5 line-clamp-2 text-[17px] font-bold leading-snug tracking-tight text-[#0d1a2d]">
-                {displayTitle}
-              </h2>
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setShowPreview(true)}
-                disabled={!context}
-                className="inline-flex items-center gap-1 rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2 py-1.5 text-[11.5px] font-medium text-slate-600 transition-colors hover:border-teal-300 hover:text-teal-700 disabled:opacity-40"
-              >
-                <Eye size={13} />
-                預覽
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="關閉詳情"
-                className="shrink-0 rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-[#0d1a2d]"
-              >
-                <X size={18} />
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-slate-500">
-            <QuoteStatusBadge status={statusValue} />
-            <span className="text-slate-300">·</span>
-            <span>v{meta.version}</span>
-            <span className="text-slate-300">·</span>
-            <span className="font-mono">{meta.quoteNo || '尚未編號'}</span>
-            <span className="text-slate-300">·</span>
-            <span className="min-w-0 truncate">{displayCustomer || '未填客戶'}</span>
-          </div>
-        </header>
-
-        {/* 可捲動單欄卡片流 */}
-        <div className="flex-1 overflow-y-auto p-4">
-          {!context && (
-            <p className="mb-3 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-4 py-3 text-[12px] text-slate-500">
-              正在讀取簽署狀態與分享連結…
-            </p>
-          )}
-          <QuoteLifecyclePanel
-            kind={kind}
-            quoteId={quoteId}
-            customerName={displayCustomer}
-            title={displayTitle}
-            previewRef={previewRef}
-            variant="drawer"
-            onOpenPreview={() => setShowPreview(true)}
-            onContext={setContext}
-            onChanged={onChanged}
-            onCommentsRead={onCommentsRead}
-            onOverlay={(next) => setOverlay((prev) => ({ ...prev, ...next }))}
-            onStatus={(patch) =>
-              setMeta((prev) => ({
-                status: patch.status === undefined ? prev.status : patch.status,
-                version: patch.version ?? prev.version,
-                quoteNo: patch.quoteNo === undefined ? prev.quoteNo : patch.quoteNo || '',
-              }))
-            }
-            onReplaced={async (id) => {
-              onReplaced(id);
-            }}
-          />
-        </div>
-      </aside>
-
-      {/* 完整報價單預覽：獨立視窗，避免窄抽屜壓縮 A4 表格與公章 */}
-      {showPreview && (eventQuote || webQuote || acceptanceForm) && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#0d1a2d]/45 p-4"
-          onMouseDown={(event) => event.stopPropagation()}
-          onClick={() => setShowPreview(false)}
+        <button
+          type="button"
+          onClick={() => setShowPreview((open) => !open)}
+          aria-label={showPreview ? '收起單據預覽' : '展開單據預覽'}
+          aria-expanded={showPreview}
+          title={showPreview ? '收起單據預覽' : '展開單據預覽'}
+          className="absolute left-[3px] top-1/2 z-30 grid h-12 w-7 -translate-y-1/2 place-items-center bg-transparent text-[#26364a] transition-transform duration-150 active:scale-95"
         >
+          <svg
+            className={`block transition-transform duration-300 ${showPreview ? 'rotate-180' : ''}`}
+            width="9"
+            height="11"
+            viewBox="0 0 12 14"
+            aria-hidden="true"
+          >
+            <path d="M10 1.5 2 7l8 5.5z" fill="currentColor" />
+          </svg>
+        </button>
+
+        <div className="flex h-full min-h-0 w-full">
+          <section
+            aria-label="單據預覽面板"
+            aria-hidden={!showPreview}
+            className={`relative h-full shrink-0 overflow-hidden bg-[#eef2f6] transition-[width] duration-300 ease-out ${
+              showPreview ? 'w-[480px] border-r border-[rgba(13,26,45,0.08)]' : 'w-0'
+            }`}
+          >
+            <div className="flex h-full w-[480px] flex-col">
+              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-white pl-[50px] pr-4">
+                <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[#0d1a2d]">
+                  <Eye size={15} className="text-teal-700" />
+                  單據預覽
+                </span>
+                <span className="rounded border border-[rgba(13,26,45,0.1)] bg-slate-50 px-1.5 py-0.5 font-mono text-[10.5px] text-slate-500">
+                  {meta.quoteNo || quoteNo || '尚未編號'}
+                </span>
+              </div>
+              <div className="min-h-0 flex-1 overflow-auto bg-[#e8edf1] py-5 pl-[50px] pr-4">
+                {showPreview ? (
+                  hasPreview ? (
+                  <div className="quote-preview-clean" style={{ width: 794, zoom: 0.52 }}>
+                    {eventQuote && (
+                      <EventQuotePreview
+                        q={eventQuote}
+                        images={gallery.images}
+                        categories={gallery.categories}
+                        docType={docType}
+                        overlay={{ ...overlay, docType }}
+                      />
+                    )}
+                    {webQuote && (
+                      <WebQuotePreview
+                        form={{
+                          ...webQuote.form,
+                          doc_type: docType,
+                          stamp: overlay.companyStamped || false,
+                        }}
+                        items={webQuote.items}
+                        appendixImages={gallery.images}
+                        categories={gallery.categories}
+                        overlay={{ ...overlay, docType }}
+                      />
+                    )}
+                    {acceptanceForm && (
+                      <AcceptancePreview
+                        form={acceptanceForm}
+                        overlay={{ ...overlay, docType }}
+                        checkboxMode={acceptanceCheckboxMode}
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <p className="rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-3 py-2 text-[12px] text-slate-500">
+                    {context ? '此單據目前沒有可預覽的內容。' : '正在讀取單據內容…'}
+                  </p>
+                  )
+                ) : null}
+              </div>
+            </div>
+          </section>
+
+          <section className={`flex min-h-0 min-w-0 flex-1 flex-col ${showPreview ? '' : 'pl-[34px]'}`}>
+            {/* 固定頂部：識別資訊 + 主要入口 */}
+            <header className="shrink-0 border-b border-[rgba(13,26,45,0.08)] bg-white px-5 py-4 shadow-[0_1px_2px_rgba(13,26,45,0.04)]">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-medium text-slate-500">
+                    {kindKicker} · 簽署詳情
+                  </p>
+                  <h2 className="mt-0.5 line-clamp-2 text-[17px] font-bold leading-snug tracking-tight text-[#0d1a2d]">
+                    {displayTitle}
+                  </h2>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowPreview(true)}
+                    disabled={!context}
+                    aria-pressed={showPreview}
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1.5 text-[11.5px] font-medium transition-colors disabled:opacity-40 ${
+                      showPreview
+                        ? 'border-teal-300 bg-teal-50 text-teal-700'
+                        : 'border-[rgba(13,26,45,0.12)] bg-white text-slate-600 hover:border-teal-300 hover:text-teal-700'
+                    }`}
+                  >
+                    <Eye size={13} />
+                    預覽
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="關閉詳情"
+                    className="shrink-0 rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-[#0d1a2d]"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-slate-500">
+                <QuoteStatusBadge status={statusValue} />
+                <span className="text-slate-300">·</span>
+                <span>v{meta.version}</span>
+                <span className="text-slate-300">·</span>
+                <span className="font-mono">{meta.quoteNo || '尚未編號'}</span>
+                <span className="text-slate-300">·</span>
+                <span className="min-w-0 truncate">{displayCustomer || '未填客戶'}</span>
+              </div>
+            </header>
+
+            {/* 可捲動單欄卡片流 */}
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">
+              {!context && (
+                <p className="mb-3 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-4 py-3 text-[12px] text-slate-500">
+                  正在讀取簽署狀態與分享連結…
+                </p>
+              )}
+              <QuoteLifecyclePanel
+                kind={kind}
+                quoteId={quoteId}
+                customerName={displayCustomer}
+                title={displayTitle}
+                previewRef={previewRef}
+                variant="drawer"
+                onOpenPreview={() => setShowPreview(true)}
+                onContext={setContext}
+                onChanged={onChanged}
+                onCommentsRead={onCommentsRead}
+                onOverlay={(next) => setOverlay((prev) => ({ ...prev, ...next }))}
+                onStatus={(patch) =>
+                  setMeta((prev) => ({
+                    status: patch.status === undefined ? prev.status : patch.status,
+                    version: patch.version ?? prev.version,
+                    quoteNo: patch.quoteNo === undefined ? prev.quoteNo : patch.quoteNo || '',
+                  }))
+                }
+                onReplaced={async (id) => {
+                  onReplaced(id);
+                }}
+              />
+            </div>
+          </section>
+        </div>
+
+        {introHint.visible && (
           <div
             role="dialog"
-            aria-modal="true"
-            aria-label="完整報價單預覽"
-            className="flex max-h-[92vh] w-full max-w-[820px] flex-col overflow-hidden rounded-xl bg-white shadow-2xl"
-            onClick={(event) => event.stopPropagation()}
+            aria-label="簽署台抽屜提示"
+            className={`absolute right-[calc(100%+18px)] top-1/2 z-[120] -translate-y-1/2 rounded-[11px] border border-[rgba(13,26,45,0.12)] bg-white p-3.5 text-left shadow-2xl ${
+              showPreview ? 'w-[min(336px,calc(100vw-1106px))]' : 'w-[336px]'
+            }`}
           >
-            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] px-5 py-3">
-              <div className="min-w-0">
-                <p className="text-[11px] text-slate-500">
-                  {kind === 'acceptance' ? '驗收單' : DOC_TYPE_LABEL[docType] || '報價單'}預覽 · 簽名與公司章即時反映；PDF 仍以原尺寸輸出
-                </p>
-                <h3 className="mt-0.5 truncate text-[15px] font-semibold tracking-tight text-[#0d1a2d]">
-                  {displayTitle}
-                </h3>
+            <span
+              aria-hidden="true"
+              className="absolute right-[-6px] top-1/2 mt-[-5.5px] h-[11px] w-[11px] rotate-45 border-r border-t border-[rgba(13,26,45,0.12)] bg-white"
+            />
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[13.5px] font-bold leading-snug text-[#0d1a2d]">簽署台改在抽屜開啟</p>
+                <p className="mt-0.5 text-[11.5px] text-slate-500">目前使用「抽屜模式」。</p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowPreview(false)}
-                aria-label="關閉預覽"
-                className="shrink-0 rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-[#0d1a2d]"
+                onClick={introHint.dismiss}
+                aria-label="關閉簽署台提示"
+                className="rounded p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-[#0d1a2d]"
               >
-                <X size={18} />
+                <X size={14} />
               </button>
             </div>
-            <div className="flex-1 overflow-auto bg-[#ececea] p-6">
-              <div className="quote-preview-clean" style={{ width: 794, zoom: 0.9 }}>
-                {eventQuote && (
-                  <EventQuotePreview
-                    q={eventQuote}
-                    images={gallery.images}
-                    categories={gallery.categories}
-                    docType={docType}
-                    overlay={{ ...overlay, docType }}
-                  />
-                )}
-                {webQuote && (
-                  <WebQuotePreview
-                    form={{
-                      ...webQuote.form,
-                      doc_type: docType,
-                      stamp: overlay.companyStamped || false,
-                    }}
-                    items={webQuote.items}
-                    appendixImages={gallery.images}
-                    categories={gallery.categories}
-                    overlay={{ ...overlay, docType }}
-                  />
-                )}
-                {acceptanceForm && (
-                  <AcceptancePreview form={acceptanceForm} overlay={{ ...overlay, docType }} checkboxMode={acceptanceCheckboxMode} />
-                )}
-              </div>
+            <p className="mt-2 text-[12px] leading-relaxed text-slate-700">
+              在驗收單列表按「簽署台」，會在右側直接打開簽署詳情，不再跳到簽署台頁面，原本的基本資訊頁與列表位置保持不變。
+            </p>
+            <div className="mt-2.5 flex items-start gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-2 text-[11.5px] leading-relaxed text-teal-800">
+              <Eye size={14} className="mt-0.5 shrink-0" />
+              <span>左側三角形可展開單據預覽。關閉抽屜後仍留在原列表；按「知道了」後，這個提示不會再對你顯示。</span>
+            </div>
+            <div className="mt-3 flex justify-end">
+              <button
+                type="button"
+                onClick={introHint.dismiss}
+                className="inline-flex h-7 items-center rounded-md bg-teal-700 px-2.5 text-[11.5px] font-semibold text-white transition-colors hover:bg-teal-800"
+              >
+                知道了
+              </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </aside>
 
       {/* 只為補章 PDF 而存在的離屏 A4 預覽；不進無障礙樹、不可互動。 */}
       <div aria-hidden="true" className="pointer-events-none fixed left-[-12000px] top-0">
