@@ -143,9 +143,7 @@ export function QuoteEsignDetailDrawer({
       }}
     >
       <aside
-        className={`relative inset-y-0 flex h-full flex-col bg-[#f8fafc] shadow-2xl transition-[width] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-          showPreview ? 'w-[min(1212px,100vw)]' : 'w-full max-w-[460px]'
-        }`}
+        className="relative inset-y-0 flex h-full w-auto max-w-full flex-col bg-transparent shadow-2xl"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <button
@@ -167,7 +165,7 @@ export function QuoteEsignDetailDrawer({
           </svg>
         </button>
 
-        <div className="flex h-full min-h-0 w-full">
+        <div className="flex h-full min-h-0">
           <section
             aria-label="單據預覽面板"
             aria-hidden={!showPreview}
@@ -229,7 +227,7 @@ export function QuoteEsignDetailDrawer({
             </div>
           </section>
 
-          <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <section className="flex h-full w-[460px] shrink-0 flex-col bg-[#f8fafc]">
             {/* 固定頂部：識別資訊 + 主要入口 */}
             <header className="shrink-0 border-b border-[rgba(13,26,45,0.08)] bg-white px-5 py-4 shadow-[0_1px_2px_rgba(13,26,45,0.04)]">
               <div className="flex items-start justify-between gap-3">
@@ -279,9 +277,7 @@ export function QuoteEsignDetailDrawer({
             </header>
 
             {/* 可捲動單欄卡片流 */}
-            <div className={`scrollbar-hide min-h-0 flex-1 overflow-y-auto py-4 pl-5 pr-4 transition-colors duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-              showPreview ? 'bg-[#ececea]' : 'bg-[#f8fafc]'
-            }`}>
+            <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto bg-[#f8fafc] py-4 pl-5 pr-4">
               {!context && (
                 <p className="mb-3 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-4 py-3 text-[12px] text-slate-500">
                   正在讀取簽署狀態與分享連結…
