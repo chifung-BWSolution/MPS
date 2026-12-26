@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { isContentSchemaMissing } from '@/lib/contentApi';
+import { isAbortError } from '@/lib/queryCache';
 import { isUniqueViolation, webQuoteFromRow } from '@/lib/webQuoteTemplates';
 import { countsTowardQuoteRevenue, normalizeQuoteStatus } from '@/lib/quoteEsign';
 import type { WebQuote, WebQuoteRow } from '@/types/webQuote';
@@ -223,20 +224,38 @@ export function useProjectAcceptances(projectId: string | null | undefined, relo
     }
     setLoading(true);
     try {
-      const rows = await fetchAcceptancesForProject(id);
-      if (seq !== seqRef.current) return;
-      setAcceptances(rows);
-      setMissingSchema(false);
-      setError(null);
-    } catch (err) {
-      if (seq !== seqRef.current) return;
-      if (isContentSchemaMissing(err)) {
-        setMissingSchema(true);
-        setError(null);
-      } else {
-        setError(errorMessage(err));
+      // 頁面切換或 REST GET 逾時會由 supabaseBoundedFetch 主動 abort；
+      // 這類 AbortError 不是資料錯誤，重試一次後才顯示友善的超時訊息。
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          const rows = await fetchAcceptancesForProject(id);
+          if (seq !== seqRef.current) return;
+          setAcceptances(rows);
+          setMissingSchema(false);
+          setError(null);
+          return;
+        } catch (err) {
+          if (seq !== seqRef.current) return;
+          if (isAbortError(err)) {
+            if (attempt === 0) {
+              await new Promise((resolve) => setTimeout(resolve, 350));
+              if (seq !== seqRef.current) return;
+              continue;
+            }
+            setMissingSchema(false);
+            setError('載入逾時，請稍後重試');
+            return;
+          }
+          if (isContentSchemaMissing(err)) {
+            setMissingSchema(true);
+            setError(null);
+          } else {
+            setError(errorMessage(err));
+          }
+          setAcceptances([]);
+          return;
+        }
       }
-      setAcceptances([]);
     } finally {
       if (seq === seqRef.current) setLoading(false);
     }
@@ -244,6 +263,10 @@ export function useProjectAcceptances(projectId: string | null | undefined, relo
 
   useEffect(() => {
     void load();
+    return () => {
+      // 元件卸載或重新載入時令舊請求的結果失效。
+      seqRef.current += 1;
+    };
   }, [load, reloadKey]);
 
   const createAcceptance = useCallback(

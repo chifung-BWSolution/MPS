@@ -1117,6 +1117,17 @@ check('Hook：同步來源讀取客戶主檔 company_name/contact_person/phone/e
   assert.match(hook, /const deliveryDate = options\.deliveryDate \|\| project\.handoverDate \|\| undefined/);
   assert.match(hook, /clientRecord,/);
 });
+check('Hook：載入被頁面切換／逾時 abort 時不顯示原始 AbortError，會自動重試一次並清理卸載請求', () => {
+  const hook = read('src/hooks/useProjectAcceptances.ts');
+  assert.match(hook, /import \{ isAbortError \} from '@\/lib\/queryCache'/);
+  assert.match(hook, /if \(isAbortError\(err\)\) \{/);
+  assert.match(hook, /for \(let attempt = 0; attempt < 2; attempt \+= 1\)/);
+  assert.match(hook, /await new Promise\(\(resolve\) => setTimeout\(resolve, 350\)\)/);
+  assert.match(hook, /載入逾時，請稍後重試/);
+  assert.match(hook, /seqRef\.current \+= 1;/);
+  assert.equal(hook.includes('setError(errorMessage(err))'), true);
+  assert.equal(/setError\(errorMessage\(err\)\)[\s\S]*AbortError/.test(hook), false);
+});
 check('通知信回歸：驗收單字眼、錯誤文案與版本化歸檔行為不變', () => {
   const mail = buildQuoteEsignEmail({
     event: 'customer_signed',
