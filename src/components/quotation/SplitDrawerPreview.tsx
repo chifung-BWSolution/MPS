@@ -108,7 +108,7 @@ export function SplitDrawerPreview({
         role="dialog"
         aria-modal="true"
         aria-label={ariaLabel}
-        className="relative inset-y-0 flex h-full w-full max-w-[min(880px,92vw)] flex-none flex-col bg-[#fbfbfa]"
+        className="relative inset-y-0 flex h-full w-[min(880px,92vw)] flex-none flex-col bg-[#fbfbfa]"
         style={{ boxShadow: 'none' }}
         onMouseDown={(event) => event.stopPropagation()}
       >

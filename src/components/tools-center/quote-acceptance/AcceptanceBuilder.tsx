@@ -418,7 +418,7 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
         role="dialog"
         aria-modal="true"
         aria-label="驗收單"
-        className="relative inset-y-0 flex h-full w-full max-w-[min(880px,92vw)] flex-none flex-col bg-[#f7f7f5]"
+        className="relative inset-y-0 flex h-full w-[min(880px,92vw)] flex-none flex-col bg-[#f7f7f5]"
         style={{ boxShadow: 'none' }}
         onMouseDown={(event) => event.stopPropagation()}
       >
