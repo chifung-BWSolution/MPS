@@ -241,7 +241,7 @@ export function AcceptanceUploadDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-[#0d1a2d]/50 p-4"
+      className="fixed inset-0 inset-y-0 z-[110] flex items-center justify-center bg-[#0d1a2d]/50 p-4"
       role="dialog"
       aria-modal="true"
       aria-label="上傳驗收照片"

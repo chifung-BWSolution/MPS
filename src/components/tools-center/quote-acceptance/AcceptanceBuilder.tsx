@@ -351,8 +351,8 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
         role="dialog"
         aria-modal="true"
         aria-label="驗收單"
-        className={`relative flex h-full max-w-[96vw] flex-col bg-[#f7f7f5] shadow-2xl transition-[width] duration-300 ease-out ${
-          previewOpen ? 'w-[min(1314px,96vw)]' : 'w-[min(794px,96vw)]'
+        className={`relative inset-y-0 flex h-full flex-col bg-[#f7f7f5] shadow-2xl transition-[width] duration-300 ease-out ${
+          previewOpen ? 'w-[min(1740px,100vw)]' : 'w-full max-w-[min(880px,92vw)]'
         }`}
         onMouseDown={(event) => event.stopPropagation()}
       >
@@ -362,7 +362,7 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
           aria-label={previewOpen ? '收起單據預覽' : '展開單據預覽'}
           aria-expanded={previewOpen}
           title={previewOpen ? '收起單據預覽' : '展開單據預覽'}
-          className="absolute left-[3px] top-1/2 z-30 grid h-12 w-7 -translate-y-1/2 place-items-center bg-transparent text-[#26364a] transition-transform duration-150 active:scale-95"
+          className="absolute left-0 top-1/2 z-30 grid h-10 w-3.5 -translate-y-1/2 place-items-center bg-transparent text-[#26364a] transition-transform duration-150 active:scale-95"
         >
           <svg
             className={`block transition-transform duration-300 ${previewOpen ? 'rotate-180' : ''}`}
@@ -380,12 +380,12 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
             aria-label="單據預覽面板"
             aria-hidden={!previewOpen}
             className={`relative h-full shrink-0 overflow-hidden bg-[#eef2f6] transition-[width] duration-300 ease-out ${
-              previewOpen ? 'w-[554px] border-r border-[rgba(13,26,45,0.08)]' : 'w-0'
+              previewOpen ? 'w-[860px] border-r border-[rgba(13,26,45,0.08)]' : 'w-0'
             }`}
           >
             {previewOpen && (
-            <div className="flex h-full w-[554px] flex-col">
-              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-white pl-[50px] pr-4">
+            <div className="flex h-full w-[860px] flex-col">
+              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-white px-4">
                 <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[#0d1a2d]">
                   <Eye size={15} className="text-teal-700" />
                   單據預覽
@@ -408,8 +408,8 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
                   </Button>
                 </div>
               </div>
-              <div className="min-h-0 flex-1 overflow-auto bg-[#e8edf1] py-5 pl-[50px] pr-4">
-                <div className="quote-preview-clean mx-auto" style={{ width: 794, zoom: 0.58 }}>
+              <div className="min-h-0 flex-1 overflow-auto bg-[#e8edf1] px-4 py-5">
+                <div className="quote-preview-clean mx-auto" style={{ width: 794 }}>
                   <AcceptancePreview
                     form={previewForm}
                     overlay={overlay}
@@ -421,8 +421,8 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
             )}
           </section>
 
-          <section className={`flex min-h-0 min-w-0 flex-1 flex-col ${previewOpen ? '' : 'pl-[34px]'}`}>
-            <div className="min-h-0 flex-1 overflow-y-auto bg-[#f7f7f5] p-4">
+          <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto bg-[#f7f7f5] p-4">
     <div className="space-y-4">
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-[rgba(13,26,45,0.08)] bg-white px-3 py-2.5 shadow-sm">
         <Button variant="ghost" size="sm" onClick={onClose} disabled={!!busy}>
@@ -475,7 +475,7 @@ export function AcceptanceBuilder({ acceptance, onSave, onReplaced, onClose, onC
         <Button
           variant="outline"
           size="sm"
-          onClick={() => setPreviewOpen(true)}
+          onClick={() => setPreviewOpen((open) => !open)}
           disabled={!!busy}
           aria-pressed={previewOpen}
           className={previewOpen ? 'border-teal-300 bg-teal-50 text-teal-700' : undefined}

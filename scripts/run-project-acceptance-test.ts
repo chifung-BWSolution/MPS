@@ -1044,10 +1044,11 @@ check('Builder：新欄位、移除一鍵追加、照片簽回入口、左側即
   assert.match(builder, /<AcceptanceUploadDialog/);
   assert.match(builder, /lockedAcceptanceId=\{acceptance\.id\}/);
   assert.match(builder, /aria-label=\{previewOpen \? '收起單據預覽' : '展開單據預覽'\}/);
-  assert.match(builder, /setPreviewOpen\(true\)/);
+  assert.match(builder, /previewOpen \? 'w-\[860px\] border-r/);
   assert.match(builder, /單據預覽面板/);
   assert.match(builder, /即時同步/);
-  assert.match(builder, /style=\{\{ width: 794, zoom: 0\.58 \}\}/);
+  assert.match(builder, /style=\{\{ width: 794 \}\}/);
+  assert.match(builder, /setPreviewOpen\(\(open\) => !open\)/);
   assert.match(builder, /ensureIssueValid\(\)/);
   assert.match(builder, /validateAcceptanceForIssue\(previewForm\)/);
   assert.match(builder, /validateAcceptanceForIssue\(form, \{ stage: 'draft', projectId: acceptance\.projectId \}\)/);

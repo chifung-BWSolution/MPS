@@ -178,7 +178,7 @@ export function AcceptanceParseDialog({ open, acceptanceNo, onClose, onCreate, o
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-[#0d1a2d]/45 p-4"
+      className="fixed inset-0 inset-y-0 z-[110] flex items-center justify-center bg-[#0d1a2d]/45 p-4"
       role="dialog"
       aria-modal="true"
       aria-label="上傳文件解析"

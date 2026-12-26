@@ -91,7 +91,7 @@ function DraftLoading({ title, onClose }: { title: string; onClose: () => void }
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative flex h-full w-[min(794px,96vw)] flex-col bg-[#f7f7f5] shadow-2xl"
+        className="relative inset-y-0 flex h-full w-full max-w-[min(880px,92vw)] flex-col bg-[#f7f7f5] shadow-2xl"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-white px-5 py-3.5">

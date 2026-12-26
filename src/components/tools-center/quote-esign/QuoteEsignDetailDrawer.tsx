@@ -134,17 +134,17 @@ export function QuoteEsignDetailDrawer({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="報價簽署詳情"
-      className="fixed inset-0 z-50 flex justify-end bg-[#0d1a2d]/30"
+        role="dialog"
+        aria-modal="true"
+        aria-label="報價簽署詳情"
+      className="fixed inset-0 inset-y-0 z-50 flex justify-end bg-[#0d1a2d]/30"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
       <aside
-        className={`relative flex h-full max-w-[96vw] flex-col bg-[#f8fafc] shadow-2xl transition-[width] duration-300 ease-out ${
-          showPreview ? 'w-[min(1080px,96vw)]' : 'w-[min(634px,96vw)]'
+        className={`relative inset-y-0 flex h-full flex-col bg-[#f8fafc] shadow-2xl transition-[width] duration-300 ease-out ${
+          showPreview ? 'w-[min(1212px,100vw)]' : 'w-full max-w-[460px]'
         }`}
         onMouseDown={(event) => event.stopPropagation()}
       >
@@ -154,7 +154,7 @@ export function QuoteEsignDetailDrawer({
           aria-label={showPreview ? '收起單據預覽' : '展開單據預覽'}
           aria-expanded={showPreview}
           title={showPreview ? '收起單據預覽' : '展開單據預覽'}
-          className="absolute left-[3px] top-1/2 z-30 grid h-12 w-7 -translate-y-1/2 place-items-center bg-transparent text-[#26364a] transition-transform duration-150 active:scale-95"
+          className="absolute left-0 top-1/2 z-30 grid h-10 w-3.5 -translate-y-1/2 place-items-center bg-transparent text-[#26364a] transition-transform duration-150 active:scale-95"
         >
           <svg
             className={`block transition-transform duration-300 ${showPreview ? 'rotate-180' : ''}`}
@@ -172,11 +172,11 @@ export function QuoteEsignDetailDrawer({
             aria-label="單據預覽面板"
             aria-hidden={!showPreview}
             className={`relative h-full shrink-0 overflow-hidden bg-[#eef2f6] transition-[width] duration-300 ease-out ${
-              showPreview ? 'w-[480px] border-r border-[rgba(13,26,45,0.08)]' : 'w-0'
+              showPreview ? 'w-[752px] border-r border-[rgba(13,26,45,0.08)]' : 'w-0'
             }`}
           >
-            <div className="flex h-full w-[480px] flex-col">
-              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-white pl-[50px] pr-4">
+            <div className="flex h-full w-[752px] flex-col">
+              <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-white px-4">
                 <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[#0d1a2d]">
                   <Eye size={15} className="text-teal-700" />
                   單據預覽
@@ -185,10 +185,10 @@ export function QuoteEsignDetailDrawer({
                   {meta.quoteNo || quoteNo || '尚未編號'}
                 </span>
               </div>
-              <div className="min-h-0 flex-1 overflow-auto bg-[#e8edf1] py-5 pl-[50px] pr-4">
+              <div className="min-h-0 flex-1 overflow-auto bg-[#e8edf1] px-4 py-5">
                 {showPreview ? (
                   hasPreview ? (
-                  <div className="quote-preview-clean" style={{ width: 794, zoom: 0.52 }}>
+                  <div className="quote-preview-clean" style={{ width: 794, zoom: 0.9 }}>
                     {eventQuote && (
                       <EventQuotePreview
                         q={eventQuote}
@@ -229,7 +229,7 @@ export function QuoteEsignDetailDrawer({
             </div>
           </section>
 
-          <section className={`flex min-h-0 min-w-0 flex-1 flex-col ${showPreview ? '' : 'pl-[34px]'}`}>
+          <section className="flex min-h-0 min-w-0 flex-1 flex-col">
             {/* 固定頂部：識別資訊 + 主要入口 */}
             <header className="shrink-0 border-b border-[rgba(13,26,45,0.08)] bg-white px-5 py-4 shadow-[0_1px_2px_rgba(13,26,45,0.04)]">
               <div className="flex items-start justify-between gap-3">
@@ -244,7 +244,7 @@ export function QuoteEsignDetailDrawer({
                 <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => setShowPreview(true)}
+                    onClick={() => setShowPreview((open) => !open)}
                     disabled={!context}
                     aria-pressed={showPreview}
                     className={`inline-flex items-center gap-1 rounded-md border px-2 py-1.5 text-[11.5px] font-medium transition-colors disabled:opacity-40 ${
@@ -279,7 +279,7 @@ export function QuoteEsignDetailDrawer({
             </header>
 
             {/* 可捲動單欄卡片流 */}
-            <div className="min-h-0 flex-1 overflow-y-auto p-4">
+            <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto p-4">
               {!context && (
                 <p className="mb-3 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-4 py-3 text-[12px] text-slate-500">
                   正在讀取簽署狀態與分享連結…
@@ -317,7 +317,7 @@ export function QuoteEsignDetailDrawer({
             role="dialog"
             aria-label="簽署台抽屜提示"
             className={`absolute right-[calc(100%+18px)] top-1/2 z-[120] -translate-y-1/2 rounded-[11px] border border-[rgba(13,26,45,0.12)] bg-white p-3.5 text-left shadow-2xl ${
-              showPreview ? 'w-[min(336px,calc(100vw-1106px))]' : 'w-[336px]'
+              showPreview ? 'w-[min(336px,calc(100vw-1238px))]' : 'w-[336px]'
             }`}
           >
             <span
