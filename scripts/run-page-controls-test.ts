@@ -37,9 +37,10 @@ const resultBarSource = controls.slice(controls.indexOf('export function PageFil
 assert.ok(resultBarSource.indexOf('項搜尋結果') > -1, '底列要有搜尋結果筆數');
 assert.ok(
   resultBarSource.indexOf('項搜尋結果') < resultBarSource.indexOf('重置'),
-  '所有列表底列的「重置」固定在筆數右側（最右）',
+  '所有列表底列的筆數與「重置」並排在右側，重置在最右',
 );
-assert.match(resultBarSource, /ml-auto shrink-0 text-\[12px\] text-rose-600/, '重置靠右對齊');
+assert.match(resultBarSource, /flex items-center justify-end gap-3/, '筆數與重置整組靠右對齊');
+assert.match(resultBarSource, /shrink-0 text-\[12px\] text-rose-600/, '重置是最右一項');
 assert.match(
   read('src/components/website/WebsiteModule.tsx'),
   /className=\{`ml-auto \$\{pagePillClass\(false, 'bg-rose-50 text-rose-600'\)\}`\}/,
