@@ -14,7 +14,7 @@ import { inquiryOriginClass, inquiryOriginLabel } from '@/lib/asanaInquiryOrigin
 type Dept = 'bw' | 'fc' | 'wp';
 type Section = 'records' | 'rules' | 'notify' | 'errors';
 type JobStatus = 'all' | 'created' | 'skipped' | 'error' | 'processing';
-type JobOrigin = 'all' | 'emailmeform' | 'form';
+type JobOrigin = 'all' | 'emailmeform' | 'form' | 'email';
 
 type MailJob = {
   id: string;
@@ -287,6 +287,7 @@ function WpRecords({ lockedStatus }: { lockedStatus?: 'error' }) {
             ['all', '全部來源'],
             ['emailmeform', 'EmailMeForm'],
             ['form', '表格'],
+            ['email', '電郵查詢'],
           ] as const).map(([id, label]) => (
             <button
               key={id}

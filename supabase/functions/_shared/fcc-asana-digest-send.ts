@@ -97,7 +97,7 @@ async function todayDepartments(supabase: Admin, now: Date) {
       tasks.push({
         title: String(job.task_name || job.subject || `${rule.label} 查詢`).trim(),
         url: fccAsanaTaskUrl(gid),
-        source: job.origin === "form" ? "form" : "emailmeform",
+        source: job.origin === "form" ? "form" : job.origin === "email" ? "email" : "emailmeform",
         site: String(job.site_name || "").trim(),
         ...facts,
       });

@@ -185,7 +185,7 @@ export function buildSystemNotificationCatalog(): SystemNotificationDoc[] {
       name: '查詢 Asana 日報',
       kind: 'scheduled',
       subject: '查詢 Asana {日期} — 今日新開 {個數} 個 task',
-      purpose: '把當日 BW、FC、WP 新開的查詢 Asana task 放在同一封電郵。包括讀 EmailMeForm 郵件開的 task，以及表格設定送出後開的 task，並列出來源、Asana 連結和而家的狀態。',
+      purpose: '把當日 BW、FC、WP 新開的查詢 Asana task 放在同一封電郵。包括讀 EmailMeForm 郵件開的 task、表格設定送出後開的 task，以及 BW 電郵查詢開的 task，並列出來源、Asana 連結和而家的狀態。',
       trigger: '排程 fcc-asana-digest 於本頁儲存的香港時間寄出。已啟用而且有至少一個收件人時才寄出。某個部門當日沒有新 task 仍會列出 0 個。同一日不會寄第二次。',
       frequency: describeFccDigestSchedule({
         enabled: false,
@@ -208,8 +208,8 @@ export function buildSystemNotificationCatalog(): SystemNotificationDoc[] {
       name: '查詢對不上規則',
       kind: 'manual',
       subject: 'Asana 查詢對不上規則 — {部門}',
-      purpose: 'BW 或 FC 收到 EmailMeForm，但主旨對不上現有規則、所以未有開 task 時，通知收件人去加一行，或者在錯誤頁略過。',
-      trigger: 'BW 或 FC 的郵件同步第一次記低一封對不上規則的信時寄出。同一封信不會再寄。收件人沿用查詢 Asana 日報的名單；名單是空的就只記在錯誤頁，不寄信。',
+      purpose: 'BW 或 FC 收到 EmailMeForm，或 BW 收到電郵查詢，但對不上現有規則、所以未有開 task 時，通知收件人去加一行，或者在錯誤頁略過。',
+      trigger: 'BW 或 FC 的郵件同步第一次記低一封對不上規則的信時寄出。BW 的 EmailMeForm 和電郵查詢都適用。同一封信不會再寄。收件人沿用查詢 Asana 日報的名單；名單是空的就只記在錯誤頁，不寄信。',
       frequency: '無固定排程。對不上規則的新郵件出現時寄出。',
       to: {
         addresses: [],

@@ -210,3 +210,128 @@ export function organizeBwNotes(body: string): string {
   }
   return fields.map((field) => `${field.label}: ${field.value}`).join("\n");
 }
+
+const INQUIRY_WORDS = /(查詢|報價|詢價|想問|請問|\benquiry\b|\binquiry\b|\bquote\b|\bquotation\b)/i;
+const HK_PHONE = /(?:\+?852[\s-]?)?[2-9]\d{3}[\s-]?\d{4}/;
+const FORWARD_MARK = /(?:-{2,}\s*Forwarded message\s*-{2,}|轉寄的郵件|Begin forwarded message:?)/i;
+
+export function headerAddresses(value: string): string[] {
+  return (String(value || "").match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || []).map((item) => item.toLowerCase());
+}
+
+export function stripMailPrefix(subject: string): string {
+  return String(subject || "").replace(/^\s*((?:re|fw|fwd|回覆|轉寄)\s*[:：]\s*)+/i, "").trim();
+}
+
+export function isReplySubject(subject: string): boolean {
+  return /^(?:re|回覆)\s*[:：]/i.test(String(subject || "").trim());
+}
+
+export function isForwardSubject(subject: string): boolean {
+  return /^(?:fw|fwd|轉寄)\s*[:：]/i.test(String(subject || "").trim());
+}
+
+export function extractForwardedMail(subject: string, body: string): { subject: string; body: string; forwarded: boolean } {
+  const text = String(body || "");
+  const forwarded = isForwardSubject(subject) || FORWARD_MARK.test(text);
+  if (!forwarded) return { subject: String(subject || "").trim(), body: text, forwarded: false };
+  const innerSubject = text.match(/^(?:Subject|主旨|標題)\s*[:：]\s*(.+)$/im)?.[1]?.trim() || stripMailPrefix(subject);
+  const parts = text.split(FORWARD_MARK);
+  const inner = (parts.length > 1 ? parts.slice(1).join("\n") : text)
+    .replace(/^(?:From|寄件者|寄件人|Date|日期|Subject|主旨|標題|To|收件者|收件人|Cc|副本)\s*[:：].*$/gim, "")
+    .trim();
+  return { subject: innerSubject, body: inner || text, forwarded: true };
+}
+
+export function isInternalMailbox(address: string): boolean {
+  const email = String(address || "").trim().toLowerCase();
+  if (!email) return false;
+  if (/@(?:[\w-]+\.)?(?:brandingworks|chifung|winepassions|foodchannels)(?:\.|$)/i.test(email)) return true;
+  return /^(?:brandingworks|foodchannels)\.[^@]+@gmail\.com$/.test(email);
+}
+
+export function isInternalSender(fromHeader: string): boolean {
+  return headerAddresses(fromHeader).some((address) => isInternalMailbox(address));
+}
+
+export function isAutomatedSender(fromHeader: string): boolean {
+  return headerAddresses(fromHeader).some((email) =>
+    /(?:^|[._+-])(?:no-?reply|mailer-daemon|notifications?|newsletter|bounce|donotreply)@/i.test(email)
+    || /^(?:noreply|no-reply|mailer-daemon)@/i.test(email)
+  );
+}
+
+export function looksLikeInquiry(subject: string, body: string): boolean {
+  const text = `${subject || ""}\n${body || ""}`;
+  return INQUIRY_WORDS.test(text) || HK_PHONE.test(text);
+}
+
+export function phoneFromText(value: string): string {
+  const match = String(value || "").match(HK_PHONE);
+  return match?.[0] || "";
+}
+
+export function matchBwRouteText(
+  subject: string,
+  body: string,
+  routes: BwRouteRule[],
+  mode: "phrase" | "words",
+  minWords: number,
+): BwRouteRule | null {
+  return matchBwRoute(`${subject || ""}\n${body || ""}`, routes, mode, minWords);
+}
+
+export function bwEmailSkipReason(input: {
+  subject: string;
+  body: string;
+  fromHeader: string;
+  skipSubjects: string[];
+  listUnsubscribe?: string;
+  precedence?: string;
+}): string | null {
+  const extracted = extractForwardedMail(input.subject, input.body);
+  if (isReplySubject(input.subject) || isReplySubject(extracted.subject)) return "回覆信，不開 task";
+  if (isInternalSender(input.fromHeader) && !extracted.forwarded) return "內部郵件，不開 task";
+  const precedence = String(input.precedence || "").toLowerCase();
+  if (input.listUnsubscribe || /bulk|junk|list/.test(precedence) || isAutomatedSender(input.fromHeader)) {
+    return "廣告或系統信，不開 task";
+  }
+  const blocked = bwSkipReason(extracted.subject, input.skipSubjects);
+  if (blocked && blocked !== "回覆信，不開 task") return blocked;
+  if (!looksLikeInquiry(extracted.subject, extracted.body)) return "不是查詢，不開 task";
+  return null;
+}
+
+export function parseDirectEmailInquiry(body: string, subject: string): {
+  title: string;
+  notes: string;
+  name: string;
+  phone: string;
+  address: string;
+} {
+  const parsed = parseBwInquiry(body, subject);
+  const phone = parsed.phone || phoneFromText(body) || phoneFromText(subject);
+  const notes = parsed.notes || normalizeFccBody(body).slice(0, 8000);
+  const title = parsed.name || parsed.phone || parsed.address
+    ? formatBwInquiryTitle({
+      subject,
+      name: parsed.name,
+      phone,
+      organization: "",
+      address: parsed.address,
+    })
+    : [stripMailPrefix(subject) || "電郵查詢", phone.replace(/\D/g, "").length >= 8 ? formatPhoneForTitle(phone) : ""]
+      .filter(Boolean)
+      .join(" - ");
+  return {
+    title: title.replace(/[:：]/g, " ").replace(/\s+/g, " ").trim(),
+    notes,
+    name: parsed.name,
+    phone,
+    address: parsed.address,
+  };
+}
+
+function formatPhoneForTitle(phone: string): string {
+  return formatFccPhone(phone);
+}

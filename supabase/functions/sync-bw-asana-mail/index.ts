@@ -3,7 +3,17 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/google-gsc.ts";
 import { hktDate, isEmailMeFormSender, normalizeFccBody, resolveFccGmailOAuthClient } from "../_shared/fcc-asana-mail.ts";
 import { attachMailImages, collectFormImageUrls } from "../_shared/asana-mail-images.ts";
-import { bwInquiryAlreadyOpened, bwSkipReason, matchBwRoute, parseBwInquiry, type BwRouteRule } from "../_shared/bw-asana-mail.ts";
+import {
+  bwEmailSkipReason,
+  bwInquiryAlreadyOpened,
+  bwSkipReason,
+  extractForwardedMail,
+  matchBwRoute,
+  matchBwRouteText,
+  parseBwInquiry,
+  parseDirectEmailInquiry,
+  type BwRouteRule,
+} from "../_shared/bw-asana-mail.ts";
 import { sendUnmatchedInquiryAlert } from "../_shared/asana-unmatched-alert.ts";
 
 const PROVIDER = "gmail_bw";
@@ -25,6 +35,7 @@ type SettingsRow = {
   skip_subjects: string[] | null;
   collaborator_gids: string[] | null;
   not_before: string | null;
+  email_inquiry_not_before: string | null;
 };
 
 type RouteRow = {
@@ -122,6 +133,26 @@ async function gmailGet<T>(token: string, path: string): Promise<T> {
   const payload = await res.json() as T & { error?: { message?: string } };
   if (!res.ok) throw new Error(payload.error?.message || `Gmail ${path} failed`);
   return payload;
+}
+
+async function listGmailIds(token: string, query: string, cap: number): Promise<string[]> {
+  const ids: string[] = [];
+  let pageToken = "";
+  while (ids.length < cap) {
+    const qs = new URLSearchParams({ q: query, maxResults: String(Math.min(50, cap - ids.length)) });
+    if (pageToken) qs.set("pageToken", pageToken);
+    const listed = await gmailGet<{ messages?: Array<{ id: string }>; nextPageToken?: string }>(token, `/messages?${qs}`);
+    for (const message of listed.messages || []) {
+      if (message.id) ids.push(message.id);
+    }
+    pageToken = listed.nextPageToken || "";
+    if (!pageToken) break;
+  }
+  return ids;
+}
+
+function headerValue(headers: Array<{ name: string; value: string }>, name: string): string {
+  return headers.find((header) => header.name.toLowerCase() === name.toLowerCase())?.value || "";
 }
 
 function asanaToken(): string {
@@ -272,7 +303,7 @@ Deno.serve(async (req) => {
   }
   const { data: settings, error: settingsErr } = await supabase
     .from("bw_asana_mail_settings")
-    .select("enabled, gmail_address, workspace_gid, match_mode, min_match_words, skip_subjects, collaborator_gids, not_before")
+    .select("enabled, gmail_address, workspace_gid, match_mode, min_match_words, skip_subjects, collaborator_gids, not_before, email_inquiry_not_before")
     .eq("code", RULE)
     .maybeSingle();
   if (settingsErr) return json(500, { error: settingsErr.message });
@@ -311,10 +342,9 @@ Deno.serve(async (req) => {
     }
     const people = await listPeople(row.workspace_gid);
     const renamed = await repairMissingPhones(supabase, hktDate(Date.now()));
-    const listed = await gmailGet<{ messages?: Array<{ id: string }> }>(
-      token,
-      `/messages?q=${encodeURIComponent("from:emailmeform.com in:inbox")}&maxResults=20`,
-    );
+    const emailIds = await listGmailIds(token, "from:emailmeform.com in:inbox newer_than:3d", 80);
+    const directIds = await listGmailIds(token, "in:inbox -from:emailmeform.com newer_than:3d", 80);
+    const listed = [...new Set([...emailIds, ...directIds])].map((id) => ({ id }));
     let created = 0;
     let skipped = 0;
     const errors: string[] = [];
@@ -322,7 +352,7 @@ Deno.serve(async (req) => {
     const minWords = Math.max(1, Number(row.min_match_words) || 3);
     const followers = (row.collaborator_gids || []).map((gid) => gid.trim()).filter(Boolean);
 
-    for (const item of listed.messages || []) {
+    for (const item of listed) {
       if (!item.id) continue;
       const { data: existing, error: existingErr } = await supabase
         .from("asana_mail_jobs")
@@ -341,12 +371,14 @@ Deno.serve(async (req) => {
         payload?: GmailPart & { headers?: Array<{ name: string; value: string }> };
       }>(token, `/messages/${item.id}?format=full`);
       const headers = message.payload?.headers || [];
-      const subject = headers.find((header) => header.name.toLowerCase() === "subject")?.value || "";
-      const fromHeader = headers.find((header) => header.name.toLowerCase() === "from")?.value || "";
+      const subject = headerValue(headers, "subject");
+      const fromHeader = headerValue(headers, "from");
       const rawBody = mailBody(message.payload);
       const emailText = normalizeFccBody(rawBody).slice(0, 8000);
       const receivedMs = Number(message.internalDate || Date.now());
       const received = hktDate(receivedMs);
+      const fromEmailMeForm = isEmailMeFormSender(fromHeader);
+      const origin = fromEmailMeForm ? "emailmeform" : "email";
       const skip = async (reason: string) => {
         await supabase.from("asana_mail_jobs").upsert({
           rule_code: RULE,
@@ -356,23 +388,42 @@ Deno.serve(async (req) => {
           status: "skipped",
           notes: emailText,
           error: reason,
+          origin,
         }, { onConflict: "rule_code,gmail_message_id" });
         skipped += 1;
       };
-      if (!isEmailMeFormSender(fromHeader)) {
-        await skip("不是 EmailMeForm 寄出，不開 task");
-        continue;
+      const extracted = fromEmailMeForm ? { subject, body: rawBody, forwarded: false } : extractForwardedMail(subject, rawBody);
+      if (fromEmailMeForm) {
+        if (row.not_before && receivedMs < new Date(row.not_before).getTime()) {
+          await skip("早過開始時間，不補開舊郵件");
+          continue;
+        }
+        const blocked = bwSkipReason(subject, row.skip_subjects || []);
+        if (blocked) {
+          await skip(blocked);
+          continue;
+        }
+      } else {
+        if (row.email_inquiry_not_before && receivedMs < new Date(row.email_inquiry_not_before).getTime()) {
+          await skip("早過開始時間，不補開舊郵件");
+          continue;
+        }
+        const blocked = bwEmailSkipReason({
+          subject,
+          body: rawBody,
+          fromHeader,
+          skipSubjects: row.skip_subjects || [],
+          listUnsubscribe: headerValue(headers, "list-unsubscribe"),
+          precedence: headerValue(headers, "precedence"),
+        });
+        if (blocked) {
+          await skip(blocked);
+          continue;
+        }
       }
-      if (row.not_before && receivedMs < new Date(row.not_before).getTime()) {
-        await skip("早過開始時間，不補開舊郵件");
-        continue;
-      }
-      const blocked = bwSkipReason(subject, row.skip_subjects || []);
-      if (blocked) {
-        await skip(blocked);
-        continue;
-      }
-      const matched = matchBwRoute(subject, routes, mode, minWords);
+      const matched = fromEmailMeForm
+        ? matchBwRoute(subject, routes, mode, minWords)
+        : matchBwRouteText(extracted.subject, extracted.body, routes, mode, minWords);
       if (!matched) {
         await supabase.from("asana_mail_jobs").upsert({
           rule_code: RULE,
@@ -381,7 +432,8 @@ Deno.serve(async (req) => {
           received_on: received,
           status: "unmatched",
           notes: emailText,
-          error: "主旨對不上關鍵字，不開 task",
+          error: fromEmailMeForm ? "主旨對不上關鍵字，不開 task" : "主旨或內文對不上關鍵字，不開 task",
+          origin,
         }, { onConflict: "rule_code,gmail_message_id" });
         skipped += 1;
         if (!existing) {
@@ -408,7 +460,9 @@ Deno.serve(async (req) => {
         await skip("負責人電郵對不上 Asana 用戶，不開 task");
         continue;
       }
-      const parsed = parseBwInquiry(rawBody, subject);
+      const parsed = fromEmailMeForm
+        ? parseBwInquiry(rawBody, subject)
+        : parseDirectEmailInquiry(extracted.body, extracted.subject);
       if (!parsed.notes && !parsed.name && !parsed.phone) {
         await skip("讀唔到查詢內容，不開 task");
         continue;
@@ -438,6 +492,7 @@ Deno.serve(async (req) => {
             task_name: parsed.title,
             notes: parsed.notes,
             error: "同一查詢已開過，不重開",
+            origin,
           }, { onConflict: "rule_code,gmail_message_id" });
           skipped += 1;
           continue;
@@ -455,6 +510,7 @@ Deno.serve(async (req) => {
           task_name: parsed.title,
           notes: parsed.notes,
           error: messageText,
+          origin,
         }, { onConflict: "rule_code,gmail_message_id" });
         continue;
       }
@@ -496,6 +552,7 @@ Deno.serve(async (req) => {
           task_name: parsed.title,
           notes: parsed.notes,
           error: imageError,
+          origin,
         }, { onConflict: "rule_code,gmail_message_id" });
         created += 1;
       } catch (err) {
@@ -511,6 +568,7 @@ Deno.serve(async (req) => {
           task_name: parsed.title,
           notes: parsed.notes,
           error: messageText,
+          origin,
         }, { onConflict: "rule_code,gmail_message_id" });
       }
     }

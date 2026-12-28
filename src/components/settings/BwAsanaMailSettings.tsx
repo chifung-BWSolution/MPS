@@ -31,7 +31,7 @@ type MailJob = {
   site_name: string | null;
 };
 
-type JobOrigin = 'all' | 'emailmeform' | 'form';
+type JobOrigin = 'all' | 'emailmeform' | 'form' | 'email';
 
 type TaskStory = {
   gid: string;
@@ -573,7 +573,7 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
       <Section
         step="1"
         title="授權電郵"
-        hint="用下面這個信箱登入。打開自動開 task 並儲存之後，每 5 分鐘檢查新郵件。只開儲存那一刻之後收到的 EmailMeForm，不會補開舊信。"
+        hint="用下面這個信箱登入。打開自動開 task 並儲存之後，每小時檢查新郵件。EmailMeForm 和電郵查詢都只開開始之後收到的信，不會補開舊信。"
         tone="sky"
       >
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-sky-200 bg-white p-4">
@@ -631,7 +631,7 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
       <Section
         step="2"
         title="如何對上查詢"
-        hint="只看 EmailMeForm 寄出的郵件主旨。主旨包含某一行的關鍵字，就用該行的電郵同專案。"
+        hint="EmailMeForm 看主旨。電郵查詢看主旨和內文。包含某一行的關鍵字，就用該行的電郵同專案。"
         tone="amber"
       >
         <div className="grid gap-3 lg:grid-cols-2">
@@ -640,12 +640,12 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
             <p className="mt-1 text-[14px] leading-6 text-slate-700">用最長那句。長度一樣，用主旨中最先出現那句。</p>
           </div>
           <div className="rounded-md border border-amber-200 bg-white p-4">
-            <p className="text-[14px] font-semibold text-slate-900">只收 EmailMeForm</p>
-            <p className="mt-1 text-[14px] leading-6 text-slate-700">寄件人必須是 @emailmeform.com。同事回覆、客人回覆同一封信，即使主旨一樣，都不會再開。FC 都是同一條規則。</p>
+            <p className="text-[14px] font-semibold text-slate-900">EmailMeForm 和電郵查詢</p>
+            <p className="mt-1 text-[14px] leading-6 text-slate-700">EmailMeForm 仍只收 @emailmeform.com。客人直接寄來、或轉寄入這個信箱的信，主旨或內文要有查詢、報價或電話，而且不是回覆、內部信或廣告，先會當電郵查詢。同事回覆、客人回覆都不會再開。</p>
           </div>
           <div className="rounded-md border border-amber-200 bg-white p-4">
             <p className="text-[14px] font-semibold text-slate-900">這幾種不會開</p>
-            <p className="mt-1 text-[14px] leading-6 text-slate-700">不是 EmailMeForm 寄出、對不上關鍵字、未填負責人電郵、未選專案，或者主旨包含下面的略過字句。</p>
+            <p className="mt-1 text-[14px] leading-6 text-slate-700">不是查詢、對不上關鍵字、未填負責人電郵、未選專案，或者主旨包含下面的略過字句。</p>
           </div>
           <div className="rounded-md border border-amber-200 bg-white p-4">
             <p className="text-[14px] font-semibold text-slate-900">開出來的 task</p>
@@ -979,6 +979,7 @@ export function BwAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules'
               ['all', '全部來源'],
               ['emailmeform', 'EmailMeForm'],
               ['form', '表格'],
+              ['email', '電郵查詢'],
             ] as const).map(([id, label]) => (
               <button
                 key={id}

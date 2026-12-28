@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { collectFormImageUrls } from '../supabase/functions/_shared/asana-mail-images.ts';
-import { bwInquiryAlreadyOpened, bwSkipReason, formatBwInquiryTitle, matchBwRoute, organizeBwNotes, parseBwInquiry, stableBwNotes } from '../supabase/functions/_shared/bw-asana-mail.ts';
+import { bwEmailSkipReason, bwInquiryAlreadyOpened, bwSkipReason, extractForwardedMail, formatBwInquiryTitle, looksLikeInquiry, matchBwRoute, matchBwRouteText, organizeBwNotes, parseBwInquiry, parseDirectEmailInquiry, stableBwNotes } from '../supabase/functions/_shared/bw-asana-mail.ts';
+import { inquiryOriginLabel } from '../src/lib/asanaInquiryOrigin.ts';
 
 const wall = formatBwInquiryTitle({
   subject: '[九龍]牆身工程查詢: Ivy 93093186 -',
@@ -107,5 +108,60 @@ assert.deepEqual(collectFormImageUrls(imageNotes), [
   'https://files.emailmeform.com/1045185/wEzKadD3/IMG_1941.jpeg',
   'https://files.emailmeform.com/1045185/eJDuYOpN/IMG_1925.jpeg',
 ]);
+
+assert.equal(looksLikeInquiry('想問吓辦公室設計', '電話 91234567'), true);
+assert.equal(looksLikeInquiry('Invoice March', 'Please find attached'), false);
+assert.equal(bwEmailSkipReason({
+  subject: 'Re: 辦公室查詢',
+  body: '電話 91234567',
+  fromHeader: 'guest@example.com',
+  skipSubjects: [],
+}), '回覆信，不開 task');
+assert.equal(bwEmailSkipReason({
+  subject: '內部跟進',
+  body: '查詢進度',
+  fromHeader: 'Leo <brandingworks.online@gmail.com>',
+  skipSubjects: [],
+}), '內部郵件，不開 task');
+assert.equal(bwEmailSkipReason({
+  subject: 'Fwd: 辦公室工程設計',
+  body: '---------- Forwarded message ---------\nFrom: Amy <amy@example.com>\nSubject: 辦公室工程設計\n\n想查詢辦公室設計，電話 91234567',
+  fromHeader: 'Leo <brandingworks.online@gmail.com>',
+  skipSubjects: [],
+}), null);
+assert.equal(bwEmailSkipReason({
+  subject: 'Weekly newsletter',
+  body: '查詢更多優惠',
+  fromHeader: 'News <news@example.com>',
+  skipSubjects: [],
+  listUnsubscribe: '<mailto:unsubscribe@example.com>',
+}), '廣告或系統信，不開 task');
+assert.equal(bwEmailSkipReason({
+  subject: 'Hello',
+  body: 'Just checking in',
+  fromHeader: 'guest@example.com',
+  skipSubjects: [],
+}), '不是查詢，不開 task');
+
+const forwarded = extractForwardedMail(
+  'Fwd: 辦公室工程設計',
+  '---------- Forwarded message ---------\nFrom: Amy <amy@example.com>\nSubject: 辦公室工程設計\n\n想查詢辦公室設計，電話 91234567',
+);
+assert.equal(forwarded.forwarded, true);
+assert.equal(forwarded.subject, '辦公室工程設計');
+assert.match(forwarded.body, /91234567/);
+
+const bodyRoutes = [
+  { keyword: 'Office Design', assigneeEmail: 'franco@example.com', projectGid: 'office', enabled: true },
+  { keyword: '工程查詢', assigneeEmail: 'franco@example.com', projectGid: 'small', enabled: true },
+];
+assert.equal(matchBwRouteText('想問吓', 'Office Design 報價 91234567', bodyRoutes, 'phrase', 3)?.keyword, 'Office Design');
+
+const direct = parseDirectEmailInquiry('想查詢辦公室設計，電話 91234567', 'Office Design enquiry');
+assert.match(direct.title, /Office Design enquiry/);
+assert.match(direct.notes, /91234567/);
+assert.equal(inquiryOriginLabel('email'), '電郵查詢');
+assert.equal(inquiryOriginLabel('form'), '表格');
+assert.equal(inquiryOriginLabel('emailmeform'), 'EmailMeForm');
 
 console.log('bw asana mail tests passed');

@@ -37,7 +37,7 @@ type MailJob = {
   site_name: string | null;
 };
 
-type JobOrigin = 'all' | 'emailmeform' | 'form';
+type JobOrigin = 'all' | 'emailmeform' | 'form' | 'email';
 
 type GmailStatus = {
   connected?: boolean;
@@ -645,6 +645,7 @@ export function FccAsanaMailSettings({ panel = 'all' }: { panel?: 'all' | 'rules
               ['all', '全部來源'],
               ['emailmeform', 'EmailMeForm'],
               ['form', '表格'],
+              ['email', '電郵查詢'],
             ] as const).map(([id, label]) => (
               <button
                 key={id}
