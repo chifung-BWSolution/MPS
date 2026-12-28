@@ -42,4 +42,11 @@ const missing = brevoContactFromAnswers([{ label: '公司名稱', value: '某公
 assert.equal(missing.email, '');
 assert.equal(missing.sms, '');
 
+const phoneOnly = brevoContactFromAnswers([
+  { label: '姓名', value: '陳大文', fieldType: 'text' },
+  { label: '聯絡電話', value: '9123 4567', fieldType: 'phone' },
+]);
+assert.equal(phoneOnly.email, '');
+assert.equal(phoneOnly.sms, '85291234567');
+
 console.log('inquiry brevo contact tests passed');

@@ -389,6 +389,7 @@ async function addBwInquiryToBrevo(input: {
 }): Promise<void> {
   const key = brevoApiKey();
   if (!key) throw new Error("未設定 Brevo API key");
+  if (!input.email) throw new Error("沒有電郵，未加入 Brevo");
   const attributes: Record<string, string> = {};
   if (input.firstName) attributes.FIRSTNAME = input.firstName;
   if (input.sms) {
@@ -399,8 +400,8 @@ async function addBwInquiryToBrevo(input: {
     updateEnabled: true,
     listIds: [input.listId],
     attributes,
+    email: input.email,
   };
-  if (input.email) body.email = input.email;
   const res = await fetch("https://api.brevo.com/v3/contacts", {
     method: "POST",
     headers: {
@@ -940,8 +941,8 @@ Deno.serve(async (req: Request) => {
         value: answer.value,
         fieldType: fields.find((field) => field.id === answer.fieldId)?.field_type || "",
       })));
-      if (!contact.email && !contact.sms) {
-        brevoError = "沒有電郵或電話，未加入 Brevo";
+      if (!contact.email) {
+        brevoError = "沒有電郵，未加入 Brevo";
       } else {
         try {
           await addBwInquiryToBrevo({ ...contact, listId: list.listId });
