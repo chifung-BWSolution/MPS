@@ -116,6 +116,22 @@ export interface QuoteInboxWebRow {
   updated_at?: string | null;
 }
 
+/** project_acceptances 的最小讀取形狀。 */
+export interface QuoteInboxAcceptanceRow {
+  id: string;
+  acceptance_no?: string | null;
+  client?: string | null;
+  title?: string | null;
+  delivery_date?: string | null;
+  show_amount?: boolean | null;
+  payload?: unknown;
+  status?: string | null;
+  version?: number | null;
+  project_id?: string | null;
+  declined_reason?: string | null;
+  updated_at?: string | null;
+}
+
 export interface QuoteShareRow {
   quote_kind: string;
   quote_id: string;
@@ -232,6 +248,38 @@ export function inboxRowFromWeb(
   };
 }
 
+/** project_acceptances → QuoteInboxRow。 */
+export function inboxRowFromAcceptance(
+  row: QuoteInboxAcceptanceRow,
+  options: {
+    share?: QuoteShareRow | null;
+    unread?: number;
+  } = {},
+): QuoteInboxRow {
+  const status = normalizeQuoteStatus(row.status);
+  const version = asVersion(row.version);
+  const payload = (row.payload && typeof row.payload === 'object' ? row.payload : {}) as Record<string, unknown>;
+  return {
+    kind: 'acceptance',
+    id: row.id,
+    customerName: asText(row.client ?? payload.client),
+    title: asText(row.title ?? payload.title),
+    status,
+    version,
+    quoteNo: asText(row.acceptance_no ?? payload.no),
+    amount: Math.max(0, Number(payload.total) || 0),
+    monthly: Math.max(0, Number(payload.monthly) || 0),
+    currency: 'HKD',
+    projectId: asNullableText(row.project_id),
+    invoiceNo: null,
+    receiptNo: null,
+    quoteDate: asText(row.delivery_date ?? payload.deliveryDate),
+    updatedAt: asIso(row.updated_at),
+    unreadComments: Math.max(0, Math.floor(Number(options.unread) || 0)),
+    share: shareInfo(options.share),
+  };
+}
+
 function shareInfo(share: QuoteShareRow | null | undefined): QuoteShareInfo | null {
   if (!share) return null;
   return {
@@ -249,6 +297,7 @@ function shareInfo(share: QuoteShareRow | null | undefined): QuoteShareInfo | nu
 export function buildInboxRows(input: {
   events?: QuoteInboxEventRow[];
   webs?: QuoteInboxWebRow[];
+  acceptances?: QuoteInboxAcceptanceRow[];
   shares?: QuoteShareRow[];
   unreadCounts?: Record<string, number>;
 }): QuoteInboxRow[] {
@@ -288,6 +337,15 @@ export function buildInboxRows(input: {
       }),
     );
   }
+  for (const acceptance of input.acceptances ?? []) {
+    if (!acceptance?.id) continue;
+    rows.push(
+      inboxRowFromAcceptance(acceptance, {
+        share: shares.get(quoteRowKey('acceptance', acceptance.id)) ?? null,
+        unread: unread[quoteRowKey('acceptance', acceptance.id)],
+      }),
+    );
+  }
 
   return rows.sort((a, b) => timeOf(b.updatedAt) - timeOf(a.updatedAt));
 }
@@ -300,7 +358,7 @@ function timeOf(value: string): number {
 
 /** 一行只屬於一個待辦分組；不需要內部動作的狀態回傳 null。 */
 export function quoteInboxGroup(
-  row: Pick<QuoteInboxRow, 'status' | 'invoiceNo' | 'receiptNo' | 'share'>,
+  row: Pick<QuoteInboxRow, 'status' | 'invoiceNo' | 'receiptNo' | 'share'> & { kind?: QuoteKind },
   now: number = Date.now(),
 ): InboxGroupId | null {
   switch (row.status) {
@@ -320,6 +378,8 @@ export function quoteInboxGroup(
       }
       return 'awaiting_customer';
     case 'completed':
+      // 驗收單不開發票／收據；雙方簽署完成即歸檔，不進入待轉發票。
+      if (row.kind === 'acceptance') return null;
       if (!row.invoiceNo) return 'to_invoice';
       return null;
     default:
@@ -423,6 +483,29 @@ export function sortInboxRows(rows: QuoteInboxRow[], sort: QuoteInboxSort): Quot
 export interface QuoteEsignDeepLink {
   open: { kind: QuoteKind; id: string } | null;
   project: string | null;
+}
+
+/** 報價簽署台可駐留的一級菜單；在市場／開發項目內開啟時不再跳去工具中心。 */
+export type QuoteEsignHostModule = 'tools-center' | 'quotation' | 'system-dev';
+
+export function quoteEsignHostModule(moduleId: string | null | undefined): QuoteEsignHostModule {
+  return moduleId === 'quotation' || moduleId === 'system-dev' ? moduleId : 'tools-center';
+}
+
+/** 產生目前一級菜單下的報價簽署台 hash path（不含前導 `#`）。 */
+export function quoteEsignRoutePath(moduleId: string | null | undefined, query?: string): string {
+  const base = `${quoteEsignHostModule(moduleId)}/quote-esign`;
+  const clean = (query || '').replace(/^[?#]+/, '').trim();
+  return clean ? `${base}?${clean}` : base;
+}
+
+/** 產生目前一級菜單下的報價簽署台完整 hash（含前導 `#`）。 */
+export function quoteEsignHash(
+  moduleId: string | null | undefined,
+  open: { kind: QuoteKind; id: string } | null = null,
+  project: string | null = null,
+): string {
+  return `#${quoteEsignRoutePath(moduleId, quoteEsignQuery(open, project))}`;
 }
 
 /** 解析 `#tools-center/quote-esign?open=event:<uuid>&project=<id>`。 */

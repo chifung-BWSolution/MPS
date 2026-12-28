@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, ExternalLink, Loader2, Star } from 'lucide-react';
 import { QuoteStatusBadge } from '@/components/tools-center/quote-shared/QuoteStatusBadge';
 import { formatQuotationListMoney } from '@/lib/quotationListMoney';
+import { useQuotationSection } from '@/context/QuotationSectionContext';
 import type { QuoteKind } from '@/lib/quoteEsign';
 import {
   EMPTY_PITCHING_QUOTE_SUMMARY,
@@ -12,6 +13,7 @@ import {
 const KIND_LABEL: Record<QuoteKind, string> = {
   event: 'BWL 活動',
   web: 'BWT 開發',
+  acceptance: 'BWT 驗收',
 };
 
 /**
@@ -31,6 +33,7 @@ export function PitchingQuoteSummaryCard({
   error?: string | null;
   onSetPrimary?: (kind: QuoteKind, quoteId: string) => Promise<boolean>;
 }) {
+  const { moduleId } = useQuotationSection();
   const [switching, setSwitching] = useState<string | null>(null);
   const hasQuotes = data.count > 0;
 
@@ -57,7 +60,7 @@ export function PitchingQuoteSummaryCard({
           ) : null}
         </div>
         <a
-          href={hasQuotes ? quoteEsignHref(data.latestKind, data.latestQuoteId) : '#tools-center/quote-esign'}
+          href={quoteEsignHref(data.latestKind, data.latestQuoteId, moduleId)}
           className="inline-flex items-center gap-1 text-[12.5px] font-medium text-teal-700 hover:text-teal-800"
         >
           在報價簽署台打開

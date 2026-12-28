@@ -5,7 +5,7 @@
 
 import { HKD_PER_UNIT, roundMoney, toHkd, type SystemCurrency } from './currency.ts';
 
-export const QUOTE_KINDS = ['event', 'web'] as const;
+export const QUOTE_KINDS = ['event', 'web', 'acceptance'] as const;
 export type QuoteKind = (typeof QUOTE_KINDS)[number];
 
 export const QUOTE_STATUSES = [
@@ -55,7 +55,7 @@ export function quoteMarginTone(percent: number): QuoteMarginTone {
 }
 
 export function isQuoteKind(value: unknown): value is QuoteKind {
-  return value === 'event' || value === 'web';
+  return value === 'event' || value === 'web' || value === 'acceptance';
 }
 
 export function isQuoteStatus(value: unknown): value is QuoteStatus {
@@ -104,7 +104,7 @@ export function projectTypeSlugForQuote(kind: QuoteKind, webType?: string | null
 }
 
 export function stampedQuoteFileName(kind: QuoteKind, customer: string, project: string): string {
-  const prefix = kind === 'event' ? 'BWLQuote' : 'BWTQuote';
+  const prefix = kind === 'event' ? 'BWLQuote' : kind === 'acceptance' ? 'BWTAcceptance' : 'BWTQuote';
   const clean = (value: string) => value.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim() || 'untitled';
   return `${prefix}-${clean(customer)}-${clean(project)} (stamped).pdf`;
 }
@@ -160,6 +160,55 @@ export type PublicAppendix = {
   category_id: string | null;
   category_name: string;
   storage_path: string;
+};
+
+/** 項目驗收單對客白名單。`show_amount = false` 時完全不含 price / total 等金額欄位。 */
+export type PublicAcceptanceItem = {
+  title: string;
+  bullets: string;
+  spec_note?: string;
+  accepted: boolean;
+  acceptance_note?: string;
+  price?: number;
+};
+
+export type PublicAcceptanceDto = {
+  show_amount: boolean;
+  no: string;
+  title: string;
+  provider_name: string;
+  client: string;
+  client_company: string;
+  contact_person: string;
+  contact: string;
+  pm: string;
+  source_quote_no: string;
+  project_type: string;
+  platform_desc: string;
+  delivery_date: string;
+  warranty_start_date: string;
+  warranty_months: number;
+  free_months: number;
+  years: number;
+  pay_monthly: string;
+  monthly_desc: string;
+  /** 是否設有月費方案（只揭露有／無，不洩漏月費金額）。 */
+  has_monthly_plan: boolean;
+  brief: string;
+  delivery: string;
+  acceptance_statement: string;
+  signed_method: 'online' | 'offline_upload';
+  signed_upload_doc_id: string | null;
+  total?: number;
+  discount_type?: 'percent' | 'amount';
+  discount_value?: number;
+  monthly?: number;
+  free_value?: number;
+  show_final_payment?: boolean;
+  final_percent?: number;
+  final_amount?: number;
+  pay_final?: string;
+  items: PublicAcceptanceItem[];
 };
 
 export type PublicQuoteDto = {
@@ -221,6 +270,8 @@ export type PublicQuoteDto = {
     stamp: boolean;
     items: PublicWebItem[];
   } | null;
+  /** 項目驗收單（kind = 'acceptance'）；其他類型為 null。 */
+  acceptance: PublicAcceptanceDto | null;
   appendix: PublicAppendix[];
   signatures: PublicSignature[];
   comments: PublicComment[];
@@ -235,9 +286,9 @@ function asString(value: unknown): string {
   return typeof value === 'string' ? value : value == null ? '' : String(value);
 }
 
-function asNumber(value: unknown): number {
+function asNumber(value: unknown, fallback = 0): number {
   const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : 0;
+  return Number.isFinite(parsed) ? parsed : fallback;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -320,6 +371,8 @@ export function buildPublicQuoteDto(input: {
   pdfSha256?: string | null;
   invoicePdfUrl?: string | null;
   receiptPdfUrl?: string | null;
+  signedMethod?: string | null;
+  signedUploadDocId?: string | null;
 }): PublicQuoteDto {
   const payload = asRecord(input.payload);
   const status = normalizeQuoteStatus(input.status);
@@ -343,6 +396,7 @@ export function buildPublicQuoteDto(input: {
     pm: asString(input.list?.pm || payload.pm || asRecord(payload.form).pm),
     event: null,
     web: null,
+    acceptance: null,
     appendix: input.appendix || [],
     signatures: input.signatures || [],
     comments: input.comments || [],
@@ -381,6 +435,97 @@ export function buildPublicQuoteDto(input: {
       items,
       optional_items: publicItems(payload.optional_items, publicEventItem),
     };
+    return base;
+  }
+
+  if (input.kind === 'acceptance') {
+    const showAmount = payload.showAmount === true || payload.show_amount === true;
+    const deliveryDate = asString(payload.deliveryDate ?? payload.delivery_date);
+    const providerName = asString(payload.providerName).trim() || 'BW Solution Limited';
+    const rawCompany = asString(payload.clientCompany).trim();
+    const contactPerson = asString(payload.contactPerson).trim();
+    const company = rawCompany || asString(payload.client || input.list?.customerName || input.list?.client).trim();
+    const clientDisplay = contactPerson && company ? `${company} - ${contactPerson}` : company || contactPerson;
+    const projectType = asString(payload.projectType || 'custom').trim() || 'custom';
+    const monthlyValue = Math.max(0, asNumber(payload.monthly));
+    const freeMonths = Math.max(0, Math.floor(asNumber(payload.freeMonths)));
+    const hasMonthlyPlan = monthlyValue > 0;
+    const warrantyMonths = payload.warrantyMonths === undefined || payload.warrantyMonths === null
+      ? 1
+      : Math.max(0, Math.floor(asNumber(payload.warrantyMonths)));
+    const yearsRaw = Math.floor(asNumber(payload.years));
+    const years = hasMonthlyPlan ? (yearsRaw >= 1 ? yearsRaw : 3) : Math.max(0, yearsRaw);
+    const payMonthly = asString(payload.payMonthly).trim() || '每年預繳';
+    const monthlyDesc = asString(payload.monthlyDesc);
+    const showFinalPayment = payload.showFinalPayment !== false;
+    const finalPercentRaw = asNumber(payload.finalPercent, 30);
+    const finalPercent = finalPercentRaw >= 1 && finalPercentRaw <= 100 ? finalPercentRaw : 30;
+    const finalOverride = Math.max(0, asNumber(payload.finalAmountOverride));
+    const totalValue = Math.max(0, asNumber(payload.total));
+    const finalAmount = finalOverride > 0 ? finalOverride : Math.round((totalValue * finalPercent) / 100);
+    base.title = asString(payload.title);
+    base.customer_name = clientDisplay;
+    base.quote_date = deliveryDate;
+    base.quote_no = asString(input.quoteNo || input.list?.no || payload.no);
+    base.pm = asString(payload.pm || input.list?.pm);
+    const items: PublicAcceptanceItem[] = publicItems(payload.items, (raw) => {
+      const row = asRecord(raw);
+      const title = asString(row.title).trim();
+      const bullets = asString(row.bullets);
+      if (!title && !bullets.trim()) return null;
+      const spec = asString(row.spec_note).trim();
+      const note = asString(row.acceptance_note).trim();
+      const item: PublicAcceptanceItem = {
+        title,
+        bullets,
+        accepted: row.accepted !== false,
+      };
+      if (spec) item.spec_note = spec;
+      if (note) item.acceptance_note = note;
+      // 金額欄位只存在於 show_amount = true 的白名單分支。
+      if (showAmount) item.price = Math.max(0, asNumber(row.price));
+      return item;
+    });
+    const acceptance: PublicAcceptanceDto = {
+      show_amount: showAmount,
+      no: base.quote_no,
+      title: base.title,
+      provider_name: providerName,
+      client: clientDisplay,
+      client_company: company,
+      contact_person: contactPerson,
+      contact: asString(payload.contact),
+      pm: base.pm,
+      source_quote_no: asString(payload.sourceQuoteNo ?? payload.source_quote_no),
+      project_type: projectType,
+      platform_desc: asString(payload.platformDesc),
+      delivery_date: deliveryDate,
+      warranty_start_date: asString(payload.warrantyStartDate ?? payload.warranty_start_date),
+      warranty_months: warrantyMonths,
+      free_months: freeMonths,
+      years,
+      pay_monthly: payMonthly,
+      monthly_desc: monthlyDesc,
+      has_monthly_plan: hasMonthlyPlan,
+      brief: asString(payload.brief),
+      delivery: asString(payload.delivery),
+      acceptance_statement: asString(payload.acceptanceStatement),
+      signed_method: input.signedMethod === 'offline_upload' ? 'offline_upload' : 'online',
+      signed_upload_doc_id: asString(input.signedUploadDocId).trim() || null,
+      items,
+    };
+    if (showAmount) {
+      acceptance.total = totalValue;
+      acceptance.discount_type = payload.discountType === 'amount' ? 'amount' : 'percent';
+      acceptance.discount_value = Math.max(0, asNumber(payload.discountValue));
+      acceptance.monthly = monthlyValue;
+      acceptance.free_value = freeMonths * monthlyValue;
+      acceptance.show_final_payment = showFinalPayment;
+      acceptance.final_percent = finalPercent;
+      acceptance.final_amount = finalAmount;
+      acceptance.pay_final = asString(payload.payFinal);
+    }
+    base.acceptance = acceptance;
     return base;
   }
 
@@ -490,6 +635,21 @@ export function syncLineFromStoredQuote(row: {
   const payload = asRecord(row.payload);
   const status = normalizeQuoteStatus(row.status);
   const version = Math.max(1, Math.floor(asNumber(row.version) || 1));
+  if (row.kind === 'acceptance') {
+    // 驗收單是獨立文件，永遠不計入 Pitching 財務彙總。
+    return {
+      id: row.id,
+      kind: 'acceptance',
+      status,
+      version,
+      currency: 'HKD',
+      quoteNo: asString(row.quote_no || row.no),
+      oneOff: 0,
+      monthly: 0,
+      years: 0,
+      items: [],
+    };
+  }
   if (row.kind === 'event') {
     const items = costItems(payload.items, 'name');
     const subtotal = publicItems(payload.items, publicEventItem).reduce((sum, item) => sum + item.price, 0);
@@ -541,7 +701,7 @@ export function syncQuoteBudget(input: {
   fx: { CNY: number };
 } {
   const fx = quoteFxSnapshot();
-  const active = input.quotes.filter((quote) => countsTowardQuoteRevenue(quote.status));
+  const active = input.quotes.filter((quote) => quote.kind !== 'acceptance' && countsTowardQuoteRevenue(quote.status));
   let quoteIncome = 0;
   const quoteExpenses: BudgetExpense[] = [];
 
@@ -654,17 +814,20 @@ export function buildQuoteEsignEmail(input: {
   customerName: string;
   linkUrl: string;
   extra?: string;
+  /** 驗收單沿用同一套通知信，只把文件稱呼換成「驗收單」。 */
+  kind?: QuoteKind;
 }): { subject: string; html: string } {
-  const subject = quoteMailSubject(input.event, input.quoteNo);
+  const docLabel = input.kind === 'acceptance' ? '驗收單' : '報價單';
+  const subject = quoteMailSubject(input.event, input.quoteNo).replace(/報價單/g, docLabel);
   const extra = input.extra?.trim() ? `<p style="margin:12px 0;color:#334155;">${escapeHtml(input.extra.trim())}</p>` : '';
   const html = `<div style="font-family:Arial,'PingFang HK',sans-serif;color:#0d1a2d;line-height:1.6;">
 <p>${escapeHtml(subject)}</p>
 <p>客戶：${escapeHtml(input.customerName || '—')}<br/>標題：${escapeHtml(input.title || '—')}<br/>編號：${escapeHtml(input.quoteNo || '—')}</p>
 ${extra}
 <p>${input.event === 'voided'
-    ? '這條報價連結已經失效。'
-    : `<a href="${escapeHtml(input.linkUrl)}">開啟同一條報價連結</a>`}</p>
-<p style="color:#64748b;font-size:12px;">這封信由 MPS 報價簽署流程自動寄出。</p>
+    ? `這條${docLabel}連結已經失效。`
+    : `<a href="${escapeHtml(input.linkUrl)}">開啟同一條${docLabel}連結</a>`}</p>
+<p style="color:#64748b;font-size:12px;">這封信由 MPS ${docLabel}簽署流程自動寄出。</p>
 </div>`;
   return { subject, html };
 }
@@ -694,4 +857,31 @@ export function addDaysIsoDate(isoDate: string, days: number): string | null {
 
 export function quoteToolHash(kind: QuoteKind): string {
   return kind === 'event' ? '#tools-center/quote-event' : '#tools-center/quote-web';
+}
+
+/**
+ * 歸檔重試時挑出「這個版本完成之後才建立的現行檔案」。
+ * 同名舊版 active 文件不算已歸檔；沒有版本時間時退回只看檔名。
+ */
+export function findActiveArchiveDoc<T extends { id: string; file_name?: string | null; created_at?: string | null }>(
+  docs: readonly T[],
+  fileName: string,
+  sinceIso?: string | null,
+): T | null {
+  const since = sinceIso ? new Date(sinceIso).getTime() : NaN;
+  return (
+    docs.find((doc) => {
+      if (doc.file_name !== fileName) return false;
+      if (!Number.isFinite(since)) return true;
+      const created = new Date(doc.created_at || 0).getTime();
+      return Number.isFinite(created) && created >= since;
+    }) ?? null
+  );
+}
+
+/** 驗收單只適用於開發項目（system-dev）；BWT 類型 code 亦視為開發項目。 */
+export function isSystemDevProjectType(
+  type: { section?: string | null; code?: string | null } | null | undefined,
+): boolean {
+  return type?.section === 'system-dev' || (type?.code || '').toLowerCase().startsWith('bwt_');
 }

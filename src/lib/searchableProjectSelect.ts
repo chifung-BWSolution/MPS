@@ -13,6 +13,7 @@ export type ProjectSelectItem = {
   asanaProjectName?: string;
   asanaImported?: boolean;
   asanaCaseClosed?: boolean;
+  inactive?: boolean;
 };
 
 export type AsanaProjectFilterOption = {

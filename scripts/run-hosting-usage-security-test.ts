@@ -21,6 +21,7 @@ assert.doesNotMatch(migration, /GRANT .* ON TABLE public\.hosting_projects TO an
 assert.doesNotMatch(migration, /ON public\.hosting_projects FOR INSERT/);
 assert.doesNotMatch(migration, /ON public\.hosting_project_daily_costs FOR INSERT/);
 assert.doesNotMatch(migration, /ON public\.hosting_sync_runs FOR INSERT/);
-assert.doesNotMatch(api, /SERVICE_ROLE|VERCEL_ACCESS_TOKEN|SB_MANAGEMENT_TOKEN/);
+assert.doesNotMatch(api, /SERVICE_ROLE|VERCEL_ACCESS_TOKEN|SB_MANAGEMENT_TOKEN|RESEND_API_KEY/);
+assert.match(sync, /loadResendUsage/);
 
 console.log('hosting usage security checks passed');

@@ -1,11 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '@/context/AppContext';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Files, Inbox as InboxIcon, RefreshCw, Settings2 } from 'lucide-react';
 import { useQuoteInbox } from '@/hooks/useQuoteInbox';
 import { QuoteMissingSchema } from '../quote-shared/QuoteMissingSchema';
 import { FeatureTabs } from '../FeatureTabs';
-import { countInboxRows, parseQuoteEsignHash, quoteEsignQuery, type QuoteInboxRow } from '@/lib/quoteInbox';
+import {
+  countInboxRows,
+  parseQuoteEsignHash,
+  quoteEsignQuery,
+  quoteEsignRoutePath,
+  type QuoteInboxRow,
+} from '@/lib/quoteInbox';
 import type { QuoteKind } from '@/lib/quoteEsign';
 import { QuoteEsignDetailDrawer } from './QuoteEsignDetailDrawer';
 import { QuoteEsignInbox } from './QuoteEsignInbox';
@@ -26,12 +32,13 @@ function readEsignLink(): { open: { kind: QuoteKind; id: string } | null; projec
  * 深連結仍可直接分享／重新載入。
  */
 function replaceEsignHash(
+  currentModule: string,
   open: { kind: QuoteKind; id: string } | null,
   project: string | null,
 ): void {
   if (typeof window === 'undefined') return;
   const query = quoteEsignQuery(open, project);
-  const path = query ? `tools-center/quote-esign?${query}` : 'tools-center/quote-esign';
+  const path = quoteEsignRoutePath(currentModule, query);
   try {
     window.history.replaceState(
       window.history.state,
@@ -44,24 +51,31 @@ function replaceEsignHash(
 }
 
 /**
- * 工具中心 → 活動策劃 → 報價簽署台（quote-esign）
+ * 工具中心／市場項目／開發項目 → 報價簽署台（quote-esign）
  *
  * 只處理「報價發出之後」的生命週期：待辦、全部報價、簽署設定。
  * 開單與 AI 拆項仍在 quote-event / quote-web。
+ * 從哪個一級菜單進入就留在該菜單（URL 與抽屜 query 都在同一 host module）。
  */
 export function QuoteEsignTool() {
-  const { layoutTheme } = useApp();
+  const { layoutTheme, currentModule } = useApp();
   const isModern = layoutTheme === 'modern';
+  const kicker = currentModule === 'system-dev' ? '開發項目' : currentModule === 'quotation' ? '市場項目' : '工具中心';
   const state = useQuoteInbox();
   const [tab, setTab] = useState<Tab>('inbox');
   const [open, setOpen] = useState<{ kind: QuoteKind; id: string } | null>(() => readEsignLink().open);
   const [projectFilter, setProjectFilter] = useState<string | null>(() => readEsignLink().project);
+  /** 抽屜內是否真的做過變更；只用來決定關閉時要不要重抓清單。 */
+  const drawerChangedRef = useRef(false);
+  /** 非同步動作完成時用來判斷抽屜是否仍開著，避免動作途中關閉後漏刷新。 */
+  const openRef = useRef(open);
 
   // 深連結：?open=event:<id> / ?project=<projectId>。
   // 頁內開關抽屜用 replaceState（見上），所以只有外部 hash 變更（上一頁／貼上網址）才需要在這裡同步。
   useEffect(() => {
     const sync = () => {
       const parsed = readEsignLink();
+      openRef.current = parsed.open;
       setOpen(parsed.open);
       setProjectFilter(parsed.project);
     };
@@ -78,21 +92,29 @@ export function QuoteEsignTool() {
 
   const openRow = (row: QuoteInboxRow) => {
     const next = { kind: row.kind, id: row.id };
+    drawerChangedRef.current = false;
+    openRef.current = next;
     setOpen(next);
-    replaceEsignHash(next, projectFilter);
+    replaceEsignHash(currentModule, next, projectFilter);
   };
 
   const closeDrawer = () => {
+    const shouldReload = drawerChangedRef.current;
+    drawerChangedRef.current = false;
+    openRef.current = null;
     setOpen(null);
-    replaceEsignHash(null, projectFilter);
-    void state.reload();
+    replaceEsignHash(currentModule, null, projectFilter);
+    // 單純看過抽屜就關閉（例如點遮罩、Esc、X）不重抓清單；只有實際操作過才刷新。
+    if (shouldReload) void state.reload();
   };
 
   const replaceWithVersion = (id: string) => {
     if (!open) return;
     const next = { kind: open.kind, id };
+    drawerChangedRef.current = false;
+    openRef.current = next;
     setOpen(next);
-    replaceEsignHash(next, projectFilter);
+    replaceEsignHash(currentModule, next, projectFilter);
     void state.reload();
   };
 
@@ -112,14 +134,14 @@ export function QuoteEsignTool() {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="工具中心"
+        kicker={kicker}
         title="報價簽署台"
         badge={
           isModern && state.lastLoadedAt
             ? `更新於 ${new Date(state.lastLoadedAt).toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit' })}`
             : undefined
         }
-        description="集中處理已發出報價的待辦：補章、作廢、新版本、關聯專案與轉發票；開單仍在原報價工具。"
+        description="集中處理已發出報價與驗收單的待辦：補章、作廢、新版本、關聯專案與轉發票；開單仍在原報價工具。"
         actions={
           isModern ? (
             <button
@@ -169,7 +191,7 @@ export function QuoteEsignTool() {
                 type="button"
                 onClick={() => {
                   setProjectFilter(null);
-                  replaceEsignHash(open, null);
+                  replaceEsignHash(currentModule, open, null);
                 }}
                 className="font-medium underline hover:text-teal-900"
               >
@@ -215,6 +237,17 @@ export function QuoteEsignTool() {
           quoteNo={openRowData?.quoteNo || ''}
           onClose={closeDrawer}
           onReplaced={replaceWithVersion}
+          onChanged={() => {
+            drawerChangedRef.current = true;
+            // 動作還在途中、抽屜已被關掉時，完成後直接刷新，不等下一次開關。
+            if (!openRef.current) {
+              drawerChangedRef.current = false;
+              void state.reload();
+            }
+          }}
+          onCommentsRead={() => {
+            if (open) state.clearUnread(open.kind, open.id);
+          }}
         />
       )}
     </div>

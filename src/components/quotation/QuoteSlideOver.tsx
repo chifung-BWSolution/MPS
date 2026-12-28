@@ -23,8 +23,8 @@ export function QuoteSlideOver({
   children,
 }: {
   open: boolean;
-  title: string;
-  subtitle?: string;
+  title: ReactNode;
+  subtitle?: ReactNode;
   /** 全螢幕展開目標（完整報價頁 hash）。 */
   expandHref?: string;
   /** wide：報價編輯器；narrow：AI 填表等窄面板。 */

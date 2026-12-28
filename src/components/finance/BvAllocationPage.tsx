@@ -8,6 +8,7 @@ import { COMPANY_BV_RATIO, isBvSourceRelatedType } from '@/lib/quotationBv';
 import { formatFinanceMoney } from '@/lib/financeLedgers';
 import { formatIncomeDate } from '@/lib/quotationIncomes';
 import { QuotationBvBulkPanel } from '@/components/quotation/QuotationBvBulkPanel';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { PageMetricCard, PageMetricGrid } from '@/components/layout/PageControls';
 import {
   BV_RATIO_FILTERS,
@@ -291,18 +292,24 @@ export function BvAllocationList({
         ) : (
           <FinanceProjectTypeFilter value={projectType} onChange={setProjectType} />
         )}
-        <FinanceFilterSelect
-          value={staffFilter}
-          onChange={setStaffFilter}
-          ariaLabel="人員"
-        >
-          <option value="all">全部人員</option>
-          {staffOptions.map((staff) => (
-            <option key={staff.id} value={staff.id}>
-              {staff.name}
-            </option>
-          ))}
-        </FinanceFilterSelect>
+        <div className="w-[220px]" aria-label="人員">
+          <SearchableSelect
+            value={staffFilter}
+            onValueChange={setStaffFilter}
+            options={[
+              { value: 'all', label: '全部人員' },
+              ...staffOptions.map((staff) => ({
+                value: staff.id,
+                label: staff.name,
+                inactive: staff.inactive,
+              })),
+            ]}
+            placeholder="全部人員"
+            searchPlaceholder="搜尋人員..."
+            emptyText="找不到人員"
+            className="h-[38px] text-[13px]"
+          />
+        </div>
         <FinanceFilterSelect
           value={ratioFilter}
           onChange={(value) => setRatioFilter(value as BvRatioFilter)}

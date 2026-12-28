@@ -22,6 +22,7 @@ import { DayReportSubmitLink } from '@/components/day-report/DayReportSubmitLink
 import { DayReportOutputSummary } from '@/components/day-report/DayReportOutputSummary';
 import { getDayReportCompletionStatus, sumEntryHours } from '@/lib/dayReportCompletion';
 import { useStaffDirectoryFilter } from '@/components/day-report/StaffDirectoryFilterSelects';
+import { isActiveStaffEmployment, sortStaffByActiveThenName } from '@/lib/staffSelectOptions';
 
 // ============================
 // Types
@@ -592,15 +593,17 @@ export function TeamDashboard() {
   }, [loading, mode, visiblePicker, selectedStaffId]);
 
   const pickerStaffItems = useMemo(
-    () => visiblePicker
-      .slice()
-      .sort((a, b) => getStaffName(a.id).localeCompare(getStaffName(b.id), 'zh-Hant'))
-      .map((s) => ({
-        id: s.id,
-        name: s.department
-          ? `${getStaffName(s.id)} · ${s.department}`
-          : getStaffName(s.id),
-      })),
+    () => sortStaffByActiveThenName(
+      visiblePicker,
+      (s) => getStaffName(s.id),
+      (s) => isActiveStaffEmployment(s),
+    ).map((s) => ({
+      id: s.id,
+      name: s.department
+        ? `${getStaffName(s.id)} · ${s.department}`
+        : getStaffName(s.id),
+      inactive: !isActiveStaffEmployment(s),
+    })),
     [visiblePicker, getStaffName],
   );
 

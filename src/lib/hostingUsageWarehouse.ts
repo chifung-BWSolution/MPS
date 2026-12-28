@@ -2,13 +2,19 @@ import {
   addIsoDate,
   estimateAddonCost,
   formatHongKongDate,
+  mergeUsageMetric,
   money,
+  rankedUsageMetrics,
   resolveUsageRange,
+  roundQuantity,
   roundUsd,
+  usageFromServices,
   type FocusCharge,
   type SelectedAddon,
+  type SupabaseDailyApiCounts,
   type UsageCostKind,
   type UsageDashboardData,
+  type UsageMetricPoint,
   type UsagePeriod,
   type UsagePlatform,
   type UsageRange,
@@ -18,8 +24,18 @@ import {
 export const HOSTING_SYNC_DAYS = 90;
 export const HOSTING_SYNC_STALE_MS = 6 * 60 * 60 * 1000;
 export const VERCEL_UNATTRIBUTED_ID = 'vercel:unattributed';
+export const RESEND_UNATTRIBUTED_ID = 'resend:unattributed';
 
-export type HostingProvider = 'vercel' | 'supabase';
+export type HostingProvider = 'vercel' | 'supabase' | 'resend';
+
+export function parseHostingProvider(value: unknown): HostingProvider {
+  if (value === 'supabase' || value === 'resend') return value;
+  return 'vercel';
+}
+
+export function isUnattributedHostingProject(id: string): boolean {
+  return id === VERCEL_UNATTRIBUTED_ID || id === RESEND_UNATTRIBUTED_ID;
+}
 
 export interface HostingProjectRecord {
   id: string;
@@ -39,6 +55,9 @@ export interface HostingDailyCostRecord {
   costUsd: number;
   costKind: UsageCostKind;
   services: UsageServiceCost[];
+  transactionalSent: number;
+  marketingSent: number;
+  receivedCount: number;
 }
 
 export interface HostingWarehouseSnapshot {
@@ -109,8 +128,80 @@ function rankedServices(source: Map<string, number>): UsageServiceCost[] {
     .sort((a, b) => b.costUsd - a.costUsd);
 }
 
+function mergeDailyService(
+  target: Map<string, UsageServiceCost>,
+  input: { name: string; costUsd: number; quantity?: number; unit?: string; category?: string },
+) {
+  if (!input.name) return;
+  const costUsd = money(input.costUsd);
+  const quantity = money(input.quantity);
+  if (costUsd <= 0 && quantity <= 0) return;
+  const current = target.get(input.name) || { name: input.name, costUsd: 0 };
+  current.costUsd += costUsd;
+  if (quantity > 0) {
+    if (!current.unit || !input.unit || current.unit === input.unit) {
+      current.quantity = roundQuantity((current.quantity || 0) + quantity);
+      if (input.unit) current.unit = input.unit;
+    }
+  }
+  if (input.category) current.category = input.category;
+  target.set(input.name, current);
+}
+
+function serializeDailyServices(source: Map<string, UsageServiceCost>): UsageServiceCost[] {
+  return [...source.values()]
+    .map((row) => ({
+      name: row.name,
+      costUsd: roundUsd(row.costUsd),
+      ...(row.quantity && row.quantity > 0 ? { quantity: roundQuantity(row.quantity) } : {}),
+      ...(row.unit ? { unit: row.unit } : {}),
+      ...(row.category ? { category: row.category } : {}),
+    }))
+    .filter((row) => row.costUsd > 0 || (row.quantity || 0) > 0)
+    .sort((a, b) => b.costUsd - a.costUsd || (b.quantity || 0) - (a.quantity || 0) || a.name.localeCompare(b.name));
+}
+
+function supabaseUsageServices(
+  lines: UsageServiceCost[],
+  counts?: SupabaseDailyApiCounts,
+): UsageServiceCost[] {
+  const services = new Map<string, UsageServiceCost>();
+  for (const line of lines) {
+    mergeDailyService(services, {
+      name: line.name,
+      costUsd: line.costUsd,
+      quantity: line.name === 'Compute' ? 24 : line.quantity,
+      unit: line.name === 'Compute' ? '小時' : line.unit,
+      category: line.category,
+    });
+  }
+  if (counts) {
+    mergeDailyService(services, { name: 'REST', costUsd: 0, quantity: counts.rest, unit: '次' });
+    mergeDailyService(services, { name: 'Auth', costUsd: 0, quantity: counts.auth, unit: '次' });
+    mergeDailyService(services, { name: 'Realtime', costUsd: 0, quantity: counts.realtime, unit: '次' });
+    mergeDailyService(services, { name: 'Storage', costUsd: 0, quantity: counts.storage, unit: '次' });
+  }
+  return serializeDailyServices(services);
+}
+
+function addUsageMetrics(
+  target: Map<string, Map<string, UsageMetricPoint>>,
+  date: string,
+  metrics: UsageMetricPoint[],
+) {
+  const day = target.get(date) || new Map<string, UsageMetricPoint>();
+  for (const metric of metrics) mergeUsageMetric(day, metric.name, metric.quantity, metric.unit);
+  target.set(date, day);
+}
+
 function platformOf(provider: HostingProvider): UsagePlatform {
-  return provider === 'supabase' ? 'Supabase' : 'Vercel';
+  if (provider === 'supabase') return 'Supabase';
+  if (provider === 'resend') return 'Resend';
+  return 'Vercel';
+}
+
+function emptyDailyCounts(): Pick<HostingDailyCostRecord, 'transactionalSent' | 'marketingSent' | 'receivedCount'> {
+  return { transactionalSent: 0, marketingSent: 0, receivedCount: 0 };
 }
 
 export function buildHostingWarehouseSnapshot(input: {
@@ -123,6 +214,7 @@ export function buildHostingWarehouseSnapshot(input: {
     region: string;
     addons: SelectedAddon[];
     apiRequests7d: number;
+    apiCountsByDate?: Record<string, SupabaseDailyApiCounts>;
   }>;
 }): HostingWarehouseSnapshot {
   const projects = new Map<string, HostingProjectRecord>();
@@ -143,6 +235,7 @@ export function buildHostingWarehouseSnapshot(input: {
       costUsd: 0,
       costKind,
       services: [],
+      ...emptyDailyCounts(),
     };
     daily.set(key, created);
     return created;
@@ -177,7 +270,8 @@ export function buildHostingWarehouseSnapshot(input: {
 
   for (const charge of input.charges) {
     const cost = money(charge.BilledCost);
-    if (cost === 0) continue;
+    const quantity = money(charge.ConsumedQuantity);
+    if (cost === 0 && quantity === 0) continue;
     const tag = projectTag(charge.Tags);
     const id = tag ? `vercel:${tag.id || tag.name}` : VERCEL_UNATTRIBUTED_ID;
     let project = projects.get(id);
@@ -201,11 +295,17 @@ export function buildHostingWarehouseSnapshot(input: {
     if (!date || !input.range.dates.includes(date)) continue;
     const row = ensureDaily(id, date, 'billed');
     row.costUsd += cost;
-    const services = new Map(row.services.map((item) => [item.name, item.costUsd]));
-    mergeService(services, String(charge.ServiceName || '其他'), cost);
-    row.services = rankedServices(services);
+    const services = new Map(row.services.map((item) => [item.name, { ...item }]));
+    mergeDailyService(services, {
+      name: String(charge.ServiceName || '其他'),
+      costUsd: cost,
+      quantity,
+      unit: String(charge.ConsumedUnit || '').trim(),
+      category: String(charge.ServiceCategory || '').trim(),
+    });
+    row.services = serializeDailyServices(services);
     const region = String(charge.RegionName || charge.RegionId || '').trim();
-    if (region) {
+    if (region && cost !== 0) {
       const regions = regionCost.get(id) || new Map<string, number>();
       regions.set(region, (regions.get(region) || 0) + cost);
       regionCost.set(id, regions);
@@ -226,8 +326,11 @@ export function buildHostingWarehouseSnapshot(input: {
     project.region = best;
   }
 
-  const unattributedHasCost = input.range.dates.some((date) => (daily.get(`${VERCEL_UNATTRIBUTED_ID}|${date}`)?.costUsd || 0) !== 0);
-  if (!unattributedHasCost) projects.delete(VERCEL_UNATTRIBUTED_ID);
+  const unattributedHasUsage = input.range.dates.some((date) => {
+    const row = daily.get(`${VERCEL_UNATTRIBUTED_ID}|${date}`);
+    return Boolean(row && (row.costUsd !== 0 || row.services.some((service) => (service.quantity || 0) > 0)));
+  });
+  if (!unattributedHasUsage) projects.delete(VERCEL_UNATTRIBUTED_ID);
 
   for (const project of input.supabaseProjects) {
     const id = `supabase:${project.ref}`;
@@ -249,7 +352,8 @@ export function buildHostingWarehouseSnapshot(input: {
         costDate: date,
         costUsd: dayEstimate.costUsd,
         costKind: 'estimated',
-        services: dayEstimate.lines,
+        services: supabaseUsageServices(dayEstimate.lines, project.apiCountsByDate?.[date]),
+        ...emptyDailyCounts(),
       });
     }
   }
@@ -274,17 +378,60 @@ export function buildUsageDashboardFromWarehouse(input: {
   const costsByProject = new Map<string, number>();
   const vercelServices = new Map<string, number>();
   const supabaseServices = new Map<string, number>();
+  const resendServices = new Map<string, number>();
   const dailyVercel = new Map<string, number>();
   const dailySupabase = new Map<string, number>();
+  const dailyResend = new Map<string, number>();
+  const dailyVercelUsage = new Map<string, Map<string, UsageMetricPoint>>();
+  const dailySupabaseUsage = new Map<string, Map<string, UsageMetricPoint>>();
+  const dailyResendUsage = new Map<string, Map<string, UsageMetricPoint>>();
+  const sendsByProject = new Map<string, number>();
+  const vercelHasQuantity = input.dailyCosts.some((row) => {
+    if (!dateSet.has(row.costDate)) return false;
+    const project = input.projects.find((item) => item.id === row.hostingProjectId);
+    return project?.provider !== 'supabase' && project?.provider !== 'resend'
+      && row.services.some((service) => money(service.quantity) > 0);
+  });
 
   for (const row of input.dailyCosts) {
     if (!dateSet.has(row.costDate)) continue;
     costsByProject.set(row.hostingProjectId, (costsByProject.get(row.hostingProjectId) || 0) + row.costUsd);
+    sendsByProject.set(
+      row.hostingProjectId,
+      (sendsByProject.get(row.hostingProjectId) || 0) + (row.transactionalSent || 0) + (row.marketingSent || 0),
+    );
     const project = input.projects.find((item) => item.id === row.hostingProjectId);
-    const targetServices = project?.provider === 'supabase' ? supabaseServices : vercelServices;
-    const targetDaily = project?.provider === 'supabase' ? dailySupabase : dailyVercel;
+    const targetServices = project?.provider === 'supabase'
+      ? supabaseServices
+      : project?.provider === 'resend'
+        ? resendServices
+        : vercelServices;
+    const targetDaily = project?.provider === 'supabase'
+      ? dailySupabase
+      : project?.provider === 'resend'
+        ? dailyResend
+        : dailyVercel;
     targetDaily.set(row.costDate, (targetDaily.get(row.costDate) || 0) + row.costUsd);
     for (const service of row.services) mergeService(targetServices, service.name, service.costUsd);
+    if (project?.provider === 'resend') {
+      addUsageMetrics(dailyResendUsage, row.costDate, [
+        { name: 'Transactional', quantity: row.transactionalSent || 0, unit: '封' },
+        { name: 'Marketing', quantity: row.marketingSent || 0, unit: '封' },
+        { name: 'Received', quantity: row.receivedCount || 0, unit: '封' },
+      ]);
+    } else if (project?.provider === 'supabase') {
+      addUsageMetrics(
+        dailySupabaseUsage,
+        row.costDate,
+        usageFromServices(row.services, { inferComputeHours: true }),
+      );
+    } else {
+      addUsageMetrics(
+        dailyVercelUsage,
+        row.costDate,
+        usageFromServices(row.services, vercelHasQuantity ? undefined : { fallbackCostUnit: 'USD' }),
+      );
+    }
   }
 
   const rows = input.projects
@@ -301,16 +448,19 @@ export function buildUsageDashboardFromWarehouse(input: {
         share: 0,
         usageLabel: project.provider === 'supabase'
           ? `${Math.round(project.apiRequests7d).toLocaleString('en-US')} API 請求（近 7 日）`
-          : '—',
+          : project.provider === 'resend'
+            ? `${Math.round(sendsByProject.get(project.id) || 0).toLocaleString('en-US')} 封郵件`
+            : '—',
         detail: project.detail,
       };
     })
-    .filter((row) => row.platform === 'Supabase' || row.costUsd !== 0 || row.id !== VERCEL_UNATTRIBUTED_ID)
+    .filter((row) => !isUnattributedHostingProject(row.id) || row.costUsd !== 0)
     .sort((a, b) => b.costUsd - a.costUsd || a.name.localeCompare(b.name));
 
   const vercelUsd = roundUsd(rows.filter((row) => row.platform === 'Vercel').reduce((sum, row) => sum + row.costUsd, 0));
   const supabaseEstimatedUsd = roundUsd(rows.filter((row) => row.platform === 'Supabase').reduce((sum, row) => sum + row.costUsd, 0));
-  const combinedUsd = roundUsd(vercelUsd + supabaseEstimatedUsd);
+  const resendEstimatedUsd = roundUsd(rows.filter((row) => row.platform === 'Resend').reduce((sum, row) => sum + row.costUsd, 0));
+  const combinedUsd = roundUsd(vercelUsd + supabaseEstimatedUsd + resendEstimatedUsd);
   for (const row of rows) row.share = combinedUsd > 0 ? row.costUsd / combinedUsd : 0;
 
   return {
@@ -324,16 +474,22 @@ export function buildUsageDashboardFromWarehouse(input: {
     totals: {
       vercelUsd,
       supabaseEstimatedUsd,
+      resendEstimatedUsd,
       combinedUsd,
-      projectCount: rows.filter((row) => row.id !== VERCEL_UNATTRIBUTED_ID).length,
+      projectCount: rows.filter((row) => !isUnattributedHostingProject(row.id)).length,
     },
     trend: input.range.dates.map((date) => ({
       date: date.slice(5),
       vercelUsd: roundUsd(dailyVercel.get(date) || 0),
       supabaseEstimatedUsd: roundUsd(dailySupabase.get(date) || 0),
+      resendEstimatedUsd: roundUsd(dailyResend.get(date) || 0),
+      vercelUsage: rankedUsageMetrics(dailyVercelUsage.get(date) || new Map()),
+      supabaseUsage: rankedUsageMetrics(dailySupabaseUsage.get(date) || new Map()),
+      resendUsage: rankedUsageMetrics(dailyResendUsage.get(date) || new Map()),
     })),
     vercelBreakdown: rankedServices(vercelServices),
     supabaseBreakdown: rankedServices(supabaseServices),
+    resendBreakdown: rankedServices(resendServices),
     projects: rows,
     warnings: input.warnings || [],
   };

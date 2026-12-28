@@ -1,8 +1,9 @@
-import { normalizeEventQuote } from '@/lib/eventQuote';
+import { normalizeEventQuote } from './eventQuote.ts';
 import type { PublicQuoteDto } from '@/lib/quoteEsign';
-import { normalizeWebQuote } from '@/lib/webQuoteTemplates';
+import { normalizeWebQuote } from './webQuoteTemplates.ts';
 import type { EventQuote } from '@/types/eventQuote';
-import type { QuoteGalleryImage, QuoteImageCategory } from '@/types/quoteResources';
+import type { QuoteGalleryImage, QuoteImageCategory, QuoteResourceScope } from '@/types/quoteResources';
+import type { ProjectAcceptanceForm } from '@/types/projectAcceptance';
 import type { WebQuote } from '@/types/webQuote';
 
 export type QuotePreviewOverlay = {
@@ -114,10 +115,64 @@ export function webQuoteFromPublic(dto: PublicQuoteDto): WebQuote {
   });
 }
 
+/**
+ * 公開驗收單 DTO → 預覽／PDF 用的表單模型。
+ * show_amount = false 時後端根本不回傳 price / total，這裡補 0 只為型別完整；
+ * AcceptancePreview 會依 showAmount 完全不渲染任何金額欄位。
+ */
+export function acceptanceFromPublic(dto: PublicQuoteDto): ProjectAcceptanceForm {
+  const a = dto.acceptance;
+  if (!a) throw new Error('這不是驗收單');
+  const monthly = a.monthly ?? (a.has_monthly_plan ? 1 : 0);
+  return {
+    no: a.no || dto.quote_no || '',
+    title: a.title || dto.title || '',
+    providerName: a.provider_name || 'BW Solution Limited',
+    clientCompany: a.client_company || a.client || dto.customer_name || '',
+    contactPerson: a.contact_person || '',
+    client: a.client || dto.customer_name || '',
+    contact: a.contact || '',
+    pm: a.pm || dto.pm || '',
+    sourceQuoteNo: a.source_quote_no || '',
+    projectType: a.project_type || 'custom',
+    platformDesc: a.platform_desc || '',
+    deliveryDate: a.delivery_date || '',
+    warrantyStartDate: a.warranty_start_date || '',
+    warrantyMonths: a.warranty_months ?? 0,
+    brief: a.brief || '',
+    showAmount: a.show_amount === true,
+    total: a.total ?? 0,
+    discountType: a.discount_type === 'amount' ? 'amount' : 'percent',
+    discountValue: a.discount_value ?? 0,
+    monthly,
+    freeMonths: a.free_months ?? 0,
+    years: a.years ?? 0,
+    payMonthly: a.pay_monthly || '每年預繳',
+    monthlyDesc: a.monthly_desc || '',
+    showFinalPayment: a.show_amount === true && a.show_final_payment === true,
+    finalPercent: a.final_percent ?? 30,
+    finalAmountOverride: a.final_amount ?? 0,
+    payFinal: a.pay_final ?? '',
+    delivery: a.delivery || '',
+    acceptanceStatement: a.acceptance_statement || '',
+    stamp: false,
+    items: (a.items || []).map((item) => ({
+      title: item.title || '',
+      bullets: item.bullets || '',
+      ...(item.spec_note ? { spec_note: item.spec_note } : {}),
+      price: item.price ?? 0,
+      accepted: item.accepted !== false,
+      ...(item.acceptance_note ? { acceptance_note: item.acceptance_note } : {}),
+    })),
+  };
+}
+
 export function galleryFromPublic(dto: PublicQuoteDto): {
   images: QuoteGalleryImage[];
   categories: QuoteImageCategory[];
 } {
+  // 驗收單沒有附錄圖庫；型別上沿用 web scope，實際回傳空陣列。
+  const scope: QuoteResourceScope = dto.kind === 'acceptance' ? 'web' : dto.kind;
   const categories: QuoteImageCategory[] = [];
   const seen = new Set<string>();
   for (const image of dto.appendix) {
@@ -125,7 +180,7 @@ export function galleryFromPublic(dto: PublicQuoteDto): {
     seen.add(image.category_id);
     categories.push({
       id: image.category_id,
-      scope: dto.kind,
+      scope,
       name: image.category_name,
       sort_order: 0,
     });
@@ -134,7 +189,7 @@ export function galleryFromPublic(dto: PublicQuoteDto): {
     categories,
     images: dto.appendix.map((image) => ({
       id: image.id,
-      scope: dto.kind,
+      scope,
       category_id: image.category_id,
       name: image.name,
       storage_path: image.storage_path,

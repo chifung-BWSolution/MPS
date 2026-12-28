@@ -10,8 +10,13 @@ import {
   serviceClient,
   SUPABASE_ANON_KEY,
 } from "../_shared/contentAuth.ts";
-import { loadSupabaseUsage, loadVercelUsage } from "../_shared/hosting-usage-providers.ts";
+import { loadResendUsage, loadSupabaseUsage, loadVercelUsage } from "../_shared/hosting-usage-providers.ts";
+import { getResendApiKey } from "../_shared/resend.ts";
 import { matchHostingProjectsToWebsites } from "../../../src/lib/hostingProjectLinks.ts";
+import {
+  buildResendWarehouseSnapshot,
+  resolveResendSyncRange,
+} from "../../../src/lib/resendUsageEstimate.ts";
 import {
   buildHostingWarehouseSnapshot,
   resolveHostingSyncRange,
@@ -19,7 +24,7 @@ import {
 
 /**
  * 網站系統 · 託管用量同步。
- * 從 Vercel / Supabase API 寫入 hosting_projects 與每日費用。
+ * 從 Vercel / Supabase / Resend API 寫入 hosting_projects 與每日費用。
  * cron 只接受 service_role；手動與過期重同步接受已登入使用者。拒絕 anon key。
  */
 
@@ -69,9 +74,11 @@ Deno.serve(async (req) => {
   const warnings: string[] = [];
   try {
     const range = resolveHostingSyncRange();
-    const [vercel, supabaseProjects] = await Promise.all([
+    const resendRange = resolveResendSyncRange();
+    const [vercel, supabaseProjects, resend] = await Promise.all([
       loadVercelUsage(range.from, range.to, warnings, VERCEL_TEAM_ID, VERCEL_ACCESS_TOKEN),
       loadSupabaseUsage(warnings, SB_ORG_SLUG, SB_MANAGEMENT_TOKEN),
+      loadResendUsage(resendRange.fromDate, resendRange.toDate, warnings, getResendApiKey() || ""),
     ]);
     const snapshot = buildHostingWarehouseSnapshot({
       range,
@@ -79,6 +86,14 @@ Deno.serve(async (req) => {
       charges: vercel.charges,
       supabaseProjects,
     });
+    const resendSnapshot = buildResendWarehouseSnapshot({
+      range: resendRange,
+      domains: resend.domains,
+      usage: resend.usage,
+      account: resend.account,
+    });
+    snapshot.projects.push(...resendSnapshot.projects);
+    if (resend.metricsOk) snapshot.dailyCosts.push(...resendSnapshot.dailyCosts);
     const syncedAt = new Date().toISOString();
 
     const { data: existingProjects, error: existingError } = await admin
@@ -87,6 +102,12 @@ Deno.serve(async (req) => {
     if (existingError) throw existingError;
 
     const activeIds = new Set(snapshot.projects.map((project) => project.id));
+    if (!resend.ok) {
+      for (const row of existingProjects || []) {
+        const id = String(row.id);
+        if (id.startsWith("resend:")) activeIds.add(id);
+      }
+    }
     const projectRows = snapshot.projects.map((project) => ({
       id: project.id,
       provider: project.provider,
@@ -122,6 +143,9 @@ Deno.serve(async (req) => {
       cost_usd: row.costUsd,
       cost_kind: row.costKind,
       services: row.services,
+      transactional_sent: row.transactionalSent || 0,
+      marketing_sent: row.marketingSent || 0,
+      received_count: row.receivedCount || 0,
       last_synced_at: syncedAt,
       updated_at: syncedAt,
     }));
@@ -148,7 +172,7 @@ Deno.serve(async (req) => {
       rows_upserted: dailyRows.length,
       links_created: linksCreated,
       warnings,
-      meta: { range, matchReport },
+      meta: { range, resendRange, resendAccount: resend.account, matchReport },
     }).eq("id", runId);
 
     return okJson({
@@ -174,7 +198,7 @@ Deno.serve(async (req) => {
 
 async function backfillHostingLinks(admin: ReturnType<typeof serviceClient>) {
   const [{ data: projects, error: projectError }, { data: websites, error: websiteError }, { data: links, error: linkError }] = await Promise.all([
-    admin.from("hosting_projects").select("id,name,is_active").eq("is_active", true),
+    admin.from("hosting_projects").select("id,name,provider,is_active").eq("is_active", true),
     admin.from("webandsystem_list").select("id,website_name,domain_url"),
     admin.from("webandsystem_hosting_projects").select("website_profile_id,hosting_project_id,link_source"),
   ]);
@@ -192,7 +216,8 @@ async function backfillHostingLinks(admin: ReturnType<typeof serviceClient>) {
   );
 
   const match = matchHostingProjectsToWebsites(
-    (projects || []).map((row) => ({ id: String(row.id), name: String(row.name || "") })),
+    (projects || [])
+      .map((row) => ({ id: String(row.id), name: String(row.name || "") })),
     (websites || []).map((row) => ({
       id: String(row.id),
       websiteName: String(row.website_name || ""),

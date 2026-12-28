@@ -5,7 +5,7 @@ export const USD_TO_HKD = 7.8;
 export type UsagePeriod = (typeof USAGE_PERIODS)[number];
 export type UsageCurrency = (typeof USAGE_CURRENCIES)[number];
 
-export type UsagePlatform = 'Vercel' | 'Supabase';
+export type UsagePlatform = 'Vercel' | 'Supabase' | 'Resend';
 
 export type UsageCostKind = 'billed' | 'estimated';
 
@@ -22,13 +22,28 @@ export interface UsageRange {
 export interface UsageServiceCost {
   name: string;
   costUsd: number;
+  quantity?: number;
+  unit?: string;
+  category?: string;
+}
+
+export interface UsageMetricPoint {
+  name: string;
+  quantity: number;
+  unit: string;
 }
 
 export interface UsageTrendPoint {
   date: string;
   vercelUsd: number;
   supabaseEstimatedUsd: number;
+  resendEstimatedUsd: number;
+  vercelUsage: UsageMetricPoint[];
+  supabaseUsage: UsageMetricPoint[];
+  resendUsage: UsageMetricPoint[];
 }
+
+export type UsageChartMetric = 'cost' | 'usage';
 
 export interface UsageProjectRow {
   id: string;
@@ -48,12 +63,14 @@ export interface UsageDashboardData {
   totals: {
     vercelUsd: number;
     supabaseEstimatedUsd: number;
+    resendEstimatedUsd: number;
     combinedUsd: number;
     projectCount: number;
   };
   trend: UsageTrendPoint[];
   vercelBreakdown: UsageServiceCost[];
   supabaseBreakdown: UsageServiceCost[];
+  resendBreakdown: UsageServiceCost[];
   projects: UsageProjectRow[];
   warnings: string[];
 }
@@ -62,6 +79,7 @@ export interface FocusCharge {
   BilledCost?: number | string | null;
   ChargePeriodStart?: string | null;
   ServiceName?: string | null;
+  ServiceCategory?: string | null;
   ConsumedQuantity?: number | string | null;
   ConsumedUnit?: string | null;
   RegionId?: string | null;
@@ -84,10 +102,18 @@ export interface SelectedAddon {
 }
 
 export interface ApiCountPoint {
+  timestamp?: string | null;
   total_auth_requests?: number | null;
   total_realtime_requests?: number | null;
   total_rest_requests?: number | null;
   total_storage_requests?: number | null;
+}
+
+export interface SupabaseDailyApiCounts {
+  auth: number;
+  rest: number;
+  realtime: number;
+  storage: number;
 }
 
 const ADDON_LABELS: Record<string, string> = {
@@ -229,6 +255,79 @@ export function sumApiCounts(points: ApiCountPoint[]): number {
     + money(point.total_rest_requests)
     + money(point.total_storage_requests)
   ), 0);
+}
+
+export function apiCountDate(timestamp: string | null | undefined): string {
+  const value = String(timestamp || '').trim();
+  if (!value) return '';
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed)) return value.slice(0, 10);
+  return formatHongKongDate(new Date(parsed));
+}
+
+export function dailyApiCounts(points: ApiCountPoint[]): Record<string, SupabaseDailyApiCounts> {
+  const byDate: Record<string, SupabaseDailyApiCounts> = {};
+  for (const point of points) {
+    const date = apiCountDate(point.timestamp);
+    if (!date) continue;
+    const current = byDate[date] || { auth: 0, rest: 0, realtime: 0, storage: 0 };
+    current.auth += money(point.total_auth_requests);
+    current.rest += money(point.total_rest_requests);
+    current.realtime += money(point.total_realtime_requests);
+    current.storage += money(point.total_storage_requests);
+    byDate[date] = current;
+  }
+  return byDate;
+}
+
+export function roundQuantity(value: number): number {
+  return Math.round((value + Number.EPSILON) * 10_000) / 10_000;
+}
+
+export function mergeUsageMetric(
+  target: Map<string, UsageMetricPoint>,
+  name: string,
+  quantity: number,
+  unit: string,
+) {
+  if (!name || quantity <= 0) return;
+  const current = target.get(name);
+  if (!current) {
+    target.set(name, { name, quantity: roundQuantity(quantity), unit });
+    return;
+  }
+  if (current.unit && unit && current.unit !== unit) return;
+  current.quantity = roundQuantity(current.quantity + quantity);
+  if (!current.unit && unit) current.unit = unit;
+}
+
+export function rankedUsageMetrics(source: Map<string, UsageMetricPoint>): UsageMetricPoint[] {
+  return [...source.values()]
+    .filter((row) => row.quantity > 0)
+    .sort((a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name));
+}
+
+export function usageFromServices(
+  services: UsageServiceCost[],
+  options?: { fallbackCostUnit?: string; inferComputeHours?: boolean },
+): UsageMetricPoint[] {
+  const metrics = new Map<string, UsageMetricPoint>();
+  const hasQuantity = services.some((service) => money(service.quantity) > 0);
+  for (const service of services) {
+    const quantity = money(service.quantity);
+    if (quantity > 0) {
+      mergeUsageMetric(metrics, service.name, quantity, String(service.unit || ''));
+      continue;
+    }
+    if (options?.inferComputeHours && service.name === 'Compute' && service.costUsd > 0) {
+      mergeUsageMetric(metrics, 'Compute', 24, '小時');
+      continue;
+    }
+    if (!hasQuantity && options?.fallbackCostUnit && service.costUsd > 0) {
+      mergeUsageMetric(metrics, service.name, service.costUsd, options.fallbackCostUnit);
+    }
+  }
+  return rankedUsageMetrics(metrics);
 }
 
 interface VercelProjectSeed {
@@ -392,6 +491,7 @@ export function buildUsageDashboard(input: {
     totals: {
       vercelUsd,
       supabaseEstimatedUsd,
+      resendEstimatedUsd: 0,
       combinedUsd,
       projectCount: rows.filter((row) => row.id !== 'vercel:unattributed').length,
     },
@@ -399,9 +499,14 @@ export function buildUsageDashboard(input: {
       date: date.slice(5),
       vercelUsd: roundUsd(dailyVercel.get(date) || 0),
       supabaseEstimatedUsd: roundUsd(dailySupabase),
+      resendEstimatedUsd: 0,
+      vercelUsage: [],
+      supabaseUsage: [],
+      resendUsage: [],
     })),
     vercelBreakdown: rankedServices(vercelServices),
     supabaseBreakdown: rankedServices(supabaseServices),
+    resendBreakdown: [],
     projects: rows,
     warnings: input.warnings || [],
   };

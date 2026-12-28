@@ -15,7 +15,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { PageFilterResultBar } from '@/components/layout/PageControls';
 import { useVideoWorkflow } from '@/hooks/useVideoWorkflow';
 import { useVchannels } from '@/hooks/useVchannels';
-import { fetchStaffDirectoryOptions } from '@/services/staffDirectoryService';
+import { fetchStaffDirectoryOptions, type StaffDirectoryOption } from '@/services/staffDirectoryService';
 import { supabase } from '@/lib/supabase';
 import {
   buildProductionYearOptions,
@@ -50,7 +50,7 @@ export function VideoScheduleModule() {
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [staffOptions, setStaffOptions] = useState<{ staffId: string; displayName: string }[]>([]);
+  const [staffOptions, setStaffOptions] = useState<StaffDirectoryOption[]>([]);
   const [talentOptions, setTalentOptions] = useState<TalentOption[]>([]);
   const [loading, setLoading] = useState(true);
 

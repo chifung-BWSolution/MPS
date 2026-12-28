@@ -60,7 +60,7 @@ export function HostingProjectMultiSelect({
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button type="button" variant="outline" className="w-full justify-between text-[13px] font-normal">
-            {loading ? '載入託管專案…' : value.length > 0 ? `已選 ${value.length} 個託管專案` : '選擇 Vercel / Supabase 託管專案'}
+            {loading ? '載入託管專案…' : value.length > 0 ? `已選 ${value.length} 個託管專案` : '選擇 Vercel / Supabase 專案或 Resend 網域'}
             <ChevronsUpDown size={14} className="opacity-60" />
           </Button>
         </PopoverTrigger>
@@ -79,7 +79,7 @@ export function HostingProjectMultiSelect({
                     <Check size={14} className={cn('mr-2', value.includes(project.id) ? 'opacity-100' : 'opacity-0')} />
                     <span className="min-w-0 flex-1 truncate">{project.name}</span>
                     <span className="ml-2 text-[11px] text-muted-foreground">
-                      {project.provider === 'supabase' ? 'Supabase' : 'Vercel'}
+                      {project.provider === 'supabase' ? 'Supabase' : project.provider === 'resend' ? 'Resend' : 'Vercel'}
                     </span>
                   </CommandItem>
                 ))}

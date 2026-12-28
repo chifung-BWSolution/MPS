@@ -129,7 +129,7 @@ export function PageMoreFilters({
 }
 
 /**
- * 控制區底列：左邊重置，右邊「n 項搜尋結果 / n 項資料」。
+ * 控制區底列：右側並排「n 項搜尋結果 / n 項資料」與重置（重置在最右）。
  * filteredCount 是目前篩選後的筆數；totalCount 是這頁載入的原始筆數。
  */
 export function PageFilterResultBar({
@@ -142,17 +142,17 @@ export function PageFilterResultBar({
   onReset: () => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <button
-        type="button"
-        onClick={onReset}
-        className="text-[12px] text-rose-600 hover:underline"
-      >
-        重置
-      </button>
+    <div className="flex items-center justify-end gap-3">
       <p className="text-[12px] tabular-nums text-muted-foreground">
         {filteredCount} 項搜尋結果 / {totalCount} 項資料
       </p>
+      <button
+        type="button"
+        onClick={onReset}
+        className="shrink-0 text-[12px] text-rose-600 hover:underline"
+      >
+        重置
+      </button>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { isAbortError } from '@/lib/queryCache';
 import { useAuth } from '@/context/AuthContext';
@@ -248,9 +248,13 @@ export function useQuotationDocs(projectId: string | undefined) {
   const [rows, setRows] = useState<QuotationDoc[]>([]);
   const [loading, setLoading] = useState(Boolean(projectId));
   const [error, setError] = useState<string | null>(null);
+  /** 同步鏡像最新列，讓 addDoc 後緊接的 deleteDoc／updateDoc 不會讀到舊 state。 */
+  const rowsRef = useRef<QuotationDoc[]>([]);
+  rowsRef.current = rows;
 
   const refresh = useCallback(async (options?: { silent?: boolean }) => {
     if (!projectId) {
+      rowsRef.current = [];
       setRows([]);
       setError(null);
       setLoading(false);
@@ -270,10 +274,15 @@ export function useQuotationDocs(projectId: string | undefined) {
         return;
       }
       setError(err.message);
-      if (!options?.silent) setRows([]);
+      if (!options?.silent) {
+        rowsRef.current = [];
+        setRows([]);
+      }
     } else {
       setError(null);
-      setRows(((data as DbRow[] | null) ?? []).map(mapRow));
+      const mapped = ((data as DbRow[] | null) ?? []).map(mapRow);
+      rowsRef.current = mapped;
+      setRows(mapped);
     }
     setLoading(false);
   }, [projectId]);
@@ -302,7 +311,9 @@ export function useQuotationDocs(projectId: string | undefined) {
         return { data: null, error: result.error ?? { message: '儲存失敗' } };
       }
       const mapped = mapRow(result.data);
-      setRows((prev) => [mapped, ...prev]);
+      const next = [mapped, ...rowsRef.current.filter((row) => row.id !== mapped.id)];
+      rowsRef.current = next;
+      setRows(next);
       publishProjectData(projectDocsKey(projectId));
       return { data: mapped, error: null };
     },
@@ -312,27 +323,31 @@ export function useQuotationDocs(projectId: string | undefined) {
   const updateDoc = useCallback(
     async (id: string, input: UpdateDocInput) => {
       if (!projectId) return { error: { message: '缺少項目' } };
-      const current = rows.find((row) => row.id === id);
+      const current = rowsRef.current.find((row) => row.id === id);
       const result = await persistUpdateDoc(id, current, projectId, input, DOC_SELECT);
       if (result.error || !result.data) {
         return { error: result.error ?? { message: '更新失敗' } };
       }
       const mapped = mapRow(result.data);
-      setRows((prev) => prev.map((row) => (row.id === id ? mapped : row)));
+      const next = rowsRef.current.map((row) => (row.id === id ? mapped : row));
+      rowsRef.current = next;
+      setRows(next);
       publishProjectData(projectDocsKey(projectId));
       return { error: null };
     },
-    [projectId, rows],
+    [projectId],
   );
 
   const deleteDoc = useCallback(async (id: string) => {
-    const current = rows.find((row) => row.id === id);
+    const current = rowsRef.current.find((row) => row.id === id);
     const result = await persistDeleteDoc(id, current);
     if (result.error) return result;
-    setRows((prev) => prev.filter((row) => row.id !== id));
+    const next = rowsRef.current.filter((row) => row.id !== id);
+    rowsRef.current = next;
+    setRows(next);
     if (projectId) publishProjectData(projectDocsKey(projectId));
     return { error: null };
-  }, [projectId, rows]);
+  }, [projectId]);
 
   return { rows, loading, error, refresh, addDoc, updateDoc, deleteDoc };
 }

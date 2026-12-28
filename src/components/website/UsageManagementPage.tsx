@@ -1,15 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/PageHeader';
 import {
@@ -18,10 +8,12 @@ import {
   PageSearchField,
   pagePillClass,
 } from '@/components/layout/PageControls';
+import { UsageDailyChart, UsagePlatformPills } from '@/components/website/UsageDailyChart';
 import { fetchUsageDashboard } from '@/lib/usageDashboardApi';
 import {
   convertUsd,
   USD_TO_HKD,
+  type UsageChartMetric,
   type UsageCurrency,
   type UsageDashboardData,
   type UsagePeriod,
@@ -52,6 +44,7 @@ export function UsageManagementPage() {
   const [period, setPeriod] = useState<UsagePeriod>('30d');
   const [currency, setCurrency] = useState<UsageCurrency>('HKD');
   const [platform, setPlatform] = useState<'all' | UsagePlatform>('all');
+  const [chartMetric, setChartMetric] = useState<UsageChartMetric>('cost');
   const [search, setSearch] = useState('');
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -97,18 +90,12 @@ export function UsageManagementPage() {
     });
   }, [data, platform, search]);
 
-  const trend = useMemo(() => (data?.trend || []).map((point) => ({
-    date: point.date,
-    supabaseEstimatedUsd: convertUsd(point.supabaseEstimatedUsd, currency),
-    vercelUsd: convertUsd(point.vercelUsd, currency),
-  })), [currency, data]);
-
   return (
     <div className="space-y-4">
       <PageHeader
         kicker="網站系統"
         title="用量管理"
-        description={`資料來自已同步的託管用量倉。Vercel 是帳單實際金額。Supabase 先按目前 Compute 與附加服務單價估算，組織方案月費和發票金額要等 Management API v2 開放。金額以 ${currency} 顯示${currency === 'HKD' ? `，按固定匯率 1 USD = ${USD_TO_HKD} HKD 換算` : ''}。`}
+        description={`資料來自已同步的託管用量倉。Vercel 是帳單實際金額。Supabase 先按目前 Compute 與附加服務單價估算，組織方案月費和發票金額要等 Management API v2 開放。Resend 按目前每月 USD 60 方案，以各網域 Transactional 與 Marketing 發送比例估算。金額以 ${currency} 顯示${currency === 'HKD' ? `，按固定匯率 1 USD = ${USD_TO_HKD} HKD 換算` : ''}。`}
         actions={(
           <Button
             type="button"
@@ -121,8 +108,9 @@ export function UsageManagementPage() {
           </Button>
         )}
         stats={data ? [
-          { label: '合計', value: formatUsageMoney(data.totals.combinedUsd, currency), foot: 'Vercel 實際 + Supabase 估算' },
+          { label: '合計', value: formatUsageMoney(data.totals.combinedUsd, currency), foot: 'Vercel 實際 + Supabase / Resend 估算' },
           { label: 'Supabase', value: formatUsageMoney(data.totals.supabaseEstimatedUsd, currency), foot: 'Compute / Add-on 估算' },
+          { label: 'Resend', value: formatUsageMoney(data.totals.resendEstimatedUsd, currency), foot: '方案費用按發送比例估算' },
           { label: 'Vercel', value: formatUsageMoney(data.totals.vercelUsd, currency), foot: '帳單實際金額' },
           { label: '專案', value: data.totals.projectCount, unit: '個', foot: data.period.label },
         ] : undefined}
@@ -154,22 +142,13 @@ export function UsageManagementPage() {
             </button>
           ))}
         </PagePillGroup>
-        <PagePillGroup aria-label="平台">
-          {([
-            ['all', '全部'],
-            ['Vercel', 'Vercel'],
-            ['Supabase', 'Supabase'],
-          ] as const).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={pagePillClass(platform === id)}
-              onClick={() => setPlatform(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </PagePillGroup>
+        <UsagePlatformPills
+          platform={platform}
+          onChange={(id) => {
+            setPlatform(id);
+            if (id === 'all') setChartMetric('cost');
+          }}
+        />
         <PageSearchField
           value={search}
           onChange={setSearch}
@@ -187,34 +166,19 @@ export function UsageManagementPage() {
 
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1.4fr)_minmax(280px,0.8fr)]">
         <section className="rounded-md border border-[rgba(13,26,45,0.08)] bg-white p-4 shadow-card">
-          <h2 className="text-[15px] font-semibold text-[#0d1a2d]">每日費用</h2>
-          <p className="mt-1 text-[12px] text-muted-foreground">
-            Vercel 按帳單日。Supabase 按每日 Compute 與附加服務估算。
-          </p>
-          <div className="mt-3 h-[280px]">
-            {loading && !data ? (
-              <p className="py-16 text-center text-[13px] text-muted-foreground">載入中…</p>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={trend} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                  <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} width={64} />
-                  <Tooltip
-                    contentStyle={{ fontSize: 12 }}
-                    formatter={(value: number, name: string) => [moneyFormat[currency].format(Number(value)), name]}
-                  />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar dataKey="supabaseEstimatedUsd" name="Supabase 估算" stackId="cost" fill="#0d1a2d" />
-                  <Bar dataKey="vercelUsd" name="Vercel 實際" stackId="cost" fill="#0d9488" radius={[3, 3, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
+          <UsageDailyChart
+            trend={data?.trend || []}
+            platform={platform}
+            currency={currency}
+            chartMetric={chartMetric}
+            onChartMetricChange={setChartMetric}
+            loading={loading && !data}
+          />
         </section>
 
         <div className="grid gap-3">
           <BreakdownCard title="Supabase 估算" rows={data?.supabaseBreakdown || []} currency={currency} empty="這段期間沒有可估算的 Compute 或附加服務。" />
+          <BreakdownCard title="Resend 估算" rows={data?.resendBreakdown || []} currency={currency} empty="這段期間沒有可估算的 Resend 方案費用。" />
           <BreakdownCard title="Vercel 實際" rows={data?.vercelBreakdown || []} currency={currency} empty="這段期間沒有 Vercel 帳單。" />
         </div>
       </div>
@@ -258,7 +222,11 @@ export function UsageManagementPage() {
                   <td className="px-3 py-2.5">
                     <span className={cn(
                       'inline-flex rounded px-2 py-0.5 text-[12px]',
-                      row.platform === 'Supabase' ? 'bg-teal-50 text-teal-800' : 'bg-slate-100 text-slate-700',
+                      row.platform === 'Supabase'
+                        ? 'bg-teal-50 text-teal-800'
+                        : row.platform === 'Resend'
+                          ? 'bg-indigo-50 text-indigo-800'
+                          : 'bg-slate-100 text-slate-700',
                     )}
                     >
                       {row.platform}
@@ -283,6 +251,7 @@ export function UsageManagementPage() {
             onReset={() => {
               setSearch('');
               setPlatform('all');
+              setChartMetric('cost');
               setPeriod('30d');
               setCurrency('HKD');
             }}

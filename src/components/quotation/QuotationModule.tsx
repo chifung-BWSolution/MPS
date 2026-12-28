@@ -16,6 +16,10 @@ const QuotationProjectTypesSettings = lazyNamed(() => import('@/components/quota
 const QuotationDocsList = lazyNamed(() => import('@/components/quotation/QuotationDocsList'), 'QuotationDocsList');
 const QuotationBvAllocationPage = lazyNamed(() => import('@/components/quotation/QuotationBvAllocationPage'), 'QuotationBvAllocationPage');
 const DevRulesPage = lazyNamed(() => import('@/components/quotation/DevRulesPage'), 'DevRulesPage');
+const QuoteEsignTool = lazyNamed(
+  () => import('@/components/tools-center/quote-esign/QuoteEsignTool'),
+  'QuoteEsignTool',
+);
 
 function QuotationSectionPages({
   subModule,
@@ -50,6 +54,10 @@ function QuotationSectionPages({
 
   if (subModule === 'important-dates') {
     return <ImportantDatesModule />;
+  }
+
+  if (subModule === 'quote-esign') {
+    return <QuoteEsignTool />;
   }
 
   if (subModule === 'bv-allocation') {

@@ -3,6 +3,8 @@ import { resolveUsageRange, type UsageDashboardData, type UsagePeriod } from '@/
 import {
   buildUsageDashboardFromWarehouse,
   isHostingSyncStale,
+  isUnattributedHostingProject,
+  parseHostingProvider,
   sumLinkedHostingCost,
   type HostingDailyCostRecord,
   type HostingProjectRecord,
@@ -37,6 +39,9 @@ type DailyRow = {
   cost_usd: number | string | null;
   cost_kind: string;
   services: unknown;
+  transactional_sent?: number | string | null;
+  marketing_sent?: number | string | null;
+  received_count?: number | string | null;
 };
 
 type LinkRow = {
@@ -64,7 +69,7 @@ async function fetchAllPages<T>(
 function mapProject(row: ProjectRow): HostingProjectRecord {
   return {
     id: row.id,
-    provider: row.provider === 'supabase' ? 'supabase' : 'vercel',
+    provider: parseHostingProvider(row.provider),
     externalId: row.external_id,
     name: row.name,
     region: row.region || '',
@@ -82,6 +87,9 @@ function mapDaily(row: DailyRow): HostingDailyCostRecord {
     costUsd: Number(row.cost_usd) || 0,
     costKind: row.cost_kind === 'estimated' ? 'estimated' : 'billed',
     services: Array.isArray(row.services) ? row.services as HostingDailyCostRecord['services'] : [],
+    transactionalSent: Number(row.transactional_sent) || 0,
+    marketingSent: Number(row.marketing_sent) || 0,
+    receivedCount: Number(row.received_count) || 0,
   };
 }
 
@@ -94,7 +102,7 @@ export async function fetchHostingProjects(): Promise<HostingProjectRecord[]> {
       .order('id', { ascending: true })
       .range(from, to),
   );
-  return rows.map(mapProject).filter((row) => row.id !== 'vercel:unattributed');
+  return rows.map(mapProject).filter((row) => !isUnattributedHostingProject(row.id));
 }
 
 export async function fetchWebsiteHostingLinks(websiteId?: string): Promise<LinkRow[]> {
@@ -166,7 +174,7 @@ export async function fetchUsageDashboardFromWarehouse(period: UsagePeriod): Pro
     fetchAllPages<DailyRow>((from, to) =>
       supabase
         .from('hosting_project_daily_costs')
-        .select('hosting_project_id,cost_date,cost_usd,cost_kind,services')
+        .select('hosting_project_id,cost_date,cost_usd,cost_kind,services,transactional_sent,marketing_sent,received_count')
         .gte('cost_date', range.dates[0])
         .lte('cost_date', range.dates[range.dates.length - 1])
         .order('hosting_project_id', { ascending: true })
@@ -187,24 +195,40 @@ export async function fetchUsageDashboardFromWarehouse(period: UsagePeriod): Pro
 }
 
 export async function fetchWebsiteHostingUsage(websiteId: string, period: UsagePeriod) {
-  const dashboard = await fetchUsageDashboardFromWarehouse(period);
-  const links = await fetchWebsiteHostingLinks();
+  const range = resolveUsageRange(period);
+  const [projectRows, dailyRows, links, lastSync] = await Promise.all([
+    fetchAllPages<ProjectRow>((from, to) =>
+      supabase
+        .from('hosting_projects')
+        .select('id,provider,external_id,name,region,cost_kind,api_requests_7d,detail,is_active')
+        .order('id', { ascending: true })
+        .range(from, to),
+    ),
+    fetchAllPages<DailyRow>((from, to) =>
+      supabase
+        .from('hosting_project_daily_costs')
+        .select('hosting_project_id,cost_date,cost_usd,cost_kind,services,transactional_sent,marketing_sent,received_count')
+        .gte('cost_date', range.dates[0])
+        .lte('cost_date', range.dates[range.dates.length - 1])
+        .order('hosting_project_id', { ascending: true })
+        .order('cost_date', { ascending: true })
+        .range(from, to),
+    ),
+    fetchWebsiteHostingLinks(),
+    fetchLastSuccessfulHostingSync(),
+  ]);
   const linkedIds = new Set(
     links.filter((row) => row.website_profile_id === websiteId).map((row) => row.hosting_project_id),
   );
-  const projects = dashboard.projects.filter((row) => linkedIds.has(row.id));
-  const range = resolveUsageRange(period);
-  const dailyCosts = await fetchAllPages<DailyRow>((from, to) =>
-    supabase
-      .from('hosting_project_daily_costs')
-      .select('hosting_project_id,cost_date,cost_usd,cost_kind,services')
-      .gte('cost_date', range.dates[0])
-      .lte('cost_date', range.dates[range.dates.length - 1])
-      .order('hosting_project_id', { ascending: true })
-      .order('cost_date', { ascending: true })
-      .range(from, to),
-  );
-  const mappedDaily = dailyCosts.map(mapDaily);
+  const mappedProjects = projectRows.map(mapProject).filter((row) => linkedIds.has(row.id));
+  const mappedDaily = dailyRows.map(mapDaily);
+  const dashboard = buildUsageDashboardFromWarehouse({
+    range,
+    generatedAt: lastSync.finishedAt || new Date().toISOString(),
+    projects: mappedProjects,
+    dailyCosts: mappedDaily.filter((row) => linkedIds.has(row.hostingProjectId)),
+    warnings: lastSync.warnings,
+  });
   const summary = sumLinkedHostingCost({
     websiteId,
     links: links.map((row) => ({
@@ -214,24 +238,12 @@ export async function fetchWebsiteHostingUsage(websiteId: string, period: UsageP
     dailyCosts: mappedDaily,
     dates: range.dates,
   });
-  const vercel = new Map<string, number>();
-  const supabaseCosts = new Map<string, number>();
-  for (const row of mappedDaily) {
-    if (!linkedIds.has(row.hostingProjectId) || !range.dates.includes(row.costDate)) continue;
-    const project = projects.find((item) => item.id === row.hostingProjectId);
-    if (project?.platform === 'Supabase') supabaseCosts.set(row.costDate, (supabaseCosts.get(row.costDate) || 0) + row.costUsd);
-    else vercel.set(row.costDate, (vercel.get(row.costDate) || 0) + row.costUsd);
-  }
   return {
     dashboard,
-    projects,
+    projects: dashboard.projects.filter((row) => linkedIds.has(row.id)),
     summary,
     range,
-    trend: range.dates.map((date) => ({
-      date: date.slice(5),
-      vercelUsd: vercel.get(date) || 0,
-      supabaseEstimatedUsd: supabaseCosts.get(date) || 0,
-    })),
+    trend: dashboard.trend,
   };
 }
 
@@ -242,7 +254,7 @@ export async function fetchWebsiteListHostingCosts() {
     fetchAllPages<DailyRow>((from, to) =>
       supabase
         .from('hosting_project_daily_costs')
-        .select('hosting_project_id,cost_date,cost_usd,cost_kind,services')
+        .select('hosting_project_id,cost_date,cost_usd,cost_kind,services,transactional_sent,marketing_sent,received_count')
         .gte('cost_date', range.dates[0])
         .lte('cost_date', range.dates[range.dates.length - 1])
         .order('hosting_project_id', { ascending: true })

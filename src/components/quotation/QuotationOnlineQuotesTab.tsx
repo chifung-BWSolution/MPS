@@ -28,6 +28,7 @@ import {
 import { buildQuoteToolHash } from '@/lib/quotePrefillFromPitching';
 import { allowedProjectTypesForSection } from '@/lib/quotationSectionScope';
 import { buildQuotationProjectHref } from '@/lib/quotationProjectNavigation';
+import { useQuotationSection } from '@/context/QuotationSectionContext';
 import { fmt } from '@/lib/webQuoteTemplates';
 import type { QuotationSectionModule } from '@/lib/quotationSectionScope';
 import { QuoteStatusBadge } from '@/components/tools-center/quote-shared/QuoteStatusBadge';
@@ -70,6 +71,7 @@ function OnlineQuotesView({
   onReload: () => Promise<void> | void;
   onCountChange?: (count: number | null) => void;
 }) {
+  const { moduleId } = useQuotationSection();
   const { records: projects, loading: projectsLoading } = useQuotationClientProjects();
   const { types } = useQuotationProjectTypes();
   const [search, setSearch] = useState('');
@@ -317,7 +319,7 @@ function OnlineQuotesView({
                             <Pencil size={13} />
                           </AppLink>
                           <AppLink
-                            module="tools-center"
+                            module={moduleId}
                             subModule="quote-esign"
                             query={`open=${row.kind}:${row.id}`}
                             className="p-1.5 rounded-md text-muted-foreground hover:bg-muted hover:text-emerald-700 transition-colors inline-flex"

@@ -31,6 +31,7 @@ import { prefillEventQuote, type PitchingQuotePrefill } from '@/lib/quotePrefill
 import { requireQuoteProjectId } from '@/lib/quoteProjectGuard';
 import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
 import { QuoteProjectChip } from '@/components/quotation/QuoteProjectChip';
+import { SplitDrawerPreview } from '@/components/quotation/SplitDrawerPreview';
 
 interface Props {
   quote: EventQuote | null;
@@ -135,7 +136,7 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, c
     }
   };
 
-  return (
+  const content = (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="ghost" onClick={onClose}>
@@ -277,4 +278,26 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, c
       />
     </div>
   );
+
+  if (compact) {
+    return (
+      <SplitDrawerPreview
+        onClose={onClose}
+        ariaLabel="活動報價"
+        previewCode={q.quote_no || null}
+        preview={(
+          <EventQuotePreview
+            q={q}
+            docType={overlay.docType || q.doc_type}
+            images={images}
+            categories={categories}
+            overlay={overlay}
+          />
+        )}
+      >
+        {content}
+      </SplitDrawerPreview>
+    );
+  }
+  return content;
 }

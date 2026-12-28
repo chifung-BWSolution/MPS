@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   buildPublicQuoteDto,
   discountedSubtotal,
@@ -15,7 +18,10 @@ import {
   filterInboxRows,
   groupInboxRows,
   parseQuoteEsignHash,
+  quoteEsignHash,
+  quoteEsignHostModule,
   quoteEsignQuery,
+  quoteEsignRoutePath,
   quoteInboxGroup,
   quoteRelativeTime,
   sortInboxRows,
@@ -321,6 +327,97 @@ assert.deepEqual(
   'quoteEsignQuery 產生的 query 必須可以被 parseQuoteEsignHash 解回',
 );
 assert.equal(quoteEsignQuery({ kind: 'web', id: uuid }, null), `open=web%3A${uuid}`);
+
+// 報價簽署台駐留目前一級菜單：工具中心沿用原路徑；市場／開發項目不跳工具中心。
+assert.equal(quoteEsignHostModule('quotation'), 'quotation');
+assert.equal(quoteEsignHostModule('system-dev'), 'system-dev');
+assert.equal(quoteEsignHostModule('tools-center'), 'tools-center');
+assert.equal(quoteEsignHostModule('website'), 'tools-center');
+assert.equal(quoteEsignHostModule(null), 'tools-center');
+assert.equal(quoteEsignRoutePath('quotation'), 'quotation/quote-esign');
+assert.equal(quoteEsignRoutePath('system-dev'), 'system-dev/quote-esign');
+assert.equal(quoteEsignRoutePath('tools-center'), 'tools-center/quote-esign');
+assert.equal(
+  quoteEsignHash('quotation', { kind: 'event', id: uuid }, 'proj-1'),
+  `#quotation/quote-esign?open=event%3A${uuid}&project=proj-1`,
+);
+assert.equal(quoteEsignHash('system-dev', null, 'proj-1'), '#system-dev/quote-esign?project=proj-1');
+assert.equal(quoteEsignHash('tools-center', { kind: 'web', id: uuid }, null), `#tools-center/quote-esign?open=web%3A${uuid}`);
+assert.deepEqual(
+  parseQuoteEsignHash(quoteEsignHash('system-dev', { kind: 'acceptance', id: uuid }, 'proj-1')),
+  { open: { kind: 'acceptance', id: uuid }, project: 'proj-1' },
+  '新一級菜單路徑的深連結仍可解析',
+);
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
+const appContext = read('src/context/AppContext.tsx');
+assert.match(
+  appContext,
+  /const quotationSectionSubMenus[\s\S]*?\{ id: 'list', label: '報價單列表', section: '報價與財務' \},\s*\{ id: 'quote-esign', label: '報價簽署台', section: '報價與財務' \}/,
+  '市場項目與開發項目共用的二級菜單必須有報價簽署台',
+);
+assert.match(appContext, /id: 'quotation',[\s\S]*?\.\.\.quotationSectionSubMenus/);
+assert.match(appContext, /id: 'system-dev',[\s\S]*?\.\.\.quotationSectionSubMenus/);
+
+const quotationModule = read('src/components/quotation/QuotationModule.tsx');
+assert.match(quotationModule, /import\('@\/components\/tools-center\/quote-esign\/QuoteEsignTool'\)/);
+assert.match(quotationModule, /if \(subModule === 'quote-esign'\) \{\s*return <QuoteEsignTool \/>;\s*\}/);
+
+const esignTool = read('src/components/tools-center/quote-esign/QuoteEsignTool.tsx');
+assert.match(esignTool, /const \{ layoutTheme, currentModule \} = useApp\(\)/);
+assert.match(esignTool, /quoteEsignRoutePath\(currentModule, query\)/);
+assert.match(esignTool, /replaceEsignHash\(currentModule, next, projectFilter\)/);
+assert.match(esignTool, /kicker=\{kicker\}/);
+assert.equal(esignTool.includes('tools-center/quote-esign'), false, '簽署台不可寫死工具中心路徑');
+
+const pitchingModule = read('src/components/quotation/PitchingModule.tsx');
+assert.match(pitchingModule, /window\.location\.hash = quoteEsignHash\(moduleId, null, record\.id\)/);
+assert.match(pitchingModule, /<AppLink\s+module=\{moduleId\}\s+subModule="quote-esign"/);
+assert.match(pitchingModule, /<PitchingBudgetTab\s+moduleId=\{moduleId\}/);
+assert.match(pitchingModule, /<QuoteEsignDetailDrawer[\s\S]{0,200}kind="acceptance"/);
+
+const acceptanceCard = read('src/components/quotation/ProjectAcceptanceSummaryCard.tsx');
+assert.match(acceptanceCard, /onOpenSign\?\.\(item\)/);
+assert.equal(acceptanceCard.includes('subModule="quote-esign"'), false, '驗收單列表的簽署台改開抽屜，不再跳轉簽署台頁');
+const docsList = read('src/components/quotation/QuotationDocsList.tsx');
+assert.match(docsList, /<AppLink\s+module=\{moduleId\}\s+subModule="quote-esign"/);
+const onlineQuotes = read('src/components/quotation/QuotationOnlineQuotesTab.tsx');
+assert.match(onlineQuotes, /<AppLink\s+module=\{moduleId\}\s+subModule="quote-esign"/);
+const budgetTab = read('src/components/quotation/PitchingBudgetTab.tsx');
+assert.match(budgetTab, /href=\{quoteEsignHash\(moduleId, target, null\)\}/);
+const summaryCard = read('src/components/quotation/PitchingQuoteSummaryCard.tsx');
+assert.match(summaryCard, /useQuotationSection\(\)/);
+assert.match(summaryCard, /quoteEsignHref\(data\.latestKind, data\.latestQuoteId, moduleId\)/);
+const summaryHook = read('src/hooks/usePitchingQuoteSummary.ts');
+assert.match(summaryHook, /quoteEsignHash\(moduleId, \{ kind, id: quoteId \}, null\)/);
+
+const workspace = read('src/components/workspace/ModuleWorkspace.tsx');
+assert.match(workspace, /'quotation\/quote-esign':/);
+assert.match(workspace, /'system-dev\/quote-esign':/);
+assert.match(workspace, /'quote-esign': FileSignature/);
+
+// 全部報價：種類下拉改為與列徽章同款的藥丸，並與筆數／重置同一底列。
+const esignList = read('src/components/tools-center/quote-esign/QuoteEsignList.tsx');
+const esignRow = read('src/components/tools-center/quote-esign/QuoteEsignRow.tsx');
+assert.equal(esignList.includes('label="種類"'), false, '全部種類下拉必須移除');
+assert.equal(esignList.includes('KIND_OPTIONS'), false, '舊種類下拉選項不可殘留');
+assert.match(esignList, /const KIND_PILLS: Array<\{/);
+assert.match(esignList, /QUOTE_KIND_BADGE_META\.event\.label/);
+assert.match(esignList, /QUOTE_KIND_BADGE_META\.web\.label/);
+assert.match(esignList, /QUOTE_KIND_BADGE_META\.acceptance\.label/);
+assert.match(esignList, /aria-pressed=\{active\}/);
+assert.match(esignList, /aria-label="報價種類"/);
+assert.match(esignList, /flex flex-wrap items-center justify-between gap-3[\s\S]*aria-label="報價種類"[\s\S]*<PageFilterResultBar/);
+assert.match(esignList, /value: 'all',\s*label: '全部'/);
+assert.match(esignList, /\{ value: 'all', label: '全部關聯' \}/);
+assert.equal(esignList.includes('專案：全部'), false, '專案篩選全部選項改為「全部關聯」');
+assert.match(esignList, /\{ value: 'linked', label: '已關聯專案' \}/);
+assert.match(esignList, /\{ value: 'unlinked', label: '未關聯專案' \}/);
+assert.match(esignRow, /export const QUOTE_KIND_BADGE_META = \{/);
+assert.match(esignRow, /event: \{ label: 'BWL'/);
+assert.match(esignRow, /web: \{ label: 'BWT'/);
+assert.match(esignRow, /acceptance: \{ label: 'BWT 驗收'/);
 
 assert.equal(quoteRelativeTime('2026-12-10T11:59:30.000Z', now), '剛剛');
 assert.equal(quoteRelativeTime('2026-12-10T11:30:00.000Z', now), '30 分鐘前');

@@ -12,6 +12,7 @@ import {
   sumBvRatios,
 } from '@/lib/quotationBv';
 import type { ProjectHubRelatedType } from '@/lib/projectsHub';
+import { isActiveStaffEmployment, sortStaffByActiveThenName } from '@/lib/staffSelectOptions';
 
 export const BV_RATIO_FILTERS = ['all', 'equal', 'under', 'over'] as const;
 export type BvRatioFilter = (typeof BV_RATIO_FILTERS)[number];
@@ -30,6 +31,8 @@ export type BvAllocationStaffRow = {
   staffId: string;
   staffName: string;
   staffPosition?: string;
+  staffStatus?: string | null;
+  staffTerminationDate?: string | null;
   bvRatio: number;
 };
 
@@ -321,17 +324,28 @@ export function summarizeBvAllocations(groups: BvAllocationGroup[]) {
   );
 }
 
-export function uniqueBvStaffOptions(groups: BvAllocationGroup[]): Array<{ id: string; name: string }> {
-  const seen = new Map<string, string>();
+export function uniqueBvStaffOptions(
+  groups: BvAllocationGroup[],
+): Array<{ id: string; name: string; inactive: boolean }> {
+  const seen = new Map<string, { name: string; inactive: boolean }>();
   for (const group of groups) {
     for (const row of group.staff) {
       if (!row.staffId || seen.has(row.staffId)) continue;
-      seen.set(row.staffId, row.staffName);
+      seen.set(row.staffId, {
+        name: row.staffName,
+        inactive: Boolean(row.staffStatus || row.staffTerminationDate)
+          && !isActiveStaffEmployment({
+            status: row.staffStatus,
+            termination_date: row.staffTerminationDate,
+          }),
+      });
     }
   }
-  return [...seen.entries()]
-    .map(([id, name]) => ({ id, name }))
-    .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
+  return sortStaffByActiveThenName(
+    [...seen.entries()].map(([id, row]) => ({ id, name: row.name, inactive: row.inactive })),
+    (row) => row.name,
+    (row) => !row.inactive,
+  );
 }
 
 function sortValue(group: BvAllocationGroup, key: BvAllocationSortKey): string | number | null {

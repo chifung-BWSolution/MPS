@@ -12,7 +12,7 @@ export const QUERY_CACHE_KEYS = {
   companies: 'lookup:company_list',
   brands: 'lookup:brand_list',
   staffNames: 'lookup:staffs:names',
-  staffOptions: 'lookup:staffs:active-options',
+  staffOptions: 'lookup:staffs:select-options',
   staffDirectory: 'lookup:staffs:directory-filter',
   systemOptions: 'lookup:system_options:platform',
   dayReportTypes: 'lookup:day_report_type',

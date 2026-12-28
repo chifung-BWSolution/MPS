@@ -24,6 +24,7 @@ import { isAbortError } from '@/lib/queryCache';
 const IN_CHUNK = 200;
 
 import { pickPrimaryQuote, type PrimaryQuoteRef } from '@/lib/pitchingQuotePrimary';
+import { quoteEsignHash } from '@/lib/quoteInbox';
 
 export type { PrimaryQuoteRef } from '@/lib/pitchingQuotePrimary';
 export { pickPrimaryQuote } from '@/lib/pitchingQuotePrimary';
@@ -279,8 +280,8 @@ export function primaryQuotesFrom(
   return map;
 }
 
-/** 報價簽署台深連結：#tools-center/quote-esign?open=<kind>:<id>。 */
-export function quoteEsignHref(kind: QuoteKind | null, quoteId: string | null): string {
-  if (!kind || !quoteId) return '#tools-center/quote-esign';
-  return `#tools-center/quote-esign?open=${kind}:${quoteId}`;
+/** 報價簽署台深連結：留在目前一級菜單（市場／開發項目或工具中心）。 */
+export function quoteEsignHref(kind: QuoteKind | null, quoteId: string | null, moduleId?: string | null): string {
+  if (!kind || !quoteId) return quoteEsignHash(moduleId, null, null);
+  return quoteEsignHash(moduleId, { kind, id: quoteId }, null);
 }

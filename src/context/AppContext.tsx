@@ -284,6 +284,7 @@ const quotationSectionSubMenus: SubMenuItem[] = [
   { id: 'clients', label: '客戶列表', section: '項目跟進' },
   { id: 'important-dates', label: '重要日子', section: '項目跟進' },
   { id: 'list', label: '報價單列表', section: '報價與財務' },
+  { id: 'quote-esign', label: '報價簽署台', section: '報價與財務' },
   {
     id: 'project-ar',
     label: '項目AR收款',

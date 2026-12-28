@@ -555,7 +555,7 @@ export function WebsiteFormModal({
               onChange={(hostingProjectIds) => handleChange('hostingProjectIds', hostingProjectIds)}
             />
             <p className="mt-1 text-[11px] text-muted-foreground">
-              可選多個 Vercel 或 Supabase 專案。同一個託管專案也可以連到其他網站或系統。
+              可選多個 Vercel、Supabase 專案或 Resend 網域。同一個託管專案也可以連到其他網站或系統。
             </p>
           </div>
 

@@ -33,6 +33,19 @@ assert.match(controls, /bg-teal-600 text-white/);
 assert.match(controls, /grid grid-cols-2 gap-3 xl:grid-cols-4/);
 assert.match(controls, /px-4 py-3 text-left shadow-card/);
 assert.match(controls, /text-\[22px\] font-bold tabular-nums/);
+const resultBarSource = controls.slice(controls.indexOf('export function PageFilterResultBar'));
+assert.ok(resultBarSource.indexOf('項搜尋結果') > -1, '底列要有搜尋結果筆數');
+assert.ok(
+  resultBarSource.indexOf('項搜尋結果') < resultBarSource.indexOf('重置'),
+  '所有列表底列的筆數與「重置」並排在右側，重置在最右',
+);
+assert.match(resultBarSource, /flex items-center justify-end gap-3/, '筆數與重置整組靠右對齊');
+assert.match(resultBarSource, /shrink-0 text-\[12px\] text-rose-600/, '重置是最右一項');
+assert.match(
+  read('src/components/website/WebsiteModule.tsx'),
+  /className=\{`ml-auto \$\{pagePillClass\(false, 'bg-rose-50 text-rose-600'\)\}`\}/,
+  '重點網站的自訂重置篩選亦靠右',
+);
 assert.match(read('src/components/layout/PageHeader.tsx'), /PageMetricCard/);
 assert.match(read('src/components/quotation/PitchingModule.tsx'), /PageMetricGrid/);
 assert.match(read('src/components/marketing/AdsClickTrendModule.tsx'), /PageMetricCard/);
