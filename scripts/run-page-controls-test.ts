@@ -60,6 +60,11 @@ assert.match(
 assert.match(read('src/components/talent/KolListModule.tsx'), /PagePillGroup/);
 assert.match(read('src/components/talent/TalentModule.tsx'), /bg-purple-100 text-purple-800/);
 assert.match(read('src/components/website/InquiryAdsStatsPage.tsx'), /bg-amber-600 text-white/);
+assert.match(
+  read('src/components/website/InquiryAdsStatsPage.tsx'),
+  /<PagePillRow[\s\S]*aria-label="日期快選"[\s\S]*aria-label="品牌分類"[\s\S]*<\/PagePillRow>/,
+  '查詢統計的日子快選與品牌分類要同一列',
+);
 assert.doesNotMatch(read('src/components/talent/KolListModule.tsx'), /m-chip/);
 assert.doesNotMatch(read('src/components/settings/ScheduledTasksPage.tsx'), /m-chip/);
 assert.match(read('src/index.css'), /page-filter-controls input::placeholder/);

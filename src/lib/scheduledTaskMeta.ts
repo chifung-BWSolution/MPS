@@ -22,7 +22,7 @@ export const SCHEDULED_TASK_CATEGORY_LABELS: Record<ScheduledTaskCategory, strin
 const KNOWN_TASKS: Record<string, ScheduledTaskMeta> = {
   'sync-google-ads': {
     label: 'Google Ads 每日增量',
-    description: '同步最近 7 日花費、點擊與轉換到廣告報表。',
+    description: '同步最近 7 日花費、點擊與轉換到廣告報表，並寫入按小時的 Google Ads 費用。',
     category: 'ads',
   },
   'sync-facebook-ads': {
@@ -32,7 +32,7 @@ const KNOWN_TASKS: Record<string, ScheduledTaskMeta> = {
   },
   'google-ads-daily': {
     label: 'Google Ads 每日增量',
-    description: '同步最近 7 日花費、點擊與轉換到廣告報表。',
+    description: '同步最近 7 日花費、點擊與轉換到廣告報表，並寫入按小時的 Google Ads 費用。',
     category: 'ads',
   },
   'facebook-ads-daily': {

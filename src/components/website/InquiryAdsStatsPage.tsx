@@ -5,8 +5,14 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { PageFilterResultBar, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
+import { PageFilterResultBar, PagePillGroup, PagePillRow, pagePillClass } from '@/components/layout/PageControls';
 import { isSuperAdmin } from '@/lib/permissions';
+import {
+  INQUIRY_PERIOD_DAYS,
+  formatCount,
+  inquiryPeriodRange,
+  matchingInquiryPeriod,
+} from '@/lib/inquiryStatsPeriod';
 
 type StatsRow = {
   website_id: string;
@@ -68,16 +74,6 @@ function inquiryGroup(brandCode: string | null | undefined): InquiryGroup {
   return 'BW';
 }
 
-function hongKongDate(offsetDays = 0): string {
-  const now = new Date(Date.now() + offsetDays * 24 * 60 * 60 * 1000);
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Hong_Kong',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now);
-}
-
 function money(amount: number | null, currency: string | null): string {
   if (!currency) return '—';
   if (currency === '多幣') return '多幣';
@@ -94,7 +90,7 @@ function money(amount: number | null, currency: string | null): string {
 }
 
 function count(value: number): string {
-  return Number(value || 0).toLocaleString('zh-HK');
+  return formatCount(value);
 }
 
 function spendPart(amount: number | null, currency: string | null): { amount: number; currency: string } | null {
@@ -153,8 +149,8 @@ export function InquiryAdsStatsPage() {
   const { layoutTheme } = useApp();
   const isModern = layoutTheme === 'modern';
   const { systemUser } = useAuth();
-  const [dateFrom, setDateFrom] = useState(() => hongKongDate(-29));
-  const [dateTo, setDateTo] = useState(() => hongKongDate(0));
+  const [dateFrom, setDateFrom] = useState(() => inquiryPeriodRange(30).from);
+  const [dateTo, setDateTo] = useState(() => inquiryPeriodRange(30).to);
   const [rows, setRows] = useState<StatsRow[]>([]);
   const [unmatched, setUnmatched] = useState<UnmatchedRow[]>([]);
   const [websites, setWebsites] = useState<WebsiteOption[]>([]);
@@ -298,6 +294,8 @@ export function InquiryAdsStatsPage() {
     own_form_submits: sum.own_form_submits + Number(row.own_form_submits || 0),
   }), { form_submits: 0, emailmeform_submits: 0, own_form_submits: 0 }), [visible]);
 
+  const activePeriod = matchingInquiryPeriod(dateFrom, dateTo);
+
   if (!allowed) {
     return (
       <PageHeader kicker="網站系統" title="查詢統計" description="此頁面只限 Super Admin 查看。" />
@@ -345,39 +343,63 @@ export function InquiryAdsStatsPage() {
   };
 
   return (
-    <div className="flex h-[calc(100dvh-var(--app-top-h)-3rem)] flex-col gap-3 overflow-hidden">
+    <div className="flex h-[calc(100dvh-var(--app-top-h)-3rem)] flex-col gap-2 overflow-hidden">
       <div className="shrink-0">
         <PageHeader
           kicker="網站系統"
           title="查詢統計"
-          description="廣告總花費是 Google 加 Meta。每個提交用廣告總花費除以表格提交。FC 是 Food Channels 品牌，WP 是 Wine，其餘歸 BW。"
+          description="按網站列出查詢數量。廣告總花費是 Google 加 Meta。每個提交用廣告總花費除以表格提交。FC 是 Food Channels 品牌，WP 是 Wine，其餘歸 BW。"
         />
       </div>
-      <PagePillGroup role="tablist" aria-label="品牌分類">
-        {(['all', ...INQUIRY_GROUPS] as const).map((group) => {
-          const active = departmentFilter === group;
-          const activeClass = group === 'FC'
-            ? 'bg-amber-600 text-white'
-            : group === 'WP'
-              ? 'bg-rose-700 text-white'
-              : group === 'BW'
-                ? 'bg-sky-700 text-white'
-                : 'bg-[#0d1a2d] text-white';
-          return (
-            <button
-              key={group}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              aria-pressed={active}
-              className={pagePillClass(active, activeClass)}
-              onClick={() => setDepartmentFilter(group)}
-            >
-              {group === 'all' ? '全部' : group} {groupCounts[group]}
-            </button>
-          );
-        })}
-      </PagePillGroup>
+      <PagePillRow className="shrink-0">
+        <PagePillGroup role="tablist" aria-label="日期快選">
+          {INQUIRY_PERIOD_DAYS.map((days) => {
+            const active = activePeriod === days;
+            return (
+              <button
+                key={days}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-pressed={active}
+                className={pagePillClass(active, 'bg-[#0d1a2d] text-white')}
+                onClick={() => {
+                  const range = inquiryPeriodRange(days);
+                  setDateFrom(range.from);
+                  setDateTo(range.to);
+                }}
+              >
+                {days}日
+              </button>
+            );
+          })}
+        </PagePillGroup>
+        <PagePillGroup role="tablist" aria-label="品牌分類">
+          {(['all', ...INQUIRY_GROUPS] as const).map((group) => {
+            const active = departmentFilter === group;
+            const activeClass = group === 'FC'
+              ? 'bg-amber-600 text-white'
+              : group === 'WP'
+                ? 'bg-rose-700 text-white'
+                : group === 'BW'
+                  ? 'bg-sky-700 text-white'
+                  : 'bg-[#0d1a2d] text-white';
+            return (
+              <button
+                key={group}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-pressed={active}
+                className={pagePillClass(active, activeClass)}
+                onClick={() => setDepartmentFilter(group)}
+              >
+                {group === 'all' ? '全部' : group} {groupCounts[group]}
+              </button>
+            );
+          })}
+        </PagePillGroup>
+      </PagePillRow>
       <div className={`page-filter-controls flex shrink-0 flex-wrap items-end gap-2 ${isModern ? 'm-toolbar' : ''}`}>
         <label className="text-[12px] font-medium text-slate-800">
           由
@@ -420,8 +442,9 @@ export function InquiryAdsStatsPage() {
         onReset={() => {
           setQuery('');
           setDepartmentFilter('all');
-          setDateFrom(hongKongDate(-29));
-          setDateTo(hongKongDate(0));
+          const range = inquiryPeriodRange(30);
+          setDateFrom(range.from);
+          setDateTo(range.to);
         }}
       />
       <div className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-md border border-slate-200 bg-white">

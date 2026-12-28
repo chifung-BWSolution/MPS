@@ -9,6 +9,8 @@
 | `#website/gsc` | Search Console | 查看 Google Search Console 數據。 |
 | `#website/usage` | 用量管理 | 查看已同步的公司 Vercel 實際費用，以及 Supabase Compute 估算與 API 請求數；可切換 HKD / USD，預設 HKD，固定匯率 1 USD = 7.8 HKD。已登入同事都可查看與同步。 |
 | `#website/asana-inquiries` | Asana 查詢 | 查看 Asana 查詢；入口限 Super Admin。 |
+| `#website/inquiry-stats` | 查詢統計 | 按網站列出查詢數量。快選 30日、60日、90日、180日、360日。入口限 Super Admin。 |
+| `#website/inquiry-ads-impact` | 廣告查詢比較 | 按香港時間比較一日入面唔同時段的 Google Ads 總費用和查詢量。可快選 30日、60日、90日、180日、360日，並自訂由幾點至幾點。入口限 Super Admin。 |
 
 ## 已移入「設置」的頁面
 
@@ -41,6 +43,7 @@
 
 | 日期 | 摘要 |
 | --- | --- |
+| 2026-12-28 | 查詢統計拿走上方差總，表格放大。廣告查詢比較改為按香港時間的鐘點和早晚時段，對照 Google Ads 總費用和查詢量。 |
 | 2026-12-23 | 用量改讀託管用量倉。網站/系統可連結多個託管專案；列表顯示近 30 天費用；詳情新增用量分頁。用量管理改為已登入同事都可查看。 |
 | 2026-12-23 | 新增 `#website/usage` 用量管理。Vercel 顯示帳單實際金額；Supabase 在 v2 發票開放前顯示 Compute / Add-on 估算與近 7 日 API 請求數。 |
 | 2026-12-01 | 按現行頁面、操作流程及資料範圍更新。 |

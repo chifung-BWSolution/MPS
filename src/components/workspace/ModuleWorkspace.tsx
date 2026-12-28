@@ -151,7 +151,8 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
   'website/usage': '已同步的 Vercel 實際費用，以及 Supabase Compute 與 API 用量。',
   'website/form-settings': '設定查詢表格的欄位、通知、Asana 同發佈連結。',
   'website/asana-inquiries': '從 Asana 進來的查詢與指派。',
-  'website/inquiry-stats': '查詢表單的來源與轉換統計。',
+  'website/inquiry-stats': '按網站查看查詢數量，並可快選 30 至 360 日。',
+  'website/inquiry-ads-impact': '按香港時間比較不同鐘點的 Google Ads 總費用和查詢量。',
 
   'marketing/google-ads': 'MCC 帳戶的 campaign 成效與每日指標。',
   'marketing/facebook-ads': 'Meta campaign 成效，多 Business 彙總。',
@@ -213,6 +214,7 @@ const ICONS: Record<string, ElementType> = {
   'form-settings': ClipboardList,
   'asana-inquiries': MessagesSquare,
   'inquiry-stats': PieChart,
+  'inquiry-ads-impact': BarChart3,
   'google-ads': Target,
   'facebook-ads': Share2,
   'ads-cost-trend': TrendingDown,

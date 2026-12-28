@@ -5,6 +5,7 @@ import {
   countMonthsInclusive,
   fetchAccounts,
   fetchDailyMetricsForRange,
+  fetchHourlySpendForRange,
   getAccessToken,
   linkGoogleCampaignWebsites,
   monthEnd,
@@ -238,6 +239,14 @@ Deno.serve(async (req) => {
       rangeTo,
       nowIso,
     );
+    const hourlyResult = await fetchHourlySpendForRange(
+      accessToken,
+      customerIds,
+      rangeFrom,
+      rangeTo,
+      nowIso,
+    );
+    errors.push(...hourlyResult.errors);
 
     // Upsert campaigns metadata (no metric snapshot dependency)
     for (let i = 0; i < campaigns.length; i += 500) {
@@ -260,6 +269,14 @@ Deno.serve(async (req) => {
         .from("google_ads_campaign_daily_metrics")
         .upsert(chunk, { onConflict: "customer_id,campaign_id,metric_date" });
       if (error) throw new Error(`Daily upsert: ${error.message}`);
+    }
+
+    for (let i = 0; i < hourlyResult.hourly.length; i += 500) {
+      const chunk = hourlyResult.hourly.slice(i, i + 500);
+      const { error } = await supabase
+        .from("google_ads_hourly_spend")
+        .upsert(chunk, { onConflict: "metric_date,metric_hour" });
+      if (error) throw new Error(`Hourly upsert: ${error.message}`);
     }
 
     // Campaign metrics only in monthly backfill.

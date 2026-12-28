@@ -4,6 +4,7 @@ import {
   corsHeaders,
   fetchAccounts,
   fetchDailyMetricsForRange,
+  fetchHourlySpendForRange,
   getAccessToken,
   linkGoogleCampaignWebsites,
   LOGIN_CUSTOMER_ID,
@@ -48,6 +49,20 @@ Deno.serve(async (req) => {
     startDate.setUTCDate(startDate.getUTCDate() - (LOOKBACK_DAYS - 1));
     const start = toIsoDate(startDate);
 
+    let hourlyOnly = false;
+    let hourlyFrom = start;
+    let hourlyTo = end;
+    try {
+      const body = await req.json() as { mode?: string; date_from?: string; date_to?: string };
+      if (body?.mode === "hourly" && body.date_from && body.date_to) {
+        hourlyOnly = true;
+        hourlyFrom = body.date_from;
+        hourlyTo = body.date_to;
+      }
+    } catch {
+      // Daily cron posts an empty body.
+    }
+
     const accessToken = await getAccessToken();
     const accounts = await fetchAccounts(accessToken, nowIso);
     const { error: accErr } = await supabase
@@ -59,6 +74,51 @@ Deno.serve(async (req) => {
       .filter((a) => !a.is_manager && a.status.toUpperCase() === "ENABLED")
       .map((a) => a.customer_id);
 
+    if (hourlyOnly) {
+      const hourlyResult = await fetchHourlySpendForRange(
+        accessToken,
+        enabledIds,
+        hourlyFrom,
+        hourlyTo,
+        nowIso,
+      );
+      for (let i = 0; i < hourlyResult.hourly.length; i += 500) {
+        const chunk = hourlyResult.hourly.slice(i, i + 500);
+        const { error } = await supabase
+          .from("google_ads_hourly_spend")
+          .upsert(chunk, { onConflict: "metric_date,metric_hour" });
+        if (error) throw new Error(`Hourly upsert failed: ${error.message}`);
+      }
+      await supabase
+        .from("google_ads_sync_runs")
+        .update({
+          status: hourlyResult.errors.length && hourlyResult.hourly.length === 0 ? "error" : "success",
+          finished_at: new Date().toISOString(),
+          accounts_synced: accounts.length,
+          error_message: hourlyResult.errors.length ? hourlyResult.errors.slice(0, 10).join(" | ") : null,
+          meta: {
+            mode: "hourly",
+            date_from: hourlyFrom,
+            date_to: hourlyTo,
+            hourly_rows: hourlyResult.hourly.length,
+            duration_ms: Date.now() - startedMs,
+            error_count: hourlyResult.errors.length,
+          },
+        })
+        .eq("id", runId);
+      return new Response(
+        JSON.stringify({
+          success: true,
+          run_id: runId,
+          hourly_rows: hourlyResult.hourly.length,
+          date_from: hourlyFrom,
+          date_to: hourlyTo,
+          errors: hourlyResult.errors.slice(0, 20),
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 200 },
+      );
+    }
+
     const { daily, campaigns, errors } = await fetchDailyMetricsForRange(
       accessToken,
       enabledIds,
@@ -66,6 +126,14 @@ Deno.serve(async (req) => {
       end,
       nowIso,
     );
+    const hourlyResult = await fetchHourlySpendForRange(
+      accessToken,
+      enabledIds,
+      start,
+      end,
+      nowIso,
+    );
+    errors.push(...hourlyResult.errors);
 
     for (let i = 0; i < campaigns.length; i += 500) {
       const chunk = campaigns.slice(i, i + 500).map((c) => ({
@@ -108,6 +176,14 @@ Deno.serve(async (req) => {
       if (error) throw new Error(`Daily upsert failed: ${error.message}`);
     }
 
+    for (let i = 0; i < hourlyResult.hourly.length; i += 500) {
+      const chunk = hourlyResult.hourly.slice(i, i + 500);
+      const { error } = await supabase
+        .from("google_ads_hourly_spend")
+        .upsert(chunk, { onConflict: "metric_date,metric_hour" });
+      if (error) throw new Error(`Hourly upsert failed: ${error.message}`);
+    }
+
     const durationMs = Date.now() - startedMs;
     await supabase
       .from("google_ads_sync_runs")
@@ -122,6 +198,7 @@ Deno.serve(async (req) => {
           date_from: start,
           date_to: end,
           daily_rows: daily.length,
+          hourly_rows: hourlyResult.hourly.length,
           duration_ms: durationMs,
           error_count: errors.length,
           mode: "incremental_7d",

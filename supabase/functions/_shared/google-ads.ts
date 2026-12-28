@@ -318,6 +318,69 @@ export async function fetchDailyMetricsForRange(
   return { daily, campaigns: [...campaignMap.values()], errors };
 }
 
+export type HourlySpendRow = {
+  metric_date: string;
+  metric_hour: number;
+  cost_micros: number;
+  impressions: number;
+  clicks: number;
+  last_synced_at: string;
+  updated_at: string;
+};
+
+/** Account-hour Google Ads spend. Hour is the account time zone, which is Asia/Hong_Kong. */
+export async function fetchHourlySpendForRange(
+  accessToken: string,
+  customerIds: string[],
+  dateFrom: string,
+  dateTo: string,
+  nowIso: string,
+): Promise<{ hourly: HourlySpendRow[]; errors: string[] }> {
+  const query = `
+    SELECT
+      segments.date,
+      segments.hour,
+      metrics.impressions,
+      metrics.clicks,
+      metrics.cost_micros
+    FROM campaign
+    WHERE segments.date BETWEEN '${dateFrom}' AND '${dateTo}'
+  `;
+
+  const totals = new Map<string, HourlySpendRow>();
+  const errors: string[] = [];
+
+  await mapPool(customerIds, ACCOUNT_CONCURRENCY, async (customerId) => {
+    try {
+      const rows = await gaqlQuery(accessToken, customerId, query);
+      for (const row of rows) {
+        const metricDate = String(nestGet(row, "segments.date") ?? "");
+        const metricHour = Number(nestGet(row, "segments.hour"));
+        if (!metricDate || !Number.isInteger(metricHour) || metricHour < 0 || metricHour > 23) continue;
+        const key = `${metricDate}:${metricHour}`;
+        const current = totals.get(key) ?? {
+          metric_date: metricDate,
+          metric_hour: metricHour,
+          cost_micros: 0,
+          impressions: 0,
+          clicks: 0,
+          last_synced_at: nowIso,
+          updated_at: nowIso,
+        };
+        current.cost_micros += asInt(nestGet(row, "metrics.costMicros"));
+        current.impressions += asInt(nestGet(row, "metrics.impressions"));
+        current.clicks += asInt(nestGet(row, "metrics.clicks"));
+        totals.set(key, current);
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      errors.push(`${customerId}: ${msg.slice(0, 160)}`);
+    }
+  });
+
+  return { hourly: [...totals.values()], errors };
+}
+
 const SKIP_OBJECTIVE_TOKENS = new Set(["", "UNSPECIFIED", "UNKNOWN", "DEFAULT"]);
 
 function asEnumName(v: unknown): string {
