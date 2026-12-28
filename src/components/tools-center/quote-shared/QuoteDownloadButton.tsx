@@ -64,7 +64,8 @@ export function QuoteDownloadButton({ disabled = false, loading = false, onDownl
             <ChevronDown className="w-4 h-4" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        {/* 抽屜（z-100）內也要看見格式選單 */}
+        <DropdownMenuContent align="end" className="z-[120]">
           {FORMATS.map((option) => (
             <DropdownMenuItem
               key={option.value}

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Eye } from 'lucide-react';
 
@@ -9,6 +9,7 @@ import { Eye } from 'lucide-react';
 export function SplitDrawerPreview({
   onClose,
   preview,
+  previewRef,
   previewCode,
   previewLoading = false,
   ariaLabel,
@@ -16,6 +17,8 @@ export function SplitDrawerPreview({
 }: {
   onClose: () => void;
   preview: ReactNode;
+  /** 指向左側預覽本體，供下載 PDF／圖片與打印沿用完整工具頁的截取邏輯。 */
+  previewRef?: RefObject<HTMLDivElement | null>;
   previewCode?: string | null;
   previewLoading?: boolean;
   ariaLabel: string;
@@ -77,7 +80,7 @@ export function SplitDrawerPreview({
                   正在準備預覽…
                 </p>
               ) : (
-                <div className="quote-preview-clean mx-auto" style={{ width: 794 }}>
+                <div ref={previewRef} className="quote-preview-clean mx-auto" style={{ width: 794 }}>
                   {preview}
                 </div>
               )}

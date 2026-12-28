@@ -248,50 +248,49 @@ export function WebQuoteBuilder({
   const content = (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="ghost" onClick={onClose}>
-          <ArrowLeft className="w-4 h-4 mr-1" />返回列表
-        </Button>
-        <span className="text-sm font-semibold text-[#0d1a2d] truncate max-w-[260px]">
-          {form.no} · {form.client || '未填客戶'}
-        </span>
-        <QuoteProjectChip
-          kind="web"
-          projectId={meta.project_id}
-          onProjectChange={(project_id) => setMeta((prev) => ({ ...prev, project_id }))}
-        />
-        {quote?.id && (
-          <AppLink
-            module="tools-center"
-            subModule="quote-esign"
-            query={`open=web:${quote.id}`}
-            className="inline-flex items-center gap-1 text-[12px] font-medium text-emerald-700 no-underline hover:underline"
-          >
-            <FileSignature className="w-3.5 h-3.5" />
-            在簽署台打開
-          </AppLink>
-        )}
-        <div className="flex-1" />
-        {!compact && (
-          <Button variant="outline" onClick={() => setShowA4(true)}>
-            <Eye className="w-4 h-4 mr-1" />預覽
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <Button variant="ghost" onClick={onClose} className="shrink-0">
+            <ArrowLeft className="w-4 h-4 mr-1" />返回列表
           </Button>
-        )}
-        <Button variant="outline" onClick={() => void save()} disabled={!!busy || locked}>
-          {busy === 'save' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4 mr-1" />}
-          儲存
-        </Button>
-        {!compact && (
-          <>
-            <QuoteDownloadButton
-              disabled={!!busy}
-              loading={busy === 'pdf'}
-              onDownload={(format) => void download(format)}
-            />
-            <Button onClick={printQuote} disabled={!!busy}>
-              <Printer className="w-4 h-4 mr-1" />打印
+          <span className="max-w-[260px] shrink-0 truncate text-sm font-semibold text-[#0d1a2d]" title={`${form.no} · ${form.client || '未填客戶'}`}>
+            {form.no} · {form.client || '未填客戶'}
+          </span>
+          <QuoteProjectChip
+            kind="web"
+            projectId={meta.project_id}
+            onProjectChange={(project_id) => setMeta((prev) => ({ ...prev, project_id }))}
+          />
+          {quote?.id && (
+            <AppLink
+              module="tools-center"
+              subModule="quote-esign"
+              query={`open=web:${quote.id}`}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[12px] font-medium text-emerald-700 no-underline hover:underline"
+            >
+              <FileSignature className="w-3.5 h-3.5" />
+              在簽署台打開
+            </AppLink>
+          )}
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {!compact && (
+            <Button variant="outline" onClick={() => setShowA4(true)}>
+              <Eye className="w-4 h-4 mr-1" />預覽
             </Button>
-          </>
-        )}
+          )}
+          <Button variant="outline" onClick={() => void save()} disabled={!!busy || locked}>
+            {busy === 'save' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4 mr-1" />}
+            儲存
+          </Button>
+          <QuoteDownloadButton
+            disabled={!!busy}
+            loading={busy === 'pdf'}
+            onDownload={(format) => void download(format)}
+          />
+          <Button onClick={printQuote} disabled={!!busy}>
+            <Printer className="w-4 h-4 mr-1" />打印
+          </Button>
+        </div>
       </div>
 
       <QuoteLifecyclePanel
@@ -403,6 +402,7 @@ export function WebQuoteBuilder({
         onClose={onClose}
         ariaLabel="開發報價"
         previewCode={form.no || null}
+        previewRef={previewRef}
         preview={(
           <WebQuotePreview
             form={{

@@ -66,7 +66,7 @@ export function QuoteProjectChip({
         module={section}
         subModule={page}
         query={`id=${encodeURIComponent(project.id)}`}
-        className="inline-flex max-w-[320px] items-center gap-1.5 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11.5px] font-medium text-teal-800 no-underline hover:bg-teal-100"
+        className="inline-flex min-w-0 max-w-[320px] items-center gap-1.5 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11.5px] font-medium text-teal-800 no-underline hover:bg-teal-100"
         title="開啟關聯客戶項目"
       >
         <Building2 size={12} className="shrink-0" />
@@ -76,7 +76,7 @@ export function QuoteProjectChip({
         type="button"
         variant="ghost"
         size="sm"
-        className="h-6 px-1.5 text-[11.5px] text-slate-500 hover:text-teal-700"
+        className="h-6 shrink-0 whitespace-nowrap px-1.5 text-[11.5px] text-slate-500 hover:text-teal-700"
         onClick={() => setPickerOpen(true)}
       >
         改綁
