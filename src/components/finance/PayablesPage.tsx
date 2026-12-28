@@ -156,6 +156,7 @@ function PayableTable({
               <FinanceSortableTh label="到期日" sortKey="dueDate" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
               <th className={financeHeaderClass} />
               <FinanceSortableTh label="項目" sortKey="projectName" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+              <FinanceSortableTh label="項目編號" sortKey="projectCode" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
               <FinanceSortableTh label="供應商類型" sortKey="typeLabel" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
               <FinanceSortableTh label="供應商" sortKey="supplierLabel" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
               <FinanceSortableTh label="應付" sortKey="billedAmount" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
@@ -184,6 +185,9 @@ function PayableTable({
                       projectStatus={record.projectStatus}
                       websiteId={record.websiteId}
                     />
+                  </td>
+                  <td className="px-4 py-3 text-[13px] text-muted-foreground tabular-nums whitespace-nowrap">
+                    {record.projectCode || '—'}
                   </td>
                   <td className="px-4 py-3">
                     <FinanceSupplierTypeLink
@@ -228,7 +232,7 @@ function PayableTable({
             })}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={11} className={cn(financeHeaderClass, 'py-8 text-center font-normal normal-case tracking-normal')}>
+                <td colSpan={12} className={cn(financeHeaderClass, 'py-8 text-center font-normal normal-case tracking-normal')}>
                   沒有找到符合條件的應付未付紀錄
                 </td>
               </tr>
@@ -319,7 +323,7 @@ export function PayablesPage() {
             <FinanceSearchInput
               value={query.q}
               onChange={(value) => patchQuery({ q: value })}
-              placeholder="搜尋項目、供應商、備註..."
+              placeholder="搜尋項目、項目編號、供應商、備註..."
             />
             <FinanceProjectTypeFilter
               value={query.ptype}

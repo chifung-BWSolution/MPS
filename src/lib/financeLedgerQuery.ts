@@ -38,6 +38,7 @@ const DUE_SOON_SORT_VALUES: readonly DueSoonSortKey[] = [
   'dueDate',
   'remainingDays',
   'projectName',
+  'projectCode',
   'typeLabel',
   'supplierLabel',
   'billedAmount',

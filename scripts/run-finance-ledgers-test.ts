@@ -91,6 +91,8 @@ assert.match(receivablesPage, /應收未收/);
 assert.match(receivablesPage, /incomes 表/);
 assert.match(receivablesPage, /LEDGER_DUE_FILTER_LABELS/);
 assert.match(receivablesPage, /FinanceProjectTypeFilter/);
+assert.match(receivablesPage, /項目編號/);
+assert.match(receivablesPage, /projectCode/);
 assert.match(receivablesPage, /操作/);
 assert.match(receivablesPage, /IncomeEditDialog/);
 assert.match(receivablesPage, /Pencil/);
@@ -102,6 +104,8 @@ assert.match(payablesPage, /應付未付/);
 assert.match(payablesPage, /expenses 表/);
 assert.match(payablesPage, /LEDGER_DUE_FILTER_LABELS/);
 assert.match(payablesPage, /FinanceProjectTypeFilter/);
+assert.match(payablesPage, /項目編號/);
+assert.match(payablesPage, /projectCode/);
 assert.match(payablesPage, /操作/);
 assert.match(payablesPage, /ExpenseEditDialog/);
 assert.match(payablesPage, /Pencil/);
@@ -123,6 +127,7 @@ assert.match(hook, /webandsystem_list/);
 assert.match(hook, /outstanding/);
 assert.match(hook, /bad_debt/);
 assert.match(hook, /project_types/);
+assert.match(hook, /pitching_code/);
 assert.match(hook, /profile_type/);
 
 assert.equal(DEFAULT_DUE_SOON_WINDOW, '30');
@@ -250,6 +255,24 @@ assert.deepEqual(
 );
 assert.deepEqual(
   filterReceivables(
+    [income({ id: 'i-code', projectCode: 'BWT-S26-001' }), income({ id: 'i-other', projectCode: 'BWL-E26-002' })],
+    { search: 'bwt-s26' },
+  ).map((row) => row.id),
+  ['i-code'],
+);
+assert.deepEqual(
+  sortReceivables(
+    [
+      income({ id: 'i-b', projectCode: 'BWT-S26-002' }),
+      income({ id: 'i-a', projectCode: 'BWT-S26-001' }),
+    ],
+    'projectCode',
+    'asc',
+  ).map((row) => row.id),
+  ['i-a', 'i-b'],
+);
+assert.deepEqual(
+  filterReceivables(
     [
       income({ id: 'i-gift', projectTypeKey: 'bwg_gift' }),
       income({ id: 'i-event', projectTypeKey: 'bwl_event' }),
@@ -289,6 +312,13 @@ assert.deepEqual(
 assert.deepEqual(
   filterPayables(expenses, { dueFilter: 'not_overdue', asOf: '2026-09-17' }).map((row) => row.id),
   ['e-soon', 'e-later'],
+);
+assert.deepEqual(
+  filterPayables(
+    [expense({ id: 'e-code', projectCode: 'BWT-W26-009' }), expense({ id: 'e-other', projectCode: 'BWG-G26-001' })],
+    { search: 'w26-009' },
+  ).map((row) => row.id),
+  ['e-code'],
 );
 const payStats = summarizePayables(expenses, '2026-09-17');
 assert.equal(payStats.count, 4);

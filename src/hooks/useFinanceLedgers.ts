@@ -70,6 +70,7 @@ type ProjectDbRow = {
 type QcpDbRow = {
   id: string;
   display_name: string | null;
+  pitching_code: string | null;
   client_name: string | null;
   status: string | null;
   project_types: string | null;
@@ -90,12 +91,22 @@ type ProjectTypeDbRow = {
 type WebsiteProjectTypeRow = {
   webandsystem_list_id: string | null;
   project_types: string | null;
+  pitching_code: string | null;
 };
 
 type LookupMaps = {
   projects: Map<string, ProjectDbRow>;
-  qcps: Map<string, { displayName: string; clientName: string; status?: string; projectTypeKey?: FinanceProjectTypeKey }>;
-  websites: Map<string, { name: string; projectTypeKey?: FinanceProjectTypeKey }>;
+  qcps: Map<
+    string,
+    {
+      displayName: string;
+      pitchingCode?: string;
+      clientName: string;
+      status?: string;
+      projectTypeKey?: FinanceProjectTypeKey;
+    }
+  >;
+  websites: Map<string, { name: string; pitchingCode?: string; projectTypeKey?: FinanceProjectTypeKey }>;
   types: Map<string, string>;
   suppliers: Map<string, string>;
   cards: Map<string, { label: string; lastFour: string; bank: string }>;
@@ -113,6 +124,11 @@ function toAmount(value: number | string | null | undefined): number {
 function optionalText(value: string | null | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed || undefined;
+}
+
+function formatLinkedPitchingCodes(codes: string[] | undefined): string | undefined {
+  if (!codes?.length) return undefined;
+  return [...codes].sort((a, b) => a.localeCompare(b)).join(', ');
 }
 
 async function fetchAllRows<T>(
@@ -167,7 +183,7 @@ async function loadLookups(incomes: IncomeDbRow[], expenses: ExpenseDbRow[]): Pr
     fetchInChunks<QcpDbRow>(qcpIds, (chunk) =>
       supabase
         .from(QUOTATION_CLIENT_PROJECT_TABLE)
-        .select('id, display_name, client_name, status, project_types')
+        .select('id, display_name, pitching_code, client_name, status, project_types')
         .in('id', chunk),
     ),
     fetchInChunks<WebsiteDbRow>(websiteIds, (chunk) =>
@@ -192,23 +208,31 @@ async function loadLookups(incomes: IncomeDbRow[], expenses: ExpenseDbRow[]): Pr
     fetchInChunks<WebsiteProjectTypeRow>(websiteIds, (chunk) =>
       supabase
         .from(QUOTATION_CLIENT_PROJECT_TABLE)
-        .select('webandsystem_list_id, project_types')
+        .select('webandsystem_list_id, project_types, pitching_code')
         .in('webandsystem_list_id', chunk),
     ),
   ]);
 
   const projectTypeByRef = indexFinanceProjectTypes(projectTypes);
   const linkedTypesByWebsite = new Map<string, Array<{ code: string; display: string }>>();
+  const linkedCodesByWebsite = new Map<string, string[]>();
   for (const row of websiteProjectTypes) {
     const websiteId = optionalText(row.webandsystem_list_id);
+    if (!websiteId) continue;
     const rawType = optionalText(row.project_types);
     const projectType =
       financeProjectTypeFromRef(rawType, projectTypeByRef) ??
       (rawType ? { code: rawType, display: '' } : undefined);
-    if (!websiteId || !projectType) continue;
-    const list = linkedTypesByWebsite.get(websiteId) ?? [];
-    list.push(projectType);
-    linkedTypesByWebsite.set(websiteId, list);
+    if (projectType) {
+      const list = linkedTypesByWebsite.get(websiteId) ?? [];
+      list.push(projectType);
+      linkedTypesByWebsite.set(websiteId, list);
+    }
+    const pitchingCode = optionalText(row.pitching_code);
+    if (!pitchingCode) continue;
+    const codes = linkedCodesByWebsite.get(websiteId) ?? [];
+    if (!codes.includes(pitchingCode)) codes.push(pitchingCode);
+    linkedCodesByWebsite.set(websiteId, codes);
   }
 
   return {
@@ -218,6 +242,7 @@ async function loadLookups(incomes: IncomeDbRow[], expenses: ExpenseDbRow[]): Pr
         String(row.id),
         {
           displayName: optionalText(row.display_name) ?? '',
+          pitchingCode: optionalText(row.pitching_code),
           clientName: optionalText(row.client_name) ?? '',
           status: optionalText(row.status),
           projectTypeKey: financeProjectTypeKeyFromType(
@@ -233,6 +258,7 @@ async function loadLookups(incomes: IncomeDbRow[], expenses: ExpenseDbRow[]): Pr
           String(row.id),
           {
             name: optionalText(row.website_name) ?? '',
+            pitchingCode: formatLinkedPitchingCodes(linkedCodesByWebsite.get(String(row.id))),
             projectTypeKey: resolveFinanceProjectTypeKey({
               projectType: picked.projectType,
               profileType: row.profile_type,
@@ -258,6 +284,7 @@ function resolveExpenseProject(row: ExpenseDbRow, lookups: LookupMaps) {
     const qcp = lookups.qcps.get(row.related_id);
     return {
       projectName: qcp?.displayName.trim() || '未指定項目',
+      projectCode: qcp?.pitchingCode,
       clientName: qcp?.clientName.trim() || undefined,
       quotationClientProjectId: row.related_id,
       projectStatus: qcp?.status,
@@ -270,6 +297,7 @@ function resolveExpenseProject(row: ExpenseDbRow, lookups: LookupMaps) {
     const website = lookups.websites.get(row.related_id);
     return {
       projectName: website?.name.trim() || '未指定項目',
+      projectCode: website?.pitchingCode,
       websiteId: row.related_id,
       projectTypeKey: website?.projectTypeKey,
       sourceRelatedType: 'webandsystem' as const,
@@ -278,11 +306,14 @@ function resolveExpenseProject(row: ExpenseDbRow, lookups: LookupMaps) {
   }
 
   const project = lookups.projects.get(row.related_id);
-  if (!project) return { projectName: '未指定項目', sourceRelatedType: undefined, sourceRelatedId: undefined };
+  if (!project) {
+    return { projectName: '未指定項目', projectCode: undefined, sourceRelatedType: undefined, sourceRelatedId: undefined };
+  }
   if (project.related_type === 'quotation_client' && project.related_id) {
     const qcp = lookups.qcps.get(project.related_id);
     return {
       projectName: qcp?.displayName.trim() || optionalText(project.name) || '未指定項目',
+      projectCode: qcp?.pitchingCode,
       clientName: qcp?.clientName.trim() || undefined,
       quotationClientProjectId: project.related_id,
       projectStatus: qcp?.status,
@@ -295,6 +326,7 @@ function resolveExpenseProject(row: ExpenseDbRow, lookups: LookupMaps) {
     const website = lookups.websites.get(project.related_id);
     return {
       projectName: website?.name.trim() || optionalText(project.name) || '未指定項目',
+      projectCode: website?.pitchingCode,
       websiteId: project.related_id,
       projectTypeKey: website?.projectTypeKey,
       sourceRelatedType: 'webandsystem' as const,
@@ -303,6 +335,7 @@ function resolveExpenseProject(row: ExpenseDbRow, lookups: LookupMaps) {
   }
   return {
     projectName: optionalText(project.name) || '未指定項目',
+    projectCode: undefined,
     sourceRelatedType: undefined,
     sourceRelatedId: undefined,
   };
@@ -314,6 +347,7 @@ function mapIncome(row: IncomeDbRow, lookups: LookupMaps): FinanceIncomeRow {
     kind: 'income',
     id: row.id,
     projectName: qcp?.displayName.trim() || '未指定項目',
+    projectCode: qcp?.pitchingCode,
     clientName: qcp?.clientName.trim() || '—',
     quotationClientProjectId: row.quotation_client_project_id,
     projectStatus: qcp?.status,
@@ -341,6 +375,7 @@ function mapExpense(row: ExpenseDbRow, lookups: LookupMaps): FinanceExpenseRow {
     kind: 'expense',
     id: row.id,
     projectName: project.projectName,
+    projectCode: project.projectCode,
     clientName: project.clientName,
     quotationClientProjectId: project.quotationClientProjectId,
     websiteId: project.websiteId,

@@ -25,6 +25,7 @@ export type FinanceIncomeRow = {
   kind: 'income';
   id: string;
   projectName: string;
+  projectCode?: string;
   clientName: string;
   quotationClientProjectId?: string;
   projectStatus?: string;
@@ -48,6 +49,7 @@ export type FinanceExpenseRow = {
   kind: 'expense';
   id: string;
   projectName: string;
+  projectCode?: string;
   clientName?: string;
   quotationClientProjectId?: string;
   websiteId?: string;
@@ -112,6 +114,7 @@ export type DueSoonSortKey =
   | 'dueDate'
   | 'remainingDays'
   | 'projectName'
+  | 'projectCode'
   | 'typeLabel'
   | 'supplierLabel'
   | 'billedAmount'
@@ -123,6 +126,7 @@ export type DueSoonSortKey =
 export type ReceivableSortKey =
   | 'dueDate'
   | 'projectName'
+  | 'projectCode'
   | 'clientName'
   | 'typeLabel'
   | 'installmentNumber'
@@ -264,6 +268,7 @@ export function filterDueSoonExpenses(
     return includesQuery(
       [
         row.projectName,
+        row.projectCode,
         row.supplierLabel,
         row.typeLabel,
         row.creditCardLabel,
@@ -289,6 +294,7 @@ export function filterReceivables(
     return includesQuery(
       [
         row.projectName,
+        row.projectCode,
         row.clientName,
         row.typeLabel,
         row.remarks,
@@ -313,6 +319,7 @@ export function filterPayables(
     return includesQuery(
       [
         row.projectName,
+        row.projectCode,
         row.supplierLabel,
         row.typeLabel,
         row.creditCardLabel,
@@ -426,6 +433,8 @@ function expenseSortValue(
       return daysUntilDue(row.dueDate, asOf);
     case 'projectName':
       return row.projectName.trim() || null;
+    case 'projectCode':
+      return row.projectCode?.trim() || null;
     case 'typeLabel':
       return row.typeLabel.trim() || null;
     case 'supplierLabel':
@@ -452,6 +461,8 @@ function incomeSortValue(
       return optionalIsoDate(row.dueDate) ?? null;
     case 'projectName':
       return row.projectName.trim() || null;
+    case 'projectCode':
+      return row.projectCode?.trim() || null;
     case 'clientName':
       return row.clientName.trim() || null;
     case 'typeLabel':

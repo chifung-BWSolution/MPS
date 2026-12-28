@@ -57,6 +57,7 @@ function ReceivableHeaders({
       <FinanceSortableTh label="到期日" sortKey="dueDate" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
       <th className={financeHeaderClass} />
       <FinanceSortableTh label="項目" sortKey="projectName" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+      <FinanceSortableTh label="項目編號" sortKey="projectCode" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
       <FinanceSortableTh label="客戶" sortKey="clientName" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
       <FinanceSortableTh label="類型" sortKey="typeLabel" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
       <FinanceSortableTh label="期數" sortKey="installmentNumber" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
@@ -162,7 +163,7 @@ function ReceivableList({
         <FinanceSearchInput
           value={searchQuery}
           onChange={setSearchQuery}
-          placeholder="搜尋項目、客戶、類型、備註..."
+          placeholder="搜尋項目、項目編號、客戶、類型、備註..."
         />
         <FinanceProjectTypeFilter value={projectType} onChange={setProjectType} />
         <FinanceFilterSelect value={statusFilter} onChange={setStatusFilter} ariaLabel="收款狀態">
@@ -228,6 +229,9 @@ function ReceivableList({
                         projectStatus={record.projectStatus}
                       />
                     </td>
+                    <td className="px-4 py-3 text-[13px] text-muted-foreground tabular-nums whitespace-nowrap">
+                      {record.projectCode || '—'}
+                    </td>
                     <td className="px-4 py-3 text-[13px]">{record.clientName || '—'}</td>
                     <td className="px-4 py-3 text-[13px]">{record.typeLabel}</td>
                     <td className="px-4 py-3 text-[13px] tabular-nums">{record.installmentNumber ?? '—'}</td>
@@ -259,7 +263,7 @@ function ReceivableList({
               })}
               {sorted.length === 0 && (
                 <tr>
-                  <td colSpan={12} className={cn(financeHeaderClass, 'py-8 text-center font-normal normal-case tracking-normal')}>
+                  <td colSpan={13} className={cn(financeHeaderClass, 'py-8 text-center font-normal normal-case tracking-normal')}>
                     沒有找到符合條件的應收未收紀錄
                   </td>
                 </tr>
