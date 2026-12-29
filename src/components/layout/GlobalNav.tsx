@@ -5,7 +5,8 @@ import { useAuth } from '@/context/AuthContext';
 import { pagePermissionRoleLabel } from '@/lib/pagePermissionRoles';
 import { LAYOUT_THEME_LABELS, LAYOUT_THEME_SWITCH_ENABLED } from '@/lib/layoutTheme';
 import { cn } from '@/lib/utils';
-import { Bell, LogOut, Palette, Search, UserCircle } from 'lucide-react';
+import { LogOut, Palette, Search, UserCircle } from 'lucide-react';
+import { NotificationBell } from './NotificationBell';
 
 /**
  * 現代版面的全局導航列（44px，白底）。
@@ -33,6 +34,7 @@ export function GlobalNav({ onOpenSearch }: { onOpenSearch: () => void }) {
     setLayoutTheme,
     themeIntroVisible,
     dismissThemeIntro,
+    canAccessPage,
   } = useApp();
   const { systemUser, signOut } = useAuth();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -137,16 +139,7 @@ export function GlobalNav({ onOpenSearch }: { onOpenSearch: () => void }) {
 
         <span className="mx-1 h-5 w-px bg-[rgba(13,26,45,0.1)]" />
 
-        <AppLink
-          module="settings"
-          subModule="notification-preferences"
-          title="通知偏好"
-          aria-label="通知偏好"
-          className="relative flex h-7 w-7 items-center justify-center rounded-md text-[#5c7488] no-underline transition-colors hover:bg-[#f4f8fb] hover:text-[#0d1a2d]"
-        >
-          <Bell size={15} />
-          <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-rose-500 ring-2 ring-white" />
-        </AppLink>
+        <NotificationBell variant="light" pageEnabled={canAccessPage('tools-center/quote-esign')} />
 
         {LAYOUT_THEME_SWITCH_ENABLED && (
           <button

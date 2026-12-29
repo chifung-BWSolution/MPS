@@ -81,7 +81,8 @@ export interface QuoteInboxState {
   lastLoadedAt: string | null;
 }
 
-export function useQuoteInbox(): QuoteInboxState {
+export function useQuoteInbox(options: { enabled?: boolean } = {}): QuoteInboxState {
+  const enabled = options.enabled !== false;
   const [rows, setRows] = useState<QuoteInboxRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +94,14 @@ export function useQuoteInbox(): QuoteInboxState {
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
     const alive = () => seq === loadSeq.current;
+    if (!enabled) {
+      setRows([]);
+      setError(null);
+      setMissingSchema(false);
+      setSigningTablesMissing(false);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
 
@@ -185,7 +194,7 @@ export function useQuoteInbox(): QuoteInboxState {
     );
     setLastLoadedAt(new Date().toISOString());
     setLoading(false);
-  }, []);
+  }, [enabled]);
 
   const clearUnread = useCallback((kind: QuoteInboxRow['kind'], id: string) => {
     setRows((prev) => {

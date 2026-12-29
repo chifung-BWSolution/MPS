@@ -1,11 +1,12 @@
 import { useApp, mainMenuItems } from '@/context/AppContext';
-import { Search, Bell, Plus, Home } from 'lucide-react';
+import { Search, Plus, Home } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
 import { AppLink } from '@/components/AppLink';
+import { NotificationBell } from './NotificationBell';
 import { pagePermissionRoleLabel } from '@/lib/pagePermissionRoles';
 export function Header() {
-  const { user, sidebarCollapsed, currentModule, currentSubModule } = useApp();
+  const { user, sidebarCollapsed, currentModule, currentSubModule, canAccessPage } = useApp();
   const [searchFocused, setSearchFocused] = useState(false);
 
   const currentMenu = mainMenuItems.find(m => m.id === currentModule);
@@ -66,10 +67,7 @@ export function Header() {
         </div>
 
         {/* Notifications */}
-        <button className="relative p-2 rounded-md hover:bg-muted transition-colors duration-200">
-          <Bell size={18} className="text-muted-foreground" />
-          <span className="absolute top-1 right-1 w-2 h-2 bg-teal-600 rounded-full" />
-        </button>
+        <NotificationBell variant="light" pageEnabled={canAccessPage('tools-center/quote-esign')} />
 
         {/* Quick Action */}
         <button className="flex items-center gap-1.5 px-3 py-1.5 bg-teal-600 text-white rounded-md text-[13px] font-medium hover:bg-teal-700 transition-colors duration-200 active:scale-[0.97]">

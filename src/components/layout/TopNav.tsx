@@ -7,6 +7,7 @@ import { Search, Bell, LogOut, Palette, ArrowLeftRight, ShieldCheck, UserCircle,
 import { cn } from '@/lib/utils';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { AppLink } from '@/components/AppLink';
+import { NotificationBell } from './NotificationBell';
 import {
   LayoutDashboard,
   FileText,
@@ -443,10 +444,7 @@ export function TopNav({ modulesOnly = false }: { modulesOnly?: boolean }) {
           )}
         </div>
 
-        <button className="relative p-1.5 rounded-md hover:bg-white/10 transition-colors duration-200">
-          <Bell size={16} className="text-white/70" />
-          <span className="absolute top-0.5 right-0.5 w-2 h-2 bg-teal-500 rounded-full" />
-        </button>
+        <NotificationBell variant="dark" pageEnabled={canAccessPage('tools-center/quote-esign')} />
 
         <button
           type="button"
