@@ -26,6 +26,7 @@ import {
 } from '@/lib/quoteEsign';
 import { isQuoteProjectLinked } from '@/lib/quoteProjectGuard';
 import { parseServicePeriods } from '@/lib/servicePeriods';
+import { parseEstimatedPax } from '@/lib/pitchingProjectForm';
 import { quotePublic, saveBlob, uploadQuoteFile, type PublicQuoteDto } from '@/lib/quoteEsignApi';
 import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
 import { webQuotePdfBlob } from '@/lib/webQuotePdf';
@@ -179,7 +180,7 @@ export function QuoteLifecyclePanel({
   prepare,
   variant = 'panel',
   onOpenPreview,
-  legacyImmediateLink = false,
+  onEditVersion,
 }: {
   kind: QuoteKind;
   quoteId?: string;
@@ -212,8 +213,8 @@ export function QuoteLifecyclePanel({
   variant?: 'panel' | 'drawer';
   /** 抽屜版「查看完整報價單」：開啟獨立預覽彈窗。 */
   onOpenPreview?: () => void;
-  /** 相容舊抽屜：保留原本常駐展開、點選即寫入的關聯專案清單。 */
-  legacyImmediateLink?: boolean;
+  /** 簽署詳情嵌在項目頁時：建立新版本後直接切到報價編輯抽屜（原地、不跳頁）。 */
+  onEditVersion?: (id: string) => void | Promise<void>;
 }) {
   const { systemUser } = useAuth();
   const projects = useQuotationClientProjects();
@@ -231,11 +232,9 @@ export function QuoteLifecyclePanel({
   const [showCreateProject, setShowCreateProject] = useState(false);
   const isAcceptance = kind === 'acceptance';
   const docLabel = isAcceptance ? '驗收單' : '報價單';
+  const versionButtonLabel = onEditVersion && !isAcceptance ? '建立新版本並編輯' : '建立新版本';
   const savedProjectId = context?.quote.project_id ?? null;
-  const projectSelectionDirty = variant === 'panel'
-    && !legacyImmediateLink
-    && !isAcceptance
-    && draftProjectId !== savedProjectId;
+  const projectSelectionDirty = variant === 'panel' && !isAcceptance && draftProjectId !== savedProjectId;
 
   useEffect(() => {
     onDirtyChange?.(projectSelectionDirty);
@@ -396,6 +395,10 @@ export function QuoteLifecyclePanel({
       }
       const created = await quotePublic<{ id: string }>({ action: 'staff_new_version', kind, quote_id: quoteId });
       toast.success('已建立新版本');
+      if (onEditVersion) {
+        await onEditVersion(created.id);
+        return;
+      }
       await onReplaced(created.id);
     });
 
@@ -538,6 +541,9 @@ export function QuoteLifecyclePanel({
         status: 'initial',
         webandsystemListId: form.webandsystemListId.trim() || undefined,
         asanaLink: form.asanaLink.trim() || undefined,
+        eventTime: form.eventTime.trim() || undefined,
+        eventVenue: form.eventVenue.trim() || undefined,
+        estimatedPax: parseEstimatedPax(form.estimatedPax),
       });
       if (created.error || !created.data) {
         toast.error(created.error?.message || '未能建立專案');
@@ -714,7 +720,7 @@ export function QuoteLifecyclePanel({
             )}
             {canCreateQuoteVersion(status) && (
               <Button type="button" variant="outline" size="sm" className="mt-2" disabled={!!busy} onClick={createVersion}>
-                建立新版本
+                {versionButtonLabel}
               </Button>
             )}
           </DrawerCard>
@@ -725,7 +731,7 @@ export function QuoteLifecyclePanel({
             </p>
             {canCreateQuoteVersion(status) && (
               <Button type="button" variant="outline" size="sm" className="mt-3" disabled={!!busy} onClick={createVersion}>
-                建立新版本
+                {versionButtonLabel}
               </Button>
             )}
           </DrawerCard>
@@ -771,7 +777,7 @@ export function QuoteLifecyclePanel({
                   </Button>
                   {canCreateQuoteVersion(status) && (
                     <Button type="button" variant="outline" size="sm" disabled={!!busy} onClick={createVersion}>
-                      建立新版本
+                      {versionButtonLabel}
                     </Button>
                   )}
                 </div>
@@ -783,7 +789,7 @@ export function QuoteLifecyclePanel({
                 </p>
                 {canCreateQuoteVersion(status) && (
                   <Button type="button" variant="outline" size="sm" disabled={!!busy} onClick={createVersion}>
-                    建立新版本
+                    {versionButtonLabel}
                   </Button>
                 )}
               </div>
@@ -1189,36 +1195,8 @@ export function QuoteLifecyclePanel({
         </Button>
       )}
 
-      <div className={legacyImmediateLink ? 'grid gap-3 md:grid-cols-2' : 'grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(240px,0.65fr)]'}>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(240px,0.65fr)]">
         {!isAcceptance && (
-          legacyImmediateLink ? (
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-slate-500">關聯專案</p>
-              <Input
-                className="h-9"
-                placeholder="搜尋專案名稱或客戶"
-                value={projectQuery}
-                onChange={(event) => setProjectQuery(event.target.value)}
-              />
-              <div className="max-h-36 overflow-auto rounded-lg border border-slate-100">
-                {matchingProjects.slice(0, 8).map((record) => (
-                  <button
-                    key={record.id}
-                    type="button"
-                    className={`block w-full px-3 py-2 text-left text-sm hover:bg-slate-50 ${context?.quote.project_id === record.id ? 'bg-teal-50' : ''}`}
-                    onClick={() => linkProject(record.id)}
-                  >
-                    {record.displayName} · {record.clientName}
-                  </button>
-                ))}
-              </div>
-              <div className="flex gap-2">
-                <Button type="button" variant="outline" className="h-8" disabled={!!busy} onClick={createProject}>
-                  一鍵建立新專案
-                </Button>
-              </div>
-            </div>
-          ) : (
           <div className="min-w-0 space-y-2">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -1413,7 +1391,6 @@ export function QuoteLifecyclePanel({
               </div>
             </div>
           </div>
-          )
         )}
 
         <div className="space-y-2">

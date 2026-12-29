@@ -9,6 +9,7 @@ import { useQuotationClientList } from '@/hooks/useQuotationClientList';
 import { useQuotationClientProjects } from '@/hooks/useQuotationClientProjects';
 import { toQuotationClientSelectOption } from '@/data/quotationClientList';
 import { toClientProjectSelectOptions } from '@/lib/websiteClientProjectLink';
+import { parseEstimatedPax } from '@/lib/pitchingProjectForm';
 import type { PitchingFormValues } from '@/components/quotation/PitchingModule';
 
 const PitchingFormModal = lazy(async () => {
@@ -59,6 +60,9 @@ export function WebsiteClientProjectSelectField({
       mainPmName: selectedStaff?.label || undefined,
       status: 'initial',
       asanaLink: form.asanaLink.trim() || undefined,
+      eventTime: form.eventTime.trim() || undefined,
+      eventVenue: form.eventVenue.trim() || undefined,
+      estimatedPax: parseEstimatedPax(form.estimatedPax),
     });
     if (error || !data) {
       toast.error('新增失敗', { description: error?.message });

@@ -24,7 +24,7 @@ export type PitchingQuotePrefill = {
   description: string;
   /** quotation_project_types 的 id（新資料）或歷史 slug（舊資料）。 */
   projectTypeRef: string;
-  /** 活動日期（YYYY-MM-DD），來自 交付日期/活動日期。 */
+  /** 活動／交付日期（YYYY-MM-DD），來自 quotation_client_project.handover_date。 */
   eventDate: string;
   eventTime: string;
   eventVenue: string;

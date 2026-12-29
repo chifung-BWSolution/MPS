@@ -60,7 +60,7 @@ function BvHeaders({
   return (
     <tr className="border-b border-border bg-muted/30">
       <FinanceSortableTh label="簽約日期" sortKey="signedDate" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
-      <FinanceSortableTh label="交付日期" sortKey="handoverDate" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
+      <FinanceSortableTh label="交付／活動日期" sortKey="handoverDate" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
       <FinanceSortableTh label="項目" sortKey="projectName" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
       <FinanceSortableTh label="項目類型" sortKey="projectTypeLabel" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />
       <FinanceSortableTh label="人員" sortKey="staffNames" activeKey={sortKey} sortDir={sortDir} onSort={onSort} />

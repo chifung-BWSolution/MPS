@@ -48,6 +48,8 @@ interface Props {
   onClose: () => void;
   onSave: (quote: EventQuote) => Promise<EventQuote>;
   onReplaced: (quote: EventQuote) => void;
+  /** compact 抽屜：自動儲存後原地切換到簽署詳情抽屜，不離開項目頁。 */
+  onSwitchToSign?: (quoteId: string) => void | Promise<void>;
 }
 
 const EVENT_SERVER_SNAPSHOT_KEYS = [
@@ -71,7 +73,7 @@ function eventQuoteSnapshot(q: EventQuote): string {
   return JSON.stringify(editable);
 }
 
-export function EventQuoteEditor({ quote, prefill, prices, images, categories, compact = false, onClose, onSave, onReplaced }: Props) {
+export function EventQuoteEditor({ quote, prefill, prices, images, categories, compact = false, onClose, onSave, onReplaced, onSwitchToSign }: Props) {
   const { currentModule } = useApp();
   const esignHostModule = quoteEsignHostModule(currentModule);
   const esignReturnTo = quoteEsignReturnTo(currentModule);
@@ -80,7 +82,7 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, c
     const base = emptyQuote();
     return prefill ? prefillEventQuote(base, prefill) : base;
   });
-  const [busy, setBusy] = useState<'' | 'save' | 'pdf'>('');
+  const [busy, setBusy] = useState<'' | 'save' | 'pdf' | 'sign'>('');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [overlay, setOverlay] = useState<QuotePreviewOverlay>({});
   const previewRef = useRef<HTMLDivElement>(null);
@@ -115,6 +117,7 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, c
     const saved = await onSave({ ...q, project_id: projectId });
     setQ(saved);
     setSavedSnapshot(eventQuoteSnapshot(saved));
+    return saved;
   };
 
   const save = async () => {
@@ -124,6 +127,24 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, c
       toast.success('已儲存');
     } catch (saveError) {
       toast.error(saveError instanceof Error ? saveError.message : '儲存失敗');
+    }
+    setBusy('');
+  };
+
+  /** 先保存草稿，再把同一個抽屜換成簽署詳情（由 PitchingDetail 接管切換）。 */
+  const switchToSign = async () => {
+    if (!onSwitchToSign) return;
+    setBusy('sign');
+    try {
+      let id = q.id || '';
+      if (!locked || !id) {
+        const saved = await persist();
+        id = saved?.id || id;
+      }
+      if (!id) throw new Error('缺少報價單 ID，無法切換簽署');
+      await onSwitchToSign(id);
+    } catch (switchError) {
+      toast.error(switchError instanceof Error ? switchError.message : '切換簽署失敗');
     }
     setBusy('');
   };
@@ -174,12 +195,12 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, c
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <Button variant="ghost" onClick={() => requestLeave(onClose)} className="shrink-0">
-            <ArrowLeft className="w-4 h-4 mr-1" />返回列表
+            <ArrowLeft className="w-4 h-4 mr-1" />{compact ? '關閉' : '返回列表'}
           </Button>
           <span className="max-w-[240px] shrink-0 truncate text-sm font-semibold text-[#0d1a2d]" title={q.title || '未命名報價'}>
             {q.title || '未命名報價'}
           </span>
-          {q.id && (
+          {!compact && q.id && (
             <AppLink
               module={esignHostModule}
               subModule="quote-esign"
@@ -192,6 +213,18 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, c
           )}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2">
+          {compact && onSwitchToSign && (
+            <Button
+              variant="outline"
+              onClick={() => void switchToSign()}
+              disabled={!!busy}
+              title="儲存草稿後，原地切換到簽署詳情抽屜"
+              className="border-[rgba(13,26,45,0.12)] bg-white text-[13px] font-medium text-black shadow-none hover:border-slate-300 hover:bg-slate-50 hover:text-black"
+            >
+              {busy === 'sign' ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : null}
+              發送與簽署 →
+            </Button>
+          )}
           {!compact && (
             <Button variant="outline" onClick={() => setPreviewOpen(true)} disabled={!!busy}>
               <Eye className="w-4 h-4 mr-1" />預覽
@@ -212,31 +245,32 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, c
         </div>
       </div>
 
-      <QuoteLifecyclePanel
-        kind="event"
-        quoteId={q.id}
-        projectId={q.project_id ?? null}
-        legacyImmediateLink={compact}
-        customerName={q.customer_name}
-        title={q.title}
-        previewRef={previewRef}
-        onOverlay={(next) => setOverlay((prev) => ({ ...prev, ...next }))}
-        onDirtyChange={setRelationDirty}
-        onStatus={(patch) => setQ((prev) => ({
-          ...prev,
-          status: patch.status === undefined ? prev.status : patch.status,
-          version: patch.version ?? prev.version,
-          quote_no: patch.quoteNo === undefined ? prev.quote_no : patch.quoteNo,
-          project_id: patch.projectId === undefined ? prev.project_id : patch.projectId,
-          invoice_no: patch.invoiceNo === undefined ? prev.invoice_no : patch.invoiceNo,
-          receipt_no: patch.receiptNo === undefined ? prev.receipt_no : patch.receiptNo,
-        }))}
-        onReplaced={async (id) => {
-          const next = await fetchEventQuote(id);
-          onReplaced(next);
-        }}
-        prepare={persist}
-      />
+      {!compact && (
+        <QuoteLifecyclePanel
+          kind="event"
+          quoteId={q.id}
+          projectId={q.project_id ?? null}
+          customerName={q.customer_name}
+          title={q.title}
+          previewRef={previewRef}
+          onOverlay={(next) => setOverlay((prev) => ({ ...prev, ...next }))}
+          onDirtyChange={setRelationDirty}
+          onStatus={(patch) => setQ((prev) => ({
+            ...prev,
+            status: patch.status === undefined ? prev.status : patch.status,
+            version: patch.version ?? prev.version,
+            quote_no: patch.quoteNo === undefined ? prev.quote_no : patch.quoteNo,
+            project_id: patch.projectId === undefined ? prev.project_id : patch.projectId,
+            invoice_no: patch.invoiceNo === undefined ? prev.invoice_no : patch.invoiceNo,
+            receipt_no: patch.receiptNo === undefined ? prev.receipt_no : patch.receiptNo,
+          }))}
+          onReplaced={async (id) => {
+            const next = await fetchEventQuote(id);
+            onReplaced(next);
+          }}
+          prepare={async () => { await persist(); }}
+        />
+      )}
 
       <div className={compact ? 'flex flex-col gap-4 items-start' : 'flex flex-col xl:flex-row gap-6 items-start'}>
         <div className={`w-full ${compact ? '' : 'xl:w-[480px]'} shrink-0 rounded-xl border border-[rgba(13,26,45,0.08)] bg-white overflow-hidden ${locked ? 'pointer-events-none opacity-80' : ''}`}>

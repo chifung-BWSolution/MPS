@@ -15,6 +15,7 @@ import { callGeminiJson, ContentLlmError } from "../_shared/contentLlm.ts";
  *
  * actions：
  *   event_generate_items { prompt, priceList[] }  → { overview, items[] }
+ *   dev_generate_items   { prompt, priceList[] }  → { overview, items[] }（開發模組／功能／規格）
  *   event_import_file    { storage_path }         → 完整活動報價草稿
  *   web_import_file      { storage_path }         → 完整開發報價草稿
  *   web_split_total      { type, total, brief }   → { items[] }（總和必定等於 total）
@@ -27,6 +28,7 @@ import { callGeminiJson, ContentLlmError } from "../_shared/contentLlm.ts";
 
 const ACTIONS = new Set([
   "event_generate_items",
+  "dev_generate_items",
   "event_import_file",
   "web_import_file",
   "acceptance_import_file",
@@ -216,6 +218,48 @@ ${refs || "（無）"}
 
 請只輸出 JSON 物件：{"overview":"...","items":[{"category":"...","name":"...","description":"...","price":0}]}`,
     temperature: 0.7,
+  });
+
+  const rawItems = Array.isArray(result.data?.items) ? result.data.items : [];
+  const items = rawItems
+    .map(normalizeItem)
+    .filter((item): item is NormalizedQuoteItem => item !== null)
+    .slice(0, 30);
+
+  return {
+    overview: asTrimmedString(result.data?.overview, 4_000),
+    items,
+  };
+}
+
+async function handleDevGenerateItems(body: Record<string, unknown>): Promise<unknown> {
+  const prompt = asTrimmedString(body.prompt, 3_000);
+  if (!prompt) fail(400, "invalid_prompt", "請輸入 3000 字以內的開發需求");
+
+  const priceList = Array.isArray(body.priceList) ? body.priceList.slice(0, 150) : [];
+  const refs = priceList
+    .map((entry) => {
+      const row = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
+      return `${asTrimmedString(row.category, 40)}｜${asTrimmedString(row.name, 60)}｜HK$${Math.max(0, Math.round(asMoney(row.price)))}`;
+    })
+    .join("\n");
+
+  const result = await callGeminiJson<{ overview?: unknown; items?: unknown }>({
+    prompt: `你是香港 BW Solution 技術公司的資深系統分析師，用繁體中文（香港用語）撰寫網站／系統開發項目的提案清單。
+根據以下開發需求，生成：
+1. overview：【開發範圍摘要】2-4 條，每條以「• 」開頭，說明系統目標、使用者角色、整合範圍或交付限制。
+2. items：開發提案項目，每項包含 category（開發分類，如 後台模組、前台功能、API 整合、資料庫、權限角色、測試部署，不可用場地佈置、餐飲到會、音響設備等活動字眼）、name（功能項目名稱）、description（規格說明，多行，每行以「• 」開頭，包含欄位、流程、權限、驗收條件等），price（港幣建議單價）。
+只處理網站、應用程式、後台或系統開發，不要生成任何活動策劃、場地佈置、禮品或實體活動項目。
+如價目表有相近項目，優先參考其名稱與價格。
+
+開發需求：
+${prompt}
+
+現有價目表（分類｜名稱｜價格）：
+${refs || "（無）"}
+
+請只輸出 JSON 物件：{"overview":"...","items":[{"category":"...","name":"...","description":"...","price":0}]}`,
+    temperature: 0.5,
   });
 
   const rawItems = Array.isArray(result.data?.items) ? result.data.items : [];
@@ -755,6 +799,8 @@ Deno.serve(async (req: Request) => {
     switch (action) {
       case "event_generate_items":
         return okJson(await handleEventGenerateItems(body));
+      case "dev_generate_items":
+        return okJson(await handleDevGenerateItems(body));
       case "event_import_file":
         return okJson(await handleEventImportFile(body));
       case "web_import_file":

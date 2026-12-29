@@ -22,6 +22,7 @@ import {
   type QuoteProjectPickerMode,
 } from '@/lib/quoteProjectGuard';
 import { parseServicePeriods } from '@/lib/servicePeriods';
+import { parseEstimatedPax } from '@/lib/pitchingProjectForm';
 import type { PitchingFormValues } from '@/components/quotation/PitchingModule';
 
 const PitchingFormModal = lazy(async () => {
@@ -134,6 +135,9 @@ export function QuoteProjectPickerDialog({
       status: 'initial',
       webandsystemListId: form.webandsystemListId.trim() || undefined,
       asanaLink: form.asanaLink.trim() || undefined,
+      eventTime: form.eventTime.trim() || undefined,
+      eventVenue: form.eventVenue.trim() || undefined,
+      estimatedPax: parseEstimatedPax(form.estimatedPax),
     });
     if (error || !data) {
       toast.error('新增客戶項目失敗', { description: error?.message });

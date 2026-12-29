@@ -2,7 +2,7 @@
  * Pitching 即時防呆檢查（純函數）。
  *
  * 三類：
- * 1. 日期順序：交付早於簽約、合約結束早於開始、簽約早於查詢
+ * 1. 日期順序：交付／活動日期早於簽約、合約結束早於開始、簽約早於查詢
  * 2. GP 紅線：預計 GP 比率低於門檻
  * 3. 協作者 BV：公司份額預設 40%，其餘給協作者，合計非 100% 時提示
  *
@@ -34,7 +34,10 @@ function iso(value: string | undefined): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : '';
 }
 
-export function dateOrderWarnings(dates: PitchingGuardDates): PitchingGuardWarning[] {
+export function dateOrderWarnings(
+  dates: PitchingGuardDates,
+  handoverLabel: '活動日期' | '交付日期' | '交付／活動日期' = '交付／活動日期',
+): PitchingGuardWarning[] {
   const inquiry = iso(dates.inquiryDate);
   const signed = iso(dates.signedDate);
   const handover = iso(dates.handoverDate);
@@ -47,7 +50,7 @@ export function dateOrderWarnings(dates: PitchingGuardDates): PitchingGuardWarni
     warnings.push({
       field: 'handover_date',
       level: 'warning',
-      message: '交付／活動日期早於簽約日期，請確認是否填反。',
+      message: `${handoverLabel}早於簽約日期，請確認是否填反。`,
     });
   }
   if (start && end && end < start) {
@@ -68,7 +71,7 @@ export function dateOrderWarnings(dates: PitchingGuardDates): PitchingGuardWarni
     warnings.push({
       field: 'handover_date',
       level: 'warning',
-      message: '交付／活動日期早於查詢日期，請確認是否填反。',
+      message: `${handoverLabel}早於查詢日期，請確認是否填反。`,
     });
   }
 

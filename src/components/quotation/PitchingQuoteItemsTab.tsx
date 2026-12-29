@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { EventAIPanel } from '@/components/tools-center/quote-event/EventAIPanel';
+import { DevQuoteAIPanel } from '@/components/tools-center/quote-web/DevQuoteAIPanel';
 import { fmt } from '@/lib/eventQuote';
 import {
   quoteItemSubtotal,
@@ -19,6 +20,8 @@ interface Props {
   saving: boolean;
   /** AI 助手的預設需求描述：提案描述＋活動資料，PM 可再改。 */
   aiContext: string;
+  /** system-dev：開發語義與開發拆項助手；其餘沿用市場活動語義。 */
+  moduleId?: string;
 }
 
 const emptyItem = (): PitchingQuoteItem => ({
@@ -31,14 +34,14 @@ const emptyItem = (): PitchingQuoteItem => ({
 });
 
 /** AI 回傳的報價項目只有總價，這裡換算成 1 項 × 單價，保留分類與描述。 */
-function fromAiItem(item: EventQuoteItem): PitchingQuoteItem {
+function fromAiItem(item: EventQuoteItem, isDev = false): PitchingQuoteItem {
   const price = Number(item.price);
   return {
     name: (item.name || '').trim() || '未命名項目',
     description: item.description || '',
     ...(item.category?.trim() ? { category: item.category.trim() } : {}),
     quantity: 1,
-    unit: '項',
+    unit: isDev ? '人天 / 項' : '項',
     unit_price: Number.isFinite(price) && price > 0 ? price : 0,
     source: 'ai_assistant',
   };
@@ -50,9 +53,10 @@ function fromAiItem(item: EventQuoteItem): PitchingQuoteItem {
  * 項目在 Pitching 端維持結構化（數量／單位／建議單價），開報價單時才折算成
  * 報價單的單行總價；報價單型別與版面完全不動。
  */
-export function PitchingQuoteItemsTab({ items, onChange, onSave, saving, aiContext }: Props) {
+export function PitchingQuoteItemsTab({ items, onChange, onSave, saving, aiContext, moduleId = 'quotation' }: Props) {
   const [aiOpen, setAiOpen] = useState(false);
   const total = useMemo(() => quoteItemsTotal(items), [items]);
+  const isDev = moduleId === 'system-dev';
 
   const update = (index: number, patch: Partial<PitchingQuoteItem>) => {
     onChange(items.map((item, i) => (i === index ? { ...item, ...patch } : item)));
@@ -68,7 +72,7 @@ export function PitchingQuoteItemsTab({ items, onChange, onSave, saving, aiConte
   };
 
   const importAi = (result: { overview: string; items: EventQuoteItem[] }) => {
-    const generated = result.items.map(fromAiItem).filter((item) => item.name !== '未命名項目');
+    const generated = result.items.map((item) => fromAiItem(item, isDev)).filter((item) => item.name !== '未命名項目');
     if (!generated.length) {
       setAiOpen(false);
       return;
@@ -110,9 +114,11 @@ export function PitchingQuoteItemsTab({ items, onChange, onSave, saving, aiConte
 
       {items.length === 0 ? (
         <div className="rounded-md border border-dashed border-[rgba(13,26,45,0.14)] bg-white px-5 py-10 text-center">
-          <p className="text-[13px] text-muted-foreground">還沒有效提案項目。</p>
+          <p className="text-[13px] text-muted-foreground">還沒有提案項目。</p>
           <p className="mt-1 text-[12px] text-muted-foreground">
-            用 AI 助手依活動需求生成，或手動新增項目後填數量與建議單價。
+            {isDev
+              ? '用 AI 開發拆項助手依開發需求拆解模組與功能，或手動新增項目後填人天與建議單價。'
+              : '用 AI 助手依活動需求生成，或手動新增項目後填數量與建議單價。'}
           </p>
         </div>
       ) : (
@@ -127,13 +133,13 @@ export function PitchingQuoteItemsTab({ items, onChange, onSave, saving, aiConte
                 <div className="flex flex-wrap items-start gap-2">
                   <Input
                     className="h-8 w-40 text-[13px]"
-                    placeholder="分類（例：場地佈置）"
+                    placeholder={isDev ? '分類（例：後台模組）' : '分類（例：場地佈置）'}
                     value={item.category ?? ''}
                     onChange={(e) => update(index, { category: e.target.value })}
                   />
                   <Input
                     className="h-8 min-w-0 flex-1 text-[13px]"
-                    placeholder="項目名稱（例：Backdrop）"
+                    placeholder={isDev ? '項目名稱（例：會員管理模組）' : '項目名稱（例：Backdrop）'}
                     value={item.name}
                     onChange={(e) => update(index, { name: e.target.value })}
                   />
@@ -163,7 +169,11 @@ export function PitchingQuoteItemsTab({ items, onChange, onSave, saving, aiConte
                 <Textarea
                   className="mt-2 text-[13px]"
                   rows={2}
-                  placeholder="項目描述（材質、尺寸、安裝拆卸…）"
+                  placeholder={
+                    isDev
+                      ? '規格說明（欄位、流程、權限、驗收條件…）'
+                      : '項目描述（材質、尺寸、安裝拆卸…）'
+                  }
                   value={item.description ?? ''}
                   onChange={(e) => update(index, { description: e.target.value })}
                 />
@@ -183,7 +193,7 @@ export function PitchingQuoteItemsTab({ items, onChange, onSave, saving, aiConte
                     單位
                     <Input
                       className="h-8 w-20 text-[13px]"
-                      placeholder="個 / 隻"
+                      placeholder={isDev ? '人天 / 項' : '個 / 隻'}
                       value={item.unit ?? ''}
                       onChange={(e) => update(index, { unit: e.target.value })}
                     />
@@ -217,14 +227,25 @@ export function PitchingQuoteItemsTab({ items, onChange, onSave, saving, aiConte
         <Plus size={14} /> 新增項目
       </Button>
 
-      <EventAIPanel
-        open={aiOpen}
-        onClose={() => setAiOpen(false)}
-        prices={[]}
-        defaultPrompt={aiContext}
-        importLabel="加入提案項目"
-        onImport={importAi}
-      />
+      {isDev ? (
+        <DevQuoteAIPanel
+          open={aiOpen}
+          onClose={() => setAiOpen(false)}
+          prices={[]}
+          defaultPrompt={aiContext}
+          importLabel="加入提案項目"
+          onImport={importAi}
+        />
+      ) : (
+        <EventAIPanel
+          open={aiOpen}
+          onClose={() => setAiOpen(false)}
+          prices={[]}
+          defaultPrompt={aiContext}
+          importLabel="加入提案項目"
+          onImport={importAi}
+        />
+      )}
     </div>
   );
 }

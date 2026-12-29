@@ -20,6 +20,8 @@ import { QuoteEsignDetailDrawer } from './QuoteEsignDetailDrawer';
 import { QuoteEsignInbox } from './QuoteEsignInbox';
 import { QuoteEsignList } from './QuoteEsignList';
 import { QuoteEsignSettings } from './QuoteEsignSettings';
+import type { QuoteEsignProjectInfo } from './QuoteEsignRow';
+import { useQuotationClientProjects } from '@/hooks/useQuotationClientProjects';
 
 type Tab = 'inbox' | 'all' | 'settings';
 
@@ -66,10 +68,30 @@ export function QuoteEsignTool() {
   const isModern = layoutTheme === 'modern';
   const kicker = currentModule === 'system-dev' ? '開發項目' : currentModule === 'quotation' ? '市場項目' : '工具中心';
   const state = useQuoteInbox();
+  const { records: quotationProjects } = useQuotationClientProjects();
   const [tab, setTab] = useState<Tab>('inbox');
   const [open, setOpen] = useState<{ kind: QuoteKind; id: string } | null>(() => readEsignLink().open);
   const [projectFilter, setProjectFilter] = useState<string | null>(() => readEsignLink().project);
   const [returnTo, setReturnTo] = useState<string | null>(() => readEsignLink().returnTo);
+  /** 部門隔離：開發預設只看 BWT 報價＋驗收；市場預設只看 BWL 活動報價；工具中心不隔離。 */
+  const [showAllDepartments, setShowAllDepartments] = useState(false);
+  const scopedModule = currentModule === 'system-dev' || currentModule === 'quotation';
+  const departmentKinds = useMemo<Set<QuoteKind> | null>(() => {
+    if (currentModule === 'system-dev') return new Set<QuoteKind>(['web', 'acceptance']);
+    if (currentModule === 'quotation') return new Set<QuoteKind>(['event']);
+    return null;
+  }, [currentModule]);
+  const projectById = useMemo(() => {
+    const map = new Map<string, QuoteEsignProjectInfo>();
+    for (const record of quotationProjects) {
+      map.set(record.id, {
+        pitchingId: record.pitchingId,
+        displayName: record.displayName,
+        status: record.status,
+      });
+    }
+    return map;
+  }, [quotationProjects]);
   const fallbackHash = quoteEsignFallbackHash(currentModule);
   /** 抽屜內是否真的做過變更；只用來決定關閉時要不要重抓清單。 */
   const drawerChangedRef = useRef(false);
@@ -91,9 +113,16 @@ export function QuoteEsignTool() {
   }, []);
 
   const now = Date.now();
+  const departmentRows = useMemo(
+    () =>
+      departmentKinds && !showAllDepartments
+        ? state.rows.filter((row) => departmentKinds.has(row.kind))
+        : state.rows,
+    [state.rows, departmentKinds, showAllDepartments],
+  );
   const scopedRows = useMemo(
-    () => (projectFilter ? state.rows.filter((row) => row.projectId === projectFilter) : state.rows),
-    [state.rows, projectFilter],
+    () => (projectFilter ? departmentRows.filter((row) => row.projectId === projectFilter) : departmentRows),
+    [departmentRows, projectFilter],
   );
   const todoCount = useMemo(() => countInboxRows(scopedRows, now), [scopedRows, now]);
 
@@ -223,6 +252,27 @@ export function QuoteEsignTool() {
         <>
           <FeatureTabs items={tabs} value={tab} onChange={(next) => setTab(next as Tab)} ariaLabel="報價簽署台分頁" />
 
+          {scopedModule && departmentKinds ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[rgba(13,26,45,0.08)] bg-white px-3 py-2 text-[12px]">
+              <span className="text-slate-600">
+                預設只顯示
+                <span className="mx-1 font-medium text-[#0d1a2d]">
+                  {currentModule === 'system-dev' ? 'BWT 開發報價與驗收單' : 'BWL 活動報價'}
+                </span>
+                部門單據。
+              </span>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={showAllDepartments}
+                  onChange={(event) => setShowAllDepartments(event.target.checked)}
+                  className="h-3.5 w-3.5 accent-teal-600"
+                />
+                顯示全部部門單據
+              </label>
+            </div>
+          ) : null}
+
           {projectFilter && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-teal-100 bg-teal-50 px-3 py-2 text-[12px] text-teal-800">
               <span>只顯示已關聯此專案的報價。</span>
@@ -248,15 +298,22 @@ export function QuoteEsignTool() {
           {state.error && <p className="text-sm text-destructive">{state.error}</p>}
 
           {tab === 'inbox' && (
-            <QuoteEsignInbox rows={scopedRows} loading={state.loading} onOpen={openRow} now={now} />
+            <QuoteEsignInbox
+              rows={scopedRows}
+              loading={state.loading}
+              onOpen={openRow}
+              now={now}
+              projectById={projectById}
+            />
           )}
 
           {tab === 'all' && (
             <QuoteEsignList
-              rows={state.rows}
+              rows={departmentRows}
               loading={state.loading}
               onOpen={openRow}
               projectFilter={projectFilter}
+              projectById={projectById}
             />
           )}
 

@@ -6,7 +6,7 @@ import {
   type InboxGroupId,
   type QuoteInboxRow,
 } from '@/lib/quoteInbox';
-import { QuoteEsignRow } from './QuoteEsignRow';
+import { QuoteEsignRow, type QuoteEsignProjectInfo } from './QuoteEsignRow';
 
 const ACTION_LABEL: Record<InboxGroupId, string> = {
   stamp: '去補章',
@@ -22,11 +22,13 @@ export function QuoteEsignInbox({
   loading,
   onOpen,
   now,
+  projectById,
 }: {
   rows: QuoteInboxRow[];
   loading: boolean;
   onOpen: (row: QuoteInboxRow) => void;
   now?: number;
+  projectById?: Map<string, QuoteEsignProjectInfo>;
 }) {
   const groups = useMemo(() => groupInboxRows(rows, now), [rows, now]);
   const total = useMemo(() => countInboxRows(rows, now), [rows, now]);
@@ -77,6 +79,7 @@ export function QuoteEsignInbox({
                 }
                 actionTone={group.id === 'to_send' && row.status !== 'sent' ? 'black' : 'default'}
                 now={now}
+                project={row.projectId ? projectById?.get(row.projectId) ?? null : null}
               />
             ))}
           </div>

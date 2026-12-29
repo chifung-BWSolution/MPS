@@ -1,6 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import { toast } from 'sonner';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageControlRow, PageFilterResultBar, PageMetricCard, PageMetricGrid, PageSearchField, PAGE_SELECT_CLASS } from '@/components/layout/PageControls';
 import { useQuotationSection } from '@/context/QuotationSectionContext';
@@ -12,16 +11,13 @@ import { toQuotationClientSelectOption } from '@/data/quotationClientList';
 import { useQuotationClientDetailId } from '@/hooks/useQuotationClientDetailId';
 import { useQuotationListQuery } from '@/hooks/useQuotationListQuery';
 import { appHrefClickProps } from '@/lib/appNavigation';
-import { buildQuotationProjectHref, openQuotationProjectDetail, quotationProjectSubModule, readQuotationClientPage } from '@/lib/quotationProjectNavigation';
+import { buildQuotationProjectHash, buildQuotationProjectHref, openQuotationProjectDetail, quotationProjectSubModule, readQuotationClientPage, writeSelectedQuotationProjectId } from '@/lib/quotationProjectNavigation';
 import {
   PitchingDetail,
-  PitchingFormModal,
-  pitchingFormToUpdate,
   RemainingDaysCell,
   PitchingStatusBadge,
   ProjectDisplayNameCell,
   ProjectListActionCell,
-  type PitchingFormValues,
 } from '@/components/quotation/PitchingModule';
 import {
   clientProjectProgressConfig,
@@ -235,12 +231,7 @@ export function ProjectModule() {
     () => (detailId ? records.find((r) => r.id === detailId) ?? null : null),
     [detailId, records],
   );
-  const [formModalOpen, setFormModalOpen] = useState(false);
-  const [editingRecord, setEditingRecord] = useState<PitchingRecord | null>(null);
-  const { options: staffOptions } = useActiveStaffOptions([
-    editingRecord?.mainPmId,
-    selectedRecord?.mainPmId,
-  ]);
+  const { options: staffOptions } = useActiveStaffOptions([selectedRecord?.mainPmId]);
 
   const projectRecords = useMemo(
     () => filterBySectionProjectTypes(records.filter(isProjectPageRecord), allowedTypes),
@@ -263,32 +254,11 @@ export function ProjectModule() {
     if (isProjectPageRecord(record)) openDetail(record.id);
   };
 
+  /** 列表鉛筆：直接開該 Project 的「項目表單」Tab（`?id=<id>&tab=form`），不彈浮窗。 */
   const openEditModal = (record: PitchingRecord) => {
-    setEditingRecord(record);
-    setFormModalOpen(true);
-  };
-
-  const closeFormModal = () => {
-    setFormModalOpen(false);
-    setEditingRecord(null);
-  };
-
-  const handleFormSubmit = async (form: PitchingFormValues) => {
-    if (!editingRecord) return;
-    const selectedStaff = staffOptions.find((s) => s.value === form.mainPmId);
-    const payload = {
-      ...pitchingFormToUpdate(form),
-      projectTypeId: form.projectTypeId,
-      assignedPmName: selectedStaff?.label || '',
-      mainPmName: selectedStaff?.label || undefined,
-    };
-    const { error: saveErr } = await updateRecord(editingRecord.id, payload);
-    if (saveErr) {
-      toast.error(`儲存失敗：${saveErr.message}`);
-      return;
-    }
-    closeFormModal();
-    toast.success('Project 已更新');
+    writeSelectedQuotationProjectId(record.id);
+    const next = buildQuotationProjectHash(record.id, quotationProjectSubModule(record.status), undefined, { tab: 'form' });
+    window.location.hash = `#${next}`;
   };
 
   const handleSaveRecord = async (id: string, data: QuotationClientProjectUpdate) => {
@@ -298,18 +268,6 @@ export function ProjectModule() {
     }
     return result;
   };
-
-  const formModal = (
-    <PitchingFormModal
-      isOpen={formModalOpen}
-      onClose={closeFormModal}
-      onSubmit={handleFormSubmit}
-      clientOptions={pitchingClientOptions}
-      staffOptions={staffOptions}
-      initialRecord={editingRecord}
-      onCreateClient={addClient}
-    />
-  );
 
   if (detailId) {
     if (loading && !selectedRecord) {
@@ -336,11 +294,12 @@ export function ProjectModule() {
         <PitchingDetail
           record={selectedRecord}
           clientOptions={pitchingClientOptions}
+          staffOptions={staffOptions}
+          onCreateClient={addClient}
           onBack={closeDetail}
-          onEdit={() => openEditModal(selectedRecord)}
           onSave={handleSaveRecord}
+          onRefresh={refresh}
         />
-        {formModal}
       </>
     );
   }
@@ -369,7 +328,6 @@ export function ProjectModule() {
         />
       )}
 
-      {formModal}
     </div>
   );
 }

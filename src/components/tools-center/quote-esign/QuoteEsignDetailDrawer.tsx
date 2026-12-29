@@ -47,6 +47,7 @@ export function QuoteEsignDetailDrawer({
   onChanged,
   onCommentsRead,
   showIntroHint = false,
+  onEditVersion,
 }: {
   kind: QuoteKind;
   quoteId: string;
@@ -63,6 +64,8 @@ export function QuoteEsignDetailDrawer({
   onCommentsRead: () => void;
   /** 由「簽署台」清單首次打開時顯示一次性提示。 */
   showIntroHint?: boolean;
+  /** 嵌在項目詳情頁時，建立新版本後原地切到編輯抽屜。 */
+  onEditVersion?: (id: string) => void | Promise<void>;
 }) {
   const previewRef = useRef<HTMLDivElement>(null);
   const [context, setContext] = useState<StaffContext | null>(null);
@@ -306,6 +309,7 @@ export function QuoteEsignDetailDrawer({
                 onReplaced={async (id) => {
                   onReplaced(id);
                 }}
+                onEditVersion={onEditVersion}
               />
             </div>
           </section>

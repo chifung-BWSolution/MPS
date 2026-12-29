@@ -51,6 +51,8 @@ import {
   type QuotationDocFormDraft,
 } from '@/components/quotation/QuotationDocFormDialog';
 import { RequiredMark } from '@/components/ui/required-mark';
+import { useQuotationSection } from '@/context/QuotationSectionContext';
+import { handoverDateLabel } from '@/lib/pitchingProjectForm';
 
 function nextExpenseId() {
   return `exp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -78,6 +80,8 @@ export function PitchingStatusConversionModal({
   const { rows: docs, loading: docsLoading, addDoc } = useQuotationDocs(isConfirmed ? record.id : undefined);
   const { types } = useQuotationDocTypes();
   const { types: projectTypes } = useQuotationProjectTypes();
+  const { moduleId } = useQuotationSection();
+  const handoverLabel = handoverDateLabel(moduleId, record.projectTypeId, projectTypes);
   const requireContractDates =
     isConfirmed && isBwtSystemOrWebProjectType(record.projectTypeId, projectTypes);
   const { updateRecord } = useQuotationClientProjects();
@@ -258,7 +262,7 @@ export function PitchingStatusConversionModal({
         return;
       }
       if (missing.includes('handover_date')) {
-        toast.error('請選擇交付日期');
+        toast.error(`請選擇${handoverLabel}`);
         return;
       }
       if (missing.includes('contract_start_date')) {
@@ -344,8 +348,8 @@ export function PitchingStatusConversionModal({
           <p className="text-[13px] text-muted-foreground">
             {isConfirmed
               ? requireContractDates
-                ? '確認項目前請補齊預計收支、簽約／交付日期、合約開始／結束日期，以及至少一份報價單或已簽署報價單／合約。'
-                : '確認項目前請補齊預計收支、簽約／交付日期，以及至少一份報價單或已簽署報價單／合約。'
+                ? `確認項目前請補齊預計收支、簽約／${handoverLabel}、合約開始／結束日期，以及至少一份報價單或已簽署報價單／合約。`
+                : `確認項目前請補齊預計收支、簽約／${handoverLabel}，以及至少一份報價單或已簽署報價單／合約。`
               : '跟進中前請補齊預計收入與至少一筆預計支出。'}
           </p>
 
@@ -472,7 +476,7 @@ export function PitchingStatusConversionModal({
                   />
                 </div>
                 <div>
-                  <Label className="text-[12px]">交付日期<RequiredMark /></Label>
+                  <Label className="text-[12px]">{handoverLabel}<RequiredMark /></Label>
                   <Input
                     type="date"
                     value={handoverDate}

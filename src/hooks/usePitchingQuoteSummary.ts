@@ -36,6 +36,7 @@ export type PitchingQuoteDetail = {
   status: QuoteStatus;
   quoteNo: string;
   title: string;
+  version: number;
   /** 一次性金額，已換算成 HKD。 */
   amount: number;
   updatedAt: string;
@@ -119,6 +120,7 @@ function toDetail(kind: QuoteKind, row: QuoteRow): PitchingQuoteDetail {
     status,
     quoteNo: (row.quote_no || row.no || '').trim(),
     title: titleOf(kind, row),
+    version: Number(row.version) > 0 ? Math.floor(Number(row.version)) : 1,
     amount: roundMoney(toHkd(line.oneOff, quoteCurrencyToSystem(line.currency))),
     updatedAt: row.updated_at || '',
     isPrimary: false,
@@ -210,6 +212,7 @@ async function fetchSummaries(
 export function usePitchingQuoteSummary(
   projectIds: string[] | undefined,
   primaryByProject: Record<string, PrimaryQuoteRef> = {},
+  refreshKey = 0,
 ) {
   const key = useMemo(() => (projectIds ?? []).join('|'), [projectIds]);
   const primaryKey = useMemo(
@@ -253,7 +256,7 @@ export function usePitchingQuoteSummary(
     };
     // primaryByProject 由 primaryKey 表達，避免每次 render 的新物件觸發重抓。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, primaryKey]);
+  }, [key, primaryKey, refreshKey]);
 
   return { summary, loading, error };
 }

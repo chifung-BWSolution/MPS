@@ -6,7 +6,7 @@ import { parseSystemCurrency, type SystemCurrency } from '@/lib/currency';
 export const CLIENT_PROJECT_DATE_FIELDS = [
   { key: 'inquiryDate', label: '查詢日期' },
   { key: 'signedDate', label: '簽約日期' },
-  { key: 'handoverDate', label: '交付日期/活動日期' },
+  { key: 'handoverDate', label: '交付日期' },
   { key: 'contractStartDate', label: '合約開始日期' },
   { key: 'contractEndDate', label: '合約結束日期' },
 ] as const;
@@ -77,13 +77,16 @@ function scheduleLabel(title: string | null | undefined): string {
 export function buildKeyDateRows(
   project: ClientProjectDateSource,
   schedules: readonly SidePanelScheduleInput[],
+  options: { handoverLabel?: string } = {},
 ): KeyDateRow[] {
   const rows: KeyDateRow[] = [];
 
   for (const field of CLIENT_PROJECT_DATE_FIELDS) {
     const date = optionalIsoDate(project[field.key]);
     if (!date) continue;
-    rows.push({ id: field.key, label: field.label, date, kind: 'project' });
+    const label =
+      field.key === 'handoverDate' && options.handoverLabel ? options.handoverLabel : field.label;
+    rows.push({ id: field.key, label, date, kind: 'project' });
   }
 
   for (const field of SERVICE_PERIOD_FIELDS) {

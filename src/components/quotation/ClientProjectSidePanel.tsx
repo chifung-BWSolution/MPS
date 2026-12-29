@@ -124,6 +124,7 @@ export function ClientProjectSidePanel({
   contractEndDate,
   servicePeriods,
   mediaPublications,
+  handoverDateLabel = '交付日期',
 }: {
   projectId: string;
   inquiryDate?: string | null;
@@ -133,6 +134,8 @@ export function ClientProjectSidePanel({
   contractEndDate?: string | null;
   servicePeriods?: ServicePeriods | null;
   mediaPublications?: readonly MediaPublication[] | null;
+  /** 開發／禮品＝交付日期；市場 BWL 活動＝活動日期。 */
+  handoverDateLabel?: '交付日期' | '活動日期';
 }) {
   const {
     rows: schedules,
@@ -161,6 +164,7 @@ export function ClientProjectSidePanel({
         servicePeriods,
       },
       schedules,
+      { handoverLabel: handoverDateLabel },
     ),
     [
       inquiryDate,
@@ -170,6 +174,7 @@ export function ClientProjectSidePanel({
       contractEndDate,
       servicePeriods,
       schedules,
+      handoverDateLabel,
     ],
   );
   const projectDates = keyDates.filter((row) => row.kind === 'project');

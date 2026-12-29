@@ -87,7 +87,8 @@ const FIELD_LABELS: Record<PitchingAiFieldKey, string> = {
   description: '提案描述',
 };
 
-export function pitchingAiFieldLabel(key: string): string {
+export function pitchingAiFieldLabel(key: string, handoverLabel = '交付／活動日期'): string {
+  if (key === 'handover_date') return handoverLabel;
   return FIELD_LABELS[key as PitchingAiFieldKey] ?? key;
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { RefreshCw, Search, Download } from 'lucide-react';
+import { RefreshCw, Search, Download, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
@@ -28,10 +28,19 @@ import {
 } from '@/lib/asanaPendingFilters';
 import { assignedNameMatchesDisplayName } from '@/lib/mainPmMatch';
 import {
-  PitchingFormModal,
   RemainingDaysCell,
-  type PitchingFormValues,
 } from '@/components/quotation/PitchingModule';
+import { QuoteSlideOver } from '@/components/quotation/QuoteSlideOver';
+import { PitchingProjectForm } from '@/components/quotation/PitchingProjectForm';
+import { Button } from '@/components/ui/button';
+import {
+  emptyForm,
+  parseEstimatedPax,
+  validatePitchingForm,
+  type ClientCreator,
+  type PitchingFormValues,
+} from '@/lib/pitchingProjectForm';
+import type { StaffSelectOption } from '@/hooks/useActiveStaffOptions';
 
 function matchClientOption(
   parsedName: string,
@@ -228,6 +237,9 @@ export function AsanaPendingModule() {
       asanaSectionName: importingTask.asanaSectionName || undefined,
       asanaLink: form.asanaLink.trim() || undefined,
       webandsystemListId: form.webandsystemListId.trim() || undefined,
+      eventTime: form.eventTime.trim() || undefined,
+      eventVenue: form.eventVenue.trim() || undefined,
+      estimatedPax: parseEstimatedPax(form.estimatedPax),
       status: importingTask.mappedStatus,
     });
     if (addErr) {
@@ -472,18 +484,110 @@ export function AsanaPendingModule() {
         </div>
       )}
 
-      <PitchingFormModal
-        isOpen={Boolean(importingTask)}
-        onClose={() => setImportingTask(null)}
-        onSubmit={handleFormSubmit}
-        clientOptions={clientOptions}
-        staffOptions={staffOptions}
-        defaultMainPmId={systemUser?.staff_id}
-        defaultValues={defaultValues}
-        defaultsKey={importingTask?.asanaTaskGid}
-        createTitle="從 Asana 新增項目"
-        onCreateClient={addClient}
-      />
+      {importingTask && defaultValues ? (
+        <AsanaImportDrawer
+          key={importingTask.asanaTaskGid}
+          task={importingTask}
+          defaultValues={defaultValues}
+          defaultMainPmId={systemUser?.staff_id}
+          clientOptions={clientOptions}
+          staffOptions={staffOptions}
+          onCreateClient={addClient}
+          onClose={() => setImportingTask(null)}
+          onSubmit={handleFormSubmit}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/**
+ * 決策 B1：Asana 待匯入的右側寬抽屜。
+ *
+ * 以可視化寬抽屜核對預填欄位；儲存後只關抽屜與刷新該列，
+ * 不離開清單、不重設篩選或捲動位置，方便連續匯入下一筆。
+ */
+function AsanaImportDrawer({
+  task,
+  defaultValues,
+  defaultMainPmId,
+  clientOptions,
+  staffOptions,
+  onCreateClient,
+  onClose,
+  onSubmit,
+}: {
+  task: AsanaSyncedTask;
+  defaultValues: PitchingFormValues;
+  defaultMainPmId?: string;
+  clientOptions: QuotationClientSelectOption[];
+  staffOptions: StaffSelectOption[];
+  onCreateClient: ClientCreator;
+  onClose: () => void;
+  onSubmit: (form: PitchingFormValues) => void | Promise<void>;
+}) {
+  const { moduleId } = useQuotationSection();
+  const [form, setForm] = useState<PitchingFormValues>(() => ({
+    ...emptyForm(defaultMainPmId ?? ''),
+    ...defaultValues,
+    servicePeriods: defaultValues.servicePeriods ?? {},
+    mainPmId: defaultValues.mainPmId?.trim() || defaultMainPmId || '',
+  }));
+  const [submitting, setSubmitting] = useState(false);
+
+  const submit = async () => {
+    if (submitting) return;
+    const error = validatePitchingForm(form, {
+      requireClient: true,
+      showServicePeriods: moduleId === 'system-dev',
+    });
+    if (error) {
+      toast.error(error);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await onSubmit(form);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <QuoteSlideOver
+      open
+      size="wide"
+      title="從 Asana 新增項目"
+      subtitle={`${task.asanaProjectName || 'Asana 任務'} · 已預填任務名稱、日期、PM、描述與 Asana 連結，核對後建立即可繼續匯入下一筆`}
+      onClose={onClose}
+    >
+      <div className="space-y-4">
+        <PitchingProjectForm
+          form={form}
+          setForm={setForm}
+          clientOptions={clientOptions}
+          staffOptions={staffOptions}
+          onCreateClient={onCreateClient}
+          disabled={submitting}
+        />
+        <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-3 rounded-md border border-[rgba(13,26,45,0.08)] bg-white/95 px-4 py-3 shadow-card backdrop-blur">
+          <p className="mr-auto text-[12px] text-muted-foreground">
+            建立後抽屜會自動關閉，留在原清單與捲動位置。
+          </p>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={submitting}>
+            取消
+          </Button>
+          <Button
+            type="button"
+            className="gap-1.5 bg-teal-600 text-white hover:bg-teal-700"
+            onClick={() => void submit()}
+            disabled={submitting}
+          >
+            {submitting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+            {submitting ? '建立中…' : '建立並標記已匯入'}
+          </Button>
+        </div>
+      </div>
+    </QuoteSlideOver>
   );
 }

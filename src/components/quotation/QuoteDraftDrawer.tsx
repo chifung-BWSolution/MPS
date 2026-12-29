@@ -16,6 +16,7 @@ import {
   type PitchingQuotePrefill,
 } from '@/lib/quotePrefillFromPitching';
 import { syncPitchingQuoteFinancials } from '@/lib/pitchingQuoteSync';
+import { fetchEventQuote, fetchWebQuote } from '@/lib/quoteEsignApi';
 import { emptyWebQuoteForm, suggestWebQuoteNo, todayISO } from '@/lib/webQuoteTemplates';
 import type { PitchingQuoteKind } from '@/data/pitchingData';
 import type { EventQuote } from '@/types/eventQuote';
@@ -36,41 +37,51 @@ export function QuoteDraftDrawer({
   open,
   pitchingId,
   kind,
+  quoteId = null,
   autoCreate = false,
   onClose,
   onSaved,
+  onSwitchToSign,
 }: {
   open: boolean;
   pitchingId: string;
   kind: PitchingQuoteKind;
+  /** 既有報價 ID：載入後繼續編輯（null＝新建報價單）。 */
+  quoteId?: string | null;
   /** 開啟時立刻以此 Pitching 建立草稿（一鍵轉報價）。 */
   autoCreate?: boolean;
   onClose: () => void;
   /** 報價儲存後通知外層刷新（Pitching 財務卡片、關聯報價清單）。 */
   onSaved: () => void;
+  /** compact 抽屜內按下「發送與簽署 →」：保存後原地切換到簽署抽屜。 */
+  onSwitchToSign?: (quoteId: string) => void | Promise<void>;
 }) {
   if (!open) return null;
 
   return kind === 'event' ? (
     <EventDraftBody
       pitchingId={pitchingId}
+      quoteId={quoteId}
       open={open}
       autoCreate={autoCreate}
       onClose={onClose}
       onSaved={onSaved}
+      onSwitchToSign={onSwitchToSign}
     />
   ) : (
     <WebDraftBody
       pitchingId={pitchingId}
+      quoteId={quoteId}
       open={open}
       autoCreate={autoCreate}
       onClose={onClose}
       onSaved={onSaved}
+      onSwitchToSign={onSwitchToSign}
     />
   );
 }
 
-function DraftLoading({ title, onClose }: { title: string; onClose: () => void }) {
+function DraftLoading({ title, subtitle, onClose }: { title: string; subtitle: string; onClose: () => void }) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -97,7 +108,7 @@ function DraftLoading({ title, onClose }: { title: string; onClose: () => void }
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[rgba(13,26,45,0.08)] bg-white px-5 py-3.5">
           <div className="min-w-0">
             <h2 className="truncate text-[15px] font-semibold text-[#0d1a2d]">{title}</h2>
-            <p className="mt-0.5 text-[12px] text-muted-foreground">客戶、活動資料與提案項目已自動帶入</p>
+            <p className="mt-0.5 text-[12px] text-muted-foreground">{subtitle}</p>
           </div>
           <button
             type="button"
@@ -137,16 +148,20 @@ function syncAfterSave(
 
 function EventDraftBody({
   pitchingId,
+  quoteId,
   open,
   autoCreate,
   onClose,
   onSaved,
+  onSwitchToSign,
 }: {
   pitchingId: string;
+  quoteId: string | null;
   open: boolean;
   autoCreate: boolean;
   onClose: () => void;
   onSaved: () => void;
+  onSwitchToSign?: (quoteId: string) => void | Promise<void>;
 }) {
   const quotesState = useEventQuotes();
   const priceState = useEventPriceItems();
@@ -164,6 +179,23 @@ function EventDraftBody({
     let cancelled = false;
     setLoading(true);
     setEditing(null);
+    if (quoteId) {
+      void fetchEventQuote(quoteId)
+        .then((existing) => {
+          if (cancelled) return;
+          setPrefill(null);
+          setEditing(existing);
+          setLoading(false);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          toast.error(`載入報價單失敗：${err instanceof Error ? err.message : String(err)}`);
+          setLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
     void fetchPitchingQuotePrefill(pitchingId)
       .then(async (next) => {
         if (cancelled) return;
@@ -192,7 +224,7 @@ function EventDraftBody({
     };
     // quotesState.createQuote 是 useCallback 穩定值；刻意只在開關或 Pitching 變化時重跑。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, pitchingId, autoCreate]);
+  }, [open, pitchingId, quoteId, autoCreate]);
 
   const save = async (quote: EventQuote): Promise<EventQuote> => {
     const saved = quote.id ? await quotesState.updateQuote(quote) : await quotesState.createQuote(quote);
@@ -201,7 +233,9 @@ function EventDraftBody({
     return saved;
   };
 
-  if (loading) return <DraftLoading title={KIND_META.event.title} onClose={onClose} />;
+  if (loading) {
+    return <DraftLoading title={KIND_META.event.title} subtitle="客戶、活動資料與提案項目已自動帶入" onClose={onClose} />;
+  }
 
   return (
     <EventQuoteEditor
@@ -213,6 +247,7 @@ function EventDraftBody({
       compact
       onClose={onClose}
       onSave={save}
+      onSwitchToSign={onSwitchToSign}
       onReplaced={(next) => {
         setEditing(next);
         onSaved();
@@ -223,16 +258,20 @@ function EventDraftBody({
 
 function WebDraftBody({
   pitchingId,
+  quoteId,
   open,
   autoCreate,
   onClose,
   onSaved,
+  onSwitchToSign,
 }: {
   pitchingId: string;
+  quoteId: string | null;
   open: boolean;
   autoCreate: boolean;
   onClose: () => void;
   onSaved: () => void;
+  onSwitchToSign?: (quoteId: string) => void | Promise<void>;
 }) {
   const state = useWebQuotes();
   const priceState = useEventPriceItems('web');
@@ -250,6 +289,23 @@ function WebDraftBody({
     let cancelled = false;
     setLoading(true);
     setEditing(null);
+    if (quoteId) {
+      void fetchWebQuote(quoteId)
+        .then((existing) => {
+          if (cancelled) return;
+          setPrefill(null);
+          setEditing(existing);
+          setLoading(false);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          toast.error(`載入報價單失敗：${err instanceof Error ? err.message : String(err)}`);
+          setLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
     void fetchPitchingQuotePrefill(pitchingId)
       .then(async (next) => {
         if (cancelled) return;
@@ -290,7 +346,7 @@ function WebDraftBody({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, pitchingId, autoCreate]);
+  }, [open, pitchingId, quoteId, autoCreate]);
 
   const save = async (quote: WebQuote): Promise<WebQuote> => {
     const saved = quote.id ? await state.updateQuote(quote) : await state.createQuote(quote);
@@ -299,7 +355,9 @@ function WebDraftBody({
     return saved;
   };
 
-  if (loading) return <DraftLoading title={KIND_META.web.title} onClose={onClose} />;
+  if (loading) {
+    return <DraftLoading title={KIND_META.web.title} subtitle="客戶、網站／系統與提案項目已自動帶入" onClose={onClose} />;
+  }
 
   return (
     <WebQuoteBuilder
@@ -312,6 +370,7 @@ function WebDraftBody({
       compact
       onClose={onClose}
       onSave={save}
+      onSwitchToSign={onSwitchToSign}
       onReplaced={(next) => {
         setEditing(next);
         onSaved();

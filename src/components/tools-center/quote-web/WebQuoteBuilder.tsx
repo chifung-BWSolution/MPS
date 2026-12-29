@@ -53,6 +53,8 @@ interface Props {
   onClose: () => void;
   onSave: (quote: WebQuote) => Promise<WebQuote>;
   onReplaced: (quote: WebQuote) => void;
+  /** compact 抽屜：自動儲存後原地切換到簽署詳情抽屜，不離開項目頁。 */
+  onSwitchToSign?: (quoteId: string) => void | Promise<void>;
 }
 
 function webEditorSnapshot(form: WebQuoteFormState, items: WebQuoteItem[]): string {
@@ -70,6 +72,7 @@ export function WebQuoteBuilder({
   onClose,
   onSave,
   onReplaced,
+  onSwitchToSign,
 }: Props) {
   const { currentModule } = useApp();
   const esignHostModule = quoteEsignHostModule(currentModule);
@@ -81,7 +84,7 @@ export function WebQuoteBuilder({
   const [items, setItems] = useState<WebQuoteItem[]>(() =>
     quote ? quote.items.map((item) => ({ ...item })) : [],
   );
-  const [busy, setBusy] = useState<'' | 'save' | 'pdf' | 'ai'>('');
+  const [busy, setBusy] = useState<'' | 'save' | 'pdf' | 'ai' | 'sign'>('');
   const [showA4, setShowA4] = useState(false);
   const [aiSplit, setAiSplit] = useState<{ key: string; count: number } | null>(null);
   const [overlay, setOverlay] = useState<QuotePreviewOverlay>({});
@@ -144,12 +147,11 @@ export function WebQuoteBuilder({
       return saved;
     };
     try {
-      await write(form);
+      return await write(form);
     } catch (saveError) {
       if (!quote && isUniqueViolation(saveError)) {
         const nextNo = suggestWebQuoteNo([...existingNos, form.no], form.date);
-        await write({ ...form, no: nextNo });
-        return;
+        return await write({ ...form, no: nextNo });
       }
       throw saveError instanceof Error ? saveError : new Error('儲存失敗');
     }
@@ -162,6 +164,24 @@ export function WebQuoteBuilder({
       toast.success('報價單已儲存');
     } catch (saveError) {
       toast.error(saveError instanceof Error ? saveError.message : '儲存失敗');
+    }
+    setBusy('');
+  };
+
+  /** 先保存草稿，再把同一個抽屜換成簽署詳情（由 PitchingDetail 接管切換）。 */
+  const switchToSign = async () => {
+    if (!onSwitchToSign) return;
+    setBusy('sign');
+    try {
+      let id = quote?.id || '';
+      if (!locked || !id) {
+        const saved = await persist();
+        id = saved?.id || id;
+      }
+      if (!id) throw new Error('缺少報價單 ID，無法切換簽署');
+      await onSwitchToSign(id);
+    } catch (switchError) {
+      toast.error(switchError instanceof Error ? switchError.message : '切換簽署失敗');
     }
     setBusy('');
   };
@@ -266,12 +286,12 @@ export function WebQuoteBuilder({
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <Button variant="ghost" onClick={() => requestLeave(onClose)} className="shrink-0">
-            <ArrowLeft className="w-4 h-4 mr-1" />返回列表
+            <ArrowLeft className="w-4 h-4 mr-1" />{compact ? '關閉' : '返回列表'}
           </Button>
           <span className="max-w-[260px] shrink-0 truncate text-sm font-semibold text-[#0d1a2d]" title={`${form.no} · ${form.client || '未填客戶'}`}>
             {form.no} · {form.client || '未填客戶'}
           </span>
-          {quote?.id && (
+          {!compact && quote?.id && (
             <AppLink
               module={esignHostModule}
               subModule="quote-esign"
@@ -284,6 +304,18 @@ export function WebQuoteBuilder({
           )}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2">
+          {compact && onSwitchToSign && (
+            <Button
+              variant="outline"
+              onClick={() => void switchToSign()}
+              disabled={!!busy}
+              title="儲存草稿後，原地切換到簽署詳情抽屜"
+              className="border-[rgba(13,26,45,0.12)] bg-white text-[13px] font-medium text-black shadow-none hover:border-slate-300 hover:bg-slate-50 hover:text-black"
+            >
+              {busy === 'sign' ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : null}
+              發送與簽署 →
+            </Button>
+          )}
           {!compact && (
             <Button variant="outline" onClick={() => setShowA4(true)}>
               <Eye className="w-4 h-4 mr-1" />預覽
@@ -304,31 +336,32 @@ export function WebQuoteBuilder({
         </div>
       </div>
 
-      <QuoteLifecyclePanel
-        kind="web"
-        quoteId={quote?.id}
-        projectId={meta.project_id}
-        legacyImmediateLink={compact}
-        webType={form.type}
-        customerName={form.client}
-        title={form.title}
-        previewRef={previewRef}
-        onOverlay={(next) => setOverlay((prev) => ({ ...prev, ...next }))}
-        onDirtyChange={setRelationDirty}
-        onStatus={(patch) => setMeta((prev) => ({
-          ...prev,
-          status: patch.status ?? prev.status,
-          version: patch.version ?? prev.version,
-          project_id: patch.projectId === undefined ? prev.project_id : patch.projectId,
-          invoice_no: patch.invoiceNo === undefined ? prev.invoice_no : patch.invoiceNo,
-          receipt_no: patch.receiptNo === undefined ? prev.receipt_no : patch.receiptNo,
-        }))}
-        onReplaced={async (id) => {
-          const next = await fetchWebQuote(id);
-          onReplaced(next);
-        }}
-        prepare={persist}
-      />
+      {!compact && (
+        <QuoteLifecyclePanel
+          kind="web"
+          quoteId={quote?.id}
+          projectId={meta.project_id}
+          webType={form.type}
+          customerName={form.client}
+          title={form.title}
+          previewRef={previewRef}
+          onOverlay={(next) => setOverlay((prev) => ({ ...prev, ...next }))}
+          onDirtyChange={setRelationDirty}
+          onStatus={(patch) => setMeta((prev) => ({
+            ...prev,
+            status: patch.status ?? prev.status,
+            version: patch.version ?? prev.version,
+            project_id: patch.projectId === undefined ? prev.project_id : patch.projectId,
+            invoice_no: patch.invoiceNo === undefined ? prev.invoice_no : patch.invoiceNo,
+            receipt_no: patch.receiptNo === undefined ? prev.receipt_no : patch.receiptNo,
+          }))}
+          onReplaced={async (id) => {
+            const next = await fetchWebQuote(id);
+            onReplaced(next);
+          }}
+          prepare={async () => { await persist(); }}
+        />
+      )}
 
       <div className={compact ? 'grid grid-cols-1 gap-4 items-start' : 'grid grid-cols-1 xl:grid-cols-[480px_1fr] gap-6 items-start'}>
         <aside className={`w-full min-w-0 rounded-xl border border-[rgba(13,26,45,0.08)] bg-white overflow-hidden ${locked ? 'pointer-events-none opacity-80' : ''}`}>

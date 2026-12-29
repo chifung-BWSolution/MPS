@@ -18,6 +18,12 @@ export const QUOTATION_PROJECT_QUERY_KEY = 'id';
 export const QUOTATION_PROJECT_QUERY_KEY_LEGACY = 'project';
 export const QUOTATION_DOC_QUERY_KEY = 'doc';
 export const QUOTATION_INCOME_QUERY_KEY = 'income';
+/** 三級菜單深連結：`?id=<id>&tab=form`；`info` 為預設不寫入。 */
+export const QUOTATION_PROJECT_TAB_QUERY_KEY = 'tab';
+/** 新增 Pitching 全頁預建檔態：`?new=1&tab=form`。 */
+export const QUOTATION_PROJECT_NEW_QUERY_KEY = 'new';
+
+export type QuotationProjectDetailTab = 'info' | 'form' | string;
 
 export type InvoiceReceiptDocKind = 'invoice' | 'receipt';
 
@@ -66,8 +72,27 @@ export function quotationSectionModuleFromHash(
   return isQuotationSectionModule(mod) ? mod : 'quotation';
 }
 
-function quotationHashFromParams(page: QuotationClientPage, params: URLSearchParams): string {
-  const section = quotationSectionModuleFromHash();
+/** 讀取詳情頁要求的三級菜單分頁（例如表單深連結 `tab=form`）。 */
+export function readQuotationProjectTab(
+  hash = globalThis.window?.location?.hash ?? '',
+): string | null {
+  const value = hashPathAndQuery(hash).params.get(QUOTATION_PROJECT_TAB_QUERY_KEY)?.trim() || '';
+  return value || null;
+}
+
+/** 是否處於「新增 Pitching」全頁預建檔態（尚未寫入資料庫）。 */
+export function readQuotationProjectNew(
+  hash = globalThis.window?.location?.hash ?? '',
+): boolean {
+  return hashPathAndQuery(hash).params.get(QUOTATION_PROJECT_NEW_QUERY_KEY) === '1';
+}
+
+function quotationHashFromParams(
+  page: QuotationClientPage,
+  params: URLSearchParams,
+  sectionOverride?: QuotationSectionModule,
+): string {
+  const section = sectionOverride ?? quotationSectionModuleFromHash();
   const qs = params.toString();
   return qs ? `${section}/${page}?${qs}` : `${section}/${page}`;
 }
@@ -84,6 +109,7 @@ export function buildQuotationProjectHash(
   projectId: string,
   pageOrStatus?: QuotationClientPage | string,
   sourceHash = globalThis.window?.location?.hash ?? '',
+  options?: { tab?: string | null; section?: QuotationSectionModule },
 ): string {
   const page: QuotationClientPage =
     pageOrStatus === 'pitching' || pageOrStatus === 'projects'
@@ -92,16 +118,79 @@ export function buildQuotationProjectHash(
   const id = projectId.trim();
   const params = new URLSearchParams();
   if (id) params.set(QUOTATION_PROJECT_QUERY_KEY, id);
+  const tab = options?.tab?.trim();
+  if (tab && tab !== 'info') params.set(QUOTATION_PROJECT_TAB_QUERY_KEY, tab);
   appendListQuery(params, sourceHash);
-  return quotationHashFromParams(page, params);
+  return quotationHashFromParams(page, params, options?.section);
 }
 
 /** Same-origin href that opens the project in a new tab. */
 export function buildQuotationProjectHref(
   projectId: string,
   pageOrStatus?: QuotationClientPage | string,
+  options?: { tab?: string | null; section?: QuotationSectionModule },
 ): string {
-  return buildSameOriginHref(buildQuotationProjectHash(projectId, pageOrStatus));
+  return buildSameOriginHref(buildQuotationProjectHash(projectId, pageOrStatus, undefined, options));
+}
+
+/**
+ * 只改目前 hash 的 `tab` 參數，不新增 history、不觸發頁面重掛載。
+ * 供詳情頁切換三級菜單（尤其「項目表單」深連結）時同步網址。
+ */
+export function setQuotationProjectTabHash(
+  tab: string | null,
+  hash = globalThis.window?.location?.hash ?? '',
+): void {
+  const loc = globalThis.window?.location;
+  if (!loc) return;
+  try {
+    const { path, params } = hashPathAndQuery(hash);
+    if (!projectIdFromHash(hash)) return;
+    if (!tab || tab === 'info') params.delete(QUOTATION_PROJECT_TAB_QUERY_KEY);
+    else params.set(QUOTATION_PROJECT_TAB_QUERY_KEY, tab);
+    const qs = params.toString();
+    const next = qs ? `${path}?${qs}` : path;
+    if (loc.hash.replace(/^#/, '') === next) return;
+    globalThis.window?.history?.replaceState(
+      globalThis.window.history.state,
+      '',
+      `${loc.pathname}${loc.search}#${next}`,
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 以 replaceState 原地換成另一條同模組 hash，並通知 hashchange 監聽者。 */
+export function replaceQuotationProjectHash(hash: string): void {
+  const loc = globalThis.window?.location;
+  if (!loc) return;
+  const clean = hash.replace(/^#/, '').replace(/^\/+/, '');
+  try {
+    globalThis.window?.history?.replaceState(
+      globalThis.window.history.state,
+      '',
+      `${loc.pathname}${loc.search}#${clean}`,
+    );
+  } catch {
+    loc.hash = `#${clean}`;
+  }
+  try {
+    globalThis.window?.dispatchEvent(new HashChangeEvent('hashchange'));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 新增 Pitching 的列表入口 hash：全頁預建檔態直到按下建立才落庫。 */
+export function buildQuotationCreateHash(
+  section: QuotationSectionModule,
+  page: QuotationClientPage = 'pitching',
+): string {
+  const params = new URLSearchParams();
+  params.set(QUOTATION_PROJECT_NEW_QUERY_KEY, '1');
+  params.set(QUOTATION_PROJECT_TAB_QUERY_KEY, 'form');
+  return `${section}/${page}?${params.toString()}`;
 }
 
 export function readSelectedQuotationProjectId(

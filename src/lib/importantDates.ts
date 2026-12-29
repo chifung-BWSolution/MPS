@@ -248,7 +248,12 @@ export function buildProjectDateEvents(
         id: `project:${project.id}:${field.key}`,
         date,
         kind: 'project',
-        title: field.label,
+        title:
+          field.key === 'handoverDate'
+            ? base.section === 'quotation'
+              ? '活動日期'
+              : '交付日期'
+            : field.label,
         subtitle: resolveImportantDateProjectName(project),
         overdue: false,
       });

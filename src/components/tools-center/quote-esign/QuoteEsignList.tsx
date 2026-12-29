@@ -12,7 +12,7 @@ import {
   type QuoteInboxSort,
   type QuoteInboxStatusFilter,
 } from '@/lib/quoteInbox';
-import { QUOTE_KIND_BADGE_META, QuoteEsignRow } from './QuoteEsignRow';
+import { QUOTE_KIND_BADGE_META, QuoteEsignRow, type QuoteEsignProjectInfo } from './QuoteEsignRow';
 
 const PAGE_SIZE = 50;
 
@@ -92,11 +92,13 @@ export function QuoteEsignList({
   loading,
   onOpen,
   projectFilter,
+  projectById,
 }: {
   rows: QuoteInboxRow[];
   loading: boolean;
   onOpen: (row: QuoteInboxRow) => void;
   projectFilter?: string | null;
+  projectById?: Map<string, QuoteEsignProjectInfo>;
 }) {
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState<QuoteInboxKindFilter>('all');
@@ -222,7 +224,13 @@ export function QuoteEsignList({
         <>
           <div className="overflow-hidden rounded-xl border border-[rgba(13,26,45,0.08)] bg-white divide-y divide-slate-100">
             {visible.map((row) => (
-              <QuoteEsignRow key={`${row.kind}:${row.id}`} row={row} onOpen={onOpen} actionLabel="查看" />
+              <QuoteEsignRow
+                key={`${row.kind}:${row.id}`}
+                row={row}
+                onOpen={onOpen}
+                actionLabel="查看"
+                project={row.projectId ? projectById?.get(row.projectId) ?? null : null}
+              />
             ))}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted-foreground">
