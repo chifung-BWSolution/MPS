@@ -18,9 +18,11 @@ import {
   filterInboxRows,
   groupInboxRows,
   parseQuoteEsignHash,
+  quoteEsignFallbackHash,
   quoteEsignHash,
   quoteEsignHostModule,
   quoteEsignQuery,
+  quoteEsignReturnTo,
   quoteEsignRoutePath,
   quoteInboxGroup,
   quoteRelativeTime,
@@ -315,15 +317,21 @@ const uuid = '123e4567-e89b-12d3-a456-426614174000';
 assert.deepEqual(parseQuoteEsignHash(`#tools-center/quote-esign?open=event:${uuid}&project=proj-1`), {
   open: { kind: 'event', id: uuid },
   project: 'proj-1',
+  returnTo: null,
 });
 assert.deepEqual(parseQuoteEsignHash('#tools-center/quote-esign?open=bogus:123'), {
   open: null,
   project: null,
+  returnTo: null,
 });
-assert.deepEqual(parseQuoteEsignHash('#tools-center/quote-esign'), { open: null, project: null });
+assert.deepEqual(parseQuoteEsignHash('#tools-center/quote-esign'), {
+  open: null,
+  project: null,
+  returnTo: null,
+});
 assert.deepEqual(
   parseQuoteEsignHash(`#tools-center/quote-esign?${quoteEsignQuery({ kind: 'event', id: uuid }, 'proj 1')}`),
-  { open: { kind: 'event', id: uuid }, project: 'proj 1' },
+  { open: { kind: 'event', id: uuid }, project: 'proj 1', returnTo: null },
   'quoteEsignQuery 產生的 query 必須可以被 parseQuoteEsignHash 解回',
 );
 assert.equal(quoteEsignQuery({ kind: 'web', id: uuid }, null), `open=web%3A${uuid}`);
@@ -345,8 +353,48 @@ assert.equal(quoteEsignHash('system-dev', null, 'proj-1'), '#system-dev/quote-es
 assert.equal(quoteEsignHash('tools-center', { kind: 'web', id: uuid }, null), `#tools-center/quote-esign?open=web%3A${uuid}`);
 assert.deepEqual(
   parseQuoteEsignHash(quoteEsignHash('system-dev', { kind: 'acceptance', id: uuid }, 'proj-1')),
-  { open: { kind: 'acceptance', id: uuid }, project: 'proj-1' },
+  { open: { kind: 'acceptance', id: uuid }, project: 'proj-1', returnTo: null },
   '新一級菜單路徑的深連結仍可解析',
+);
+
+// 模組內簽署台的返回來源：只接受同模組、非同頁的站內 hash；工具中心不帶返回。
+const projectSource = '#system-dev/pitching?id=proj-1&q=foo';
+assert.equal(quoteEsignReturnTo('system-dev', projectSource), projectSource);
+assert.equal(quoteEsignReturnTo('quotation', '#quotation/projects?id=proj-2'), '#quotation/projects?id=proj-2');
+assert.equal(quoteEsignReturnTo('system-dev', '#quotation/projects?id=proj-2'), null, '跨模組來源不可當返回目標');
+assert.equal(quoteEsignReturnTo('system-dev', '#system-dev/quote-esign?open=web:123'), null, '不可返回簽署台自己');
+assert.equal(quoteEsignReturnTo('system-dev', 'https://evil.test/#system-dev/pitching'), null, '外部網址不可當返回目標');
+assert.equal(quoteEsignReturnTo('tools-center', '#tools-center/quote-web'), null);
+assert.equal(quoteEsignFallbackHash('system-dev'), '#system-dev/overview');
+assert.equal(quoteEsignFallbackHash('quotation'), '#quotation/overview');
+assert.equal(quoteEsignFallbackHash('tools-center'), null);
+const devEsignWithBack = quoteEsignHash('system-dev', { kind: 'web', id: uuid }, null, projectSource);
+assert.equal(
+  devEsignWithBack,
+  `#system-dev/quote-esign?open=web%3A${uuid}&returnTo=${encodeURIComponent(projectSource)}`,
+);
+assert.deepEqual(parseQuoteEsignHash(devEsignWithBack), {
+  open: { kind: 'web', id: uuid },
+  project: null,
+  returnTo: projectSource,
+});
+assert.equal(
+  quoteEsignHash('tools-center', { kind: 'web', id: uuid }, null, projectSource),
+  `#tools-center/quote-esign?open=web%3A${uuid}`,
+  '工具中心簽署台不可帶 returnTo',
+);
+assert.equal(
+  quoteEsignQuery(null, 'proj-1', '#quotation/pitching?id=proj-1'),
+  'project=proj-1&returnTo=%23quotation%2Fpitching%3Fid%3Dproj-1',
+);
+assert.equal(
+  parseQuoteEsignHash(`#quotation/quote-esign?${quoteEsignQuery(null, 'proj-1', '#quotation/pitching?id=proj-1')}`).returnTo,
+  '#quotation/pitching?id=proj-1',
+);
+assert.equal(
+  parseQuoteEsignHash(`#system-dev/quote-esign?returnTo=${encodeURIComponent('#quotation/pitching?id=x')}`).returnTo,
+  null,
+  '解析端也要擋跨模組 returnTo',
 );
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -367,13 +415,20 @@ assert.match(quotationModule, /if \(subModule === 'quote-esign'\) \{\s*return <Q
 const esignTool = read('src/components/tools-center/quote-esign/QuoteEsignTool.tsx');
 assert.match(esignTool, /const \{ layoutTheme, currentModule \} = useApp\(\)/);
 assert.match(esignTool, /quoteEsignRoutePath\(currentModule, query\)/);
-assert.match(esignTool, /replaceEsignHash\(currentModule, next, projectFilter\)/);
+assert.match(esignTool, /replaceEsignHash\(currentModule, next, projectFilter, returnTo\)/);
 assert.match(esignTool, /kicker=\{kicker\}/);
+assert.match(esignTool, /quoteEsignFallbackHash\(currentModule\)/);
+assert.match(esignTool, /const target = returnTo \|\| fallbackHash;/);
+assert.match(esignTool, /applyLocationHash\(target\)/);
+assert.match(esignTool, /backAction=\{backButton\}/);
+assert.match(esignTool, /aria-label="返回上一個頁面"/);
+assert.match(esignTool, /hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700/);
 assert.equal(esignTool.includes('tools-center/quote-esign'), false, '簽署台不可寫死工具中心路徑');
 
 const pitchingModule = read('src/components/quotation/PitchingModule.tsx');
-assert.match(pitchingModule, /window\.location\.hash = quoteEsignHash\(moduleId, null, record\.id\)/);
+assert.match(pitchingModule, /window\.location\.hash = quoteEsignHash\(moduleId, null, record\.id, quoteEsignReturnTo\(moduleId\)\)/);
 assert.match(pitchingModule, /<AppLink\s+module=\{moduleId\}\s+subModule="quote-esign"/);
+assert.match(pitchingModule, /query=\{quoteEsignQuery\(null, record\.id, quoteEsignReturnTo\(moduleId\)\)\}/);
 assert.match(pitchingModule, /<PitchingBudgetTab\s+moduleId=\{moduleId\}/);
 assert.match(pitchingModule, /<QuoteEsignDetailDrawer[\s\S]{0,200}kind="acceptance"/);
 
@@ -382,15 +437,38 @@ assert.match(acceptanceCard, /onOpenSign\?\.\(item\)/);
 assert.equal(acceptanceCard.includes('subModule="quote-esign"'), false, '驗收單列表的簽署台改開抽屜，不再跳轉簽署台頁');
 const docsList = read('src/components/quotation/QuotationDocsList.tsx');
 assert.match(docsList, /<AppLink\s+module=\{moduleId\}\s+subModule="quote-esign"/);
+assert.match(docsList, /query=\{quoteEsignQuery\(null, null, quoteEsignReturnTo\(moduleId\)\)\}/);
 const onlineQuotes = read('src/components/quotation/QuotationOnlineQuotesTab.tsx');
 assert.match(onlineQuotes, /<AppLink\s+module=\{moduleId\}\s+subModule="quote-esign"/);
+assert.match(onlineQuotes, /quoteEsignQuery\(\{ kind: row\.kind, id: row\.id \}, null, quoteEsignReturnTo\(moduleId\)\)/);
 const budgetTab = read('src/components/quotation/PitchingBudgetTab.tsx');
-assert.match(budgetTab, /href=\{quoteEsignHash\(moduleId, target, null\)\}/);
+assert.match(budgetTab, /href=\{quoteEsignHash\(moduleId, target, null, quoteEsignReturnTo\(moduleId\)\)\}/);
 const summaryCard = read('src/components/quotation/PitchingQuoteSummaryCard.tsx');
 assert.match(summaryCard, /useQuotationSection\(\)/);
-assert.match(summaryCard, /quoteEsignHref\(data\.latestKind, data\.latestQuoteId, moduleId\)/);
+assert.match(summaryCard, /quoteEsignHref\(data\.latestKind, data\.latestQuoteId, moduleId, quoteEsignReturnTo\(moduleId\)\)/);
 const summaryHook = read('src/hooks/usePitchingQuoteSummary.ts');
-assert.match(summaryHook, /quoteEsignHash\(moduleId, \{ kind, id: quoteId \}, null\)/);
+assert.match(summaryHook, /quoteEsignHash\(moduleId, \{ kind, id: quoteId \}, null, returnTo\)/);
+
+// 專案抽屜內嵌的報價編輯器也要跟目前一級菜單走，不再寫死工具中心。
+for (const [file, kind, idExpr] of [
+  ['src/components/tools-center/quote-event/EventQuoteEditor.tsx', 'event', 'q.id'],
+  ['src/components/tools-center/quote-web/WebQuoteBuilder.tsx', 'web', 'quote.id'],
+] as const) {
+  const editor = read(file);
+  assert.match(editor, /const \{ currentModule \} = useApp\(\)/);
+  assert.match(editor, /const esignHostModule = quoteEsignHostModule\(currentModule\)/);
+  assert.match(editor, /const esignReturnTo = quoteEsignReturnTo\(currentModule\)/);
+  assert.match(editor, /module=\{esignHostModule\}\s+subModule="quote-esign"/);
+  assert.match(editor, new RegExp(`quoteEsignQuery\\(\\{ kind: '${kind}', id: ${idExpr.replace('.', '\\.')} \\}, null, esignReturnTo\\)`));
+  assert.equal(editor.includes('module="tools-center"'), false, `${file} 的簽署連結不可寫死工具中心`);
+}
+
+const pageHeader = read('src/components/layout/PageHeader.tsx');
+const pageHero = read('src/components/layout/modern/PageHero.tsx');
+assert.match(pageHeader, /backAction=\{backAction\}/);
+assert.match(pageHeader, /\{backAction \? <div className="mb-\[10px\] w-fit">\{backAction\}<\/div> : null\}/);
+assert.match(pageHero, /backAction\?: ReactNode/);
+assert.match(pageHero, /\{backAction \? <div className="relative z-\[1\] mb-3 w-fit">\{backAction\}<\/div> : null\}/);
 
 const workspace = read('src/components/workspace/ModuleWorkspace.tsx');
 assert.match(workspace, /'quotation\/quote-esign':/);

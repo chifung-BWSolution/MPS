@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '@/context/AppContext';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { Files, Inbox as InboxIcon, RefreshCw, Settings2 } from 'lucide-react';
+import { ArrowLeft, Files, Inbox as InboxIcon, RefreshCw, Settings2 } from 'lucide-react';
 import { useQuoteInbox } from '@/hooks/useQuoteInbox';
 import { QuoteMissingSchema } from '../quote-shared/QuoteMissingSchema';
 import { FeatureTabs } from '../FeatureTabs';
 import {
   countInboxRows,
   parseQuoteEsignHash,
+  quoteEsignFallbackHash,
   quoteEsignQuery,
   quoteEsignRoutePath,
+  type QuoteEsignDeepLink,
   type QuoteInboxRow,
 } from '@/lib/quoteInbox';
+import { applyLocationHash } from '@/lib/appNavigation';
 import type { QuoteKind } from '@/lib/quoteEsign';
 import { QuoteEsignDetailDrawer } from './QuoteEsignDetailDrawer';
 import { QuoteEsignInbox } from './QuoteEsignInbox';
@@ -20,8 +23,8 @@ import { QuoteEsignSettings } from './QuoteEsignSettings';
 
 type Tab = 'inbox' | 'all' | 'settings';
 
-function readEsignLink(): { open: { kind: QuoteKind; id: string } | null; project: string | null } {
-  if (typeof window === 'undefined') return { open: null, project: null };
+function readEsignLink(): QuoteEsignDeepLink {
+  if (typeof window === 'undefined') return { open: null, project: null, returnTo: null };
   return parseQuoteEsignHash(window.location.hash);
 }
 
@@ -35,9 +38,10 @@ function replaceEsignHash(
   currentModule: string,
   open: { kind: QuoteKind; id: string } | null,
   project: string | null,
+  returnTo: string | null,
 ): void {
   if (typeof window === 'undefined') return;
-  const query = quoteEsignQuery(open, project);
+  const query = quoteEsignQuery(open, project, returnTo);
   const path = quoteEsignRoutePath(currentModule, query);
   try {
     window.history.replaceState(
@@ -65,6 +69,8 @@ export function QuoteEsignTool() {
   const [tab, setTab] = useState<Tab>('inbox');
   const [open, setOpen] = useState<{ kind: QuoteKind; id: string } | null>(() => readEsignLink().open);
   const [projectFilter, setProjectFilter] = useState<string | null>(() => readEsignLink().project);
+  const [returnTo, setReturnTo] = useState<string | null>(() => readEsignLink().returnTo);
+  const fallbackHash = quoteEsignFallbackHash(currentModule);
   /** 抽屜內是否真的做過變更；只用來決定關閉時要不要重抓清單。 */
   const drawerChangedRef = useRef(false);
   /** 非同步動作完成時用來判斷抽屜是否仍開著，避免動作途中關閉後漏刷新。 */
@@ -78,6 +84,7 @@ export function QuoteEsignTool() {
       openRef.current = parsed.open;
       setOpen(parsed.open);
       setProjectFilter(parsed.project);
+      setReturnTo(parsed.returnTo);
     };
     window.addEventListener('hashchange', sync);
     return () => window.removeEventListener('hashchange', sync);
@@ -95,7 +102,7 @@ export function QuoteEsignTool() {
     drawerChangedRef.current = false;
     openRef.current = next;
     setOpen(next);
-    replaceEsignHash(currentModule, next, projectFilter);
+    replaceEsignHash(currentModule, next, projectFilter, returnTo);
   };
 
   const closeDrawer = () => {
@@ -103,7 +110,7 @@ export function QuoteEsignTool() {
     drawerChangedRef.current = false;
     openRef.current = null;
     setOpen(null);
-    replaceEsignHash(currentModule, null, projectFilter);
+    replaceEsignHash(currentModule, null, projectFilter, returnTo);
     // 單純看過抽屜就關閉（例如點遮罩、Esc、X）不重抓清單；只有實際操作過才刷新。
     if (shouldReload) void state.reload();
   };
@@ -114,9 +121,40 @@ export function QuoteEsignTool() {
     drawerChangedRef.current = false;
     openRef.current = next;
     setOpen(next);
-    replaceEsignHash(currentModule, next, projectFilter);
+    replaceEsignHash(currentModule, next, projectFilter, returnTo);
     void state.reload();
   };
+
+  /** 模組內簽署台的返回鍵：先回進入前的同模組頁面，沒有來源就回模組總覽。 */
+  const goBack = () => {
+    const target = returnTo || fallbackHash;
+    if (!target) return;
+    applyLocationHash(target);
+  };
+
+  const backButton = fallbackHash ? (
+    <button
+      type="button"
+      onClick={goBack}
+      aria-label="返回上一個頁面"
+      title="返回上一個頁面"
+      className={
+        isModern
+          ? 'inline-flex h-[31px] items-center gap-1.5 rounded-lg border border-[rgba(13,26,45,0.14)] bg-white pl-[9px] pr-3 text-[12.5px] font-semibold leading-none text-[#0d1a2d] shadow-[0_1px_2px_rgba(11,27,43,0.05),inset_0_1px_0_rgba(255,255,255,0.92)] transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/40 active:scale-[0.98]'
+          : 'group inline-flex h-8 items-center gap-1.5 rounded-md border border-[rgba(13,26,45,0.12)] bg-white pl-2.5 pr-3 text-[12px] font-medium leading-none text-[#0d1a2d] transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/40 active:scale-[0.98]'
+      }
+    >
+      <ArrowLeft
+        size={14}
+        className={
+          isModern
+            ? 'text-teal-600'
+            : 'text-teal-600 transition-transform group-hover:-translate-x-0.5'
+        }
+      />
+      <span>返回</span>
+    </button>
+  ) : null;
 
   const openRowData = open
     ? state.rows.find((row) => row.kind === open.kind && row.id === open.id)
@@ -134,6 +172,7 @@ export function QuoteEsignTool() {
   return (
     <div className="space-y-6">
       <PageHeader
+        backAction={backButton}
         kicker={kicker}
         title="報價簽署台"
         badge={
@@ -191,7 +230,7 @@ export function QuoteEsignTool() {
                 type="button"
                 onClick={() => {
                   setProjectFilter(null);
-                  replaceEsignHash(currentModule, open, null);
+                  replaceEsignHash(currentModule, open, null, returnTo);
                 }}
                 className="font-medium underline hover:text-teal-900"
               >

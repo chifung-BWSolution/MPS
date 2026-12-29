@@ -19,7 +19,7 @@ import { Label } from '@/components/ui/label';
 import { RequiredMark } from '@/components/ui/required-mark';
 import { PITCHING_CURRENCY, type PitchingExpenseItem } from '@/data/pitchingData';
 import { isQuoteSyncMeta, isRecurringQuoteIncomeNote, quoteMarginTone, quoteToolHash } from '@/lib/quoteEsign';
-import { quoteEsignHash } from '@/lib/quoteInbox';
+import { quoteEsignHash, quoteEsignReturnTo } from '@/lib/quoteInbox';
 import {
   DEFAULT_CURRENCY,
   convertMoneyInput,
@@ -233,7 +233,7 @@ export function PitchingBudgetTab({
                         )}
                         {item.source === 'quote' && target && (
                           <a
-                            href={quoteEsignHash(moduleId, target, null)}
+                            href={quoteEsignHash(moduleId, target, null, quoteEsignReturnTo(moduleId))}
                             className="ml-2 text-[11px] text-emerald-700"
                             title="在報價簽署台打開這張報價"
                           >

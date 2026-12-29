@@ -11,6 +11,8 @@ export const CLASSIC_PAGE_TITLE_CLASS = 'text-[32px] font-bold tracking-tight';
 export const CLASSIC_PAGE_DESCRIPTION_CLASS = 'mt-1 text-[14px] text-muted-foreground';
 
 export interface PageHeaderProps {
+  /** 頁首最上方的返回動作；工具中心等沒有來源頁的頁面不傳。 */
+  backAction?: ReactNode;
   kicker?: ReactNode;
   title: ReactNode;
   badge?: ReactNode;
@@ -30,6 +32,7 @@ export interface PageHeaderProps {
  * - 經典：32px 粗體標題 + 14px muted 說明，右側可放動作。
  */
 export function PageHeader({
+  backAction,
   kicker,
   title,
   badge,
@@ -62,6 +65,7 @@ export function PageHeader({
     return (
       <div className={cn(className)}>
         <PageHero
+          backAction={backAction}
           kicker={kicker}
           title={title}
           badge={badge}
@@ -80,6 +84,7 @@ export function PageHeader({
     <div className={cn(className)}>
       <div className={hasRight ? 'flex flex-wrap items-start justify-between gap-3' : undefined}>
         <div className="min-w-0">
+          {backAction ? <div className="mb-[10px] w-fit">{backAction}</div> : null}
           <h1 className={CLASSIC_PAGE_TITLE_CLASS}>{title}</h1>
           {description ? <p className={CLASSIC_PAGE_DESCRIPTION_CLASS}>{description}</p> : null}
           {badge ? <p className="mt-1 text-[13px] text-muted-foreground">{badge}</p> : null}

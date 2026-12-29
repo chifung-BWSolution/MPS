@@ -483,6 +483,8 @@ export function sortInboxRows(rows: QuoteInboxRow[], sort: QuoteInboxSort): Quot
 export interface QuoteEsignDeepLink {
   open: { kind: QuoteKind; id: string } | null;
   project: string | null;
+  /** 由哪個同模組頁面進入簽署台；模組內簽署台的返回鍵用它回到原頁。 */
+  returnTo: string | null;
 }
 
 /** 報價簽署台可駐留的一級菜單；在市場／開發項目內開啟時不再跳去工具中心。 */
@@ -490,6 +492,38 @@ export type QuoteEsignHostModule = 'tools-center' | 'quotation' | 'system-dev';
 
 export function quoteEsignHostModule(moduleId: string | null | undefined): QuoteEsignHostModule {
   return moduleId === 'quotation' || moduleId === 'system-dev' ? moduleId : 'tools-center';
+}
+
+/** 只接受目前模組內、非簽署台本身的站內 hash，避免返回鍵被帶去其他模組。 */
+function sanitizeQuoteEsignReturnTo(host: QuoteEsignHostModule, raw: unknown): string | null {
+  if (host === 'tools-center') return null;
+  const value = String(raw ?? '')
+    .trim()
+    .replace(/^#+/, '')
+    .replace(/^\/+/, '');
+  if (!value || value.includes('\\') || value.includes('#')) return null;
+  const queryIndex = value.indexOf('?');
+  const path = queryIndex >= 0 ? value.slice(0, queryIndex) : value;
+  const parts = path.split('/');
+  if (parts.length < 2 || parts[0] !== host || !parts[1] || parts[1] === 'quote-esign') {
+    return null;
+  }
+  if (parts.some((part) => part === '.' || part === '..')) return null;
+  return `#${value}`;
+}
+
+/** 目前頁面可作為簽署台返回目標的 hash；工具中心與非同模組頁面回傳 null。 */
+export function quoteEsignReturnTo(
+  moduleId: string | null | undefined,
+  sourceHash: string = globalThis.window?.location?.hash ?? '',
+): string | null {
+  return sanitizeQuoteEsignReturnTo(quoteEsignHostModule(moduleId), sourceHash);
+}
+
+/** 沒有來源頁時，模組內簽署台的返回落點；工具中心沒有返回鍵。 */
+export function quoteEsignFallbackHash(moduleId: string | null | undefined): string | null {
+  const host = quoteEsignHostModule(moduleId);
+  return host === 'tools-center' ? null : `#${host}/overview`;
 }
 
 /** 產生目前一級菜單下的報價簽署台 hash path（不含前導 `#`）。 */
@@ -504,15 +538,20 @@ export function quoteEsignHash(
   moduleId: string | null | undefined,
   open: { kind: QuoteKind; id: string } | null = null,
   project: string | null = null,
+  returnTo: string | null = null,
 ): string {
-  return `#${quoteEsignRoutePath(moduleId, quoteEsignQuery(open, project))}`;
+  const host = quoteEsignHostModule(moduleId);
+  const back = host === 'tools-center' ? null : returnTo;
+  return `#${quoteEsignRoutePath(moduleId, quoteEsignQuery(open, project, back))}`;
 }
 
-/** 解析 `#tools-center/quote-esign?open=event:<uuid>&project=<id>`。 */
+/** 解析 `#quotation/quote-esign?open=event:<uuid>&project=<id>&returnTo=<hash>`。 */
 export function parseQuoteEsignHash(hash: string): QuoteEsignDeepLink {
   const raw = (hash || '').replace(/^#/, '');
   const queryIndex = raw.indexOf('?');
-  if (queryIndex < 0) return { open: null, project: null };
+  const path = queryIndex >= 0 ? raw.slice(0, queryIndex) : raw;
+  const host = quoteEsignHostModule(path.split('/')[0]);
+  if (queryIndex < 0) return { open: null, project: null, returnTo: null };
   const params = new URLSearchParams(raw.slice(queryIndex + 1));
   const openRaw = (params.get('open') || '').trim();
   let open: QuoteEsignDeepLink['open'] = null;
@@ -525,17 +564,21 @@ export function parseQuoteEsignHash(hash: string): QuoteEsignDeepLink {
     }
   }
   const project = (params.get('project') || '').trim() || null;
-  return { open, project };
+  const returnTo = sanitizeQuoteEsignReturnTo(host, params.get('returnTo'));
+  return { open, project, returnTo };
 }
 
-/** 產生 `#tools-center/quote-esign` 的 hash query（不含 `?`）。 */
+/** 產生簽署台的 hash query（不含 `?`）。 */
 export function quoteEsignQuery(
   open: { kind: QuoteKind; id: string } | null,
   project: string | null,
+  returnTo: string | null = null,
 ): string | undefined {
   const params = new URLSearchParams();
   if (open) params.set('open', `${open.kind}:${open.id}`);
   if (project) params.set('project', project);
+  const back = String(returnTo || '').trim();
+  if (back) params.set('returnTo', back.startsWith('#') ? back : `#${back}`);
   return params.toString() || undefined;
 }
 

@@ -18,6 +18,8 @@ export interface HeroStat {
 }
 
 export interface PageHeroProps {
+  /** 頁首最上方的返回動作，例如模組內簽署台的返回鍵。 */
+  backAction?: ReactNode;
   kicker?: ReactNode;
   title: ReactNode;
   badge?: ReactNode;
@@ -35,6 +37,7 @@ export interface PageHeroProps {
 }
 
 export function PageHero({
+  backAction,
   kicker,
   title,
   badge,
@@ -48,6 +51,7 @@ export function PageHero({
     <section className="m-hero">
       <div className="m-hero-top">
         <div className="min-w-0">
+          {backAction ? <div className="relative z-[1] mb-3 w-fit">{backAction}</div> : null}
           {kicker ? <span className="m-kicker">{kicker}</span> : null}
           <h1 className="m-hero-title">
             <span className="min-w-0">{title}</span>

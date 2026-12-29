@@ -3,6 +3,8 @@ import { ArrowLeft, Eye, FileSignature, Loader2, Printer, Save } from 'lucide-re
 import { toast } from 'sonner';
 import { AppLink } from '@/components/AppLink';
 import { Button } from '@/components/ui/button';
+import { useApp } from '@/context/AppContext';
+import { quoteEsignHostModule, quoteEsignQuery, quoteEsignReturnTo } from '@/lib/quoteInbox';
 import { emptyQuote, normalizeEventQuote, withTermDefaults } from '@/lib/eventQuote';
 import { exportQuoteImage, exportQuotePdf, waitForPreviewImages } from '@/lib/eventQuotePdf';
 import { exportEventQuoteDocx } from '@/lib/quoteDocx';
@@ -48,6 +50,9 @@ interface Props {
 }
 
 export function EventQuoteEditor({ quote, prefill, prices, images, categories, compact = false, onClose, onSave, onReplaced }: Props) {
+  const { currentModule } = useApp();
+  const esignHostModule = quoteEsignHostModule(currentModule);
+  const esignReturnTo = quoteEsignReturnTo(currentModule);
   const [q, setQ] = useState<EventQuote>(() => {
     if (quote) return withTermDefaults(normalizeEventQuote(quote));
     const base = emptyQuote();
@@ -153,9 +158,9 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, c
           />
           {q.id && (
             <AppLink
-              module="tools-center"
+              module={esignHostModule}
               subModule="quote-esign"
-              query={`open=event:${q.id}`}
+              query={quoteEsignQuery({ kind: 'event', id: q.id }, null, esignReturnTo)}
               className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[12px] font-medium text-emerald-700 no-underline hover:underline"
             >
               <FileSignature className="w-3.5 h-3.5" />

@@ -19,6 +19,7 @@ import { applyLocationHash } from '@/lib/appNavigation';
 import { calcTotals, fmtC } from '@/lib/eventQuote';
 import { QUOTE_STATUS_LABEL, normalizeQuoteStatus } from '@/lib/quoteEsign';
 import { quotePublic } from '@/lib/quoteEsignApi';
+import { quoteEsignQuery, quoteEsignReturnTo } from '@/lib/quoteInbox';
 import {
   matchesQuoteProjectScope,
   isQuoteProjectLinked,
@@ -321,7 +322,7 @@ function OnlineQuotesView({
                           <AppLink
                             module={moduleId}
                             subModule="quote-esign"
-                            query={`open=${row.kind}:${row.id}`}
+                            query={quoteEsignQuery({ kind: row.kind, id: row.id }, null, quoteEsignReturnTo(moduleId))}
                             className="p-1.5 rounded-md text-muted-foreground hover:bg-muted hover:text-emerald-700 transition-colors inline-flex"
                             aria-label={`在簽署台打開 ${row.no}`}
                             title="簽署台"

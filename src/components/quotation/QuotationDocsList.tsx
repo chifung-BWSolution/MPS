@@ -25,6 +25,7 @@ import { buildQuotationProjectHref } from '@/lib/quotationProjectNavigation';
 import { pitchingStatusConfig } from '@/data/pitchingData';
 import { useQuotationSection } from '@/context/QuotationSectionContext';
 import { filterBySectionProjectTypes } from '@/lib/quotationSectionScope';
+import { quoteEsignQuery, quoteEsignReturnTo } from '@/lib/quoteInbox';
 import {
   QuotationDocFormDialog,
   emptyQuotationDocFormDraft,
@@ -291,6 +292,7 @@ export function QuotationDocsList() {
         <AppLink
           module={moduleId}
           subModule="quote-esign"
+          query={quoteEsignQuery(null, null, quoteEsignReturnTo(moduleId))}
           className="ml-auto flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-emerald-700 no-underline hover:bg-emerald-50 transition-colors"
           title="集中處理已發出報價的簽署與待辦"
         >

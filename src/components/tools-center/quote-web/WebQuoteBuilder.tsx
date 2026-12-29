@@ -4,6 +4,8 @@ import { toast } from 'sonner';
 import { AiOutputFeedbackBar } from '@/components/feedback/AiOutputFeedbackBar';
 import { AppLink } from '@/components/AppLink';
 import { Button } from '@/components/ui/button';
+import { useApp } from '@/context/AppContext';
+import { quoteEsignHostModule, quoteEsignQuery, quoteEsignReturnTo } from '@/lib/quoteInbox';
 import { invokeContentFunction } from '@/lib/contentApi';
 import { exportWebQuoteDocx } from '@/lib/quoteDocx';
 import { exportWebQuoteXlsx } from '@/lib/quoteXlsx';
@@ -64,6 +66,9 @@ export function WebQuoteBuilder({
   onSave,
   onReplaced,
 }: Props) {
+  const { currentModule } = useApp();
+  const esignHostModule = quoteEsignHostModule(currentModule);
+  const esignReturnTo = quoteEsignReturnTo(currentModule);
   const [form, setFormState] = useState<WebQuoteFormState>(() => {
     const base = quote?.form || emptyWebQuoteForm(todayISO(), suggestWebQuoteNo(existingNos, todayISO()));
     return prefill ? prefillWebQuoteForm(base, prefill) : base;
@@ -262,9 +267,9 @@ export function WebQuoteBuilder({
           />
           {quote?.id && (
             <AppLink
-              module="tools-center"
+              module={esignHostModule}
               subModule="quote-esign"
-              query={`open=web:${quote.id}`}
+              query={quoteEsignQuery({ kind: 'web', id: quote.id }, null, esignReturnTo)}
               className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[12px] font-medium text-emerald-700 no-underline hover:underline"
             >
               <FileSignature className="w-3.5 h-3.5" />

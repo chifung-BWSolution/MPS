@@ -280,8 +280,13 @@ export function primaryQuotesFrom(
   return map;
 }
 
-/** 報價簽署台深連結：留在目前一級菜單（市場／開發項目或工具中心）。 */
-export function quoteEsignHref(kind: QuoteKind | null, quoteId: string | null, moduleId?: string | null): string {
-  if (!kind || !quoteId) return quoteEsignHash(moduleId, null, null);
-  return quoteEsignHash(moduleId, { kind, id: quoteId }, null);
+/** 報價簽署台深連結：留在目前一級菜單（市場／開發項目或工具中心），可附返回來源。 */
+export function quoteEsignHref(
+  kind: QuoteKind | null,
+  quoteId: string | null,
+  moduleId?: string | null,
+  returnTo?: string | null,
+): string {
+  if (!kind || !quoteId) return quoteEsignHash(moduleId, null, null, returnTo);
+  return quoteEsignHash(moduleId, { kind, id: quoteId }, null, returnTo);
 }

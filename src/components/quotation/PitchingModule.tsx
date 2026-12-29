@@ -99,7 +99,7 @@ import { PitchingCommandPalette, type PitchingCommand } from '@/components/quota
 import { primaryQuotesFrom, quoteSummaryFor, usePitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
 import type { PitchingQuoteSummary } from '@/hooks/usePitchingQuoteSummary';
 import { QUOTE_STATUS_LABEL, normalizeQuoteStatus } from '@/lib/quoteEsign';
-import { quoteEsignHash } from '@/lib/quoteInbox';
+import { quoteEsignHash, quoteEsignQuery, quoteEsignReturnTo } from '@/lib/quoteInbox';
 import { canOpenAcceptanceEntry } from '@/lib/projectAcceptance';
 import { quoteToolKindForProjectType } from '@/lib/quotePrefillFromPitching';
 import { setPrimaryQuoteForPitching } from '@/lib/pitchingQuoteSync';
@@ -1806,7 +1806,7 @@ export function PitchingDetail({
       hint: '簽署台',
       keywords: 'esign 簽署 報價',
       run: () => {
-        window.location.hash = quoteEsignHash(moduleId, null, record.id);
+        window.location.hash = quoteEsignHash(moduleId, null, record.id, quoteEsignReturnTo(moduleId));
       },
     },
   ];
@@ -1924,7 +1924,7 @@ export function PitchingDetail({
           <AppLink
             module={moduleId}
             subModule="quote-esign"
-            query={`project=${encodeURIComponent(record.id)}`}
+            query={quoteEsignQuery(null, record.id, quoteEsignReturnTo(moduleId))}
             title="查看此專案已發出報價的簽署狀態"
             className="flex items-center gap-1.5 px-3 py-2 border border-border rounded-md text-[13px] font-medium text-emerald-700 no-underline hover:bg-emerald-50 transition-colors"
           >
