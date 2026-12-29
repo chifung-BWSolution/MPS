@@ -9,7 +9,7 @@
 | `#website/gsc` | Search Console | 查看 Google Search Console 數據。 |
 | `#website/usage` | 用量管理 | 查看已同步的公司 Vercel 實際費用、Supabase Compute 估算與 API 請求數，以及 Resend 方案估算與發送量；可切換 HKD / USD，預設 HKD，固定匯率 1 USD = 7.8 HKD。篩到單一平台時，每日圖表只顯示該平台；並可切換費用或用量。用量方面，Vercel 顯示帳單服務用量，Supabase 顯示 Compute 小時與 API 請求，Resend 顯示 Transactional 與 Marketing 發送量。已登入同事都可查看與同步。 |
 | `#website/asana-inquiries` | Asana 查詢 | 查看 Asana 查詢；入口限 Super Admin。 |
-| `#website/inquiry-stats` | 查詢統計 | 按網站列出查詢數量。快選 30日、60日、90日、180日、360日。入口限 Super Admin。 |
+| `#website/inquiry-stats` | 查詢統計 | 按網站列出查詢數量。EmailMeForm 計 BW 匯出的歷史提交，以及其後收到的郵件；自己的表格計 MPS 表格提交。快選 30日、60日、90日、180日、360日。入口限 Super Admin。 |
 | `#website/inquiry-ads-impact` | 廣告查詢比較 | 按香港時間比較一日入面唔同時段的 Google Ads 總費用和查詢量。可快選 30日、60日、90日、180日、360日，並自訂由幾點至幾點。入口限 Super Admin。 |
 
 ## 已移入「設置」的頁面
@@ -43,6 +43,7 @@
 
 | 日期 | 摘要 |
 | --- | --- |
+| 2026-12-29 | 查詢統計的 EmailMeForm 改計 BW 匯出的歷史提交，並接上其後的郵件，避免同一日重複計算。 |
 | 2026-12-28 | 查詢統計拿走上方差總，表格放大。廣告查詢比較改為按香港時間的鐘點和早晚時段，對照 Google Ads 總費用和查詢量。 |
 | 2026-12-24 | 網站/系統詳情與客戶項目詳情的用量分頁，每日圖表與用量管理相同：篩到單一平台時只顯示該平台，並可切換費用或用量。 |
 | 2026-12-24 | 用量管理篩到單一平台時，每日圖表只顯示該平台，並可切換費用或用量。Vercel 用量按帳單服務；Supabase 用量按 Compute 小時與 API 請求；Resend 用量按 Transactional 與 Marketing 發送量。 |
