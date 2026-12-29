@@ -283,58 +283,88 @@ assert.equal(formatServiceRenewalDate(''), '—');
 assert.equal(
   buildServiceRenewalMessage({
     launchDate: '2026-03-15',
-    dueDate: '2027-03-15',
+    nextPaymentDate: '2027-03-15',
     monthlyAmount: 500,
     periodCount: 12,
     totalAmount: 6000,
     hasWebsite: true,
   }),
-  '本網站已於 2026 年 3 月 15 日綁定域名並正式上線啟用。下一年度服務費用將於 2027 年 3 月 15 日前收取，計費標準為：500 元/月 × 12 個月，共計 6,000 元整。',
+  '本網站已於 2026 年 3 月 15 日綁定域名並正式上線啟用。下期服務費用將於 2027 年 3 月 15 日前收取，計費標準為：每期 500 元 × 12 期，共計 6,000 元整。',
 );
 assert.match(
   buildServiceRenewalMessage({
     launchDate: '2026-03-15',
-    dueDate: '2027-03-15',
+    nextPaymentDate: '2027-03-15',
     monthlyAmount: 500,
     periodCount: 3,
     totalAmount: 6000,
     hasWebsite: false,
   }),
-  /× 3 個月，共計 6,000 元整。/,
+  /每期 500 元 × 3 期，共計 6,000 元整。/,
 );
 assert.equal(
   buildServiceRenewalMessage({
     launchDate: '',
-    dueDate: '2026-10-31',
+    nextPaymentDate: '2026-10-31',
     monthlyAmount: 12900,
     periodCount: 2,
     totalAmount: 25800,
     hasWebsite: true,
   }),
-  '本網站已綁定域名並正式上線啟用。下一年度服務費用將於 2026 年 10 月 31 日前收取，計費標準為：12,900 元/月 × 2 個月，共計 25,800 元整。',
+  '本網站已綁定域名並正式上線啟用。下期服務費用將於 2026 年 10 月 31 日前收取，計費標準為：每期 12,900 元 × 2 期，共計 25,800 元整。',
 );
 assert.equal(
   buildServiceRenewalMessage({
     launchDate: '',
-    dueDate: '2026-10-31',
+    nextPaymentDate: '2026-10-31',
     monthlyAmount: 12900,
     periodCount: 2,
     totalAmount: 25800,
     hasWebsite: false,
-  }).startsWith('下一年度服務費用'),
+  }).startsWith('下期服務費用將於 2026 年 10 月 31 日前收取，計費標準為：每期 12,900 元 × 2 期'),
   true,
 );
+assert.equal(/\d+\s*元\/(月|季|年)|\d+\s*個月/.test(buildServiceRenewalMessage({
+  launchDate: '',
+  nextPaymentDate: '2027-01-05',
+  monthlyAmount: 1000,
+  periodCount: 4,
+  totalAmount: 4000,
+  hasWebsite: false,
+})), false);
 
 const renewalMigration = read('supabase/migrations/20261029031718_add_website_launch_date_and_invoice_service_renewal_note.sql');
 assert.match(renewalMigration, /webandsystem_list/);
 assert.match(renewalMigration, /launch_date date/);
 assert.match(renewalMigration, /service_renewal_note text/);
+const paymentDateMigration = read('supabase/migrations/20261229172000_add_invoice_next_service_payment_date.sql');
+assert.match(paymentDateMigration, /ALTER TABLE public\.invoices[\s\S]*ADD COLUMN next_service_payment_date date/);
+assert.match(paymentDateMigration, /UPDATE public\.invoices[\s\S]*SET next_service_payment_date = due_date/);
+assert.match(paymentDateMigration, /next_service_payment_date/);
 
 const invoiceEditor = read('src/components/quotation/InvoiceEditor.tsx');
 assert.match(invoiceEditor, /showRenewalOverride/);
 assert.match(invoiceEditor, /serviceRenewalNote: ''/);
-assert.match(invoiceEditor, /重設為預設/);
 assert.match(invoiceEditor, /總期數/);
+assert.match(invoiceEditor, /顯示上線及下期收款說明/);
+assert.match(invoiceEditor, /<FieldLabel>下期收款日<\/FieldLabel>/);
+assert.match(invoiceEditor, /value=\{state\.form\.nextServicePaymentDate\}/);
+assert.match(invoiceEditor, /nextPaymentDate: state\.form\.nextServicePaymentDate/);
+assert.match(invoiceEditor, /patchForm\(\{ dueDate: e\.target\.value \}\)/);
+assert.doesNotMatch(invoiceEditor, /renewalCustom|textEdit|resetRenewalMessage|setTextEdit/);
+assert.doesNotMatch(invoiceEditor, /\{!renewalCustom &&/);
+assert.doesNotMatch(invoiceEditor, /下一年度|元\/月|× n 個月/);
+const invoiceReceiptsSource = read('src/lib/invoiceReceipts.ts');
+assert.match(invoiceReceiptsSource, /nextServicePaymentDate: string/);
+assert.match(invoiceReceiptsSource, /nextPaymentDate: string/);
+assert.doesNotMatch(invoiceReceiptsSource, /下一年度服務費用|元\/月|n 個月/);
+const invoiceReceiptsHook = read('src/hooks/useInvoiceReceipts.ts');
+assert.match(invoiceReceiptsHook, /next_service_payment_date: optionalIsoDate\(form\.nextServicePaymentDate\) \?\? null/);
+assert.match(invoiceReceiptsHook, /'next_service_payment_date' in row/);
+assert.match(invoiceReceiptsHook, /nextServicePaymentDate:[\s\S]*?optionalIsoDate\(row\.next_service_payment_date\) \?\? ''[\s\S]*?: dueDate/);
+assert.match(invoiceReceiptsHook, /nextPaymentDate: saved\.nextServicePaymentDate/);
+assert.match(invoiceReceiptsHook, /nextPaymentDate: prefill\.dueDate \?\? ''/);
+assert.match(invoiceReceiptsHook, /nextServicePaymentDate: prefill\.dueDate \?\? ''/);
 const invoicePdf = read('src/components/quotation/InvoicePDFDocument.tsx');
 assert.match(invoicePdf, /form\.serviceRenewalNote/);
 const websiteModal = read('src/components/website/WebsiteFormModal.tsx');

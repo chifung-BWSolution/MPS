@@ -57,6 +57,7 @@ type InvoiceDbRow = {
   invoice_no: string | null;
   invoice_date: string | null;
   due_date: string | null;
+  next_service_payment_date?: string | null;
   bill_to_name: string | null;
   project_name: string | null;
   main_item_name: string | null;
@@ -230,12 +231,18 @@ function mapInvoice(
   lines: InvoiceLineItem[],
   income: IncomeDocumentSnippet,
 ): SavedInvoice {
+  const dueDate = optionalIsoDate(row.due_date) ?? '';
   return {
     id: row.id,
     incomeId: row.income_id,
     invoiceNo: row.invoice_no ?? '',
     invoiceDate: optionalIsoDate(row.invoice_date) ?? '',
-    dueDate: optionalIsoDate(row.due_date) ?? '',
+    dueDate,
+    // Before the migration adds the column, legacy rows still open with due_date as the starting value.
+    // Once the column exists, a cleared value (null) stays empty.
+    nextServicePaymentDate: 'next_service_payment_date' in row
+      ? optionalIsoDate(row.next_service_payment_date) ?? ''
+      : dueDate,
     billToName: row.bill_to_name ?? '',
     projectName: row.project_name ?? '',
     mainItemName: row.main_item_name ?? '',
@@ -381,6 +388,7 @@ function invoiceWriteRow(incomeId: string, form: InvoiceForm, lines: InvoiceLine
     invoice_no: form.invoiceNo.trim() || null,
     invoice_date: optionalIsoDate(form.invoiceDate) ?? null,
     due_date: optionalIsoDate(form.dueDate) ?? null,
+    next_service_payment_date: optionalIsoDate(form.nextServicePaymentDate) ?? null,
     bill_to_name: form.billToName.trim() || null,
     project_name: form.projectName.trim() || null,
     main_item_name: form.mainItemName || null,
@@ -684,7 +692,7 @@ export async function loadInvoiceEditor(incomeId: string): Promise<InvoiceEditor
     );
     const generated = buildServiceRenewalMessage({
       launchDate: renewalSource.launchDate,
-      dueDate: saved.dueDate,
+      nextPaymentDate: saved.nextServicePaymentDate,
       monthlyAmount,
       periodCount: renewalSource.incomeCount,
       totalAmount: serviceRenewalTotal(monthlyAmount, renewalSource.incomeCount),
@@ -706,6 +714,7 @@ export async function loadInvoiceEditor(incomeId: string): Promise<InvoiceEditor
     invoiceNo: nextInvoiceNo(count),
     invoiceDate: todayIsoDate(),
     dueDate: prefill.dueDate ?? '',
+    nextServicePaymentDate: prefill.dueDate ?? '',
     billToName: prefill.customerName,
     projectName: prefill.projectName,
     mainItemName: buildMainItemName({
@@ -723,7 +732,7 @@ export async function loadInvoiceEditor(incomeId: string): Promise<InvoiceEditor
     note: DEFAULT_INVOICE_NOTE,
     serviceRenewalNote: buildServiceRenewalMessage({
       launchDate: renewalSource.launchDate,
-      dueDate: prefill.dueDate ?? '',
+      nextPaymentDate: prefill.dueDate ?? '',
       monthlyAmount: amount,
       periodCount: renewalSource.incomeCount,
       totalAmount: serviceRenewalTotal(amount, renewalSource.incomeCount),

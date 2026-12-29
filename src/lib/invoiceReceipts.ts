@@ -55,6 +55,8 @@ export type InvoiceForm = {
   invoiceNo: string;
   invoiceDate: string;
   dueDate: string;
+  /** Collection date of the next service-fee period. Independent from dueDate. */
+  nextServicePaymentDate: string;
   billToName: string;
   projectName: string;
   mainItemName: string;
@@ -72,9 +74,10 @@ export type InvoiceForm = {
 
 export type ServiceRenewalMessageInput = {
   launchDate: string;
-  dueDate: string;
+  /** Collection date for the next service-fee period, not the invoice due date. */
+  nextPaymentDate: string;
   monthlyAmount: number;
-  /** Shown as 「× n 個月」. Defaults to the related income count. */
+  /** Shown as 「× n 期」. Defaults to the related income count. */
   periodCount: number;
   totalAmount: number;
   /** Linked quotation project has a webandsystem_list row. */
@@ -306,7 +309,7 @@ function formatServiceRenewalCount(count: number): string {
 }
 
 export function buildServiceRenewalMessage(input: ServiceRenewalMessageInput): string {
-  const fee = `下一年度服務費用將於 ${formatServiceRenewalDate(input.dueDate)}前收取，計費標準為：${formatServiceRenewalAmount(input.monthlyAmount)} 元/月 × ${formatServiceRenewalCount(input.periodCount)} 個月，共計 ${formatServiceRenewalAmount(input.totalAmount)} 元整。`;
+  const fee = `下期服務費用將於 ${formatServiceRenewalDate(input.nextPaymentDate)}前收取，計費標準為：每期 ${formatServiceRenewalAmount(input.monthlyAmount)} 元 × ${formatServiceRenewalCount(input.periodCount)} 期，共計 ${formatServiceRenewalAmount(input.totalAmount)} 元整。`;
   const launch = input.launchDate.trim();
   if (launch) {
     return `本網站已於 ${formatServiceRenewalDate(launch)}綁定域名並正式上線啟用。${fee}`;

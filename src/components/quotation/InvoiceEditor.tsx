@@ -51,7 +51,6 @@ export function InvoiceEditor({
   const [monthlyOverride, setMonthlyOverride] = useState<{ incomeId: string; value: number } | null>(null);
   const [periodOverride, setPeriodOverride] = useState<{ incomeId: string; value: number } | null>(null);
   const [totalOverride, setTotalOverride] = useState<{ incomeId: string; value: number } | null>(null);
-  const [textEdit, setTextEdit] = useState<{ incomeId: string; value: boolean } | null>(null);
 
   const totals = useMemo(() => {
     if (!state) return null;
@@ -81,25 +80,6 @@ export function InvoiceEditor({
     ? totalOverride.value
     : serviceRenewalTotal(monthlyAmount, periodCount);
   const monthlyTouched = monthlyOverride?.incomeId === incomeId;
-  const hasFieldOverride = launchOverride?.incomeId === incomeId
-    || monthlyTouched
-    || periodOverride?.incomeId === incomeId
-    || totalTouched;
-  const hasWebsite = state?.renewalSource.hasWebsite ?? false;
-  const defaultNote = state
-    ? buildServiceRenewalMessage({
-      launchDate: state.renewalSource.launchDate,
-      dueDate: state.form.dueDate,
-      monthlyAmount: totals?.net ?? 0,
-      periodCount: state.renewalSource.incomeCount,
-      totalAmount: serviceRenewalTotal(totals?.net ?? 0, state.renewalSource.incomeCount),
-      hasWebsite,
-    })
-    : '';
-  const savedNote = state?.form.serviceRenewalNote.trim() ?? '';
-  const renewalCustom = textEdit?.incomeId === incomeId
-    ? textEdit.value
-    : !hasFieldOverride && savedNote !== '' && savedNote !== defaultNote;
   const renewalVisible = showRenewalOverride?.incomeId === incomeId
     ? showRenewalOverride.value
     : (state?.income.installmentNo ?? 0) >= 2;
@@ -122,18 +102,18 @@ export function InvoiceEditor({
 
   const renewalMessage = (input: {
     launchDate: string;
-    dueDate: string;
+    nextPaymentDate: string;
     monthlyAmount: number;
     periodCount: number;
     totalAmount: number;
   }) => buildServiceRenewalMessage({ ...input, hasWebsite: state.renewalSource.hasWebsite });
 
   const followInvoiceTotal = (net: number) => {
-    if (renewalCustom || monthlyTouched) return null;
+    if (monthlyTouched) return null;
     const total = totalTouched ? totalIncomeAmount : serviceRenewalTotal(net, periodCount);
     return renewalMessage({
       launchDate,
-      dueDate: state.form.dueDate,
+      nextPaymentDate: state.form.nextServicePaymentDate,
       monthlyAmount: net,
       periodCount,
       totalAmount: total,
@@ -168,25 +148,14 @@ export function InvoiceEditor({
   const syncRenewal = (
     next: {
       launchDate: string;
-      dueDate: string;
+      nextPaymentDate: string;
       monthlyAmount: number;
       periodCount: number;
       totalAmount: number;
     },
     formPatch: Partial<typeof state.form> = {},
   ) => {
-    const patch: Partial<typeof state.form> = { ...formPatch };
-    if (!renewalCustom) patch.serviceRenewalNote = renewalMessage(next);
-    if (Object.keys(patch).length > 0) patchForm(patch);
-  };
-
-  const resetRenewalMessage = () => {
-    setLaunchOverride(null);
-    setMonthlyOverride(null);
-    setPeriodOverride(null);
-    setTotalOverride(null);
-    setTextEdit({ incomeId, value: false });
-    patchForm({ serviceRenewalNote: defaultNote });
+    patchForm({ ...formPatch, serviceRenewalNote: renewalMessage(next) });
   };
 
   const buildPdf = () =>
@@ -296,16 +265,7 @@ export function InvoiceEditor({
                     className={editorInputClass}
                     type="date"
                     value={state.form.dueDate}
-                    onChange={(e) => {
-                      const dueDate = e.target.value;
-                      syncRenewal({
-                        launchDate,
-                        dueDate,
-                        monthlyAmount,
-                        periodCount,
-                        totalAmount: totalIncomeAmount,
-                      }, { dueDate });
-                    }}
+                    onChange={(e) => patchForm({ dueDate: e.target.value })}
                   />
                 </div>
                 <div>
@@ -446,148 +406,131 @@ export function InvoiceEditor({
               )}
             </EditorCard>
 
-            <EditorCard
-              title="服務說明"
-              subtitle="Service note"
-              extra={renewalCustom && renewalVisible ? (
-                <button
-                  type="button"
-                  className="text-[12px] font-medium text-blue-700 hover:underline"
-                  onClick={resetRenewalMessage}
-                >
-                  重設為預設
-                </button>
-              ) : null}
-            >
+            <EditorCard title="服務說明" subtitle="Service note">
               <label className="inline-flex items-center gap-2 text-[13px]">
                 <Switch
                   checked={renewalVisible}
                   onCheckedChange={(checked) => setShowRenewalOverride({ incomeId, value: checked })}
                 />
-                顯示上線及下年度服務費說明
+                顯示上線及下期收款說明
               </label>
               <p className="text-[12px] text-muted-foreground">
                 期數為 2 或以上時預設開啟。此開關只影響本次預覽與下載，不會另外儲存。
               </p>
               {renewalVisible && (
                 <>
-                  {!renewalCustom && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div>
-                        <FieldLabel>上線日期</FieldLabel>
-                        <Input
-                          type="date"
-                          className={editorInputClass}
-                          value={launchDate}
-                          onChange={(e) => {
-                            const nextLaunch = e.target.value;
-                            setLaunchOverride({ incomeId, value: nextLaunch });
-                            syncRenewal({
-                              launchDate: nextLaunch,
-                              dueDate: state.form.dueDate,
-                              monthlyAmount,
-                              periodCount,
-                              totalAmount: totalIncomeAmount,
-                            });
-                          }}
-                        />
-                      </div>
-                      <div>
-                        <FieldLabel>發票到期日</FieldLabel>
-                        <Input
-                          type="date"
-                          className={editorInputClass}
-                          value={state.form.dueDate}
-                          onChange={(e) => {
-                            const dueDate = e.target.value;
-                            syncRenewal({
-                              launchDate,
-                              dueDate,
-                              monthlyAmount,
-                              periodCount,
-                              totalAmount: totalIncomeAmount,
-                            }, { dueDate });
-                          }}
-                        />
-                      </div>
-                      <div>
-                        <FieldLabel>發票金額</FieldLabel>
-                        <Input
-                          type="number"
-                          className={editorInputClass}
-                          value={monthlyAmount}
-                          onChange={(e) => {
-                            const monthly = Number(e.target.value);
-                            const nextMonthly = Number.isFinite(monthly) ? monthly : 0;
-                            const total = serviceRenewalTotal(nextMonthly, periodCount);
-                            setMonthlyOverride({ incomeId, value: nextMonthly });
-                            setTotalOverride(null);
-                            syncRenewal({
-                              launchDate,
-                              dueDate: state.form.dueDate,
-                              monthlyAmount: nextMonthly,
-                              periodCount,
-                              totalAmount: total,
-                            });
-                          }}
-                        />
-                      </div>
-                      <div>
-                        <FieldLabel>總期數</FieldLabel>
-                        <Input
-                          type="number"
-                          className={editorInputClass}
-                          value={periodCount}
-                          onChange={(e) => {
-                            const periods = Number(e.target.value);
-                            const nextPeriods = Number.isFinite(periods) ? periods : 0;
-                            const total = serviceRenewalTotal(monthlyAmount, nextPeriods);
-                            setPeriodOverride({ incomeId, value: nextPeriods });
-                            setTotalOverride(null);
-                            syncRenewal({
-                              launchDate,
-                              dueDate: state.form.dueDate,
-                              monthlyAmount,
-                              periodCount: nextPeriods,
-                              totalAmount: total,
-                            });
-                          }}
-                        />
-                        <p className="text-[11px] text-muted-foreground mt-1">預設為同一客戶項目的收入筆數，對應說明中的「× n 個月」。</p>
-                      </div>
-                      <div className="md:col-span-2">
-                        <FieldLabel>收入合計</FieldLabel>
-                        <Input
-                          type="number"
-                          className={editorInputClass}
-                          value={totalIncomeAmount}
-                          onChange={(e) => {
-                            const total = Number(e.target.value);
-                            const nextTotal = Number.isFinite(total) ? total : 0;
-                            setTotalOverride({ incomeId, value: nextTotal });
-                            syncRenewal({
-                              launchDate,
-                              dueDate: state.form.dueDate,
-                              monthlyAmount,
-                              periodCount,
-                              totalAmount: nextTotal,
-                            });
-                          }}
-                        />
-                        <p className="text-[11px] text-muted-foreground mt-1">預設為發票金額 × 總期數。</p>
-                      </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <FieldLabel>上線日期</FieldLabel>
+                      <Input
+                        type="date"
+                        className={editorInputClass}
+                        value={launchDate}
+                        onChange={(e) => {
+                          const nextLaunch = e.target.value;
+                          setLaunchOverride({ incomeId, value: nextLaunch });
+                          syncRenewal({
+                            launchDate: nextLaunch,
+                            nextPaymentDate: state.form.nextServicePaymentDate,
+                            monthlyAmount,
+                            periodCount,
+                            totalAmount: totalIncomeAmount,
+                          });
+                        }}
+                      />
                     </div>
-                  )}
+                    <div>
+                      <FieldLabel>下期收款日</FieldLabel>
+                      <Input
+                        type="date"
+                        className={editorInputClass}
+                        value={state.form.nextServicePaymentDate}
+                        onChange={(e) => {
+                          const nextPaymentDate = e.target.value;
+                          syncRenewal({
+                            launchDate,
+                            nextPaymentDate,
+                            monthlyAmount,
+                            periodCount,
+                            totalAmount: totalIncomeAmount,
+                          }, { nextServicePaymentDate: nextPaymentDate });
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <FieldLabel>發票金額</FieldLabel>
+                      <Input
+                        type="number"
+                        className={editorInputClass}
+                        value={monthlyAmount}
+                        onChange={(e) => {
+                          const monthly = Number(e.target.value);
+                          const nextMonthly = Number.isFinite(monthly) ? monthly : 0;
+                          const total = serviceRenewalTotal(nextMonthly, periodCount);
+                          setMonthlyOverride({ incomeId, value: nextMonthly });
+                          setTotalOverride(null);
+                          syncRenewal({
+                            launchDate,
+                            nextPaymentDate: state.form.nextServicePaymentDate,
+                            monthlyAmount: nextMonthly,
+                            periodCount,
+                            totalAmount: total,
+                          });
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <FieldLabel>總期數</FieldLabel>
+                      <Input
+                        type="number"
+                        className={editorInputClass}
+                        value={periodCount}
+                        onChange={(e) => {
+                          const periods = Number(e.target.value);
+                          const nextPeriods = Number.isFinite(periods) ? periods : 0;
+                          const total = serviceRenewalTotal(monthlyAmount, nextPeriods);
+                          setPeriodOverride({ incomeId, value: nextPeriods });
+                          setTotalOverride(null);
+                          syncRenewal({
+                            launchDate,
+                            nextPaymentDate: state.form.nextServicePaymentDate,
+                            monthlyAmount,
+                            periodCount: nextPeriods,
+                            totalAmount: total,
+                          });
+                        }}
+                      />
+                      <p className="text-[11px] text-muted-foreground mt-1">預設為同一客戶項目的收入筆數，對應說明中的「× n 期」。</p>
+                    </div>
+                    <div className="md:col-span-2">
+                      <FieldLabel>收入合計</FieldLabel>
+                      <Input
+                        type="number"
+                        className={editorInputClass}
+                        value={totalIncomeAmount}
+                        onChange={(e) => {
+                          const total = Number(e.target.value);
+                          const nextTotal = Number.isFinite(total) ? total : 0;
+                          setTotalOverride({ incomeId, value: nextTotal });
+                          syncRenewal({
+                            launchDate,
+                            nextPaymentDate: state.form.nextServicePaymentDate,
+                            monthlyAmount,
+                            periodCount,
+                            totalAmount: nextTotal,
+                          });
+                        }}
+                      />
+                      <p className="text-[11px] text-muted-foreground mt-1">預設為發票金額 × 總期數。</p>
+                    </div>
+                  </div>
                   <div>
                     <FieldLabel>說明全文</FieldLabel>
                     <Textarea
                       rows={4}
                       className={editorInputClass}
                       value={state.form.serviceRenewalNote}
-                      onChange={(e) => {
-                        setTextEdit({ incomeId, value: true });
-                        patchForm({ serviceRenewalNote: e.target.value });
-                      }}
+                      onChange={(e) => patchForm({ serviceRenewalNote: e.target.value })}
                     />
                   </div>
                 </>
