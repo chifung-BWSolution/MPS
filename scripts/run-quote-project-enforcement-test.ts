@@ -156,7 +156,8 @@ check('編輯器顯示關聯項目並在 persist 驗證 project_id', () => {
     'src/components/tools-center/quote-web/WebQuoteBuilder.tsx',
   ]) {
     const src = read(file);
-    assert.match(src, /QuoteProjectChip/);
+    assert.match(src, /QuoteLifecyclePanel/);
+    assert.match(src, /projectId=/);
     assert.match(src, /requireQuoteProjectId/);
   }
   const eventSrc = read('src/components/tools-center/quote-event/EventQuoteEditor.tsx');

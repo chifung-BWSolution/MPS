@@ -37,12 +37,22 @@ export async function fetchStaffDirectoryOptions(): Promise<StaffDirectoryOption
   );
 }
 
-/** Map a stored staff key onto staffs.id. */
+/**
+ * Map a stored staff key onto staffs.id.
+ * Legacy schedule JSON may keep a Bubble staff id plus the display name; when the id is no
+ * longer in staffs, a unique exact display-name match recovers the current staff UUID.
+ */
 export function resolveStaffOptionId(
   storedId: string | null | undefined,
   staffOptions: StaffDirectoryOption[],
+  fallbackDisplayName?: string | null,
 ): string {
   if (!storedId) return '';
   if (staffOptions.some(s => s.staffId === storedId)) return storedId;
+  const name = (fallbackDisplayName || '').trim().toLowerCase();
+  if (name) {
+    const matches = staffOptions.filter(s => s.displayName.trim().toLowerCase() === name);
+    if (matches.length === 1) return matches[0].staffId;
+  }
   return storedId;
 }

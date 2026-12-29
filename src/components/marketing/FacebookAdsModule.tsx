@@ -218,6 +218,12 @@ export function FacebookAdsModule() {
     () => brands.filter((b) => b.isActive).sort((a, b) => a.brandCode.localeCompare(b.brandCode)),
     [brands],
   );
+  /** 編輯 Campaign 品牌時保留目前已綁定的停用品牌，避免下拉顯示空白。 */
+  const brandEditOptions = useMemo(() => {
+    if (activeBrands.some((brand) => brand.id === brandDraft)) return activeBrands;
+    const current = brands.find((brand) => brand.id === brandDraft);
+    return current ? [...activeBrands, current] : activeBrands;
+  }, [activeBrands, brandDraft, brands]);
 
   const businesses = useMemo(() => {
     const map = new Map<string, string>();
@@ -764,10 +770,11 @@ export function FacebookAdsModule() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="__none__">未設定</SelectItem>
-                  {activeBrands.map((b) => (
+                  {brandEditOptions.map((b) => (
                     <SelectItem key={b.id} value={b.id}>
                       {b.brandCode}
                       {b.displayName !== b.brandCode ? ` — ${b.displayName}` : ''}
+                      {b.isActive ? '' : '（已停用）'}
                     </SelectItem>
                   ))}
                 </SelectContent>

@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
-import { Check, Copy, Info, Loader2, Lock, Search } from 'lucide-react';
+import { Building2, Check, ChevronDown, Copy, Info, Loader2, Lock, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/context/AuthContext';
 import { QuotationSectionProvider } from '@/context/QuotationSectionContext';
@@ -164,6 +165,7 @@ function summaryTotal(dto: PublicQuoteDto): number {
 export function QuoteLifecyclePanel({
   kind,
   quoteId,
+  projectId,
   customerName,
   title,
   previewRef,
@@ -172,13 +174,17 @@ export function QuoteLifecyclePanel({
   onOverlay,
   onContext,
   onChanged,
+  onDirtyChange,
   onCommentsRead,
   prepare,
   variant = 'panel',
   onOpenPreview,
+  legacyImmediateLink = false,
 }: {
   kind: QuoteKind;
   quoteId?: string;
+  /** 已儲存的關聯專案；面板版以此初始化草稿，儲存後由 staff_context 再同步。 */
+  projectId?: string | null;
   webType?: string | null;
   customerName: string;
   title: string;
@@ -197,6 +203,8 @@ export function QuoteLifecyclePanel({
   onContext?: (context: StaffContext) => void;
   /** 抽屜內完成發送、延期、撤銷、補章、作廢、留言、關聯項目等實際變更後通知外層。 */
   onChanged?: () => void;
+  /** 面板版關聯專案草稿是否有未儲存變更；供報價頁的離開守衛使用。 */
+  onDirtyChange?: (dirty: boolean) => void;
   /** 把客戶留言標為已讀後通知外層，只更新該列未讀數。 */
   onCommentsRead?: () => void;
   prepare?: () => Promise<void>;
@@ -204,6 +212,8 @@ export function QuoteLifecyclePanel({
   variant?: 'panel' | 'drawer';
   /** 抽屜版「查看完整報價單」：開啟獨立預覽彈窗。 */
   onOpenPreview?: () => void;
+  /** 相容舊抽屜：保留原本常駐展開、點選即寫入的關聯專案清單。 */
+  legacyImmediateLink?: boolean;
 }) {
   const { systemUser } = useAuth();
   const projects = useQuotationClientProjects();
@@ -214,16 +224,32 @@ export function QuoteLifecyclePanel({
   const [comment, setComment] = useState('');
   const [voidReason, setVoidReason] = useState('');
   const [projectQuery, setProjectQuery] = useState('');
+  const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+  const [draftProjectId, setDraftProjectId] = useState<string | null>(() => projectId?.trim() || null);
   const [busy, setBusy] = useState('');
   const [confirmSend, setConfirmSend] = useState(false);
   const [showCreateProject, setShowCreateProject] = useState(false);
   const isAcceptance = kind === 'acceptance';
   const docLabel = isAcceptance ? '驗收單' : '報價單';
+  const savedProjectId = context?.quote.project_id ?? null;
+  const projectSelectionDirty = variant === 'panel'
+    && !legacyImmediateLink
+    && !isAcceptance
+    && draftProjectId !== savedProjectId;
 
-  const load = async () => {
+  useEffect(() => {
+    onDirtyChange?.(projectSelectionDirty);
+  }, [onDirtyChange, projectSelectionDirty]);
+
+  const load = async (options: { syncProject?: boolean } = {}) => {
     if (!quoteId) return;
     const next = await quotePublic<StaffContext>({ action: 'staff_context', kind, quote_id: quoteId });
     setContext(next);
+    if (options.syncProject) {
+      setDraftProjectId(next.quote.project_id ?? null);
+      setProjectPickerOpen(false);
+      setProjectQuery('');
+    }
     onContext?.(next);
     setEmail(next.share?.customer_email || '');
     const customer = next.dto.signatures.find((item) => item.side === 'customer');
@@ -252,14 +278,14 @@ export function QuoteLifecyclePanel({
   };
 
   /** 只有實際動作成功後才呼叫；抽屜第一次載入與單純關閉都不會走到這裡。 */
-  const refreshAfterMutation = async () => {
-    await load();
+  const refreshAfterMutation = async (options: { syncProject?: boolean } = {}) => {
+    await load(options);
     onChanged?.();
   };
 
   useEffect(() => {
     if (!quoteId) return;
-    void load().catch((error) => {
+    void load({ syncProject: true }).catch((error) => {
       toast.error(error instanceof Error ? error.message : '未能讀取簽署狀態');
     });
     // load is recreated each render; quote id is the refresh key.
@@ -292,7 +318,13 @@ export function QuoteLifecyclePanel({
     if (!keyword) return true;
     return `${record.displayName} ${record.clientName} ${record.pitchingId}`.toLowerCase().includes(keyword);
   });
-  const matches = matchingProjects.slice(0, 8);
+  const draftProject = projects.records.find((record) => record.id === draftProjectId) ?? null;
+  const panelProjectOptions = [...matchingProjects]
+    .sort((left, right) => {
+      const rank = (id: string) => (id === draftProjectId ? 0 : id === savedProjectId ? 1 : 2);
+      return rank(left.id) - rank(right.id);
+    })
+    .slice(0, 50);
 
   const capturePdf = async () => {
     const root = previewRef.current;
@@ -304,6 +336,9 @@ export function QuoteLifecyclePanel({
   // ---- 動作（兩種版型共用同一份行為） ----
 
   const sendQuote = async () => {
+    if (projectSelectionDirty) {
+      throw new Error('關聯專案已變更，請先儲存關聯');
+    }
     if (context && !isQuoteProjectLinked(context.quote.project_id)) {
       throw new Error('請先關聯客戶項目再發送');
     }
@@ -353,6 +388,9 @@ export function QuoteLifecyclePanel({
 
   const createVersion = () =>
     void run('version', async () => {
+      if (projectSelectionDirty) {
+        throw new Error('關聯專案已變更，請先儲存關聯');
+      }
       if (context && !isQuoteProjectLinked(context.quote.project_id)) {
         throw new Error('請先關聯客戶項目再建立新版本');
       }
@@ -463,8 +501,18 @@ export function QuoteLifecyclePanel({
     void run('link', async () => {
       await quotePublic({ action: 'staff_link_project', kind, quote_id: quoteId, project_id: projectId });
       toast.success('已關聯專案');
-      await refreshAfterMutation();
+      await refreshAfterMutation({ syncProject: true });
     });
+
+  const saveLinkedProject = () => {
+    const nextProjectId = draftProjectId?.trim() || '';
+    if (!nextProjectId || !projectSelectionDirty) return;
+    void run('link', async () => {
+      await quotePublic({ action: 'staff_link_project', kind, quote_id: quoteId, project_id: nextProjectId });
+      toast.success('已關聯專案');
+      await refreshAfterMutation({ syncProject: true });
+    });
+  };
 
   const createProject = () => setShowCreateProject(true);
 
@@ -498,7 +546,7 @@ export function QuoteLifecyclePanel({
       await quotePublic({ action: 'staff_link_project', kind, quote_id: quoteId, project_id: created.data.id });
       toast.success('已建立並關聯客戶項目');
       setShowCreateProject(false);
-      await refreshAfterMutation();
+      await refreshAfterMutation({ syncProject: true });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '未能建立專案');
     }
@@ -1141,34 +1189,231 @@ export function QuoteLifecyclePanel({
         </Button>
       )}
 
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className={legacyImmediateLink ? 'grid gap-3 md:grid-cols-2' : 'grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(240px,0.65fr)]'}>
         {!isAcceptance && (
-        <div className="space-y-2">
-          <p className="text-xs font-medium text-slate-500">關聯專案</p>
-          <Input
-            className="h-9"
-            placeholder="搜尋專案名稱或客戶"
-            value={projectQuery}
-            onChange={(event) => setProjectQuery(event.target.value)}
-          />
-          <div className="max-h-36 overflow-auto rounded-lg border border-slate-100">
-            {matches.map((record) => (
+          legacyImmediateLink ? (
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-slate-500">關聯專案</p>
+              <Input
+                className="h-9"
+                placeholder="搜尋專案名稱或客戶"
+                value={projectQuery}
+                onChange={(event) => setProjectQuery(event.target.value)}
+              />
+              <div className="max-h-36 overflow-auto rounded-lg border border-slate-100">
+                {matchingProjects.slice(0, 8).map((record) => (
+                  <button
+                    key={record.id}
+                    type="button"
+                    className={`block w-full px-3 py-2 text-left text-sm hover:bg-slate-50 ${context?.quote.project_id === record.id ? 'bg-teal-50' : ''}`}
+                    onClick={() => linkProject(record.id)}
+                  >
+                    {record.displayName} · {record.clientName}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" className="h-8" disabled={!!busy} onClick={createProject}>
+                  一鍵建立新專案
+                </Button>
+              </div>
+            </div>
+          ) : (
+          <div className="min-w-0 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <p className="text-xs font-semibold text-slate-600">關聯專案</p>
+                {projectSelectionDirty && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                    未儲存
+                  </span>
+                )}
+              </div>
               <button
-                key={record.id}
                 type="button"
-                className={`block w-full px-3 py-2 text-left text-sm hover:bg-slate-50 ${context?.quote.project_id === record.id ? 'bg-teal-50' : ''}`}
-                onClick={() => linkProject(record.id)}
+                className="text-xs font-semibold text-teal-700 transition-colors hover:text-teal-800 disabled:opacity-50"
+                disabled={!!busy}
+                onClick={createProject}
               >
-                {record.displayName} · {record.clientName}
+                + 建立新專案
               </button>
-            ))}
+            </div>
+            <div className="flex flex-wrap items-start gap-2">
+              <div className="min-w-[240px] flex-1">
+                <Popover
+                  open={projectPickerOpen}
+                  onOpenChange={(open) => {
+                    setProjectPickerOpen(open);
+                    if (!open) setProjectQuery('');
+                  }}
+                >
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      aria-haspopup="listbox"
+                      aria-expanded={projectPickerOpen}
+                      className={`flex min-h-[66px] w-full items-center gap-3 rounded-xl border bg-white px-3 py-2 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/30 ${
+                        projectPickerOpen
+                          ? 'border-teal-500 shadow-[0_0_0_3px_rgba(15,138,126,0.16)]'
+                          : 'border-slate-300 hover:border-teal-500 hover:bg-[#f7fbfa]'
+                      }`}
+                    >
+                      <span
+                        className={`grid h-9 w-9 shrink-0 place-items-center rounded-[10px] ${
+                          draftProject ? 'bg-teal-50 text-teal-700' : 'bg-slate-100 text-slate-400'
+                        }`}
+                      >
+                        <Building2 size={18} aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        {draftProject ? (
+                          <>
+                            <span className="line-clamp-2 block text-[13.5px] font-semibold leading-snug text-[#0d1a2d]">
+                              {draftProject.displayName}
+                            </span>
+                            <span className="mt-0.5 block truncate text-xs text-slate-500">
+                              {[
+                                draftProject.clientName,
+                                draftProject.mainPmName && draftProject.mainPmName !== '—'
+                                  ? draftProject.mainPmName
+                                  : '',
+                                draftProject.pitchingId && draftProject.pitchingId !== draftProject.id
+                                  ? draftProject.pitchingId
+                                  : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="block text-[13.5px] font-medium text-slate-400">選擇關聯專案</span>
+                        )}
+                      </span>
+                      <ChevronDown
+                        size={16}
+                        aria-hidden="true"
+                        className={`shrink-0 text-slate-400 transition-transform ${
+                          projectPickerOpen ? 'rotate-180 text-teal-700' : ''
+                        }`}
+                      />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="start"
+                    className="z-[120] w-[var(--radix-popover-trigger-width)] min-w-[300px] rounded-2xl border-slate-200 p-2 shadow-xl"
+                  >
+                    <div className="relative">
+                      <Search
+                        size={14}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                      />
+                      <Input
+                        autoFocus
+                        className="h-9 rounded-lg bg-white pl-8 text-[12.5px]"
+                        placeholder="搜尋專案名稱、編號或客戶"
+                        aria-label="搜尋專案"
+                        value={projectQuery}
+                        onChange={(event) => setProjectQuery(event.target.value)}
+                      />
+                    </div>
+                    <div className="mt-1.5 max-h-[292px] overflow-y-auto" role="listbox" aria-label="關聯專案選項">
+                      {panelProjectOptions.length === 0 ? (
+                        <p className="px-2.5 py-6 text-center text-xs text-slate-400">找不到符合的專案</p>
+                      ) : (
+                        panelProjectOptions.map((record) => {
+                          const isDraft = record.id === draftProjectId;
+                          const isSaved = record.id === savedProjectId;
+                          const tag = projectTypeTag(record.projectTypeId);
+                          const meta = [
+                            record.clientName,
+                            record.mainPmName && record.mainPmName !== '—' ? record.mainPmName : '',
+                            record.pitchingId && record.pitchingId !== record.id ? record.pitchingId : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ');
+                          return (
+                            <button
+                              key={record.id}
+                              type="button"
+                              role="option"
+                              aria-selected={isDraft}
+                              className={`flex w-full items-start gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors ${
+                                isDraft ? 'bg-teal-50' : 'hover:bg-slate-50'
+                              }`}
+                              onClick={() => {
+                                setDraftProjectId(record.id);
+                                setProjectPickerOpen(false);
+                                setProjectQuery('');
+                              }}
+                            >
+                              {tag ? (
+                                <span className="mt-px min-w-[34px] rounded-md bg-slate-100 px-1.5 py-0.5 text-center text-[10px] font-bold leading-[1.55] text-slate-500">
+                                  {tag}
+                                </span>
+                              ) : null}
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-[13px] font-semibold leading-snug text-[#0d1a2d]">
+                                  {record.displayName}
+                                </span>
+                                <span className="mt-0.5 block truncate text-[11.5px] leading-snug text-slate-500">
+                                  {meta}
+                                </span>
+                              </span>
+                              {isDraft ? (
+                                isSaved ? (
+                                  <span className="mt-px inline-flex shrink-0 items-center gap-1 rounded-full bg-teal-100 px-2 py-0.5 text-[10.5px] font-bold leading-[1.6] text-teal-700">
+                                    <Check size={11} aria-hidden="true" />
+                                    已關聯
+                                  </span>
+                                ) : (
+                                  <span className="mt-px shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10.5px] font-bold leading-[1.45] text-amber-700">
+                                    待儲存
+                                  </span>
+                                )
+                              ) : isSaved ? (
+                                <span className="mt-px shrink-0 rounded-full bg-teal-50 px-2 py-0.5 text-[10.5px] font-bold leading-[1.6] text-teal-700">
+                                  目前關聯
+                                </span>
+                              ) : null}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              </div>
+              <div className="ml-auto flex shrink-0 items-center gap-2 pt-[15px]">
+                {projectSelectionDirty && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="h-9 px-3 text-slate-600"
+                    disabled={!!busy}
+                    onClick={() => {
+                      setDraftProjectId(savedProjectId);
+                      setProjectPickerOpen(false);
+                      setProjectQuery('');
+                    }}
+                  >
+                    取消
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  className="h-9 px-4"
+                  disabled={!!busy || !projectSelectionDirty || !draftProjectId}
+                  onClick={saveLinkedProject}
+                >
+                  {busy === 'link' ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : null}
+                  儲存關聯
+                </Button>
+              </div>
+            </div>
           </div>
-          <div className="flex gap-2">
-            <Button type="button" variant="outline" className="h-8" disabled={!!busy} onClick={createProject}>
-            一鍵建立新專案
-            </Button>
-          </div>
-        </div>
+          )
         )}
 
         <div className="space-y-2">

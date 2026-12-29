@@ -42,6 +42,9 @@ interface Props {
 }
 
 export function EventTermsEditor({ q, set }: Props) {
+  const payeeCompany = q.payee_company.trim();
+  const customPayeeCompany = payeeCompany && !PAYEES[payeeCompany] ? payeeCompany : '';
+
   return (
     <div className="space-y-3">
       <Block title="細則及條款">
@@ -54,13 +57,22 @@ export function EventTermsEditor({ q, set }: Props) {
       <div className="border border-[rgba(13,26,45,0.08)] rounded-lg p-3 flex items-center gap-3">
         <span className="text-sm shrink-0">收款主體</span>
         <Select
-          value={PAYEES[q.payee_company] ? q.payee_company : undefined}
-          onValueChange={(value) => set({ payee_company: value, payee_bank: PAYEES[value] })}
+          value={payeeCompany || undefined}
+          onValueChange={(value) =>
+            set(
+              PAYEES[value] === undefined
+                ? { payee_company: value }
+                : { payee_company: value, payee_bank: PAYEES[value] },
+            )
+          }
         >
           <SelectTrigger className="h-8">
             <SelectValue placeholder="選擇公司" />
           </SelectTrigger>
           <SelectContent>
+            {customPayeeCompany ? (
+              <SelectItem value={customPayeeCompany}>{customPayeeCompany} · 自訂</SelectItem>
+            ) : null}
             {Object.keys(PAYEES).map((name) => (
               <SelectItem key={name} value={name}>{name}</SelectItem>
             ))}

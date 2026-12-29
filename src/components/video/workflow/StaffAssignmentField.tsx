@@ -19,10 +19,15 @@ type Props = {
 export function StaffAssignmentField({ label, value, staffOptions, onChange }: Props) {
   // Legacy schedule JSON may still store Bubble staff ids; map to staffs.id for the Select.
   const resolvedUserId = useMemo(
-    () => resolveStaffOptionId(value?.userId, staffOptions),
-    [value?.userId, staffOptions],
+    () => resolveStaffOptionId(value?.userId, staffOptions, value?.displayName),
+    [value?.displayName, value?.userId, staffOptions],
   );
-  const selectedInactive = staffOptions.find((s) => s.staffId === resolvedUserId)?.inactive;
+  const matchedStaff = staffOptions.find((s) => s.staffId === resolvedUserId);
+  /** 找不到現任員工時仍顯示舊資料名稱，不讓欄位變成空白。 */
+  const legacyFallback = value?.userId && !matchedStaff
+    ? { id: value.userId, name: value.displayName?.trim() || value.userId }
+    : null;
+  const selectedInactive = matchedStaff?.inactive || Boolean(legacyFallback);
 
   const handleStaff = (userId: string) => {
     const staff = staffOptions.find(s => s.staffId === userId);
@@ -57,6 +62,11 @@ export function StaffAssignmentField({ label, value, staffOptions, onChange }: P
               <SelectValue placeholder="選擇人員" />
             </SelectTrigger>
             <SelectContent>
+              {legacyFallback && (
+                <SelectItem key={legacyFallback.id} value={legacyFallback.id} className="line-through">
+                  {legacyFallback.name}（舊資料）
+                </SelectItem>
+              )}
               {staffOptions.map(s => (
                 <SelectItem
                   key={s.staffId}

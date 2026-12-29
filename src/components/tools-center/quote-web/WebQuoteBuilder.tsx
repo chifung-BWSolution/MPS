@@ -36,8 +36,9 @@ import { isPayloadLocked, normalizeQuoteStatus } from '@/lib/quoteEsign';
 import { prefillWebQuoteForm, type PitchingQuotePrefill } from '@/lib/quotePrefillFromPitching';
 import { requireQuoteProjectId } from '@/lib/quoteProjectGuard';
 import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
-import { QuoteProjectChip } from '@/components/quotation/QuoteProjectChip';
 import { SplitDrawerPreview } from '@/components/quotation/SplitDrawerPreview';
+import { UnsavedChangesDialog } from '@/components/ui/unsaved-changes-dialog';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 
 interface Props {
   quote: WebQuote | null;
@@ -52,6 +53,10 @@ interface Props {
   onClose: () => void;
   onSave: (quote: WebQuote) => Promise<WebQuote>;
   onReplaced: (quote: WebQuote) => void;
+}
+
+function webEditorSnapshot(form: WebQuoteFormState, items: WebQuoteItem[]): string {
+  return JSON.stringify({ form, items });
 }
 
 export function WebQuoteBuilder({
@@ -91,6 +96,11 @@ export function WebQuoteBuilder({
     declined_reason: quote?.declined_reason || null,
   }));
   const previewRef = useRef<HTMLDivElement>(null);
+  const [savedEditorSnapshot, setSavedEditorSnapshot] = useState(() => webEditorSnapshot(form, items));
+  const formDirty = webEditorSnapshot(form, items) !== savedEditorSnapshot;
+  const [relationDirty, setRelationDirty] = useState(false);
+  const hasUnsavedChanges = !compact && (formDirty || relationDirty);
+  const { leavePromptOpen, requestLeave, confirmLeave, stayOnPage } = useUnsavedChangesGuard(hasUnsavedChanges);
   const locked = isPayloadLocked(normalizeQuoteStatus(meta.status));
   const appendixImages = images.filter((image) =>
     form.appendix_image_ids.includes(image.id),
@@ -130,6 +140,7 @@ export function WebQuoteBuilder({
       const saved = await onSave(buildPayload(nextForm, items));
       setFormState(saved.form);
       setItems(saved.items);
+      setSavedEditorSnapshot(webEditorSnapshot(saved.form, saved.items));
       return saved;
     };
     try {
@@ -254,17 +265,12 @@ export function WebQuoteBuilder({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <Button variant="ghost" onClick={onClose} className="shrink-0">
+          <Button variant="ghost" onClick={() => requestLeave(onClose)} className="shrink-0">
             <ArrowLeft className="w-4 h-4 mr-1" />返回列表
           </Button>
           <span className="max-w-[260px] shrink-0 truncate text-sm font-semibold text-[#0d1a2d]" title={`${form.no} · ${form.client || '未填客戶'}`}>
             {form.no} · {form.client || '未填客戶'}
           </span>
-          <QuoteProjectChip
-            kind="web"
-            projectId={meta.project_id}
-            onProjectChange={(project_id) => setMeta((prev) => ({ ...prev, project_id }))}
-          />
           {quote?.id && (
             <AppLink
               module={esignHostModule}
@@ -301,11 +307,14 @@ export function WebQuoteBuilder({
       <QuoteLifecyclePanel
         kind="web"
         quoteId={quote?.id}
+        projectId={meta.project_id}
+        legacyImmediateLink={compact}
         webType={form.type}
         customerName={form.client}
         title={form.title}
         previewRef={previewRef}
         onOverlay={(next) => setOverlay((prev) => ({ ...prev, ...next }))}
+        onDirtyChange={setRelationDirty}
         onStatus={(patch) => setMeta((prev) => ({
           ...prev,
           status: patch.status ?? prev.status,
@@ -398,6 +407,11 @@ export function WebQuoteBuilder({
           onClose={() => setShowA4(false)}
         />
       )}
+      <UnsavedChangesDialog
+        open={leavePromptOpen}
+        onStay={stayOnPage}
+        onDiscard={confirmLeave}
+      />
     </div>
   );
 

@@ -233,6 +233,13 @@ function ModelAssignmentField({
   talentOptions: TalentOption[];
   onChange: (next?: ModelAssignment) => void;
 }) {
+  const missingCurrent = value?.talentId && !talentOptions.some((talent) => talent.id === value.talentId)
+    ? {
+        id: value.talentId,
+        displayName: `${value.displayName?.trim() || value.talentId}（舊資料）`,
+      }
+    : null;
+  const options = missingCurrent ? [missingCurrent, ...talentOptions] : talentOptions;
   return (
     <div className="border border-border/60 rounded-md p-3 bg-slate-50/50 space-y-2">
       <p className="text-[12px] font-semibold text-slate-700">Model</p>
@@ -250,7 +257,7 @@ function ModelAssignmentField({
               <SelectValue placeholder="從藝人列表選擇" />
             </SelectTrigger>
             <SelectContent>
-              {talentOptions.map(t => (
+              {options.map(t => (
                 <SelectItem key={t.id} value={t.id}>{t.displayName}</SelectItem>
               ))}
             </SelectContent>

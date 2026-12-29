@@ -32,8 +32,9 @@ import { isPayloadLocked, normalizeQuoteStatus } from '@/lib/quoteEsign';
 import { prefillEventQuote, type PitchingQuotePrefill } from '@/lib/quotePrefillFromPitching';
 import { requireQuoteProjectId } from '@/lib/quoteProjectGuard';
 import type { QuotePreviewOverlay } from '@/lib/quotePublicView';
-import { QuoteProjectChip } from '@/components/quotation/QuoteProjectChip';
 import { SplitDrawerPreview } from '@/components/quotation/SplitDrawerPreview';
+import { UnsavedChangesDialog } from '@/components/ui/unsaved-changes-dialog';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 
 interface Props {
   quote: EventQuote | null;
@@ -49,6 +50,27 @@ interface Props {
   onReplaced: (quote: EventQuote) => void;
 }
 
+const EVENT_SERVER_SNAPSHOT_KEYS = [
+  'id',
+  'status',
+  'version',
+  'supersedes_id',
+  'project_id',
+  'invoice_no',
+  'receipt_no',
+  'invoice_trigger',
+  'declined_reason',
+  'quote_no',
+  'created_at',
+  'updated_at',
+] as const;
+
+function eventQuoteSnapshot(q: EventQuote): string {
+  const editable: Record<string, unknown> = { ...q };
+  for (const key of EVENT_SERVER_SNAPSHOT_KEYS) delete editable[key];
+  return JSON.stringify(editable);
+}
+
 export function EventQuoteEditor({ quote, prefill, prices, images, categories, compact = false, onClose, onSave, onReplaced }: Props) {
   const { currentModule } = useApp();
   const esignHostModule = quoteEsignHostModule(currentModule);
@@ -62,6 +84,11 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, c
   const [previewOpen, setPreviewOpen] = useState(false);
   const [overlay, setOverlay] = useState<QuotePreviewOverlay>({});
   const previewRef = useRef<HTMLDivElement>(null);
+  const [savedSnapshot, setSavedSnapshot] = useState(() => eventQuoteSnapshot(q));
+  const formDirty = eventQuoteSnapshot(q) !== savedSnapshot;
+  const [relationDirty, setRelationDirty] = useState(false);
+  const hasUnsavedChanges = !compact && (formDirty || relationDirty);
+  const { leavePromptOpen, requestLeave, confirmLeave, stayOnPage } = useUnsavedChangesGuard(hasUnsavedChanges);
   const locked = isPayloadLocked(normalizeQuoteStatus(q.status));
 
   const set = (patch: Partial<EventQuote>) => setQ((prev) => ({ ...prev, ...patch }));
@@ -87,6 +114,7 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, c
     const projectId = requireQuoteProjectId(q.project_id);
     const saved = await onSave({ ...q, project_id: projectId });
     setQ(saved);
+    setSavedSnapshot(eventQuoteSnapshot(saved));
   };
 
   const save = async () => {
@@ -145,17 +173,12 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, c
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <Button variant="ghost" onClick={onClose} className="shrink-0">
+          <Button variant="ghost" onClick={() => requestLeave(onClose)} className="shrink-0">
             <ArrowLeft className="w-4 h-4 mr-1" />返回列表
           </Button>
           <span className="max-w-[240px] shrink-0 truncate text-sm font-semibold text-[#0d1a2d]" title={q.title || '未命名報價'}>
             {q.title || '未命名報價'}
           </span>
-          <QuoteProjectChip
-            kind="event"
-            projectId={q.project_id}
-            onProjectChange={(project_id) => set({ project_id })}
-          />
           {q.id && (
             <AppLink
               module={esignHostModule}
@@ -192,10 +215,13 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, c
       <QuoteLifecyclePanel
         kind="event"
         quoteId={q.id}
+        projectId={q.project_id ?? null}
+        legacyImmediateLink={compact}
         customerName={q.customer_name}
         title={q.title}
         previewRef={previewRef}
         onOverlay={(next) => setOverlay((prev) => ({ ...prev, ...next }))}
+        onDirtyChange={setRelationDirty}
         onStatus={(patch) => setQ((prev) => ({
           ...prev,
           status: patch.status === undefined ? prev.status : patch.status,
@@ -277,6 +303,11 @@ export function EventQuoteEditor({ quote, prefill, prices, images, categories, c
         previewRef={previewRef}
         quote={q}
         filename={`${filenameBase}.pdf`}
+      />
+      <UnsavedChangesDialog
+        open={leavePromptOpen}
+        onStay={stayOnPage}
+        onDiscard={confirmLeave}
       />
     </div>
   );
