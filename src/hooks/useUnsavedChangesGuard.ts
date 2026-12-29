@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-type PendingLeave = { run: () => void };
+type PendingLeave = { run: () => void; releaseSentinel?: boolean };
 
 /**
  * 未儲存變更的離開守衛。
@@ -21,7 +21,7 @@ export function useUnsavedChangesGuard(when: boolean) {
       action();
       return;
     }
-    pendingRef.current = { run: action };
+    pendingRef.current = { run: action, releaseSentinel: true };
     setLeavePromptOpen(true);
   }, []);
 
@@ -48,6 +48,14 @@ export function useUnsavedChangesGuard(when: boolean) {
     pendingRef.current = null;
     setLeavePromptOpen(false);
     bypassRef.current = true;
+    if (pending.releaseSentinel && sentinelRef.current) {
+      sentinelRef.current = false;
+      try {
+        window.history.back();
+      } catch {
+        // 無法回到原本的 history entry 時仍繼續執行離開動作。
+      }
+    }
     pending.run();
   }, []);
 
@@ -120,7 +128,8 @@ export function useUnsavedChangesGuard(when: boolean) {
       event.stopImmediatePropagation();
       pendingRef.current = {
         run: () => {
-          window.location.href = url.href;
+          sentinelRef.current = false;
+          window.location.replace(url.href);
         },
       };
       setLeavePromptOpen(true);
