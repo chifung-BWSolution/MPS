@@ -57,6 +57,8 @@ export type InvoiceForm = {
   dueDate: string;
   /** Collection date of the next service-fee period. Independent from dueDate. */
   nextServicePaymentDate: string;
+  /** Manual overrides for the service-note template. Missing keys follow invoice defaults. */
+  serviceRenewalTemplate: ServiceRenewalTemplateOverrides | null;
   billToName: string;
   projectName: string;
   mainItemName: string;
@@ -83,6 +85,25 @@ export type ServiceRenewalMessageInput = {
   /** Linked quotation project has a webandsystem_list row. */
   hasWebsite: boolean;
 };
+
+export type ServiceRenewalTemplateOverrides = {
+  launchDate?: string;
+  monthlyAmount?: number;
+  periodCount?: number;
+  totalAmount?: number;
+};
+
+/** Read the persisted JSONB overrides defensively; invalid or legacy values mean "use invoice defaults". */
+export function parseServiceRenewalTemplate(value: unknown): ServiceRenewalTemplateOverrides | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const parsed: ServiceRenewalTemplateOverrides = {};
+  if (typeof raw.launchDate === 'string') parsed.launchDate = raw.launchDate.trim();
+  if (typeof raw.monthlyAmount === 'number' && Number.isFinite(raw.monthlyAmount)) parsed.monthlyAmount = raw.monthlyAmount;
+  if (typeof raw.periodCount === 'number' && Number.isFinite(raw.periodCount)) parsed.periodCount = raw.periodCount;
+  if (typeof raw.totalAmount === 'number' && Number.isFinite(raw.totalAmount)) parsed.totalAmount = raw.totalAmount;
+  return Object.keys(parsed).length > 0 ? parsed : null;
+}
 
 export type ReceiptForm = {
   receiptNo: string;

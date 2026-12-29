@@ -21,6 +21,7 @@ import {
   invoiceMeetsFloor,
   invoiceNetTotal,
   buildServiceRenewalMessage,
+  parseServiceRenewalTemplate,
   serviceRenewalTotal,
   isReceiptPaymentMethod,
   lineAmount,
@@ -58,6 +59,7 @@ type InvoiceDbRow = {
   invoice_date: string | null;
   due_date: string | null;
   next_service_payment_date?: string | null;
+  service_renewal_template?: unknown;
   bill_to_name: string | null;
   project_name: string | null;
   main_item_name: string | null;
@@ -243,6 +245,7 @@ function mapInvoice(
     nextServicePaymentDate: 'next_service_payment_date' in row
       ? optionalIsoDate(row.next_service_payment_date) ?? ''
       : dueDate,
+    serviceRenewalTemplate: parseServiceRenewalTemplate(row.service_renewal_template),
     billToName: row.bill_to_name ?? '',
     projectName: row.project_name ?? '',
     mainItemName: row.main_item_name ?? '',
@@ -389,6 +392,7 @@ function invoiceWriteRow(incomeId: string, form: InvoiceForm, lines: InvoiceLine
     invoice_date: optionalIsoDate(form.invoiceDate) ?? null,
     due_date: optionalIsoDate(form.dueDate) ?? null,
     next_service_payment_date: optionalIsoDate(form.nextServicePaymentDate) ?? null,
+    service_renewal_template: parseServiceRenewalTemplate(form.serviceRenewalTemplate),
     bill_to_name: form.billToName.trim() || null,
     project_name: form.projectName.trim() || null,
     main_item_name: form.mainItemName || null,
@@ -715,6 +719,7 @@ export async function loadInvoiceEditor(incomeId: string): Promise<InvoiceEditor
     invoiceDate: todayIsoDate(),
     dueDate: prefill.dueDate ?? '',
     nextServicePaymentDate: prefill.dueDate ?? '',
+    serviceRenewalTemplate: null,
     billToName: prefill.customerName,
     projectName: prefill.projectName,
     mainItemName: buildMainItemName({

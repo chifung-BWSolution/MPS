@@ -29,6 +29,7 @@ import {
   invoiceNetTotal,
   buildServiceRenewalMessage,
   serviceRenewalTotal,
+  type ServiceRenewalTemplateOverrides,
 } from '@/lib/invoiceReceipts';
 import { applyPrimaryCompanyChange } from '@/lib/pdfBranding';
 import { downloadPdfBlob, openPdfPreview, pdfBlobFromDocument } from '@/lib/invoiceReceiptPdf';
@@ -47,10 +48,6 @@ export function InvoiceEditor({
   const [saving, setSaving] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [showRenewalOverride, setShowRenewalOverride] = useState<{ incomeId: string; value: boolean } | null>(null);
-  const [launchOverride, setLaunchOverride] = useState<{ incomeId: string; value: string } | null>(null);
-  const [monthlyOverride, setMonthlyOverride] = useState<{ incomeId: string; value: number } | null>(null);
-  const [periodOverride, setPeriodOverride] = useState<{ incomeId: string; value: number } | null>(null);
-  const [totalOverride, setTotalOverride] = useState<{ incomeId: string; value: number } | null>(null);
 
   const totals = useMemo(() => {
     if (!state) return null;
@@ -69,17 +66,14 @@ export function InvoiceEditor({
     return { mainAmount, subTotal, gross, discount, net, floorOk };
   }, [state]);
 
-  const forThisIncome = <T,>(slot: { incomeId: string; value: T } | null): T | undefined => (
-    slot && slot.incomeId === incomeId ? slot.value : undefined
-  );
-  const launchDate = forThisIncome(launchOverride) ?? state?.renewalSource.launchDate ?? '';
-  const monthlyAmount = forThisIncome(monthlyOverride) ?? totals?.net ?? 0;
-  const periodCount = forThisIncome(periodOverride) ?? state?.renewalSource.incomeCount ?? 0;
-  const totalTouched = totalOverride?.incomeId === incomeId;
-  const totalIncomeAmount = totalOverride?.incomeId === incomeId
-    ? totalOverride.value
-    : serviceRenewalTotal(monthlyAmount, periodCount);
-  const monthlyTouched = monthlyOverride?.incomeId === incomeId;
+  const renewalTemplate = state?.form.serviceRenewalTemplate ?? {};
+  const launchDate = renewalTemplate.launchDate ?? state?.renewalSource.launchDate ?? '';
+  const monthlyAmount = renewalTemplate.monthlyAmount ?? totals?.net ?? 0;
+  const periodCount = renewalTemplate.periodCount ?? state?.renewalSource.incomeCount ?? 0;
+  const totalOverrideValue = renewalTemplate.totalAmount;
+  const totalTouched = typeof totalOverrideValue === 'number';
+  const totalIncomeAmount = totalTouched ? totalOverrideValue : serviceRenewalTotal(monthlyAmount, periodCount);
+  const monthlyTouched = typeof renewalTemplate.monthlyAmount === 'number';
   const renewalVisible = showRenewalOverride?.incomeId === incomeId
     ? showRenewalOverride.value
     : (state?.income.installmentNo ?? 0) >= 2;
@@ -156,6 +150,15 @@ export function InvoiceEditor({
     formPatch: Partial<typeof state.form> = {},
   ) => {
     patchForm({ ...formPatch, serviceRenewalNote: renewalMessage(next) });
+  };
+
+  const withRenewalOverrides = (
+    patch: Partial<ServiceRenewalTemplateOverrides>,
+    clearKeys: Array<keyof ServiceRenewalTemplateOverrides> = [],
+  ): ServiceRenewalTemplateOverrides => {
+    const next: ServiceRenewalTemplateOverrides = { ...renewalTemplate, ...patch };
+    for (const key of clearKeys) delete next[key];
+    return next;
   };
 
   const buildPdf = () =>
@@ -428,14 +431,13 @@ export function InvoiceEditor({
                         value={launchDate}
                         onChange={(e) => {
                           const nextLaunch = e.target.value;
-                          setLaunchOverride({ incomeId, value: nextLaunch });
                           syncRenewal({
                             launchDate: nextLaunch,
                             nextPaymentDate: state.form.nextServicePaymentDate,
                             monthlyAmount,
                             periodCount,
                             totalAmount: totalIncomeAmount,
-                          });
+                          }, { serviceRenewalTemplate: withRenewalOverrides({ launchDate: nextLaunch }) });
                         }}
                       />
                     </div>
@@ -467,15 +469,13 @@ export function InvoiceEditor({
                           const monthly = Number(e.target.value);
                           const nextMonthly = Number.isFinite(monthly) ? monthly : 0;
                           const total = serviceRenewalTotal(nextMonthly, periodCount);
-                          setMonthlyOverride({ incomeId, value: nextMonthly });
-                          setTotalOverride(null);
                           syncRenewal({
                             launchDate,
                             nextPaymentDate: state.form.nextServicePaymentDate,
                             monthlyAmount: nextMonthly,
                             periodCount,
                             totalAmount: total,
-                          });
+                          }, { serviceRenewalTemplate: withRenewalOverrides({ monthlyAmount: nextMonthly }, ['totalAmount']) });
                         }}
                       />
                     </div>
@@ -489,15 +489,13 @@ export function InvoiceEditor({
                           const periods = Number(e.target.value);
                           const nextPeriods = Number.isFinite(periods) ? periods : 0;
                           const total = serviceRenewalTotal(monthlyAmount, nextPeriods);
-                          setPeriodOverride({ incomeId, value: nextPeriods });
-                          setTotalOverride(null);
                           syncRenewal({
                             launchDate,
                             nextPaymentDate: state.form.nextServicePaymentDate,
                             monthlyAmount,
                             periodCount: nextPeriods,
                             totalAmount: total,
-                          });
+                          }, { serviceRenewalTemplate: withRenewalOverrides({ periodCount: nextPeriods }, ['totalAmount']) });
                         }}
                       />
                       <p className="text-[11px] text-muted-foreground mt-1">預設為同一客戶項目的收入筆數，對應說明中的「× n 期」。</p>
@@ -511,14 +509,13 @@ export function InvoiceEditor({
                         onChange={(e) => {
                           const total = Number(e.target.value);
                           const nextTotal = Number.isFinite(total) ? total : 0;
-                          setTotalOverride({ incomeId, value: nextTotal });
                           syncRenewal({
                             launchDate,
                             nextPaymentDate: state.form.nextServicePaymentDate,
                             monthlyAmount,
                             periodCount,
                             totalAmount: nextTotal,
-                          });
+                          }, { serviceRenewalTemplate: withRenewalOverrides({ totalAmount: nextTotal }) });
                         }}
                       />
                       <p className="text-[11px] text-muted-foreground mt-1">預設為發票金額 × 總期數。</p>

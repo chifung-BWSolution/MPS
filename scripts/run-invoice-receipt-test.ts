@@ -13,6 +13,7 @@ import {
   RECEIPTS_TABLE,
   buildMainItemName,
   buildServiceRenewalMessage,
+  parseServiceRenewalTemplate,
   formatServiceRenewalDate,
   serviceRenewalTotal,
   canViewDocumentMoney,
@@ -332,6 +333,24 @@ assert.equal(/\d+\s*元\/(月|季|年)|\d+\s*個月/.test(buildServiceRenewalMes
   totalAmount: 4000,
   hasWebsite: false,
 })), false);
+assert.equal(parseServiceRenewalTemplate(null), null);
+assert.equal(parseServiceRenewalTemplate(undefined), null);
+assert.equal(parseServiceRenewalTemplate([]), null);
+assert.deepEqual(parseServiceRenewalTemplate({ unknown: true }), null);
+assert.deepEqual(
+  parseServiceRenewalTemplate({
+    launchDate: '',
+    monthlyAmount: 0,
+    periodCount: '2',
+    totalAmount: Number.NaN,
+    ignored: 'x',
+  }),
+  { launchDate: '', monthlyAmount: 0 },
+);
+assert.deepEqual(
+  parseServiceRenewalTemplate({ launchDate: ' 2026-03-15 ', monthlyAmount: 1200.5, periodCount: 3, totalAmount: 3601.5 }),
+  { launchDate: '2026-03-15', monthlyAmount: 1200.5, periodCount: 3, totalAmount: 3601.5 },
+);
 
 const renewalMigration = read('supabase/migrations/20261029031718_add_website_launch_date_and_invoice_service_renewal_note.sql');
 assert.match(renewalMigration, /webandsystem_list/);
@@ -341,6 +360,8 @@ const paymentDateMigration = read('supabase/migrations/20261229172000_add_invoic
 assert.match(paymentDateMigration, /ALTER TABLE public\.invoices[\s\S]*ADD COLUMN next_service_payment_date date/);
 assert.match(paymentDateMigration, /UPDATE public\.invoices[\s\S]*SET next_service_payment_date = due_date/);
 assert.match(paymentDateMigration, /next_service_payment_date/);
+const templateMigration = read('supabase/migrations/20261229183000_add_invoice_service_renewal_template.sql');
+assert.match(templateMigration, /ALTER TABLE public\.invoices[\s\S]*ADD COLUMN IF NOT EXISTS service_renewal_template jsonb/);
 
 const invoiceEditor = read('src/components/quotation/InvoiceEditor.tsx');
 assert.match(invoiceEditor, /showRenewalOverride/);
@@ -351,15 +372,22 @@ assert.match(invoiceEditor, /<FieldLabel>下期收款日<\/FieldLabel>/);
 assert.match(invoiceEditor, /value=\{state\.form\.nextServicePaymentDate\}/);
 assert.match(invoiceEditor, /nextPaymentDate: state\.form\.nextServicePaymentDate/);
 assert.match(invoiceEditor, /patchForm\(\{ dueDate: e\.target\.value \}\)/);
+assert.match(invoiceEditor, /serviceRenewalTemplate: withRenewalOverrides/);
+assert.match(invoiceEditor, /state\?\.form\.serviceRenewalTemplate \?\? \{\}/);
 assert.doesNotMatch(invoiceEditor, /renewalCustom|textEdit|resetRenewalMessage|setTextEdit/);
+assert.doesNotMatch(invoiceEditor, /setLaunchOverride|setMonthlyOverride|setPeriodOverride|setTotalOverride|forThisIncome/);
 assert.doesNotMatch(invoiceEditor, /\{!renewalCustom &&/);
 assert.doesNotMatch(invoiceEditor, /下一年度|元\/月|× n 個月/);
 const invoiceReceiptsSource = read('src/lib/invoiceReceipts.ts');
 assert.match(invoiceReceiptsSource, /nextServicePaymentDate: string/);
 assert.match(invoiceReceiptsSource, /nextPaymentDate: string/);
+assert.match(invoiceReceiptsSource, /serviceRenewalTemplate: ServiceRenewalTemplateOverrides \| null/);
+assert.match(invoiceReceiptsSource, /export function parseServiceRenewalTemplate/);
 assert.doesNotMatch(invoiceReceiptsSource, /下一年度服務費用|元\/月|n 個月/);
 const invoiceReceiptsHook = read('src/hooks/useInvoiceReceipts.ts');
 assert.match(invoiceReceiptsHook, /next_service_payment_date: optionalIsoDate\(form\.nextServicePaymentDate\) \?\? null/);
+assert.match(invoiceReceiptsHook, /service_renewal_template: parseServiceRenewalTemplate\(form\.serviceRenewalTemplate\)/);
+assert.match(invoiceReceiptsHook, /serviceRenewalTemplate: parseServiceRenewalTemplate\(row\.service_renewal_template\)/);
 assert.match(invoiceReceiptsHook, /'next_service_payment_date' in row/);
 assert.match(invoiceReceiptsHook, /nextServicePaymentDate:[\s\S]*?optionalIsoDate\(row\.next_service_payment_date\) \?\? ''[\s\S]*?: dueDate/);
 assert.match(invoiceReceiptsHook, /nextPaymentDate: saved\.nextServicePaymentDate/);
