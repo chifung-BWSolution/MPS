@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { X } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -80,6 +81,10 @@ export function FormBuildTutorialDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
+  const zoomedRef = useRef(zoomed);
+  zoomedRef.current = zoomed;
+
+  const closeZoom = () => setZoomed(null);
 
   useEffect(() => {
     if (!open) setZoomed(null);
@@ -91,7 +96,7 @@ export function FormBuildTutorialDialog({
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
-      setZoomed(null);
+      closeZoom();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
@@ -102,8 +107,8 @@ export function FormBuildTutorialDialog({
       <Dialog
         open={open}
         onOpenChange={(next) => {
-          if (!next && zoomed) {
-            setZoomed(null);
+          if (!next && zoomedRef.current) {
+            closeZoom();
             return;
           }
           onOpenChange(next);
@@ -112,24 +117,24 @@ export function FormBuildTutorialDialog({
         <DialogContent
           className="w-[min(960px,96vw)] max-w-none"
           onPointerDownOutside={(event) => {
-            if (zoomed) event.preventDefault();
+            if (zoomedRef.current) event.preventDefault();
           }}
           onInteractOutside={(event) => {
-            if (zoomed) event.preventDefault();
+            if (zoomedRef.current) event.preventDefault();
           }}
           onFocusOutside={(event) => {
-            if (zoomed) event.preventDefault();
+            if (zoomedRef.current) event.preventDefault();
           }}
           onEscapeKeyDown={(event) => {
-            if (!zoomed) return;
+            if (!zoomedRef.current) return;
             event.preventDefault();
-            setZoomed(null);
+            closeZoom();
           }}
         >
           <DialogHeader>
             <DialogTitle>教學</DialogTitle>
             <DialogDescription>
-              由新增到客人可以填，跟住這個次序。每一步的圖用紅框標出要按的位置。按一下圖片可以放大。列表裡的「Event GoGo 活動查詢」已經建好，可以打開對照。
+              由新增到客人可以填，跟住這個次序。每一步的圖用紅框標出要按的位置。按一下圖片可以放大。放大後按 Esc、點外面或右上角 X，只會關大圖。列表裡的「Event GoGo 活動查詢」已經建好，可以打開對照。
             </DialogDescription>
           </DialogHeader>
           <ol className="space-y-6">
@@ -153,7 +158,7 @@ export function FormBuildTutorialDialog({
                       className="w-full rounded-md border border-slate-200 bg-white"
                     />
                   </button>
-                  <p className="mt-1.5 text-[12px] leading-5 text-slate-600">按一下圖片可以放大。</p>
+                  <p className="mt-1.5 text-[12px] leading-5 text-slate-600">按一下圖片可以放大。放大後按 Esc、點外面或右上角 X 可關大圖。</p>
                   <p className="mt-1 text-[12px] leading-5 text-red-800">{step.click}</p>
                 </div>
               </li>
@@ -177,18 +182,35 @@ export function FormBuildTutorialDialog({
         </DialogContent>
       </Dialog>
       {zoomed ? createPortal(
-        <button
-          type="button"
-          className="fixed inset-0 z-[140] flex items-center justify-center bg-black/80 p-6"
-          aria-label="關閉放大圖片"
+        <div
+          className="fixed inset-0 z-[140] flex items-center justify-center bg-black/80 p-6 pointer-events-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="放大圖片"
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
-            setZoomed(null);
+            if (event.target === event.currentTarget) closeZoom();
           }}
         >
-          <img src={zoomed.src} alt={zoomed.alt} className="max-h-full max-w-full object-contain" />
-        </button>,
+          <button
+            type="button"
+            className="absolute right-4 top-4 inline-flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75"
+            aria-label="關閉放大圖片"
+            onClick={(event) => {
+              event.stopPropagation();
+              closeZoom();
+            }}
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={zoomed.src}
+            alt={zoomed.alt}
+            className="max-h-full max-w-full object-contain"
+            onClick={(event) => event.stopPropagation()}
+          />
+        </div>,
         document.body,
       ) : null}
     </>
