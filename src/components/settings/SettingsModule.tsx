@@ -116,7 +116,7 @@ export function SettingsModule({ subModule }: { subModule?: string }) {
     switch (activeTab) {
       case 'profile': return { title: '個人設定', subtitle: '查看個人資料。資料由 OTC2 同步，無法在此修改。' };
       case 'users': return { title: '用戶管理', subtitle: '從員工列表選擇員工加入系統，支援 Google 電郵登入。' };
-      case 'system-notifications': return { title: '系統通知', subtitle: '記錄已設定的系統電郵，並可預覽正式 HTML 範本。' };
+      case 'system-notifications': return { title: '電郵通知紀錄', subtitle: '記錄已設定的系統電郵，並可預覽正式 HTML 範本。' };
       case 'companies': return { title: '公司管理', subtitle: '管理系統中的所有公司資料、銀行帳號及業務登記資訊。' };
       case 'brands': return { title: '品牌管理', subtitle: '管理各公司旗下的品牌代碼與顯示名稱。網站請在「網站列表」掛在品牌之下。' };
       case 'options': return { title: '選項設定', subtitle: '管理網站／系統建立表單的開發平台選項。' };

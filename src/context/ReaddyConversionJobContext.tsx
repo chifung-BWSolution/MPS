@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
+import { resolveClientNotificationTargets } from '@/lib/systemNotificationSettingsClient';
 import {
   buildReaddyConversionResultEmail,
   buildReaddyConversionSubject,
@@ -201,8 +202,16 @@ export function ReaddyConversionJobProvider({ children }: { children: ReactNode 
       };
       const email = buildReaddyConversionResultEmail(mailInput);
       try {
+        const targets = await resolveClientNotificationTargets(
+          'readdy-framer-conversion',
+          [],
+          [READDY_CONVERSION_RESULT_TO],
+        );
+        if (targets.skip) throw new Error(targets.reason === 'disabled' ? '轉換結果電郵已停用' : '沒有收件人');
         await sendEmail({
-          to: READDY_CONVERSION_RESULT_TO,
+          to: targets.to,
+          cc: targets.cc,
+          bcc: targets.bcc,
           subject: email.subject,
           html: email.html,
           text: email.text,

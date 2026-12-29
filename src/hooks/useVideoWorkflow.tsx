@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { supabase } from '@/lib/supabase';
+import { isAbortError } from '@/lib/queryCache';
 import type { VideoOutput } from '@/types/videoOutput';
 import type { PrepAssignments } from '@/types/videoOutputWorkflow';
 import type { VideoWorkflowMock, VideoWorkflowStage, VideoWorkflowUpdate } from '@/types/videoWorkflow';
@@ -37,7 +38,6 @@ type VideoWorkflowContextValue = {
   getById: (id: string) => VideoWorkflowMock | undefined;
   getVideoOutputById: (id: string) => VideoOutput | undefined;
   getByStage: (stage: VideoWorkflowStage) => VideoWorkflowMock[];
-  getPreReviewVideos: () => VideoWorkflowMock[];
   addVideo: (payload: Omit<VideoWorkflowMock, 'id' | 'stage' | 'createdAt'>) => Promise<string>;
   updateVideo: (id: string, patch: VideoWorkflowUpdate) => Promise<string | null>;
   deleteVideo: (id: string) => Promise<string | null>;
@@ -63,19 +63,43 @@ export function VideoWorkflowProvider({ children }: { children: ReactNode }) {
 
   const refreshVideos = useCallback(async () => {
     setLoading(true);
-    const { data, error: fetchError } = await supabase
-      .from('video_output')
-      .select(SELECT_QUERY)
-      .order('updated_at', { ascending: false });
+    try {
+      // 頁面切換或 REST GET 逾時會由 supabaseBoundedFetch 主動 abort；
+      // 這類 AbortError 不是資料錯誤，重試一次後才當成載入失敗。
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const { data, error: fetchError } = await supabase
+          .from('video_output')
+          .select(SELECT_QUERY)
+          .order('updated_at', { ascending: false });
 
-    if (fetchError) {
-      setError(fetchError.message);
+        if (fetchError) {
+          if (isAbortError(fetchError) && attempt === 0) {
+            await new Promise(resolve => setTimeout(resolve, 350));
+            continue;
+          }
+          if (isAbortError(fetchError)) {
+            setError('載入逾時，請稍後重試');
+            return;
+          }
+          setError(fetchError.message);
+          setRawVideos([]);
+          return;
+        }
+
+        setError(null);
+        setRawVideos((data ?? []).map(row => mapVideoOutputRow(row as never)));
+        return;
+      }
+    } catch (e) {
+      if (isAbortError(e)) {
+        setError('載入逾時，請稍後重試');
+        return;
+      }
+      setError(e instanceof Error ? e.message : '載入影片失敗');
       setRawVideos([]);
-    } else {
-      setError(null);
-      setRawVideos((data ?? []).map(row => mapVideoOutputRow(row as never)));
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -119,11 +143,6 @@ export function VideoWorkflowProvider({ children }: { children: ReactNode }) {
 
   const getByStage = useCallback(
     (stage: VideoWorkflowStage) => videos.filter(v => v.stage === stage),
-    [videos],
-  );
-
-  const getPreReviewVideos = useCallback(
-    () => videos.filter(v => v.stage === 'prep' || v.stage === 'production'),
     [videos],
   );
 
@@ -271,7 +290,6 @@ export function VideoWorkflowProvider({ children }: { children: ReactNode }) {
       getById,
       getVideoOutputById,
       getByStage,
-      getPreReviewVideos,
       addVideo,
       updateVideo,
       deleteVideo,
@@ -291,7 +309,6 @@ export function VideoWorkflowProvider({ children }: { children: ReactNode }) {
       getById,
       getVideoOutputById,
       getByStage,
-      getPreReviewVideos,
       addVideo,
       updateVideo,
       deleteVideo,

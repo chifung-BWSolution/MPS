@@ -1,8 +1,22 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { FccAsanaDigestSettings, type FccDigestForm } from './FccAsanaDigestSettings';
+import { SystemNotificationSendSettings } from './SystemNotificationSendSettings';
 import { describeFccDigestSchedule } from '@/lib/fccAsanaDigest';
 import { buildSystemNotificationCatalog, type SystemNotificationDoc } from '@/lib/systemNotifications';
+import {
+  defaultNotificationSetting,
+  describeNotificationSchedule,
+  EMPTY_NOTIFICATION_FILTERS,
+  notificationMatchesFilters,
+  SYSTEM_NOTIFICATION_CADENCE_LABELS,
+  SYSTEM_NOTIFICATION_SCOPE_LABELS,
+  type NotificationFilterState,
+  type SystemNotificationCadence,
+  type SystemNotificationScope,
+  type SystemNotificationSetting,
+} from '@/lib/systemNotificationSettings';
+import { loadAllNotificationSettings } from '@/lib/systemNotificationSettingsClient';
 
 function addressText(addresses: readonly string[]): string {
   return addresses.length > 0 ? addresses.join('\n') : '無';
@@ -24,6 +38,8 @@ function MetaBlock({ label, children }: { label: string; children: string }) {
 
 const toolbarButtonClass =
   'h-8 rounded-md border border-border bg-white px-3 text-[13px] font-medium text-foreground transition-colors hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-40';
+const filterClass =
+  'h-9 rounded-md border border-border bg-white px-3 text-[13px] text-foreground focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-600';
 
 function NotificationCard({
   doc,
@@ -33,12 +49,16 @@ function NotificationCard({
   to,
   extra,
   previewNote,
+  cc,
+  bcc,
 }: {
   doc: SystemNotificationDoc;
   open: boolean;
   onToggle: () => void;
   frequency?: string;
   to?: string;
+  cc?: readonly string[];
+  bcc?: readonly string[];
   extra?: ReactNode;
   previewNote?: string;
 }) {
@@ -75,8 +95,8 @@ function NotificationCard({
           <p className="text-[12px] font-medium text-muted-foreground">收件設定</p>
           <div className="grid gap-4 md:grid-cols-3">
             <MetaBlock label="To">{toText(doc, to)}</MetaBlock>
-            <MetaBlock label="Cc">{addressText(doc.cc)}</MetaBlock>
-            <MetaBlock label="Bcc">{addressText(doc.bcc)}</MetaBlock>
+            <MetaBlock label="Cc">{addressText(cc ?? doc.cc)}</MetaBlock>
+            <MetaBlock label="Bcc">{addressText(bcc ?? doc.bcc)}</MetaBlock>
           </div>
           <p className="text-[13px] leading-6 text-muted-foreground">{doc.to.note}</p>
         </div>
@@ -113,12 +133,30 @@ function NotificationCard({
 export function SystemNotificationsSettings() {
   const docs = useMemo(() => buildSystemNotificationCatalog(), []);
   const [digest, setDigest] = useState<FccDigestForm | null>(null);
+  const [settings, setSettings] = useState<Record<string, SystemNotificationSetting>>(() =>
+    Object.fromEntries(docs.map((doc) => [doc.id, defaultNotificationSetting(doc.id)])),
+  );
+  const [filters, setFilters] = useState<NotificationFilterState>(EMPTY_NOTIFICATION_FILTERS);
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const scheduled = docs.filter((doc) => doc.kind === 'scheduled').length;
-  const manual = docs.length - scheduled;
-  const allExpanded = docs.length > 0 && expandedIds.size === docs.length;
 
-  const expandAll = () => setExpandedIds(new Set(docs.map((doc) => doc.id)));
+  useEffect(() => {
+    let cancelled = false;
+    void loadAllNotificationSettings().then((next) => {
+      if (!cancelled) setSettings(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const settingFor = (id: string) => settings[id] || defaultNotificationSetting(id);
+  const visibleDocs = docs.filter((doc) => notificationMatchesFilters(doc, settingFor(doc.id), filters));
+  const scheduled = visibleDocs.filter((doc) => doc.kind === 'scheduled').length;
+  const manual = visibleDocs.length - scheduled;
+  const allExpanded = visibleDocs.length > 0 && visibleDocs.every((doc) => expandedIds.has(doc.id));
+  const filtersActive = JSON.stringify(filters) !== JSON.stringify(EMPTY_NOTIFICATION_FILTERS);
+
+  const expandAll = () => setExpandedIds(new Set(visibleDocs.map((doc) => doc.id)));
   const collapseAll = () => setExpandedIds(new Set());
   const toggle = (id: string) => {
     setExpandedIds((current) => {
@@ -128,44 +166,130 @@ export function SystemNotificationsSettings() {
       return next;
     });
   };
+  const patchFilter = (patch: Partial<NotificationFilterState>) => {
+    setFilters((current) => ({ ...current, ...patch }));
+  };
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <p className="min-w-0 text-[13px] leading-6 text-muted-foreground sm:flex-1">
-          目前有 {scheduled} 個排程電郵，以及 {manual} 個由同事手動發送的電郵通知。項目進度同 KOL 新申請於每個工作天 08:00（香港時間）寄出。查詢 Asana 日報的收件人、時間同頻率可以在下面儲存，BW、FC、WP 會放在同一封信。對不上規則的通知用同一份收件人。
-        </p>
-        <div className="flex shrink-0 gap-2">
-          <button type="button" className={toolbarButtonClass} onClick={expandAll} disabled={allExpanded}>
-            全部展開
-          </button>
-          <button type="button" className={toolbarButtonClass} onClick={collapseAll} disabled={expandedIds.size === 0}>
-            全部收起
-          </button>
+      <div className="sticky top-[48px] z-30 -mx-6 space-y-3 border-b border-[rgba(13,26,45,0.06)] bg-[#f5f8fc]/95 px-6 pt-1 pb-3 backdrop-blur-sm">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <p className="min-w-0 text-[13px] leading-6 text-muted-foreground sm:flex-1">
+            目前顯示 {visibleDocs.length} 封，其中 {scheduled} 個排程電郵，以及 {manual} 個由同事手動發送的電郵通知。每張卡都可以改頻率、收件人，並寄出測試信。
+          </p>
+          <div className="flex shrink-0 gap-2">
+            <button type="button" className={toolbarButtonClass} onClick={expandAll} disabled={allExpanded}>
+              全部展開
+            </button>
+            <button type="button" className={toolbarButtonClass} onClick={collapseAll} disabled={expandedIds.size === 0}>
+              全部收起
+            </button>
+          </div>
+        </div>
+        <div className="page-filter-controls flex flex-wrap items-end gap-2">
+          <label className="min-w-[220px] flex-1 text-[12px] font-medium text-muted-foreground">
+            搜尋
+            <input
+              className={`${filterClass} mt-1 w-full`}
+              value={filters.query}
+              placeholder="名稱、主旨、收件人"
+              onChange={(event) => patchFilter({ query: event.target.value })}
+            />
+          </label>
+          <label className="text-[12px] font-medium text-muted-foreground">
+            發送方式
+            <select className={`${filterClass} mt-1 block`} value={filters.kind} onChange={(event) => patchFilter({ kind: event.target.value as NotificationFilterState['kind'] })}>
+              <option value="all">全部</option>
+              <option value="scheduled">排程</option>
+              <option value="manual">手動</option>
+            </select>
+          </label>
+          <label className="text-[12px] font-medium text-muted-foreground">
+            業務範圍
+            <select className={`${filterClass} mt-1 block`} value={filters.scope} onChange={(event) => patchFilter({ scope: event.target.value as NotificationFilterState['scope'] })}>
+              <option value="all">全部</option>
+              {(Object.keys(SYSTEM_NOTIFICATION_SCOPE_LABELS) as SystemNotificationScope[]).map((scope) => (
+                <option key={scope} value={scope}>{SYSTEM_NOTIFICATION_SCOPE_LABELS[scope]}</option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[12px] font-medium text-muted-foreground">
+            收件對象
+            <select className={`${filterClass} mt-1 block`} value={filters.audience} onChange={(event) => patchFilter({ audience: event.target.value as NotificationFilterState['audience'] })}>
+              <option value="all">全部</option>
+              <option value="internal">內部同事</option>
+              <option value="customer">客人或客戶</option>
+            </select>
+          </label>
+          <label className="text-[12px] font-medium text-muted-foreground">
+            收件來源
+            <select className={`${filterClass} mt-1 block`} value={filters.recipientSource} onChange={(event) => patchFilter({ recipientSource: event.target.value as NotificationFilterState['recipientSource'] })}>
+              <option value="all">全部</option>
+              <option value="fixed">固定名單</option>
+              <option value="dynamic">依當下資料決定</option>
+            </select>
+          </label>
+          <label className="text-[12px] font-medium text-muted-foreground">
+            排程節奏
+            <select className={`${filterClass} mt-1 block`} value={filters.cadence} onChange={(event) => patchFilter({ cadence: event.target.value as NotificationFilterState['cadence'] })}>
+              <option value="all">全部</option>
+              {(Object.keys(SYSTEM_NOTIFICATION_CADENCE_LABELS) as SystemNotificationCadence[]).map((cadence) => (
+                <option key={cadence} value={cadence}>{SYSTEM_NOTIFICATION_CADENCE_LABELS[cadence]}</option>
+              ))}
+            </select>
+          </label>
+          {filtersActive && (
+            <button type="button" className={toolbarButtonClass} onClick={() => setFilters(EMPTY_NOTIFICATION_FILTERS)}>
+              清除篩選
+            </button>
+          )}
         </div>
       </div>
-      {docs.map((doc) => (
-        <NotificationCard
-          key={doc.id}
-          doc={doc}
-          open={expandedIds.has(doc.id)}
-          onToggle={() => toggle(doc.id)}
-          frequency={doc.id === 'fcc-asana-digest' && digest ? describeFccDigestSchedule(digest) : undefined}
-          to={doc.id === 'fcc-asana-digest' && digest ? (digest.recipients.join('\n') || '未設定收件人') : undefined}
-          extra={doc.id === 'fcc-asana-digest' ? <FccAsanaDigestSettings onChange={setDigest} /> : undefined}
-          previewNote={
-            doc.id === 'fcc-asana-digest'
-              ? '以下用固定範例 task 套用正式 HTML 範本，正式郵件會代入當日新開的 task、Asana 連結同而家狀態。'
-              : doc.id === 'project-progress-digest'
-                ? '以下用固定範例套用正式 HTML 範本，正式郵件會代入前一個香港日評為 1–3 分的項目。'
-                : doc.id === 'kol-new-apply'
-                  ? '以下用固定範例套用正式 HTML 範本，正式郵件會代入該時段新建立的申請，並按來源分開。'
-                  : doc.id === 'day-report-question'
-                    ? '以下用固定範例套用正式 HTML 範本，正式郵件會代入提問人、匯報日期同疑問內容。'
-                    : undefined
-          }
-        />
-      ))}
+      {visibleDocs.length === 0 ? (
+        <p className="rounded-md border border-border bg-white p-6 text-[13px] text-muted-foreground">沒有符合的電郵通知。</p>
+      ) : visibleDocs.map((doc) => {
+        const setting = settingFor(doc.id);
+        const isFcc = doc.id === 'fcc-asana-digest';
+        return (
+          <NotificationCard
+            key={doc.id}
+            doc={doc}
+            open={expandedIds.has(doc.id)}
+            onToggle={() => toggle(doc.id)}
+            frequency={isFcc && digest ? describeFccDigestSchedule(digest) : describeNotificationSchedule(setting)}
+            to={
+              isFcc && digest
+                ? (digest.recipients.join('\n') || '未設定收件人')
+                : setting.recipients.length > 0
+                  ? setting.recipients.join('\n')
+                  : undefined
+            }
+            cc={isFcc ? doc.cc : setting.cc}
+            bcc={isFcc ? doc.bcc : setting.bcc}
+            extra={
+              isFcc
+                ? <FccAsanaDigestSettings onChange={setDigest} />
+                : (
+                  <SystemNotificationSendSettings
+                    setting={setting}
+                    onChange={(next) => setSettings((current) => ({ ...current, [next.id]: next }))}
+                  />
+                )
+            }
+            previewNote={
+              doc.id === 'fcc-asana-digest'
+                ? '以下用固定範例 task 套用正式 HTML 範本，正式郵件會代入當日新開的 task、Asana 連結同而家狀態。'
+                : doc.id === 'project-progress-digest'
+                  ? '以下用固定範例套用正式 HTML 範本，正式郵件會代入前一個香港日評為 1–3 分的項目。'
+                  : doc.id === 'kol-new-apply'
+                    ? '以下用固定範例套用正式 HTML 範本，正式郵件會代入該時段新建立的申請，並按來源分開。'
+                    : doc.id === 'day-report-question'
+                      ? '以下用固定範例套用正式 HTML 範本，正式郵件會代入提問人、匯報日期同疑問內容。'
+                      : undefined
+            }
+          />
+        );
+      })}
     </div>
   );
 }

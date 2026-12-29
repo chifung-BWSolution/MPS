@@ -75,24 +75,27 @@ for (const [pattern, label] of secretPatterns) {
 const appContext = read('src/context/AppContext.tsx');
 const systemDev = appContext.slice(appContext.indexOf("id: 'system-dev'"), appContext.indexOf("id: 'website'"));
 const quotation = appContext.slice(appContext.indexOf("id: 'quotation'"), appContext.indexOf("id: 'system-dev'"));
+const superAdmin = appContext.slice(appContext.indexOf("id: 'super-admin'"));
 const shared = appContext.slice(
   appContext.indexOf('const quotationSectionSubMenus'),
   appContext.indexOf('const moduleSettingsSubMenus'),
 );
 
-assert.match(systemDev, /id: 'dev-rules',\s*label: '志豐開發規則'/);
+assert.match(superAdmin, /id: 'dev-rules',\s*label: '志豐開發規則'/);
 assert.ok(
-  systemDev.indexOf('...quotationSectionSubMenus') !== -1
-    && systemDev.indexOf("id: 'dev-rules'") > systemDev.indexOf('...quotationSectionSubMenus'),
-  '志豐開發規則要排在 BV 分配之後',
+  superAdmin.indexOf("id: 'usage'") !== -1
+    && superAdmin.indexOf("id: 'dev-rules'") > superAdmin.indexOf("id: 'usage'"),
+  '志豐開發規則要排在用量管理之後',
 );
+assert.doesNotMatch(systemDev, /dev-rules/);
 assert.doesNotMatch(quotation, /dev-rules/);
 assert.doesNotMatch(shared, /dev-rules/);
-assert.match(systemDev, /skipClassicDefault: true/);
+assert.match(appContext, /module === 'system-dev' && sub === 'dev-rules'/);
 
-const moduleSource = read('src/components/quotation/QuotationModule.tsx');
-assert.match(moduleSource, /sectionModule === 'system-dev' && subModule === 'dev-rules'/);
+const moduleSource = read('src/components/super-admin/SuperAdminModule.tsx');
+assert.match(moduleSource, /subModule === 'dev-rules'/);
 assert.match(moduleSource, /DevRulesPage/);
+assert.doesNotMatch(read('src/components/quotation/QuotationModule.tsx'), /DevRulesPage/);
 
 const pageSource = read('src/components/quotation/DevRulesPage.tsx');
 assert.match(pageSource, /useDevRules/);

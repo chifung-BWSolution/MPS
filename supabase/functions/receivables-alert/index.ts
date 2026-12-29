@@ -11,6 +11,12 @@ import {
   type ReceivableAlertProject,
 } from "../../../src/lib/receivablesAlert.ts";
 import { sendResendEmail } from "../_shared/resend.ts";
+import {
+  markNotificationSent,
+  resolveLiveNotificationTargets,
+  scheduledNotificationGate,
+} from "../_shared/system-notification-settings.ts";
+import { DEFAULT_RECEIVABLES_ALERT_RECIPIENTS } from "../../../src/lib/receivablesAlert.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_SERVICE_ROLE_KEY =
@@ -114,6 +120,12 @@ Deno.serve(async (req: Request) => {
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
   try {
+    if (!dryRun) {
+      const gate = await scheduledNotificationGate(supabase, "receivables-alert");
+      if (gate.skip) {
+        return json(200, { ok: true, sent: false, reason: gate.reason });
+      }
+    }
     const incomes = await fetchOutstandingIncomes(supabase);
     const projects = await fetchProjects(supabase, incomes);
     const reportProjects = groupProjects(incomes, projects);
@@ -148,7 +160,17 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const recipients = selectAlertRecipients(Deno.env.get("RECEIVABLES_ALERT_TO"));
+    const envFallback = selectAlertRecipients(Deno.env.get("RECEIVABLES_ALERT_TO"));
+    const targets = await resolveLiveNotificationTargets(
+      supabase,
+      "receivables-alert",
+      [],
+      envFallback.length ? envFallback : DEFAULT_RECEIVABLES_ALERT_RECIPIENTS,
+    );
+    if (targets.skip) {
+      return json(200, { ok: true, sent: false, reason: targets.reason });
+    }
+    const recipients = targets.to;
     if (!recipients.length) {
       return json(500, { error: "No receivables alert recipients" });
     }
@@ -158,6 +180,8 @@ Deno.serve(async (req: Request) => {
     for (let index = 0; index < batches.length; index += 1) {
       const sent = await sendResendEmail({
         to: batches[index],
+        cc: targets.cc,
+        bcc: targets.bcc,
         subject: email.subject,
         html: email.html,
         text: email.text,
@@ -165,6 +189,7 @@ Deno.serve(async (req: Request) => {
       });
       if (sent.id) ids.push(sent.id);
     }
+    await markNotificationSent(supabase, "receivables-alert");
 
     return json(200, {
       ok: true,

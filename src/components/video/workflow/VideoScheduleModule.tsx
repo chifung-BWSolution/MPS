@@ -40,7 +40,7 @@ type TalentOption = { id: string; displayName: string };
 export function VideoScheduleModule() {
   const { layoutTheme } = useApp();
   const isModern = layoutTheme === 'modern';
-  const { loading: workflowLoading, getPreReviewVideos, getById, addVideo, updateVideo, advanceToProduction } = useVideoWorkflow();
+  const { loading: workflowLoading, error: workflowError, videos, getById, addVideo, updateVideo, advanceToProduction } = useVideoWorkflow();
   const { channels } = useVchannels();
 
   const [vchannelFilter, setVchannelFilter] = useState('all');
@@ -54,17 +54,15 @@ export function VideoScheduleModule() {
   const [talentOptions, setTalentOptions] = useState<TalentOption[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const preReviewVideos = getPreReviewVideos();
-
   const yearOptions = useMemo(
-    () => buildProductionYearOptions(preReviewVideos.map(v => v.productionYear)),
-    [preReviewVideos],
+    () => buildProductionYearOptions(videos.map(v => v.productionYear)),
+    [videos],
   );
 
   const filteredVideos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filterChannel = vchannelFilter !== 'all' ? channels.find(c => c.id === vchannelFilter) : null;
-    return preReviewVideos
+    return videos
       .filter(v => {
         if (v.productionYear !== yearFilter) return false;
         if (filterChannel) {
@@ -73,14 +71,14 @@ export function VideoScheduleModule() {
           if (!matchId && !matchCode) return false;
         }
         if (!q) return true;
-        return v.title.toLowerCase().includes(q) || v.videoCode.toLowerCase().includes(q);
+        return (v.title ?? '').toLowerCase().includes(q) || (v.videoCode ?? '').toLowerCase().includes(q);
       })
-      .sort((a, b) => (b.createdAt ?? b.videoCode).localeCompare(a.createdAt ?? a.videoCode));
-  }, [preReviewVideos, vchannelFilter, searchQuery, channels, yearFilter]);
+      .sort((a, b) => (b.createdAt ?? b.videoCode ?? '').localeCompare(a.createdAt ?? a.videoCode ?? ''));
+  }, [videos, vchannelFilter, searchQuery, channels, yearFilter]);
 
   const calendarVideos = useMemo(
-    () => preReviewVideos.filter(v => v.shootAt && v.productionYear === yearFilter),
-    [preReviewVideos, yearFilter],
+    () => videos.filter(v => v.shootAt && v.productionYear === yearFilter),
+    [videos, yearFilter],
   );
 
   useEffect(() => {
@@ -250,7 +248,7 @@ export function VideoScheduleModule() {
           </div>
           <PageFilterResultBar
             filteredCount={filteredVideos.length}
-            totalCount={preReviewVideos.length}
+            totalCount={videos.length}
             onReset={() => {
               setSearchQuery('');
               setVchannelFilter('all');
@@ -258,12 +256,15 @@ export function VideoScheduleModule() {
             }}
           />
           <p className="text-[12px] text-muted-foreground shrink-0">
-            未審核前 {filteredVideos.length} 部（準備中 + 製作中）
+            全部狀態 {filteredVideos.length} 部
           </p>
+          {workflowError ? (
+            <p className="text-[12px] text-rose-600 shrink-0">{workflowError}</p>
+          ) : null}
           <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-0.5">
             {filteredVideos.length === 0 ? (
               <div className="text-center py-10 text-[13px] text-muted-foreground bg-white rounded-md border">
-                沒有符合條件的影片
+                {workflowError ? '影片資料載入失敗' : '沒有符合條件的影片'}
               </div>
             ) : (
               filteredVideos.map(video => (

@@ -11,6 +11,11 @@ import {
   type KolApplyDigestRow,
 } from "../../../src/lib/kolNewApplyDigest.ts";
 import { sendResendEmail } from "../_shared/resend.ts";
+import {
+  markNotificationSent,
+  resolveLiveNotificationTargets,
+  scheduledNotificationGate,
+} from "../_shared/system-notification-settings.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_SERVICE_ROLE_KEY =
@@ -106,6 +111,12 @@ Deno.serve(async (req: Request) => {
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
   try {
+    if (!dryRun) {
+      const gate = await scheduledNotificationGate(supabase, "kol-new-apply");
+      if (gate.skip) {
+        return json(200, { ok: true, sent: false, reason: gate.reason });
+      }
+    }
     const rows = await loadApplications(supabase, window.startIso, window.endIso);
     const email = buildKolNewApplyEmail({
       window,
@@ -140,20 +151,28 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const to = selectKolApplyAddresses(Deno.env.get("KOL_NEW_APPLY_TO"), KOL_NEW_APPLY_TO);
-    const bcc = selectKolApplyAddresses(Deno.env.get("KOL_NEW_APPLY_BCC"), KOL_NEW_APPLY_BCC);
+    const fallbackTo = selectKolApplyAddresses(Deno.env.get("KOL_NEW_APPLY_TO"), KOL_NEW_APPLY_TO);
+    const fallbackBcc = selectKolApplyAddresses(Deno.env.get("KOL_NEW_APPLY_BCC"), KOL_NEW_APPLY_BCC);
+    const targets = await resolveLiveNotificationTargets(supabase, "kol-new-apply", [], fallbackTo);
+    if (targets.skip) {
+      return json(200, { ok: true, sent: false, reason: targets.reason });
+    }
+    const to = targets.to;
+    const bcc = targets.bcc.length ? targets.bcc : fallbackBcc;
     if (!to.length) {
       return json(500, { error: "No KOL new application recipients" });
     }
 
     const sent = await sendResendEmail({
       to,
+      cc: targets.cc,
       bcc,
       subject: email.subject,
       html: email.html,
       text: email.text,
       idempotencyKey: kolNewApplyIdempotencyKey(window.reportDate),
     });
+    await markNotificationSent(supabase, "kol-new-apply");
 
     return json(200, {
       ok: true,

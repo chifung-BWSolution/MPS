@@ -281,10 +281,13 @@ assert.equal(matchHostingProjectsToWebsites(
 
 const appContext = readFileSync(new URL('../src/context/AppContext.tsx', import.meta.url), 'utf8');
 assert.match(appContext, /id: 'usage', label: '用量管理'/);
-assert.doesNotMatch(appContext, /id: 'usage', label: '用量管理', section: '站點與數據', adminOnly: true/);
+assert.match(appContext, /id: 'super-admin'/);
+assert.match(appContext, /module === 'website' && sub === 'usage'/);
+assert.doesNotMatch(appContext, /id: 'usage', label: '用量管理', section: '站點與數據'/);
 const websiteModule = readFileSync(new URL('../src/components/website/WebsiteModule.tsx', import.meta.url), 'utf8');
-assert.match(websiteModule, /subModule === 'usage'/);
-assert.match(websiteModule, /<UsageManagementPage \/>/);
+const superAdminModule = readFileSync(new URL('../src/components/super-admin/SuperAdminModule.tsx', import.meta.url), 'utf8');
+assert.doesNotMatch(websiteModule, /subModule === 'usage'/);
+assert.match(superAdminModule, /UsageManagementPage/);
 assert.match(websiteModule, /近30天費用/);
 assert.match(websiteModule, /<WebsiteUsageTab websiteId=\{site.id\} \/>/);
 const usagePage = readFileSync(new URL('../src/components/website/UsageManagementPage.tsx', import.meta.url), 'utf8');

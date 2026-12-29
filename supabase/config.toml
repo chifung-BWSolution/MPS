@@ -63,6 +63,11 @@ verify_jwt = false
 [functions.fcc-asana-digest]
 verify_jwt = false
 
+# Settings admins send test mail and reschedule crons from the SPA.
+# User JWTs are ES256; the function checks the session and is_mps_settings_admin itself.
+[functions.system-notification-mail]
+verify_jwt = false
+
 [functions.send-email]
 verify_jwt = true
 

@@ -232,6 +232,13 @@ export function resolveRoute(module: string, sub?: string): { module: string; su
       subModule: sub === 'ai-video-prompt' || sub === 'link-ai-video-prompt' ? 'ai-video-prompt' : 'script-storyboard',
     };
   }
+  // 用量管理與志豐開發規則改掛頂部「超級管理員」。舊書籤轉到新網址。
+  if (module === 'website' && sub === 'usage') {
+    return { module: 'super-admin', subModule: 'usage' };
+  }
+  if (module === 'system-dev' && sub === 'dev-rules') {
+    return { module: 'super-admin', subModule: 'dev-rules' };
+  }
   // Removed: 待跟進項目 was a mock-only website page
   if (module === 'website' && sub === 'pending') {
     return { module: 'website', subModule: resolveSubModule('website', 'list') };
@@ -360,7 +367,6 @@ export const mainMenuItems: MainMenuItem[] = [
     subMenus: [
       { id: 'overview', label: '總覽' },
       ...quotationSectionSubMenus,
-      { id: 'dev-rules', label: '志豐開發規則', section: '開發規範', skipClassicDefault: true },
       ...quotationSettingsSubMenus,
     ],
   },
@@ -373,7 +379,6 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'list', label: '網站列表', section: '站點與數據' },
       { id: 'traffic', label: '網站流量', section: '站點與數據' },
       { id: 'gsc', label: 'Search Console', section: '站點與數據' },
-      { id: 'usage', label: '用量管理', section: '站點與數據' },
       { id: 'form-settings', label: '表格設定', section: '查詢與表單' },
       { id: 'asana-inquiries', label: 'Asana 查詢', section: '查詢與表單', superAdminOnly: true },
       { id: 'inquiry-stats', label: '查詢統計', section: '查詢與表單', superAdminOnly: true },
@@ -556,13 +561,22 @@ export const mainMenuItems: MainMenuItem[] = [
       { id: 'quotation-settings', label: '客戶報價設定', section: '選項設定', adminOnly: true },
       { id: 'terms-conditions', label: '條款及細則管理', section: '選項設定', adminOnly: true },
       { id: 'options', label: '選項設定', section: '選項設定', adminOnly: true },
-      { id: 'system-notifications', label: '系統通知', section: '系統監控', adminOnly: true },
+      { id: 'system-notifications', label: '電郵通知紀錄', section: '系統監控', adminOnly: true },
       { id: 'scheduled-tasks', label: '定時任務中心', section: '系統監控', adminOnly: true },
       { id: 'integrations', label: '整合連接與憑證', section: '系統監控', adminOnly: true },
       { id: 'ai-usage', label: 'AI 用量統計', section: '系統監控', adminOnly: true },
       { id: 'login-logs', label: '登入紀錄', section: '系統監控', adminOnly: true },
       { id: 'system-feedback', label: '意見反饋', section: '系統監控', adminOnly: true },
       ...moduleSettingsSubMenus,
+    ],
+  },
+  {
+    id: 'super-admin',
+    label: '超級管理員',
+    defaultSub: 'usage',
+    subMenus: [
+      { id: 'usage', label: '用量管理' },
+      { id: 'dev-rules', label: '志豐開發規則' },
     ],
   },
 ];

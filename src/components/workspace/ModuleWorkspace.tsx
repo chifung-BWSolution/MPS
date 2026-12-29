@@ -93,7 +93,7 @@ const MODULE_WORKSPACE_COPY: Record<string, WorkspaceCopy> = {
   },
   website: {
     kicker: '網站系統 · 工作區',
-    description: '站點清單、流量、Search Console 與用量管理，加上查詢表單與分析工具連接。',
+    description: '站點清單、流量與 Search Console，加上查詢表單與分析工具連接。',
   },
   marketing: {
     kicker: '營銷管理 · 工作區',
@@ -146,12 +146,11 @@ const PAGE_DESCRIPTIONS: Record<string, string> = {
   'system-dev/list': '所有報價單與版本，含簽署狀態。',
   'system-dev/bv-allocation': '把項目收入分配到 BV 與業績。',
   'system-dev/quote-esign': '集中處理已發出報價與驗收單的待辦：補章、作廢、新版本、留言與轉發票。',
-  'system-dev/dev-rules': '公司的開發規則，以及 GitHub 或內部新增的 Skills。同事可以新增、修改和刪除。',
-
   'website/list': '所有網站與系統的站點清單、層級與狀態。',
   'website/traffic': 'GA4 流量：工作階段、使用者與來源。',
   'website/gsc': 'Search Console 曝光、點擊與平均排名。',
-  'website/usage': '已同步的 Vercel 實際費用，以及 Supabase Compute 與 API 用量。',
+  'super-admin/usage': '已同步的 Vercel 實際費用，以及 Supabase Compute 與 API 用量。',
+  'super-admin/dev-rules': '公司的開發規則，以及 GitHub 或內部新增的 Skills。同事可以新增、修改和刪除。',
   'website/form-settings': '設定查詢表格的欄位、通知、Asana 同發佈連結。',
   'website/asana-inquiries': '從 Asana 進來的查詢與指派。',
   'website/inquiry-stats': '按網站查看查詢數量，並可快選 30 至 360 日。',

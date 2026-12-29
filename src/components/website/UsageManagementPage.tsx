@@ -93,7 +93,7 @@ export function UsageManagementPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        kicker="網站系統"
+        kicker="超級管理員"
         title="用量管理"
         description={`資料來自已同步的託管用量倉。Vercel 是帳單實際金額。Supabase 先按目前 Compute 與附加服務單價估算，組織方案月費和發票金額要等 Management API v2 開放。Resend 按目前每月 USD 60 方案，以各網域 Transactional 與 Marketing 發送比例估算。金額以 ${currency} 顯示${currency === 'HKD' ? `，按固定匯率 1 USD = ${USD_TO_HKD} HKD 換算` : ''}。`}
         actions={(

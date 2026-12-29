@@ -86,6 +86,7 @@ import {
 import { applyLocationHash } from '@/lib/appNavigation';
 import { buildDayReportQuestionEmail } from '@/lib/dayReportQuestionEmail';
 import { sendEmail } from '@/lib/resendApi';
+import { resolveClientNotificationTargets } from '@/lib/systemNotificationSettingsClient';
 import {
   buildDayReportSubmitHash,
   parseDayReportSubmitQuery,
@@ -1205,8 +1206,12 @@ export function SubmitReportPage() {
           relatedName,
         });
         try {
+          const targets = await resolveClientNotificationTargets('day-report-question', [questionRecipient.email]);
+          if (targets.skip) throw new Error(targets.reason === 'disabled' ? '日報疑問電郵已停用' : '沒有收件人');
           await sendEmail({
-            to: questionRecipient.email,
+            to: targets.to,
+            cc: targets.cc,
+            bcc: targets.bcc,
             subject: mail.subject,
             html: mail.html,
             text: mail.text,

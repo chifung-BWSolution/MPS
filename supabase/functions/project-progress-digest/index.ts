@@ -14,6 +14,11 @@ import {
   type ProjectProgressDigestSource,
 } from "../../../src/lib/projectProgressDigest.ts";
 import { sendResendEmail } from "../_shared/resend.ts";
+import {
+  markNotificationSent,
+  resolveLiveNotificationTargets,
+  scheduledNotificationGate,
+} from "../_shared/system-notification-settings.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_SERVICE_ROLE_KEY =
@@ -110,6 +115,12 @@ Deno.serve(async (req: Request) => {
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
   try {
+    if (!dryRun) {
+      const gate = await scheduledNotificationGate(supabase, "project-progress-digest");
+      if (gate.skip) {
+        return json(200, { ok: true, sent: false, reason: gate.reason });
+      }
+    }
     const sources = await loadSources(supabase, coveredDate);
     const rows = toProjectProgressDigestRows(sources, siteOrigin);
     const email = buildProjectProgressDigestEmail({ reportDate, coveredDate, rows });
@@ -139,20 +150,28 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const to = selectDigestAddresses(Deno.env.get("PROJECT_PROGRESS_DIGEST_TO"), PROJECT_PROGRESS_DIGEST_TO);
-    const bcc = selectDigestAddresses(Deno.env.get("PROJECT_PROGRESS_DIGEST_BCC"), PROJECT_PROGRESS_DIGEST_BCC);
+    const fallbackTo = selectDigestAddresses(Deno.env.get("PROJECT_PROGRESS_DIGEST_TO"), PROJECT_PROGRESS_DIGEST_TO);
+    const fallbackBcc = selectDigestAddresses(Deno.env.get("PROJECT_PROGRESS_DIGEST_BCC"), PROJECT_PROGRESS_DIGEST_BCC);
+    const targets = await resolveLiveNotificationTargets(supabase, "project-progress-digest", [], fallbackTo);
+    if (targets.skip) {
+      return json(200, { ok: true, sent: false, reason: targets.reason });
+    }
+    const to = targets.to;
+    const bcc = targets.bcc.length ? targets.bcc : fallbackBcc;
     if (!to.length) {
       return json(500, { error: "No project progress digest recipients" });
     }
 
     const sent = await sendResendEmail({
       to,
+      cc: targets.cc,
       bcc,
       subject: email.subject,
       html: email.html,
       text: email.text,
       idempotencyKey: projectProgressDigestIdempotencyKey(coveredDate),
     });
+    await markNotificationSent(supabase, "project-progress-digest");
 
     return json(200, {
       ok: true,

@@ -34,6 +34,7 @@ const moduleIcons: Record<string, React.ElementType> = {
   'tools-center': Wrench,
   'finance': CreditCard,
   'settings': Settings,
+  'super-admin': ShieldCheck,
 };
 
 export function TopNav({ modulesOnly = false }: { modulesOnly?: boolean }) {

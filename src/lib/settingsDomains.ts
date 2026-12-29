@@ -393,14 +393,14 @@ const AUTOMATION: SettingsDomain = {
     },
     {
       id: 'notify-email',
-      label: '系統通知',
+      label: '電郵通知紀錄',
       shortLabel: '通知與電郵',
       description: '已設定的系統電郵與正式 HTML 範本。',
       dotClass: 'bg-cyan-500',
       pages: [
         {
           id: 'system-notifications',
-          label: '系統通知',
+          label: '電郵通知紀錄',
           typeLabel: '通知與電郵',
           badge: '通知範本',
           description: '記錄已設定的系統電郵，並可預覽正式 HTML 範本，確認寄出的樣子。',

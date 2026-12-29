@@ -132,7 +132,7 @@ assert.match(fn, /service_role/);
 assert.match(fn, /PROJECT_PROGRESS_DIGEST_TO/);
 assert.match(fn, /PROJECT_PROGRESS_DIGEST_BCC/);
 assert.match(fn, /projectCount === 0/);
-assert.doesNotMatch(fn, /\bcc:/);
+assert.match(fn, /system-notification-settings/);
 assert.match(config, /\[functions\.project-progress-digest\]/);
 assert.match(migration, /project-progress-digest/);
 assert.match(migration, /0 0 \* \* 1-5/);

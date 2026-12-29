@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 /**
  * 導航契約測試（v4.1：平面設計已刪除、側欄改單層）。
  *
- * 1. 一級菜單 11 個，且不再有平面設計／供應管理／專案策劃。
+ * 1. 一級菜單 12 個，且不再有平面設計／供應管理／專案策劃。
  * 2. 平面設計頁面與路由完全移除；舊網址落在行銷管理首頁。
  * 3. 舊網址 alias 必達新落點（供應商、舊報表、舊文章、專案詳情）。
  * 4. 側欄不收合分組。系統設定用靜態分段標題，其他模組仍是平鋪清單。
@@ -48,7 +48,7 @@ const moduleBlocks = menuSource
   .split(/\r?\n  \{\r?\n/)
   .slice(1)
   .map((raw) => raw.slice(0, raw.lastIndexOf('\n  },')));
-assert.equal(moduleBlocks.length, 11, '一級菜單必須是 11 個');
+assert.equal(moduleBlocks.length, 12, '一級菜單必須是 12 個');
 
 const modules = moduleBlocks.map((block) => {
   const id = block.match(/id: '([^']+)'/)?.[1];
@@ -77,7 +77,7 @@ function arrayBody2(block) {
   throw new Error('subMenus array not closed');
 }
 
-// 1. 一級菜單：11 項、無退役項。供應商及藝人是六字，其餘維持四字。
+// 1. 一級菜單：12 項、無退役項。供應商及藝人是六字，超級管理員是五字，其餘維持四字。
 assert.deepEqual(
   modules.map((m) => [m.id, m.label]),
   [
@@ -92,8 +92,9 @@ assert.deepEqual(
     ['tools-center', '工具中心'],
     ['finance', '會計財務'],
     ['settings', '系統設定'],
+    ['super-admin', '超級管理員'],
   ],
-  '一級菜單必須維持 11 個',
+  '一級菜單必須維持 12 個，超級管理員排在系統設定之後',
 );
 for (const removed of ['graphic-design', 'supplier', 'project', 'articles', 'report']) {
   assert.ok(!appContext.includes(`    id: '${removed}',`), `${removed} 不可再是一級菜單`);
@@ -149,6 +150,17 @@ assert.match(
 assert.match(
   byId.get('talent').subMenus,
   /id: 'supplier-types', label: '供應商類型', section: '設定'/,
+);
+assert.ok(!submenuIds('website').includes('usage'), '用量管理已移到超級管理員');
+assert.ok(!submenuIds('system-dev').includes('dev-rules'), '志豐開發規則已移到超級管理員');
+assert.deepEqual(submenuIds('super-admin'), ['usage', 'dev-rules'], '超級管理員側欄要有用量管理與志豐開發規則');
+assert.match(
+  appContext,
+  /if \(module === 'website' && sub === 'usage'\) \{\s*return \{ module: 'super-admin', subModule: 'usage' \};/,
+);
+assert.match(
+  appContext,
+  /if \(module === 'system-dev' && sub === 'dev-rules'\) \{\s*return \{ module: 'super-admin', subModule: 'dev-rules' \};/,
 );
 assert.ok(submenuIds('dashboard').includes('project-detail'), '工作首頁必須掛上項目詳情');
 assert.match(

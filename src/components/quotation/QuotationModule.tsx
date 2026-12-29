@@ -15,7 +15,6 @@ const QuotationDocTypesSettings = lazyNamed(() => import('@/components/quotation
 const QuotationProjectTypesSettings = lazyNamed(() => import('@/components/quotation/QuotationProjectTypesSettings'), 'QuotationProjectTypesSettings');
 const QuotationDocsList = lazyNamed(() => import('@/components/quotation/QuotationDocsList'), 'QuotationDocsList');
 const QuotationBvAllocationPage = lazyNamed(() => import('@/components/quotation/QuotationBvAllocationPage'), 'QuotationBvAllocationPage');
-const DevRulesPage = lazyNamed(() => import('@/components/quotation/DevRulesPage'), 'DevRulesPage');
 const QuoteEsignTool = lazyNamed(
   () => import('@/components/tools-center/quote-esign/QuoteEsignTool'),
   'QuoteEsignTool',
@@ -30,10 +29,6 @@ function QuotationSectionPages({
 }) {
   if (subModule === 'overview') {
     return <ModuleWorkspace moduleId={sectionModule} />;
-  }
-
-  if (sectionModule === 'system-dev' && subModule === 'dev-rules') {
-    return <DevRulesPage />;
   }
 
   if (subModule === 'asana-pending') {

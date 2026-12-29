@@ -1,4 +1,4 @@
-/** Validation for skills added by hand at #system-dev/dev-rules. */
+/** Validation for skills added by hand at #super-admin/dev-rules. */
 
 import { parseSkillFrontmatter } from './frontmatter';
 import { normalizeSkillName } from './slug';

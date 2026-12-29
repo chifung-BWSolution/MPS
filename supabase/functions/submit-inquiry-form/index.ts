@@ -8,6 +8,7 @@ import {
 import { formatInquiryAsanaTaskName } from "../_shared/inquiry-asana-task-name.ts";
 import { brevoContactFromAnswers, brevoListForBwInquiry } from "../_shared/inquiry-brevo-contact.ts";
 import { defaultFromEmail, sendResendEmail } from "../_shared/resend.ts";
+import { resolveLiveNotificationTargets } from "../_shared/system-notification-settings.ts";
 import { inquiryPublicUrl } from "../../../src/lib/siteUrl.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
@@ -780,28 +781,33 @@ Deno.serve(async (req: Request) => {
 
     if (form.notification_enabled && (form.notification_recipients || []).length > 0) {
       try {
-        const mail = buildInquirySubmissionEmail({
-          formName: form.name,
-          websiteName,
-          websiteDomain,
-          linkPath,
-          answers: emailAnswers,
-          subjectTemplate: form.notification_subject,
-          showEmptyFields: form.notification_show_empty_fields,
-          submittedAt,
-          visitorIp: form.notification_include_ip ? ip : "",
-          referrer,
-        });
-        const replyTo = answerValue(answers, form.notification_reply_to_field_id);
-        await sendResendEmail({
-          to: form.notification_recipients,
-          subject: mail.subject,
-          html: mail.html,
-          text: mail.text,
-          from: departmentFromAddress(form.name, emailDomain),
-          replyTo: validEmail(replyTo) ? replyTo : undefined,
-          idempotencyKey: `inquiry-notification/${submission.id}`,
-        });
+        const targets = await resolveLiveNotificationTargets(db, "inquiry-form-submission", form.notification_recipients || []);
+        if (!targets.skip) {
+          const mail = buildInquirySubmissionEmail({
+            formName: form.name,
+            websiteName,
+            websiteDomain,
+            linkPath,
+            answers: emailAnswers,
+            subjectTemplate: form.notification_subject,
+            showEmptyFields: form.notification_show_empty_fields,
+            submittedAt,
+            visitorIp: form.notification_include_ip ? ip : "",
+            referrer,
+          });
+          const replyTo = answerValue(answers, form.notification_reply_to_field_id);
+          await sendResendEmail({
+            to: targets.to,
+            cc: targets.cc,
+            bcc: targets.bcc,
+            subject: mail.subject,
+            html: mail.html,
+            text: mail.text,
+            from: departmentFromAddress(form.name, emailDomain),
+            replyTo: validEmail(replyTo) ? replyTo : undefined,
+            idempotencyKey: `inquiry-notification/${submission.id}`,
+          });
+        }
       } catch (error) {
         notificationError = error instanceof Error ? error.message : String(error);
       }
@@ -811,25 +817,30 @@ Deno.serve(async (req: Request) => {
       const recipient = answerValue(answers, form.autoresponder_recipient_field_id);
       if (validEmail(recipient)) {
         try {
-          const mail = buildInquiryAutoresponderEmail({
-            formName: form.name,
-            websiteName,
-            websiteDomain,
-            answers: emailAnswers,
-            senderName: form.autoresponder_sender_name,
-            subjectTemplate: form.autoresponder_subject,
-            messageTemplate: form.autoresponder_message,
-            includeCopy: form.autoresponder_include_copy,
-          });
-          await sendResendEmail({
-            to: recipient,
-            subject: mail.subject,
-            html: mail.html,
-            text: mail.text,
-            from: departmentFromAddress(form.autoresponder_sender_name || form.name, emailDomain),
-            replyTo: validEmail(form.autoresponder_reply_to) ? form.autoresponder_reply_to : undefined,
-            idempotencyKey: `inquiry-autoresponder/${submission.id}`,
-          });
+          const targets = await resolveLiveNotificationTargets(db, "inquiry-form-autoresponder", [recipient]);
+          if (!targets.skip) {
+            const mail = buildInquiryAutoresponderEmail({
+              formName: form.name,
+              websiteName,
+              websiteDomain,
+              answers: emailAnswers,
+              senderName: form.autoresponder_sender_name,
+              subjectTemplate: form.autoresponder_subject,
+              messageTemplate: form.autoresponder_message,
+              includeCopy: form.autoresponder_include_copy,
+            });
+            await sendResendEmail({
+              to: targets.to,
+              cc: targets.cc,
+              bcc: targets.bcc,
+              subject: mail.subject,
+              html: mail.html,
+              text: mail.text,
+              from: departmentFromAddress(form.autoresponder_sender_name || form.name, emailDomain),
+              replyTo: validEmail(form.autoresponder_reply_to) ? form.autoresponder_reply_to : undefined,
+              idempotencyKey: `inquiry-autoresponder/${submission.id}`,
+            });
+          }
         } catch (error) {
           autoresponderError = error instanceof Error ? error.message : String(error);
         }

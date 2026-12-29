@@ -11,6 +11,7 @@ import {
 import { assembleReaddyPageCode } from "../_shared/readdy-analyzer.ts";
 import { normalizeChromeLocale, type SharedChromePresets } from "../_shared/readdy-code-components.ts";
 import { sendResendEmail } from "../_shared/resend.ts";
+import { resolveLiveNotificationTargets } from "../_shared/system-notification-settings.ts";
 import {
   buildReaddyConversionResultEmail,
   formatReaddyConversionSummary,
@@ -257,8 +258,17 @@ async function finishRun(row: RunRow, progress: RunProgress, cancelled: boolean)
         error: result.error,
         publishNote,
       });
+      const targets = await resolveLiveNotificationTargets(
+        supabaseAdmin(),
+        "readdy-framer-conversion",
+        [],
+        [READDY_CONVERSION_RESULT_TO],
+      );
+      if (targets.skip) throw new Error(targets.reason === "disabled" ? "轉換結果電郵已停用" : "沒有收件人");
       await sendResendEmail({
-        to: READDY_CONVERSION_RESULT_TO,
+        to: targets.to,
+        cc: targets.cc,
+        bcc: targets.bcc,
         subject: email.subject,
         html: email.html,
         text: email.text,

@@ -12,6 +12,7 @@ import {
   type FccDigestTask,
 } from "../../../src/lib/fccAsanaDigest.ts";
 import { sendResendEmail } from "./resend.ts";
+import { SYSTEM_NOTIFICATION_BCC } from "../../../src/lib/systemNotificationSettings.ts";
 
 const ASANA_API = "https://app.asana.com/api/1.0";
 
@@ -131,6 +132,7 @@ export async function sendFccAsanaDigestIfDue(supabase: Admin, now = new Date())
   const email = buildFccAsanaDigestEmail({ date: today, departments });
   const sent = await sendResendEmail({
     to: recipients,
+    bcc: [...SYSTEM_NOTIFICATION_BCC],
     subject: email.subject,
     html: email.html,
     text: email.text,
@@ -156,6 +158,7 @@ export async function sendFccAsanaDigestTest(supabase: Admin, to: string, now = 
   });
   const sent = await sendResendEmail({
     to: recipients,
+    bcc: [...SYSTEM_NOTIFICATION_BCC],
     subject: `【測試】${email.subject}`,
     html: email.html,
     text: `這是測試信，只寄給你輸入的電郵。\n\n${email.text}`,

@@ -40,7 +40,7 @@
 | `#settings/quotation-settings` | 客戶報價設定 | 以列表查閱及配置報價類型；可切換啟用／停用。此頁目前以本次會話的資料呈現 |
 | `#settings/terms-conditions` | 條款及細則管理 | 以列表管理對應報價類型的條款範本；按編輯圖示開啟彈窗修改 |
 | `#settings/users` | 用戶管理 | 由員工列表選擇用戶並管理登入資料 |
-| `#settings/system-notifications` | 系統通知 | 查看已設定的系統電郵及其預覽 |
+| `#settings/system-notifications` | 電郵通知紀錄 | 查看已設定的系統電郵及其預覽 |
 | `#settings/login-logs` | 登入紀錄 | 查看用戶登入記錄 |
 | `#settings/ai-usage` | AI 用量統計 | 按功能、供應商及模型查看調用、Token 及估算成本 |
 

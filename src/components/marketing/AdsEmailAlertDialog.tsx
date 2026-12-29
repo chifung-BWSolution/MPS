@@ -6,6 +6,7 @@ import { RequiredMark } from '@/components/ui/required-mark';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { sendEmail } from '@/lib/resendApi';
+import { resolveClientNotificationTargets } from '@/lib/systemNotificationSettingsClient';
 import {
   ADS_EMAIL_ALERT_THRESHOLD,
   alertToneClass,
@@ -147,8 +148,12 @@ export function AdsEmailAlertDialog({
     }
     setSending(true);
     try {
+      const targets = await resolveClientNotificationTargets('ads-email-alert', selectedEmails);
+      if (targets.skip) throw new Error(targets.reason === 'disabled' ? '廣告成效預警已停用' : '沒有收件人');
       const result = await sendEmail({
-        to: selectedEmails,
+        to: targets.to,
+        cc: targets.cc,
+        bcc: targets.bcc,
         subject: nextSubject,
         html: wrapAlertEmailHtml(nextHtml),
         text: htmlToPlainText(nextHtml),

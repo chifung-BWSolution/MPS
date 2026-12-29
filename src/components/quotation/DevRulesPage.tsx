@@ -441,9 +441,9 @@ export function DevRulesPage() {
       >
         <div className={isModern ? 'space-y-2' : 'flex flex-wrap items-start justify-between gap-2'}>
           <PageHeader
-            kicker="開發項目"
+            kicker="超級管理員"
             title="志豐開發規則"
-            description={isModern ? undefined : '開發項目'}
+            description={isModern ? undefined : '超級管理員'}
             className="min-w-0"
           />
           <div className="flex flex-wrap items-center gap-2">

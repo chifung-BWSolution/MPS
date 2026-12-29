@@ -191,7 +191,7 @@ assert.match(fn, /KOL_NEW_APPLY_BCC/);
 assert.match(fn, /email\.count === 0/);
 assert.match(fn, /created_at/);
 assert.doesNotMatch(fn, /login_code/);
-assert.doesNotMatch(fn, /\bcc:/);
+assert.match(fn, /system-notification-settings/);
 assert.match(config, /\[functions\.kol-new-apply-digest\]/);
 assert.match(migration, /kol-new-apply-digest/);
 assert.match(migration, /0 0 \* \* 1-5/);

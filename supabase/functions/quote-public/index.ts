@@ -11,6 +11,10 @@ import {
 } from "../_shared/contentAuth.ts";
 import { sendResendEmail } from "../_shared/resend.ts";
 import {
+  resolveLiveNotificationTargets,
+  scheduledNotificationGate,
+} from "../_shared/system-notification-settings.ts";
+import {
   BWT_STAMP_SRC,
   LINK_EXPIRED_TEXT,
   LINK_REVOKED_TEXT,
@@ -366,16 +370,30 @@ async function notify(
   const customerName = text(quote.customer_name || quote.client, 160);
   const link = share ? viewLink(origin, share.token) : "";
   const mail = buildQuoteEsignEmail({ event, quoteNo, title, customerName, linkUrl: link || origin, extra, kind });
-  const recipients = toCustomer
+  const notificationId = event === "customer_signed"
+    ? "quote-customer-signed"
+    : event === "declined"
+      ? "quote-declined"
+      : event === "comment"
+        ? "quote-comment"
+        : event === "expiring"
+          ? "quote-share-expiring"
+          : event === "completed"
+            ? "quote-completed"
+            : "quote-voided";
+  const dynamicTo = toCustomer
     ? [share?.customer_email || ""].filter((email) => email.includes("@"))
     : await recipientEmails(admin, quote, share);
-  if (!recipients.length) {
-    await logEvent(admin, kind, quote.id, "notify_skipped", "system", { event, reason: "no_recipient" });
+  const targets = await resolveLiveNotificationTargets(admin, notificationId, dynamicTo);
+  if (targets.skip) {
+    await logEvent(admin, kind, quote.id, "notify_skipped", "system", { event, reason: targets.reason || "no_recipient" });
     return;
   }
   try {
     await sendResendEmail({
-      to: recipients,
+      to: targets.to,
+      cc: targets.cc,
+      bcc: targets.bcc,
       subject: mail.subject,
       html: mail.html,
       idempotencyKey: `quote-${event}-${quote.id}-${Date.now()}`,
@@ -1591,6 +1609,8 @@ async function handleRemind(req: Request, admin: SupabaseClient, body: Record<st
   if (!actorResult.actor || actorResult.actor.kind !== "service") {
     return fail(403, "forbidden", "只有排程可以寄出到期提醒");
   }
+  const gate = await scheduledNotificationGate(admin, "quote-share-expiring");
+  if (gate.skip) return { reminded: 0, skipped: gate.reason };
   const until = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
   const { data, error } = await admin
     .from("quote_shares")

@@ -14,6 +14,11 @@ import {
 import { CANONICAL_SITE_URL } from "../../../src/lib/siteUrl.ts";
 import { hongKongIsoDate } from "../../../src/lib/receivablesAlert.ts";
 import { sendResendEmail } from "../_shared/resend.ts";
+import {
+  markNotificationSent,
+  resolveLiveNotificationTargets,
+  scheduledNotificationGate,
+} from "../_shared/system-notification-settings.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_SERVICE_ROLE_KEY =
@@ -136,6 +141,12 @@ Deno.serve(async (req: Request) => {
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
   try {
+    if (!dryRun) {
+      const gate = await scheduledNotificationGate(supabase, "annual-fees-reminder");
+      if (gate.skip) {
+        return json(200, { ok: true, sent: false, reason: gate.reason });
+      }
+    }
     const incomes = await fetchIncomes(supabase);
     const projects = await fetchProjects(supabase, incomes);
     const projectTypes = await fetchProjectTypes(supabase);
@@ -192,13 +203,18 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    const targets = await resolveLiveNotificationTargets(supabase, "annual-fees-reminder");
+    if (targets.skip) {
+      return json(200, { ok: true, sent: false, reason: targets.reason, asOf });
+    }
+
     const ids: string[] = [];
     const failed: { to: string; error: string }[] = [];
     for (let index = 0; index < report.emails.length; index += 1) {
       const email = report.emails[index];
       if (index > 0) await delay(SEND_GAP_MS);
       try {
-        const sent = await sendWithRetry(email);
+        const sent = await sendWithRetry({ ...email, cc: targets.cc, bcc: targets.bcc });
         if (sent.id) ids.push(sent.id);
       } catch (err) {
         if (isIdempotentReplay(err)) continue;
@@ -206,6 +222,29 @@ Deno.serve(async (req: Request) => {
           to: email.to,
           error: err instanceof Error ? err.message : String(err),
         });
+      }
+    }
+
+    const extra = targets.setting.recipients.filter((email) =>
+      !report.emails.some((item) => item.to.toLowerCase() === email.toLowerCase())
+    );
+    if (extra.length && report.emails[0]) {
+      try {
+        const sent = await sendWithRetry({
+          ...report.emails[0],
+          to: extra.join(","),
+          cc: targets.cc,
+          bcc: targets.bcc,
+          idempotencyKey: `${report.emails[0].idempotencyKey}/extra`,
+        });
+        if (sent.id) ids.push(sent.id);
+      } catch (err) {
+        if (!isIdempotentReplay(err)) {
+          failed.push({
+            to: extra.join(","),
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
       }
     }
 
@@ -222,6 +261,7 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    await markNotificationSent(supabase, "annual-fees-reminder");
     return json(200, {
       ok: true,
       sent: true,
@@ -240,6 +280,8 @@ Deno.serve(async (req: Request) => {
 
 async function sendWithRetry(email: {
   to: string;
+  cc?: string[];
+  bcc?: string[];
   subject: string;
   html: string;
   text: string;
@@ -250,6 +292,8 @@ async function sendWithRetry(email: {
     try {
       return await sendResendEmail({
         to: email.to,
+        cc: email.cc,
+        bcc: email.bcc,
         subject: email.subject,
         html: email.html,
         text: email.text,

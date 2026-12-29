@@ -16,6 +16,7 @@ const TalentModule = lazyNamed(() => import('@/components/talent/TalentModule'),
 const ToolsCenterModule = lazyNamed(() => import('@/components/tools-center/ToolsCenterModule'), 'ToolsCenterModule');
 const FinanceModule = lazyNamed(() => import('@/components/finance/FinanceModule'), 'FinanceModule');
 const SettingsModule = lazyNamed(() => import('@/components/settings/SettingsModule'), 'SettingsModule');
+const SuperAdminModule = lazyNamed(() => import('@/components/super-admin/SuperAdminModule'), 'SuperAdminModule');
 
 function ModuleFallback() {
   return (
@@ -82,6 +83,9 @@ function ModuleRouter() {
       break;
     case 'settings':
       page = <SettingsModule subModule={subModule} />;
+      break;
+    case 'super-admin':
+      page = <SuperAdminModule subModule={subModule} />;
       break;
     default:
       page = <DashboardModule />;

@@ -27,6 +27,7 @@ import {
   PenLine,
   Film,
   Check,
+  ShieldCheck,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { AppLink } from '@/components/AppLink';
@@ -48,6 +49,7 @@ const moduleIcons: Record<string, React.ElementType> = {
   'tools-center': Wrench,
   'finance': CreditCard,
   'settings': Settings,
+  'super-admin': ShieldCheck,
 };
 
 const toolsCategoryIcons: Record<ToolsCenterCategoryId, React.ElementType> = {

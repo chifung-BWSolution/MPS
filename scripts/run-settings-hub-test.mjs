@@ -533,7 +533,7 @@ assert.doesNotMatch(settingsBlock, /id: 'notification-rules'/, '通知規則中�
 assert.match(
   appContext,
   /module === 'settings' && sub === 'notification-rules'/,
-  '舊 #settings/notification-rules 要轉到系統通知',
+  '舊 #settings/notification-rules 要轉到電郵通知紀錄',
 );
 assert.doesNotMatch(settingsBlock, /id: 'roles'/, '角色權限頁已從系統設定選單移除');
 assert.doesNotMatch(settingsBlock, /id: 'prd'/, 'PRD功能描述已從系統設定選單移除');
