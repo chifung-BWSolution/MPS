@@ -13,7 +13,7 @@ const ACTION_LABEL: Record<InboxGroupId, string> = {
   revision: '處理修改',
   overdue: '延期／處理',
   awaiting_customer: '查看',
-  to_send: '去發送',
+  to_send: '發送簽署鏈接',
   to_invoice: '去轉發票',
 };
 
@@ -75,6 +75,7 @@ export function QuoteEsignInbox({
                     ? '處理'
                     : ACTION_LABEL[group.id]
                 }
+                actionTone={group.id === 'to_send' && row.status !== 'sent' ? 'black' : 'default'}
                 now={now}
               />
             ))}

@@ -21,11 +21,14 @@ export function QuoteEsignRow({
   row,
   onOpen,
   actionLabel = '開啟',
+  actionTone = 'default',
   now,
 }: {
   row: QuoteInboxRow;
   onOpen: (row: QuoteInboxRow) => void;
   actionLabel?: string;
+  /** `black`：待發送的「發送簽署鏈接」按鈕用純黑文字；其餘動作維持原本樣式。 */
+  actionTone?: 'default' | 'black';
   now?: number;
 }) {
   const kind = QUOTE_KIND_BADGE_META[row.kind];
@@ -98,7 +101,11 @@ export function QuoteEsignRow({
       <button
         type="button"
         onClick={() => onOpen(row)}
-        className="inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2.5 text-[12px] font-medium text-[#0d1a2d] transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700"
+        className={`inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-[rgba(13,26,45,0.12)] bg-white px-2.5 text-[12px] font-medium transition-colors ${
+          actionTone === 'black'
+            ? 'text-black hover:border-slate-300 hover:bg-slate-50 hover:text-black'
+            : 'text-[#0d1a2d] hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700'
+        }`}
       >
         {actionLabel}
       </button>
