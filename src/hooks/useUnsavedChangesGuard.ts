@@ -15,6 +15,7 @@ export function useUnsavedChangesGuard(when: boolean) {
   const pendingRef = useRef<PendingLeave | null>(null);
   const bypassRef = useRef(false);
   const sentinelRef = useRef(false);
+  const sentinelUrlRef = useRef('');
 
   const requestLeave = useCallback((action: () => void) => {
     if (!whenRef.current) {
@@ -36,6 +37,7 @@ export function useUnsavedChangesGuard(when: boolean) {
           window.location.href,
         );
         sentinelRef.current = true;
+        sentinelUrlRef.current = window.location.href;
       } catch {
         // history API 不可用時仍保留 beforeunload 與站內攔截。
       }
@@ -91,6 +93,7 @@ export function useUnsavedChangesGuard(when: boolean) {
           window.location.href,
         );
         sentinelRef.current = true;
+        sentinelUrlRef.current = window.location.href;
       } catch {
         // 沒有 sentinel 時仍可攔截連結與關閉分頁。
       }
@@ -137,6 +140,18 @@ export function useUnsavedChangesGuard(when: boolean) {
     document.addEventListener('click', handleClick, true);
     return () => document.removeEventListener('click', handleClick, true);
   }, [when]);
+
+  useEffect(() => () => {
+    // 新報價第一次儲存後會以新 id 重掛元件；網址未變時收回殘留的 sentinel。
+    if (sentinelRef.current && !bypassRef.current && sentinelUrlRef.current === window.location.href) {
+      sentinelRef.current = false;
+      try {
+        window.history.back();
+      } catch {
+        // 忽略清理失敗。
+      }
+    }
+  }, []);
 
   return { leavePromptOpen, requestLeave, confirmLeave, stayOnPage };
 }
