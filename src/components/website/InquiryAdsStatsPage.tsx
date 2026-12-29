@@ -25,6 +25,7 @@ type StatsRow = {
   form_submits: number;
   emailmeform_submits: number;
   own_form_submits: number;
+  email_inquiry_submits: number;
 };
 
 type UnmatchedRow = {
@@ -48,7 +49,7 @@ const INQUIRY_GROUPS: InquiryGroup[] = ['BW', 'FC', 'WP'];
 
 type MoneyCell = { amount: number | null; currency: string | null };
 
-type SortKey = 'website_name' | 'google_spend' | 'meta_spend' | 'total_ads_cost' | 'form_submits' | 'cost_per_submit' | 'emailmeform_submits' | 'own_form_submits';
+type SortKey = 'website_name' | 'google_spend' | 'meta_spend' | 'total_ads_cost' | 'form_submits' | 'cost_per_submit' | 'emailmeform_submits' | 'own_form_submits' | 'email_inquiry_submits';
 
 const COLUMNS: Array<{ key: SortKey; label: string; align: 'left' | 'right'; head: string; cell: string; foot: string }> = [
   { key: 'website_name', label: '網站', align: 'left', head: 'bg-[#0d1a2d] text-white', cell: 'bg-white', foot: 'bg-[#0d1a2d] text-white' },
@@ -59,6 +60,7 @@ const COLUMNS: Array<{ key: SortKey; label: string; align: 'left' | 'right'; hea
   { key: 'cost_per_submit', label: '每個提交', align: 'right', head: 'bg-violet-800 text-white', cell: 'bg-violet-50', foot: 'bg-violet-900 text-violet-50' },
   { key: 'emailmeform_submits', label: 'EmailMeForm', align: 'right', head: 'bg-slate-600 text-white', cell: 'bg-slate-50', foot: 'bg-slate-700 text-slate-100' },
   { key: 'own_form_submits', label: '自己的表格', align: 'right', head: 'bg-teal-800 text-white', cell: 'bg-teal-50', foot: 'bg-teal-900 text-teal-50' },
+  { key: 'email_inquiry_submits', label: '電郵查詢', align: 'right', head: 'bg-violet-800 text-white', cell: 'bg-violet-50', foot: 'bg-violet-900 text-violet-50' },
 ];
 
 const GROUP_BADGE: Record<InquiryGroup, string> = {
@@ -127,6 +129,12 @@ function sourcePresentation(row: UnmatchedRow): { title: string; detail: string 
     return {
       title: '沒有來源網址',
       detail: '這些郵件沒有頁面網址。揀一個網站後，這一批會全部計入該網站。',
+    };
+  }
+  if (row.source_key === 'email:none') {
+    return {
+      title: '電郵查詢（沒有來源網址）',
+      detail: '這些直接寄來的查詢信沒有網站網址。揀一個網站後，這一批會全部計入該網站。',
     };
   }
   if (row.source_key.startsWith('emf:')) {
@@ -292,7 +300,8 @@ export function InquiryAdsStatsPage() {
     form_submits: sum.form_submits + Number(row.form_submits || 0),
     emailmeform_submits: sum.emailmeform_submits + Number(row.emailmeform_submits || 0),
     own_form_submits: sum.own_form_submits + Number(row.own_form_submits || 0),
-  }), { form_submits: 0, emailmeform_submits: 0, own_form_submits: 0 }), [visible]);
+    email_inquiry_submits: sum.email_inquiry_submits + Number(row.email_inquiry_submits || 0),
+  }), { form_submits: 0, emailmeform_submits: 0, own_form_submits: 0, email_inquiry_submits: 0 }), [visible]);
 
   const activePeriod = matchingInquiryPeriod(dateFrom, dateTo);
 
@@ -348,7 +357,7 @@ export function InquiryAdsStatsPage() {
         <PageHeader
           kicker="網站系統"
           title="查詢統計"
-          description="按網站列出查詢數量。廣告總花費是 Google 加 Meta。每個提交用廣告總花費除以表格提交。FC 是 Food Channels 品牌，WP 是 Wine，其餘歸 BW。"
+          description="按網站列出查詢數量。表格提交包括 EmailMeForm、自己的表格和電郵查詢。廣告總花費是 Google 加 Meta。每個提交用廣告總花費除以表格提交。FC 是 Food Channels 品牌，WP 是 Wine，其餘歸 BW。"
         />
       </div>
       <PagePillRow className="shrink-0">
@@ -448,7 +457,7 @@ export function InquiryAdsStatsPage() {
         }}
       />
       <div className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-md border border-slate-200 bg-white">
-        <table className="min-w-[1120px] w-full border-separate border-spacing-0 text-left">
+        <table className="min-w-[1240px] w-full border-separate border-spacing-0 text-left">
           <thead className="text-[13px] text-slate-700">
             <tr>
               {COLUMNS.map((column) => {
@@ -477,7 +486,7 @@ export function InquiryAdsStatsPage() {
             )}
             {!loading && visible.length === 0 && (
               <tr>
-                <td colSpan={COLUMNS.length} className="px-3 py-8 text-center text-[14px] text-slate-600">這個日期沒有廣告花費或表格提交。</td>
+                <td colSpan={COLUMNS.length} className="px-3 py-8 text-center text-[14px] text-slate-600">這個日期沒有廣告花費或查詢。</td>
               </tr>
             )}
             {!loading && visible.map((row) => {
@@ -493,6 +502,7 @@ export function InquiryAdsStatsPage() {
                 money(average.amount, average.currency),
                 count(row.emailmeform_submits),
                 count(row.own_form_submits),
+                count(row.email_inquiry_submits),
               ];
               return (
                 <tr key={row.website_id || 'unknown'} className="text-[14px]">
@@ -532,6 +542,7 @@ export function InquiryAdsStatsPage() {
                   '各網站各自計算',
                   count(totals.emailmeform_submits),
                   count(totals.own_form_submits),
+                  count(totals.email_inquiry_submits),
                 ].map((value, index) => {
                   const column = COLUMNS[index];
                   return (

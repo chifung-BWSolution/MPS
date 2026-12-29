@@ -37,6 +37,11 @@ assert.match(statsPage, /INQUIRY_PERIOD_DAYS/);
 assert.match(statsPage, /\{days\}日/);
 assert.doesNotMatch(statsPage, /查詢總數/);
 assert.match(statsPage, /form_submits/);
+assert.match(statsPage, /email_inquiry_submits/);
+assert.match(statsPage, /電郵查詢/);
+assert.match(statsPage, /email:none/);
+assert.match(read('supabase/migrations/20261229065000_inquiry_stats_email_inquiries.sql'), /email_inquiry_submits bigint/);
+assert.match(read('supabase/migrations/20261229065000_inquiry_stats_email_inquiries.sql'), /j.origin = 'email'/);
 assert.match(statsPage, /min-h-0 flex-1 overflow-auto/);
 assert.match(statsPage, /<PagePillRow[\s\S]*aria-label="日期快選"[\s\S]*aria-label="品牌分類"[\s\S]*<\/PagePillRow>/);
 

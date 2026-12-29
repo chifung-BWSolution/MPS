@@ -20,6 +20,16 @@ assert.match(dialog, /發佈連結/);
 assert.match(dialog, /Event GoGo 活動查詢/);
 assert.match(dialog, /選了才出現下一題/);
 assert.match(dialog, /w-\[min\(960px,96vw\)\]/);
+assert.match(dialog, /按一下圖片可以放大/);
+assert.match(dialog, /aria-label=\{`放大：\$\{step\.title\}`\}/);
+assert.match(dialog, /關閉放大圖片/);
+assert.match(dialog, /onPointerDownOutside/);
+assert.match(dialog, /if \(!next && zoomed\)/);
+assert.match(dialog, /複製表格/);
+assert.match(dialog, /確認複製/);
+assert.match(dialog, /未收過回覆的表可以整張刪除/);
+assert.match(dialog, /「複製」/);
+assert.match(dialog, /「刪除」/);
 for (const file of [
   '01-list.png',
   '02-fields.png',

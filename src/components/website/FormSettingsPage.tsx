@@ -1,16 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DragDropContext, Draggable, Droppable, type DropResult } from '@hello-pangea/dnd';
-import { ArrowLeft, Bell, ChevronDown, CircleHelp, Code2, Copy, FileText, GripVertical, Link2, ListTodo, Plus, Settings2, X } from 'lucide-react';
+import { ArrowLeft, Bell, ChevronDown, CircleHelp, Code2, Copy, FileText, GripVertical, Link2, ListTodo, Plus, Settings2, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { isInquiryAppHost, normalizeInquiryEmailDomain, normalizeInquiryPublicHost } from '@/lib/siteUrl';
+import { appConfirm } from '@/lib/appDialog';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageFilterResultBar, PagePillGroup, pagePillClass } from '@/components/layout/PageControls';
 import { useWebsiteProfiles } from '@/hooks/useWebsiteProfiles';
 import { FormBuildTutorialDialog } from '@/components/website/FormBuildTutorialDialog';
+import { FormCopyDialog } from '@/components/website/FormCopyDialog';
 import { InquiryFormView } from '@/components/website/InquiryFormView';
+import {
+  DEFAULT_INQUIRY_FORM_COPY_PARTS,
+  copyInquiryFormDraft,
+  inquiryFormCopyHasPart,
+  type InquiryFormCopyParts,
+} from '@/lib/inquiryFormCopy';
 import { SingleLineValue } from '@/components/ui/single-line-value';
 import { applyInquiryEmailTokens } from '@/lib/inquiryFormEmail';
 import {
@@ -497,7 +505,12 @@ async function syncByForm(
   const removeIds = ((existing.data || []) as { id: string }[]).map((row) => row.id).filter((id) => !keep.has(id));
   if (removeIds.length > 0) {
     const removed = await supabase.from(table).delete().in('id', removeIds);
-    if (removed.error) return removed.error.message;
+    if (removed.error) {
+      if (table === 'inquiry_form_links' && /foreign key|restrict|submission/i.test(removed.error.message)) {
+        return '這條連結已有回覆，不可以刪除。';
+      }
+      return removed.error.message;
+    }
   }
   if (rows.length > 0) {
     const upserted = await supabase.from(table).upsert(rows);
@@ -920,6 +933,10 @@ export function FormSettingsPage() {
   const [hostError, setHostError] = useState('');
   const [hostsOpen, setHostsOpen] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [receivedFormIds, setReceivedFormIds] = useState<Set<string> | null>(null);
+  const [copySourceId, setCopySourceId] = useState<string | null>(null);
+  const [copyParts, setCopyParts] = useState<InquiryFormCopyParts>(DEFAULT_INQUIRY_FORM_COPY_PARTS);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const sites = useMemo(
     () => profiles
@@ -933,11 +950,12 @@ export function FormSettingsPage() {
     let cancelled = false;
     async function load() {
       setLoading(true);
-      const [formRes, linkRes, fieldRes, hostRes] = await Promise.all([
+      const [formRes, linkRes, fieldRes, hostRes, receivedRes] = await Promise.all([
         supabase.from('inquiry_forms').select('*').order('updated_at', { ascending: false }),
         supabase.from('inquiry_form_links').select('id, form_id, website_id, slug_prefix, slug_code, slug, sort_order').order('sort_order', { ascending: true }),
         supabase.from('inquiry_form_fields').select('id, form_id, label, field_type, required, placeholder, options, file_max_count, file_max_size_mb, file_accept, sort_order').order('sort_order', { ascending: true }),
         supabase.from('inquiry_public_hosts').select('department, host, email_domain'),
+        supabase.rpc('inquiry_form_ids_with_submissions'),
       ]);
       if (cancelled) return;
       if (formRes.error || linkRes.error || fieldRes.error) {
@@ -1038,6 +1056,11 @@ export function FormSettingsPage() {
         links: linksByForm.get(row.id) || [],
         isNew: false,
       })));
+      if (receivedRes.error) {
+        setReceivedFormIds(null);
+      } else {
+        setReceivedFormIds(new Set(((receivedRes.data || []) as { form_id: string }[]).map((row) => row.form_id)));
+      }
       setLoadError('');
       setLoading(false);
     }
@@ -1357,6 +1380,55 @@ export function FormSettingsPage() {
     setSelectedId((current) => (current === form.id ? null : current));
   }
 
+  function canDeleteForm(form: FormDraft): boolean {
+    if (form.isNew) return true;
+    if (!receivedFormIds) return false;
+    return !receivedFormIds.has(form.id);
+  }
+
+  function openCopyDialog(form: FormDraft) {
+    setCopySourceId(form.id);
+    setCopyParts(DEFAULT_INQUIRY_FORM_COPY_PARTS);
+  }
+
+  function confirmCopyForm() {
+    const source = forms.find((form) => form.id === copySourceId);
+    if (!source || !inquiryFormCopyHasPart(copyParts)) return;
+    const draft = copyInquiryFormDraft(
+      source,
+      copyParts,
+      systemUser?.display_name || '',
+      forms.map((form) => form.name),
+    );
+    setForms((current) => [draft, ...current]);
+    setSelectedId(draft.id);
+    setPanels((current) => ({ ...current, [draft.id]: 'build' }));
+    setCopySourceId(null);
+    toast.success('已複製成新表，改完請儲存');
+  }
+
+  async function deleteUnusedForm(form: FormDraft) {
+    if (!canDeleteForm(form) || deletingId) return;
+    const label = form.name.trim() || '未命名表格';
+    const ok = await appConfirm(`刪除「${label}」？這張表未收過回覆，刪除後欄位和連結都會一併拿走。`);
+    if (!ok) return;
+    if (form.isNew) {
+      discardUnsavedForm(form);
+      toast.success('已刪除表格');
+      return;
+    }
+    setDeletingId(form.id);
+    const { error } = await supabase.rpc('delete_unused_inquiry_form', { p_form_id: form.id });
+    setDeletingId(null);
+    if (error) {
+      toast.error('未能刪除表格', { description: error.message });
+      return;
+    }
+    setForms((current) => current.filter((item) => item.id !== form.id));
+    setSelectedId((current) => (current === form.id ? null : current));
+    toast.success('已刪除表格');
+  }
+
   async function savePublicHosts() {
     const next: PublicHostDraft = {
       BW: { host: '', emailDomain: '' },
@@ -1461,6 +1533,16 @@ export function FormSettingsPage() {
         />
       </div>
       <FormBuildTutorialDialog open={tutorialOpen} onOpenChange={setTutorialOpen} />
+      <FormCopyDialog
+        open={Boolean(copySourceId)}
+        formName={forms.find((form) => form.id === copySourceId)?.name || ''}
+        parts={copyParts}
+        onPartsChange={setCopyParts}
+        onOpenChange={(open) => {
+          if (!open) setCopySourceId(null);
+        }}
+        onConfirm={confirmCopyForm}
+      />
       {loadError && <p className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-[14px] text-rose-800">{loadError}</p>}
       {selectedForm ? (
       <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_240px] gap-3 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)]">
@@ -1513,6 +1595,17 @@ export function FormSettingsPage() {
                   onClick={() => discardUnsavedForm(form)}
                 >
                   捨棄
+                </button>
+              )}
+              {!form.isNew && canDeleteForm(form) && (
+                <button
+                  type="button"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-md px-3 text-[14px] text-rose-800 hover:bg-rose-50 disabled:opacity-60"
+                  disabled={deletingId === form.id}
+                  onClick={() => void deleteUnusedForm(form)}
+                >
+                  <Trash2 size={16} />
+                  {deletingId === form.id ? '刪除中…' : '刪除'}
                 </button>
               )}
               <button
@@ -2087,14 +2180,14 @@ export function FormSettingsPage() {
           />
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
-          <table className="w-full min-w-[760px] table-fixed border-separate border-spacing-0 text-left">
+          <table className="w-full min-w-[920px] table-fixed border-separate border-spacing-0 text-left">
             <thead className="sticky top-0 z-10 bg-slate-50">
               <tr className="text-[13px] font-semibold text-slate-700">
                 <th className="w-[200px] border-b border-slate-200 px-3 py-2">表格</th>
                 <th className="w-14 border-b border-slate-200 px-3 py-2">分類</th>
                 <th className="w-20 whitespace-nowrap border-b border-slate-200 px-2 py-2">狀態</th>
                 <th className="border-b border-slate-200 px-3 py-2">網站連結</th>
-                <th className="w-[76px] whitespace-nowrap border-b border-slate-200 px-2 py-2"><span className="sr-only">開啟</span></th>
+                <th className="w-[220px] whitespace-nowrap border-b border-slate-200 px-2 py-2"><span className="sr-only">操作</span></th>
               </tr>
             </thead>
             <tbody>
@@ -2153,14 +2246,44 @@ export function FormSettingsPage() {
                       )}
                     </td>
                     <td className="whitespace-nowrap border-b border-slate-100 px-2 py-1.5 align-middle">
-                      <button
-                        type="button"
-                        className="inline-flex h-8 items-center whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 text-[13px] font-medium text-slate-900 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-700"
-                        aria-label={`設定${item.name.trim() || '未命名表格'}`}
-                        onClick={() => setSelectedId(item.id)}
-                      >
-                        設定
-                      </button>
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          className="inline-flex h-8 items-center whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 text-[13px] font-medium text-slate-900 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-700"
+                          aria-label={`設定${item.name.trim() || '未命名表格'}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setSelectedId(item.id);
+                          }}
+                        >
+                          設定
+                        </button>
+                        <button
+                          type="button"
+                          className="inline-flex h-8 items-center whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 text-[13px] font-medium text-slate-900 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-700"
+                          aria-label={`複製${item.name.trim() || '未命名表格'}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openCopyDialog(item);
+                          }}
+                        >
+                          複製
+                        </button>
+                        {canDeleteForm(item) && (
+                          <button
+                            type="button"
+                            className="inline-flex h-8 items-center whitespace-nowrap rounded-md border border-rose-200 bg-white px-2.5 text-[13px] font-medium text-rose-800 hover:bg-rose-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-700 disabled:opacity-60"
+                            aria-label={`刪除${item.name.trim() || '未命名表格'}`}
+                            disabled={deletingId === item.id}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void deleteUnusedForm(item);
+                            }}
+                          >
+                            {deletingId === item.id ? '刪除中…' : '刪除'}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );

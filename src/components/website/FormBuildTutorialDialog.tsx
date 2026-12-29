@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Dialog,
   DialogContent,
@@ -10,9 +12,15 @@ import {
 const STEPS: { title: string; body: string; image: string; click: string }[] = [
   {
     title: '新增表格',
-    body: '按右上角「新增表格」。要改現有表，就按該行右邊的「設定」。',
+    body: '按右上角「新增表格」。要改現有表，就按該行右邊的「設定」。要照現有表再開一份，按「複製」。未收過回覆的表，可以按「刪除」整張拿走。',
     image: '/images/form-tutorial/01-list.png',
-    click: '紅框 1 按「新增表格」。紅框 2 按「設定」打開現有表。',
+    click: '紅框 1 按「新增表格」。紅框 2 按「設定」打開現有表。同一行還有「複製」；未收過表的會多一個「刪除」。',
+  },
+  {
+    title: '複製表格',
+    body: '按「複製」後會開 popup，揀要帶走的內容：欄位、表格設定、通知與回覆、Asana、發佈連結。最少揀一項，再按「確認複製」。系統會開一份新表，名稱係「原名 副本」，預設停用。改完要按「儲存」先會生效。複製連結時，網站和網址前半會保留，後面 4 位編號會重新產生。',
+    image: '/images/form-tutorial/01-list.png',
+    click: '按該行「複製」，在 popup 剔要複製的項目，再按「確認複製」。',
   },
   {
     title: '加欄位',
@@ -58,7 +66,7 @@ const STEPS: { title: string; body: string; image: string; click: string }[] = [
   },
   {
     title: '儲存',
-    body: '按「儲存」。儲存後才可以複製公開連結，或複製嵌入碼放到網站。右邊「客人會見到」是預覽，改完欄位可以即時對。',
+    body: '按「儲存」。儲存後才可以複製公開連結，或複製嵌入碼放到網站。右邊「客人會見到」是預覽，改完欄位可以即時對。未收過回覆的表，編輯頁頂部也可以按「刪除」。',
     image: '/images/form-tutorial/08-preview.png',
     click: '紅框 1 按「儲存」。紅框 2 是客人會見到的預覽。',
   },
@@ -71,49 +79,118 @@ export function FormBuildTutorialDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
+
+  useEffect(() => {
+    if (!open) setZoomed(null);
+  }, [open]);
+
+  useEffect(() => {
+    if (!zoomed) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setZoomed(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [zoomed]);
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[min(960px,96vw)] max-w-none">
-        <DialogHeader>
-          <DialogTitle>教學</DialogTitle>
-          <DialogDescription>
-            由新增到客人可以填，跟住這個次序。每一步的圖用紅框標出要按的位置。列表裡的「Event GoGo 活動查詢」已經建好，可以打開對照。
-          </DialogDescription>
-        </DialogHeader>
-        <ol className="space-y-6">
-          {STEPS.map((step, index) => (
-            <li key={step.title} className="grid grid-cols-[1.75rem_1fr] gap-2">
-              <span className="mt-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-sky-50 text-[13px] font-semibold text-sky-900">
-                {index + 1}
-              </span>
-              <div>
-                <h3 className="text-[14px] font-semibold text-slate-950">{step.title}</h3>
-                <p className="mt-1 text-[13px] leading-5 text-slate-700">{step.body}</p>
-                <img
-                  src={step.image}
-                  alt={step.click}
-                  className="mt-2 w-full rounded-md border border-slate-200 bg-white"
-                />
-                <p className="mt-1.5 text-[12px] leading-5 text-red-800">{step.click}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
-        <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-3 text-[13px] leading-5 text-slate-700">
-          <p>系統沒有「選了才出現下一題」。未定的日期和預算不要設必填，提示寫明可以留空。</p>
-          <p className="mt-2">多選剔了必填，公開表格目前只顯示星號，不會阻止客人一個都不選。</p>
-          <p className="mt-2">改完欄位、通知或連結，都要再按「儲存」。</p>
-        </div>
-        <DialogFooter>
-          <button
-            type="button"
-            className="inline-flex min-h-11 items-center rounded-md bg-slate-900 px-4 text-[14px] font-medium text-white hover:bg-slate-800"
-            onClick={() => onOpenChange(false)}
-          >
-            關閉
-          </button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next && zoomed) {
+            setZoomed(null);
+            return;
+          }
+          onOpenChange(next);
+        }}
+      >
+        <DialogContent
+          className="w-[min(960px,96vw)] max-w-none"
+          onPointerDownOutside={(event) => {
+            if (zoomed) event.preventDefault();
+          }}
+          onInteractOutside={(event) => {
+            if (zoomed) event.preventDefault();
+          }}
+          onFocusOutside={(event) => {
+            if (zoomed) event.preventDefault();
+          }}
+          onEscapeKeyDown={(event) => {
+            if (!zoomed) return;
+            event.preventDefault();
+            setZoomed(null);
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>教學</DialogTitle>
+            <DialogDescription>
+              由新增到客人可以填，跟住這個次序。每一步的圖用紅框標出要按的位置。按一下圖片可以放大。列表裡的「Event GoGo 活動查詢」已經建好，可以打開對照。
+            </DialogDescription>
+          </DialogHeader>
+          <ol className="space-y-6">
+            {STEPS.map((step, index) => (
+              <li key={step.title} className="grid grid-cols-[1.75rem_1fr] gap-2">
+                <span className="mt-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-sky-50 text-[13px] font-semibold text-sky-900">
+                  {index + 1}
+                </span>
+                <div>
+                  <h3 className="text-[14px] font-semibold text-slate-950">{step.title}</h3>
+                  <p className="mt-1 text-[13px] leading-5 text-slate-700">{step.body}</p>
+                  <button
+                    type="button"
+                    className="mt-2 block w-full cursor-zoom-in rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700"
+                    aria-label={`放大：${step.title}`}
+                    onClick={() => setZoomed({ src: step.image, alt: step.click })}
+                  >
+                    <img
+                      src={step.image}
+                      alt={step.click}
+                      className="w-full rounded-md border border-slate-200 bg-white"
+                    />
+                  </button>
+                  <p className="mt-1.5 text-[12px] leading-5 text-slate-600">按一下圖片可以放大。</p>
+                  <p className="mt-1 text-[12px] leading-5 text-red-800">{step.click}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-3 text-[13px] leading-5 text-slate-700">
+            <p>系統沒有「選了才出現下一題」。未定的日期和預算不要設必填，提示寫明可以留空。</p>
+            <p className="mt-2">多選剔了必填，公開表格目前只顯示星號，不會阻止客人一個都不選。</p>
+            <p className="mt-2">改完欄位、通知或連結，都要再按「儲存」。</p>
+            <p className="mt-2">未收過回覆的表可以整張刪除。已經有客人送出的表，只可以停用，不可以刪除。</p>
+          </div>
+          <DialogFooter>
+            <button
+              type="button"
+              className="inline-flex min-h-11 items-center rounded-md bg-slate-900 px-4 text-[14px] font-medium text-white hover:bg-slate-800"
+              onClick={() => onOpenChange(false)}
+            >
+              關閉
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {zoomed ? createPortal(
+        <button
+          type="button"
+          className="fixed inset-0 z-[140] flex items-center justify-center bg-black/80 p-6"
+          aria-label="關閉放大圖片"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            setZoomed(null);
+          }}
+        >
+          <img src={zoomed.src} alt={zoomed.alt} className="max-h-full max-w-full object-contain" />
+        </button>,
+        document.body,
+      ) : null}
+    </>
   );
 }
