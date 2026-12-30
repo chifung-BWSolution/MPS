@@ -23,10 +23,20 @@ window.addEventListener('unhandledrejection', (event) => {
 
 const basename = import.meta.env.BASE_URL;
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <BrowserRouter basename={basename}>
-      <App />
-    </BrowserRouter>
-  </React.StrictMode>,
-);
+function mountApp() {
+  ReactDOM.createRoot(document.getElementById("root")!).render(
+    <React.StrictMode>
+      <BrowserRouter basename={basename}>
+        <App />
+      </BrowserRouter>
+    </React.StrictMode>,
+  );
+}
+
+if (new URLSearchParams(window.location.search).get('otc_kpi') === '1') {
+  acceptOtcKpiLogin().then(mountApp).catch(() => {
+    document.getElementById('root')!.textContent = 'MPS 單點登入失敗，請核對登入帳戶後重試。';
+  });
+} else {
+  mountApp();
+}
